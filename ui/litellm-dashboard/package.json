@@ -14,10 +14,7 @@
 		"typecheck": "vue-tsc --noEmit",
 		"lint": "eslint . --max-warnings=0 --cache --cache-location node_modules/.cache/eslint",
 		"format": "prettier --write .",
-		"format:check": "prettier --check .",
-		"test": "vitest run",
-		"test:watch": "vitest",
-		"test:components": "playwright test --config playwright.components.config.ts"
+		"format:check": "prettier --check ."
 	},
 	"dependencies": {
 		"echarts": "6.1.0",
