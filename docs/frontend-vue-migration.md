@@ -128,3 +128,7 @@ Old Usage Activity 的 Recharts 字体过渡/测量缓存会让日期刻度密�
 门禁：`git diff --check`、后端 `npm run typecheck`、前端 `vue-tsc --noEmit`、ESLint（`--max-warnings=0`）、Prettier、Vitest 96 文件/396 项、`npm run build`、组件测试 63 通过；`logs-session-paging.spec.ts:159` 与 `logs-session-scroll.spec.ts:183` 为改动前既有失败（滚动位置断言对时序敏感），未放宽。新增 `table-filters.spec.ts` 的手机卡片用例验证“表头不可达时用卡片工具条排序与筛选”，该用例在修复前会因缺少 `.ui-table__mobile-bar` 失败。
 
 生产已通过标准入口 `/root/var/tools/service/ai-out-service/restart-litellm.sh` 发布两次（容器 `litellm-prod` 健康、无 OOM、无异常重启，`/health/liveliness` 与 `/ui/?page=logs` 均 200），并在真实生产页面按 390/320 实测上述 8 页。已知边界：桌面榜单图长标签重叠与 router-settings 的空 “Reliability & Retries” 区块是改动前既有问题，未纳入本次范围；768 与桌面保留桌面密度，因此仍有 <30px 图标。
+
+## 2026-11-23 测试边界收窄
+
+用户随后要求去除所有前端测试，理由是前端最终由人验收，显示破坏靠架构约束而不是 DOM/组件断言避免。`tests/platform-ui`、组件级 Vitest 逻辑用例和 `test:components` 已删除；上文的 96 文件/396 项、63 项组件测试是当时证据，保留为迁移历史，不再代表当前门禁。当前前端只保留 `vue-tsc`、ESLint、Prettier 和构建，真实交互改由人工按主流程、空态/错误态和关键操作验收。

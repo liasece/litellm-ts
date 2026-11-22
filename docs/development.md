@@ -145,7 +145,7 @@ Logs 列表的 TPS 列拆成 Input 与 Output 两个子项：Input = 未缓存�
 
 后端：`npm run typecheck`、`npm run test:types`（测试文件的类型检查，Jest 走 `isolatedModules` 不做类型检查）、`npm test`、`npm run lint`、`npm run build`（只在需要 `dist` 产物时跑，发布构建由 JL3 构建容器执行）。全量门禁是 `make ci`：lint、typecheck、test、`check-circular`（madge 循环导入，要求 0 条）、`check-drizzle-journal`、`check-format`。
 
-前端：在 `ui/litellm-dashboard` 下 `npm run typecheck`（vue-tsc）、`npm test`（Vitest）、`npm run lint`（`--max-warnings=0`）、`npm run format:check`、`npm run build`，浏览器语义改动再加 `npm run test:components`（Playwright）。CI 的 `frontend` 与 `components` 两个 job 覆盖同一组检查（`.github/workflows/ci.yml`）。
+前端：在 `ui/litellm-dashboard` 下 `npm run typecheck`（vue-tsc）、`npm run lint`（`--max-warnings=0`）、`npm run format:check`、`npm run build`。前端测试（Vitest 逻辑用例、Playwright 组件用例）已按用户要求移出自动门禁，显示与交互由人工验收；后端 `make ci` 不再依赖浏览器或真实数据库。
 
 每个改动至少跑 `git diff --check`，加上能覆盖受影响行为的最小充分检查；高风险、跨模块或发布前的改动扩大到完整相关测试与 production build。已知基线失败必须与本次回归分开说明，不放宽门禁绕过。
 

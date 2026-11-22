@@ -62,38 +62,10 @@ jobs:
       - run: npm ci
       - name: 类型检查
         run: npx vue-tsc --noEmit
-      - name: 逻辑测试
-        run: npx vitest run
       - name: ESLint
         run: npx eslint . --max-warnings=0
       - name: Prettier
         run: npx prettier --check .
-
-  components:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: ui/litellm-dashboard
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: ui/litellm-dashboard/package-lock.json
-      - run: npm ci
-      - name: 安装 Chromium
-        run: npx playwright install --with-deps chromium
-      - name: 浏览器语义测试
-        run: npm run test:components
-      - name: 上传失败现场
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-artifacts
-          path: .artifacts/frontend-vue/browser-tests
-          retention-days: 7
 
   # 让 emit 与 vite 构建在每次推送都真实跑一遍，而不是第一次发现失败发生在部署脚本里。
   build:
