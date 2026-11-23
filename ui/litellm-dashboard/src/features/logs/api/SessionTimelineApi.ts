@@ -33,6 +33,29 @@ const partSchema: z.ZodType<MessagePart> = z.lazy(() =>
 		parts: z.array(partSchema).optional(),
 	}),
 );
+const internalCallSchema = z.object({
+	id: z.string(),
+	request_id: z.string(),
+	capability: z.string(),
+	stage: z.string().optional(),
+	call_type: z.string(),
+	model: z.string(),
+	status: z.string().optional(),
+	start_time: z.string(),
+	end_time: z.string(),
+	duration_ms: z.number().optional(),
+	spend: z.number(),
+	total_tokens: z.number(),
+	executor: z.string().optional(),
+	credential: z.string().optional(),
+	tool_call_ids: z.array(z.string()).optional(),
+	arguments: z.record(z.string(), z.unknown()).optional(),
+	thinking: z.string().optional(),
+	thinking_truncated: z.boolean().optional(),
+	output: z.string().optional(),
+	output_truncated: z.boolean().optional(),
+	error: z.string().optional(),
+});
 const eventSchema = z.object({
 	id: z.string(),
 	request_id: z.string(),
@@ -48,6 +71,9 @@ const eventSchema = z.object({
 	builtin_capability: z.string().optional(),
 	parent_request_id: z.string().optional(),
 	private_tool_call: z.boolean().optional(),
+	call: partSchema.optional(),
+	internal_calls: z.array(internalCallSchema).optional(),
+	internal_call_detail: internalCallSchema.optional(),
 });
 const activeSchema = z.object({ request_id: z.string(), events: z.array(eventSchema) });
 const summarySchema = z.object({

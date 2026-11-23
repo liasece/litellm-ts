@@ -687,6 +687,11 @@ export async function executeImageGenerationToolCall(
 					callType: "aimage_generation",
 					model: capabilityModel,
 					toolCallId: options.toolCallId ?? "image_generation_call",
+					toolArguments: {
+						action: args.action,
+						prompt: args.prompt,
+						...(args.imageRefs.length > 0 ? { image_refs: args.imageRefs } : {}),
+					},
 					imageRefs: args.imageRefs,
 					action: args.action,
 					prompt: args.prompt,
@@ -711,6 +716,11 @@ export async function executeImageGenerationToolCall(
 					callType: "aimage_generation",
 					model: capabilityModel,
 					toolCallId: options.toolCallId ?? "image_generation_call",
+					toolArguments: {
+						action: args.action,
+						prompt: args.prompt,
+						...(args.imageRefs.length > 0 ? { image_refs: args.imageRefs } : {}),
+					},
 					imageRefs: args.imageRefs,
 					action: args.action,
 					prompt: args.prompt,

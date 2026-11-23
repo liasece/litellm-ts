@@ -131,6 +131,152 @@ export function parseTranscriptEntries(content: string): TranscriptEntry[] {
 		});
 }
 
+export interface ToolArgumentEntry {
+	key: string;
+	value: string;
+	structured: boolean;
+}
+
+const TOOL_ARGUMENT_SUMMARY_KEYS = [
+	"query",
+	"queries",
+	"url",
+	"path",
+	"file_path",
+	"command",
+	"description",
+	"pattern",
+	"prompt",
+	"question",
+	"instructions",
+	"action",
+];
+
+function stringifyArgumentValue(value: unknown): string {
+	if (typeof value === "string") return value;
+	if (value === null || value === undefined) return String(value);
+	if (typeof value === "number" || typeof value === "boolean") return String(value);
+	try {
+		return JSON.stringify(value, null, 2) ?? String(value);
+	} catch {
+		return String(value);
+	}
+}
+
+/** 把工具参数展开成适合逐项渲染的键值对；对象和数组保留缩进。 */
+export function toolArgumentEntries(args: Record<string, unknown> | undefined): ToolArgumentEntry[] {
+	return Object.entries(args ?? {}).map(([key, value]) => ({
+		key,
+		value: stringifyArgumentValue(value),
+		structured: typeof value === "object" && value !== null,
+	}));
+}
+
+/**
+ * 把参数值压成适合单行摘要的形式。
+ *
+ * 数组里的字符串按「调用了几次」并列，结构化对象退化为紧凑 JSON；这里只服务未展开
+ * 时的扫读，完整缩进版本仍由 {@link toolArgumentEntries} 提供。
+ * @param value - 原始参数值
+ */
+function compactArgumentValue(value: unknown): string {
+	if (Array.isArray(value)) {
+		if (value.length === 0) return "[]";
+		if (value.every((item) => typeof item === "string")) {
+			const shown = value.slice(0, 3).map((item) => `"${String(item)}"`);
+			return value.length > 3 ? `${shown.join(" · ")} · 等 ${value.length} 项` : shown.join(" · ");
+		}
+		if (value.every((item) => typeof item === "number" || typeof item === "boolean")) return value.join(", ");
+		return `${value.length} 项`;
+	}
+	if (typeof value === "object" && value !== null) {
+		try {
+			return JSON.stringify(value) ?? String(value);
+		} catch {
+			return String(value);
+		}
+	}
+	return String(value);
+}
+
+/**
+ * 工具卡片头部的单行参数摘要。
+ *
+ * 优先选 query、url、path 等能说明「调用了什么」的字段，最多并列两个已知键；
+ * 没有已知键时退回第一个标量。只取一行并截断，完整参数在展开区展示。
+ * @param args - 解析后的工具参数
+ * @param limit - 摘要的最大字符数
+ */
+export function summarizeToolArguments(args: Record<string, unknown> | undefined, limit = 160): string {
+	const entries = toolArgumentEntries(args);
+	if (entries.length === 0) return "";
+	const preferred = TOOL_ARGUMENT_SUMMARY_KEYS.map((key) => entries.find((entry) => entry.key === key)).filter(
+		(entry): entry is ToolArgumentEntry => entry !== undefined,
+	);
+	const chosen = preferred.length > 0 ? preferred.slice(0, 2) : [entries.find((entry) => !entry.structured) ?? entries[0]!];
+	const text = chosen
+		.map((entry) => `${entry.key}: ${compactArgumentValue(args?.[entry.key]).replace(/\s+/g, " ").trim()}`)
+		.filter((part) => !part.endsWith(": "))
+		.join(" · ");
+	if (!text) return "";
+	return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
+}
+
+export interface CollapsedTextPreview {
+	/** 规范化后的预览文本；空内容返回空串，由调用方决定占位文案 */
+	text: string;
+	/** 是否因为超过长度上限而截断 */
+	truncated: boolean;
+}
+
+/**
+ * 未展开时显示的返回结果预览。
+ *
+ * 短内容保留换行和完整句子，长内容按字符上限截断，再由 CSS 做行数兜底；
+ * 这样「一行命令输出」这类短结果不必展开就能看完。
+ * @param text - 原始返回文本
+ * @param limit - 保留的最大字符数
+ */
+export function summarizeTextPreview(text: string, limit = 260): CollapsedTextPreview {
+	const normalized = text
+		.replace(/\r\n?/g, "\n")
+		.replace(/[ \t]+\n/g, "\n")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+	if (!normalized) return { text: "", truncated: false };
+	if (normalized.length > limit) return { text: `${normalized.slice(0, limit).trimEnd()}…`, truncated: true };
+	// 字符数不多但换行很多时，整段铺开仍会淹没时间线；交给 CSS 的三行上限收敛。
+	if (normalized.split("\n").length > 8) return { text: normalized, truncated: true };
+	return { text: normalized, truncated: false };
+}
+
+/** 内置能力展示名；未知能力保留原标识，避免把新能力误标成其它类型。 */
+export function capabilityLabel(capability: string): string {
+	switch (capability) {
+		case "web":
+			return "联网";
+		case "vision":
+			return "识图";
+		case "image_generation":
+			return "图片生成";
+		default:
+			return capability;
+	}
+}
+
+/** 内部调用阶段展示名。 */
+export function internalStageLabel(stage: string | undefined): string {
+	if (stage === "handler") return "工具执行";
+	if (stage === "continuation") return "续写";
+	return stage ?? "";
+}
+
+/** 把毫秒格式化为紧凑的耗时文本。 */
+export function formatDurationMs(value: number | undefined): string {
+	if (value === undefined || !Number.isFinite(value) || value < 0) return "";
+	return value < 1_000 ? `${Math.round(value)} ms` : `${(value / 1_000).toFixed(2)} s`;
+}
+
 export function orderSessionTimeline(timeline: SessionTimelineItem[], newestFirst: boolean): SessionTimelineItem[] {
 	// The API connects cumulative request histories; timestamps only indicate
 	// when a snapshot was recorded and cannot recover message order within it.

@@ -76,6 +76,8 @@ class FakeSessionStore {
 	active: SessionTimelineSourceRow[];
 	activeRevision = "0";
 	readonly batchReads: Array<string | null> = [];
+	/** 历史窗口不该读取在途行；测试用它区分「没读到」与「读到了但被过滤」。 */
+	inProgressReads = 0;
 
 	constructor(settled: SessionTimelineSourceRow[], active: SessionTimelineSourceRow[] = []) {
 		this.settled = settled;
@@ -114,7 +116,10 @@ class FakeSessionStore {
 	};
 
 	readonly readSettledCount: ReadSettledCount = async () => this.settled.length;
-	readonly readInProgress: ReadInProgress = async () => [...this.active];
+	readonly readInProgress: ReadInProgress = async () => {
+		this.inProgressReads += 1;
+		return [...this.active];
+	};
 	readonly readInProgressRevision: ReadInProgressRevision = async () => this.activeRevision;
 }
 
@@ -343,6 +348,66 @@ describe("session timeline stream state", () => {
 		expect(requestOrder).toEqual(["req-first", "req-late", "req-last"]);
 	});
 
+	it("把后到的父请求与已落库内部调用重新聚合，并用 removed 撤掉独立事件", async () => {
+		const internal = buildRow({
+			request_id: "web-handler",
+			call_type: "asearch",
+			model: "gpt-5.4-mini",
+			startTime: new Date("2026-01-01T00:00:00.500Z"),
+			endTime: new Date("2026-01-01T00:00:01.200Z"),
+			internal_call_type: "builtin_capability",
+			builtin_capability: "web",
+			builtin_capability_stage: "handler",
+			parent_request_id: "web-parent",
+			tool_call_id: "call_web_1",
+			builtin_capability_arguments: { query: "timeline" },
+			response_payload: { choices: [{ message: { role: "assistant", content: "搜索结果摘要" } }] },
+		});
+		const store = new FakeSessionStore([internal]);
+		const state = createState(store);
+		const snapshot = await state.snapshot();
+
+		expect(snapshot.data.map((event) => event.id)).toEqual(["web-handler:internal"]);
+
+		store.settled = [
+			buildRow({
+				request_id: "web-parent",
+				startTime: new Date("2026-01-01T00:00:00.000Z"),
+				endTime: new Date("2026-01-01T00:00:02.000Z"),
+				request_payload_upstream: true,
+				request_payload: {
+					messages: [
+						{ role: "user", content: "查一下" },
+						{
+							role: "assistant",
+							content: "",
+							tool_calls: [
+								{
+									id: "call_web_1",
+									type: "function",
+									function: { name: "litellm__web_search", arguments: '{"query":"timeline"}' },
+								},
+							],
+						},
+						{ role: "tool", tool_call_id: "call_web_1", content: "结果摘要" },
+					],
+				},
+				response_payload: { choices: [{ message: { role: "assistant", content: "完成" } }] },
+			}),
+			internal,
+		];
+		const update = await state.refresh();
+
+		expect(update).not.toBeNull();
+		expect(update!.removed).toContain("web-handler:internal");
+		const toolEvent = update!.upsert.find((event) => event.role === "tool");
+		expect(toolEvent).toMatchObject({
+			request_id: "web-parent",
+			internal_calls: [expect.objectContaining({ id: "web-handler:internal", output: "搜索结果摘要" })],
+		});
+		expect(update!.order ?? []).not.toContain("web-handler:internal");
+	});
+
 	it("limits the snapshot to the newest window and hands back a cursor for older requests", async () => {
 		const store = new FakeSessionStore(turnRows(4));
 		const state = createState(store, { limit: 2 });
@@ -378,6 +443,27 @@ describe("session timeline stream state", () => {
 			after: expect.any(String),
 			limit: 2,
 		});
+	});
+
+	it("从最早窗口或历史游标翻页时不读取在途请求", async () => {
+		const store = new FakeSessionStore(turnRows(4), [runningRequest]);
+
+		const forward = await createState(store, { limit: 2, direction: "forward" }).snapshot();
+		expect(forward.active_requests).toEqual([]);
+		expect(store.inProgressReads).toBe(0);
+
+		const cursor = parseSessionPosition(forward.window?.after, "after");
+		const newer = await createState(store, { limit: 2, direction: "forward", after: cursor }).snapshot();
+		expect(newer.active_requests).toEqual([]);
+		expect(store.inProgressReads).toBe(0);
+
+		const live = await createState(store, { limit: 2 }).snapshot();
+		expect(live.active_requests.map((request) => request.request_id)).toEqual(["req-running"]);
+		expect(store.inProgressReads).toBe(1);
+
+		const older = await createState(store, { limit: 2, before: parseSessionPosition(live.window?.before, "before") }).snapshot();
+		expect(older.active_requests).toEqual([]);
+		expect(store.inProgressReads).toBe(1);
 	});
 
 	it("starts from the earliest window and hands back a cursor for newer requests", async () => {

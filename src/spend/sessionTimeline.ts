@@ -150,6 +150,16 @@ export interface SessionTimelineSourceRow {
 	readonly builtin_capability?: string | null;
 	/** Request identity linking an internal capability call to its parent. */
 	readonly parent_request_id?: string | null;
+	/** Worker request or main-model continuation for a built-in capability call. */
+	readonly builtin_capability_stage?: string | null;
+	/** Stable executor label recorded for a built-in capability call. */
+	readonly builtin_capability_executor?: string | null;
+	/** Named credential used by a direct capability executor, never the secret itself. */
+	readonly builtin_capability_credential?: string | null;
+	/** Private tool-call identity (comma-joined for continuations) that triggered the call. */
+	readonly tool_call_id?: string | null;
+	/** Display-safe tool arguments captured by the capability auditor. */
+	readonly builtin_capability_arguments?: unknown;
 }
 
 /** One visible timeline event reconstructed from a logged request or response. */
@@ -186,6 +196,64 @@ export interface SessionTimelineItem {
 	 * response nor downstream requests contain them.
 	 */
 	readonly private_tool_call?: boolean;
+	/** Matched tool call block, so a result can render its own arguments. */
+	readonly call?: SessionTimelinePart;
+	/** Built-in capability calls whose private tool result is this event. */
+	readonly internal_calls?: readonly SessionTimelineInternalCall[];
+	/** Detail for a standalone internal-capability event without a matching tool result. */
+	readonly internal_call_detail?: SessionTimelineInternalCall;
+}
+
+/**
+ * 单次内置能力内部调用的可展开明细。
+ *
+ * 内部调用不是会话的一轮对话：它属于触发它的私有工具结果，时间线把同一
+ * `parent_request_id + tool_call_id` 的审计行聚合到工具结果下；没有匹配工具结果的
+ * 调用（例如 vision 的 handler 调用、窗口外的父请求）仍作为独立事件保留，并复用这份明细。
+ */
+export interface SessionTimelineInternalCall {
+	/** Stable audit identity, also used as the standalone event id. */
+	readonly id: string;
+	/** Spend-log request identity of the internal call itself. */
+	readonly request_id: string;
+	/** Built-in capability that produced the call. */
+	readonly capability: string;
+	/** Worker request or main-model continuation. */
+	readonly stage?: string;
+	/** Recorded protocol call type, such as asearch or amessages. */
+	readonly call_type: string;
+	/** Model that handled the internal call. */
+	readonly model: string;
+	/** Recorded status when available. */
+	readonly status?: string;
+	/** Attempt start time in ISO form. */
+	readonly start_time: string;
+	/** Attempt end time in ISO form. */
+	readonly end_time: string;
+	/** Elapsed attempt time when both timestamps are valid. */
+	readonly duration_ms?: number;
+	/** Cost attributed to this internal call. */
+	readonly spend: number;
+	/** Token usage attributed to this internal call. */
+	readonly total_tokens: number;
+	/** Stable executor label, for example model:gpt-4.1. */
+	readonly executor?: string;
+	/** Named credential used by a direct executor, never the secret itself. */
+	readonly credential?: string;
+	/** Private tool-call identities that triggered this call. */
+	readonly tool_call_ids?: readonly string[];
+	/** Display-safe arguments the capability received. */
+	readonly arguments?: Readonly<Record<string, unknown>>;
+	/** Reasoning emitted by this internal model call, capped for transport. */
+	readonly thinking?: string;
+	/** True when thinking was cut at the transport cap. */
+	readonly thinking_truncated?: boolean;
+	/** Text returned by the internal call, capped for transport. */
+	readonly output?: string;
+	/** True when output was cut at the transport cap. */
+	readonly output_truncated?: boolean;
+	/** Failure summary for a failed internal call. */
+	readonly error?: string;
 }
 
 /**
@@ -277,6 +345,232 @@ function internalTimelineFields(
 		builtin_capability: internalCall ? (row.builtin_capability ?? undefined) : undefined,
 		parent_request_id: internalCall ? (row.parent_request_id ?? undefined) : undefined,
 	};
+}
+
+/** 内部调用输出在协议中的上限；审计响应可能包含整篇网页或长文，只保留可读片段。 */
+const SESSION_TIMELINE_INTERNAL_OUTPUT_LIMIT = 12_000;
+
+/**
+ * 从字符串或内容块数组里取纯文本。
+ * @param value - 字符串、内容块数组或其它响应片段
+ * @returns 拼接后的文本；无法识别时为空串
+ */
+function textFromContent(value: unknown): string {
+	if (typeof value === "string") {
+		return value;
+	}
+	if (!Array.isArray(value)) {
+		return "";
+	}
+	return value
+		.map((item) => {
+			if (typeof item === "string") {
+				return item;
+			}
+			const record = asRecord(item);
+			return typeof record?.text === "string" ? record.text : "";
+		})
+		.filter(Boolean)
+		.join("\n");
+}
+
+/**
+ * 从 Anthropic 风格的 content 块里取 thinking 文本。
+ * @param value - 响应 content 或其中一段块数组
+ * @returns 按块顺序拼接的思考文本；没有 thinking 块时为空串
+ */
+function thinkingFromContent(value: unknown): string {
+	if (!Array.isArray(value)) {
+		return "";
+	}
+	return value
+		.map((item) => {
+			const record = asRecord(item);
+			if (!record) {
+				return "";
+			}
+			if (typeof record.thinking === "string" && record.thinking.trim()) {
+				return record.thinking;
+			}
+			if (record.type === "reasoning_text" && typeof record.text === "string") {
+				return record.text;
+			}
+			return "";
+		})
+		.filter(Boolean)
+		.join("\n");
+}
+
+/**
+ * 从 Responses 风格的 output 数组里取 reasoning 摘要。
+ *
+ * `summary` 是模型主动暴露给用户的简短推理；为空时才回退到完整 reasoning 正文，
+ * 避免时间线把加密或超长的内部推理整个铺开。
+ * @param value - Responses 响应的 output 数组
+ * @returns 拼接后的 reasoning 文本
+ */
+function reasoningFromOutput(value: unknown): string {
+	if (!Array.isArray(value)) {
+		return "";
+	}
+	return value
+		.map((item) => {
+			const output = asRecord(item);
+			if (output?.type !== "reasoning") {
+				return "";
+			}
+			const summary = Array.isArray(output.summary)
+				? output.summary
+						.map((entry) => asRecord(entry))
+						.map((entry) => (typeof entry?.text === "string" ? entry.text : ""))
+						.filter(Boolean)
+						.join("\n")
+				: "";
+			return summary || thinkingFromContent(output.content);
+		})
+		.filter(Boolean)
+		.join("\n");
+}
+
+/**
+ * 提取内部调用自己的思考过程，不把它混进 output。
+ *
+ * 主请求的最终响应可能把多轮 continuation 的 thinking 聚合在一起；审计行上的
+ * response 才是「这一次调用」的真实产出。协议把 thinking 单独暴露，时间线可以把它
+ * 挂在对应的内部调用卡片里，而不是重复显示在下游最终消息中。
+ * @param response - 审计行记录的上游响应
+ */
+function internalCallThinking(response: unknown): { readonly text?: string; readonly truncated?: boolean } {
+	const record = asRecord(response);
+	if (!record) {
+		return {};
+	}
+	let text = "";
+	const choices = Array.isArray(record.choices) ? record.choices : [];
+	if (choices.length > 0) {
+		const message = asRecord(asRecord(choices[0])?.message);
+		text = typeof message?.reasoning_content === "string" ? message.reasoning_content : thinkingFromContent(message?.content);
+	}
+	if (!text) {
+		text = thinkingFromContent(record.content);
+	}
+	if (!text && typeof record.reasoning_content === "string") {
+		text = record.reasoning_content;
+	}
+	if (!text && Array.isArray(record.output)) {
+		text = reasoningFromOutput(record.output);
+	}
+	const trimmed = text.trim();
+	if (!trimmed) {
+		return {};
+	}
+	return trimmed.length > SESSION_TIMELINE_INTERNAL_OUTPUT_LIMIT
+		? { text: `${trimmed.slice(0, SESSION_TIMELINE_INTERNAL_OUTPUT_LIMIT)}…`, truncated: true }
+		: { text: trimmed };
+}
+
+/**
+ * 从内部调用的响应里提取可展示文本。
+ *
+ * 不同能力返回的形状不同：聊天模型是 choices[0].message.content，Responses 是
+ * output_text/output，直连 web 搜索是 brief，图片生成只有图片数据。这里只取文本或
+ * 结果条数，不序列化图片 base64，避免时间线协议里出现无法阅读的巨型字段。
+ * reasoning 不在这里回退成 output，由 {@link internalCallThinking} 单独归属。
+ * @param response - 审计行记录的上游响应
+ */
+function internalCallOutput(response: unknown): { readonly text?: string; readonly truncated?: boolean } {
+	const record = asRecord(response);
+	if (!record) {
+		return {};
+	}
+	let text = "";
+	const choices = Array.isArray(record.choices) ? record.choices : [];
+	if (choices.length > 0) {
+		const message = asRecord(asRecord(choices[0])?.message);
+		text = textFromContent(message?.content);
+	}
+	if (!text && typeof record.output_text === "string") {
+		text = record.output_text;
+	}
+	if (!text && Array.isArray(record.output)) {
+		text = record.output
+			.map((item) => {
+				const output = asRecord(item);
+				return typeof output?.text === "string" ? output.text : textFromContent(output?.content);
+			})
+			.filter(Boolean)
+			.join("\n");
+	}
+	if (!text && typeof record.brief === "string") {
+		text = record.brief;
+	}
+	if (!text && Array.isArray(record.data) && record.data.length > 0) {
+		text = `已返回 ${record.data.length} 项结果`;
+	}
+	const trimmed = text.trim();
+	if (!trimmed) {
+		return {};
+	}
+	return trimmed.length > SESSION_TIMELINE_INTERNAL_OUTPUT_LIMIT
+		? { text: `${trimmed.slice(0, SESSION_TIMELINE_INTERNAL_OUTPUT_LIMIT)}…`, truncated: true }
+		: { text: trimmed };
+}
+
+/**
+ * 把一次审计行还原成时间线协议里的内部调用明细。
+ * @param row - 内置能力审计行
+ * @returns 可独立展示、也可挂到工具结果下的内部调用
+ */
+function internalCallDetail(row: SessionTimelineSourceRow): SessionTimelineInternalCall {
+	const startTime = isoDate(row.startTime);
+	const endTime = isoDate(row.endTime);
+	const startMs = Date.parse(startTime);
+	const endMs = Date.parse(endTime);
+	const toolCallIds = Array.from(
+		new Set(
+			(row.tool_call_id ?? "")
+				.split(",")
+				.map((value) => value.trim())
+				.filter(Boolean),
+		),
+	);
+	const args = asRecord(row.builtin_capability_arguments);
+	const thinking = internalCallThinking(row.response_payload);
+	const output = internalCallOutput(row.response_payload);
+	const status = row.status ?? row.metadata_status ?? undefined;
+	const failed = String(status ?? "").toLowerCase() === "failure";
+	return {
+		id: `${row.request_id}:internal`,
+		request_id: row.request_id,
+		capability: row.builtin_capability?.trim() || "unknown",
+		...(row.builtin_capability_stage?.trim() ? { stage: row.builtin_capability_stage.trim() } : {}),
+		call_type: row.call_type || "call",
+		model: row.model,
+		...(status ? { status: status } : {}),
+		start_time: startTime,
+		end_time: endTime,
+		...(Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs ? { duration_ms: endMs - startMs } : {}),
+		spend: Number.isFinite(Number(row.spend)) ? Number(row.spend) : 0,
+		total_tokens: Number.isFinite(Number(row.total_tokens)) ? Number(row.total_tokens) : 0,
+		...(row.builtin_capability_executor?.trim() ? { executor: row.builtin_capability_executor.trim() } : {}),
+		...(row.builtin_capability_credential?.trim() ? { credential: row.builtin_capability_credential.trim() } : {}),
+		...(toolCallIds.length > 0 ? { tool_call_ids: toolCallIds } : {}),
+		...(args === null ? {} : { arguments: args }),
+		...(thinking.text === undefined ? {} : { thinking: thinking.text }),
+		...(thinking.truncated ? { thinking_truncated: true } : {}),
+		...(output.text === undefined ? {} : { output: output.text }),
+		...(output.truncated ? { output_truncated: true } : {}),
+		...(failed ? { error: errorMessage(row.error_information) } : {}),
+	};
+}
+
+/**
+ * 独立内部调用事件的单行摘要；可展开明细由 `internal_call_detail` 提供。
+ * @param detail - 已还原的内部调用明细
+ * @returns 能力、阶段与调用类型组成的单行文本
+ */
+function internalCallContent(detail: SessionTimelineInternalCall): string {
+	return [detail.capability, detail.stage, detail.call_type].filter(Boolean).join(" · ");
 }
 
 function parseToolArguments(value: unknown): Record<string, unknown> {
@@ -1188,7 +1482,14 @@ function roleLabel(role: SessionTimelineRole): string {
 	}
 }
 
-function toolResultWithCallIdentity(items: SessionTimelineItem[], result: SessionTimelinePart): SessionTimelinePart {
+interface IdentifiedToolResult {
+	/** Result block with the call identity filled in when a matching call exists. */
+	readonly result: SessionTimelinePart;
+	/** Matched call block, so the UI can render arguments next to the output. */
+	readonly call?: SessionTimelinePart;
+}
+
+function toolResultWithCallIdentity(items: SessionTimelineItem[], result: SessionTimelinePart): IdentifiedToolResult {
 	for (let itemIndex = items.length - 1; itemIndex >= 0; itemIndex -= 1) {
 		const item = items[itemIndex];
 		if (!item) {
@@ -1206,12 +1507,15 @@ function toolResultWithCallIdentity(items: SessionTimelineItem[], result: Sessio
 			continue;
 		}
 		return {
-			...result,
-			id: result.id || matchingCall.id,
-			name: result.name || matchingCall.name,
+			result: {
+				...result,
+				id: result.id || matchingCall.id,
+				name: result.name || matchingCall.name,
+			},
+			call: matchingCall,
 		};
 	}
-	return result;
+	return { result: result };
 }
 
 function contentFromTimelineParts(parts: SessionTimelinePart[], fallback: string): string {
@@ -1342,6 +1646,172 @@ export function isClaudeCodeAuxiliaryTimelineRequest(row: SessionTimelineSourceR
 	return false;
 }
 
+/** 尚未确定归属的内部调用；归属要等所有相关请求行都进入 builder 后才能计算。 */
+interface PendingInternalCall {
+	/** 独立事件 id；聚合成功后从时间线移除。 */
+	readonly itemId: string;
+	/** 父请求 id；优先在同一父请求的工具结果里匹配。 */
+	readonly parentRequestId?: string;
+	/** 触发该次调用的私有工具调用 id。 */
+	readonly toolCallIds: readonly string[];
+	/** 协议明细。 */
+	readonly detail: SessionTimelineInternalCall;
+}
+
+/**
+ * 把内部调用聚合到匹配的私有工具结果事件下。
+ *
+ * 匹配键是父请求 id + tool_call_id；父请求可能分页或稍后才落库，所以这一步放在
+ * `build()` 的最后，而不是 `add()` 当时。匹配不到的调用保留为独立事件，用户仍能看到
+ * 它的参数、输出与费用。
+ * @param items - 已排序的完整事件
+ * @param calls - builder 收集到的内部调用
+ */
+function attachInternalCalls(items: readonly SessionTimelineItem[], calls: readonly PendingInternalCall[]): SessionTimelineItem[] {
+	const internalThinking = new Set(calls.map((call) => call.detail.thinking?.trim()).filter((text): text is string => Boolean(text)));
+	if (calls.length === 0) {
+		return stripRepeatedThinking([...items], internalThinking);
+	}
+	const byRequestAndCall = new Map<string, number>();
+	const byCallId = new Map<string, number>();
+	items.forEach((item, index) => {
+		for (const part of item.parts ?? []) {
+			if (part.kind !== "tool_result" || !part.id) {
+				continue;
+			}
+			const scopedKey = `${item.request_id}\u0000${part.id}`;
+			if (!byRequestAndCall.has(scopedKey)) {
+				byRequestAndCall.set(scopedKey, index);
+			}
+			if (!byCallId.has(part.id)) {
+				byCallId.set(part.id, index);
+			}
+		}
+	});
+	const attached = new Map<number, SessionTimelineInternalCall[]>();
+	const removedItemIds = new Set<string>();
+	const attachedIds = new Set<string>();
+	for (const call of calls) {
+		if (attachedIds.has(call.detail.id) || call.toolCallIds.length === 0) {
+			continue;
+		}
+		let target: number | undefined;
+		if (call.parentRequestId) {
+			for (const toolCallId of call.toolCallIds) {
+				const index = byRequestAndCall.get(`${call.parentRequestId}\u0000${toolCallId}`);
+				if (index !== undefined) {
+					target = index;
+					break;
+				}
+			}
+		}
+		if (target === undefined) {
+			for (const toolCallId of call.toolCallIds) {
+				const index = byCallId.get(toolCallId);
+				if (index !== undefined) {
+					target = index;
+					break;
+				}
+			}
+		}
+		if (target === undefined) {
+			continue;
+		}
+		attachedIds.add(call.detail.id);
+		removedItemIds.add(call.itemId);
+		const nested = attached.get(target);
+		if (nested) {
+			nested.push(call.detail);
+		} else {
+			attached.set(target, [call.detail]);
+		}
+	}
+	const data: SessionTimelineItem[] = [];
+	items.forEach((item, index) => {
+		if (removedItemIds.has(item.id)) {
+			return;
+		}
+		const nested = attached.get(index);
+		if (!nested) {
+			data.push(item);
+			return;
+		}
+		nested.sort((left, right) => left.start_time.localeCompare(right.start_time) || left.id.localeCompare(right.id));
+		data.push({ ...item, internal_calls: [...nested] });
+	});
+	return stripRepeatedThinking(data, internalThinking);
+}
+
+/**
+ * 把重复的 thinking 从下游消息里移走。
+ *
+ * 上游最终响应可能把本次工具循环里多次 continuation 的思考重新聚合到一条消息里；
+ * 审计行已经按调用记录了各自的 thinking，历史 assistant 轮次也保留了当时的思考。
+ * 这里先移除已经归属内部调用的文本，再移除最终响应里与更早轮次重复的文本，避免一条
+ * 消息里堆出多段完全相同或已展示的 reasoning。
+ * @param items - 已关联内部调用的事件，按会话顺序排列
+ * @param internalThinking - 已归属到内部调用明细的 thinking 文本集合
+ */
+function stripRepeatedThinking(items: readonly SessionTimelineItem[], internalThinking: ReadonlySet<string>): SessionTimelineItem[] {
+	if (!items.some((item) => item.parts?.some((part) => part.kind === "thinking"))) {
+		return [...items];
+	}
+	const earlierThinking = new Map<string, Set<string>>();
+	for (const item of items) {
+		if (item.id.endsWith(":response")) {
+			continue;
+		}
+		let texts = earlierThinking.get(item.request_id);
+		if (!texts) {
+			texts = new Set();
+			earlierThinking.set(item.request_id, texts);
+		}
+		for (const part of item.parts ?? []) {
+			if (part.kind !== "thinking") {
+				continue;
+			}
+			const text = (part.text ?? "").trim();
+			if (text && !internalThinking.has(text)) {
+				texts.add(text);
+			}
+		}
+	}
+	const data: SessionTimelineItem[] = [];
+	for (const item of items) {
+		if (!item.parts?.length) {
+			data.push(item);
+			continue;
+		}
+		const isFinalResponse = item.id.endsWith(":response");
+		let removed = false;
+		const parts = item.parts.filter((part) => {
+			if (part.kind !== "thinking") {
+				return true;
+			}
+			const text = (part.text ?? "").trim();
+			if (!text) {
+				return true;
+			}
+			if (internalThinking.has(text) || (isFinalResponse && earlierThinking.get(item.request_id)?.has(text))) {
+				removed = true;
+				return false;
+			}
+			return true;
+		});
+		if (!removed) {
+			data.push(item);
+			continue;
+		}
+		// thinking 被移走后，剩下纯工具调用或空内容的事件仍由工具结果卡片承载，
+		// 继续显示只会留下一个没有正文的「输出」气泡。
+		if (parts.length === 0) {
+			continue;
+		}
+		data.push({ ...item, parts: parts, content: contentFromParts(parts) });
+	}
+	return data;
+}
+
 /**
  * Stateful reducer used by the endpoint while it reads indexed DB pages.
  * It retains only fingerprints and final render events, never the raw snapshots.
@@ -1360,6 +1830,7 @@ export class SessionTimelineBuilder {
 	private _endMs: number | null = null;
 	private _filteredRequestCount = 0;
 	private _inProgressRequestCount = 0;
+	private _internalCalls: PendingInternalCall[] = [];
 
 	public constructor(private readonly _options: SessionTimelineBuilderOptions = {}) {}
 
@@ -1388,6 +1859,7 @@ export class SessionTimelineBuilder {
 		fork._endMs = this._endMs;
 		fork._filteredRequestCount = this._filteredRequestCount;
 		fork._inProgressRequestCount = this._inProgressRequestCount;
+		fork._internalCalls = [...this._internalCalls];
 		return fork;
 	}
 
@@ -1433,17 +1905,27 @@ export class SessionTimelineBuilder {
 		if (row.internal_call_type === "builtin_capability") {
 			// 内置能力的内部调用是 Proxy 自己发起的旁路请求，不是会话中的一轮对话。
 			// 这些消息已经由父请求的最终上游请求带回（私有工具调用与工具结果都在里面），
-			// 再展开一次只会让同一段对话重复；这里只保留可回溯审计行的标记。
+			// 再展开一次只会让同一段对话重复。这里先保留可聚合的明细；`build()` 会把它
+			// 挂到匹配的私有工具结果下，匹配不到时才作为独立事件显示。
+			const detail = internalCallDetail(row);
+			const itemId = `${row.request_id}:internal`;
 			this._items.push({
-				id: `${row.request_id}:internal`,
+				id: itemId,
 				request_id: row.request_id,
 				role: "request",
 				label: "内部调用",
 				timestamp: startTimestamp,
 				model: row.model,
-				content: [row.builtin_capability ?? "unknown", row.call_type || "call"].join(" · "),
+				content: internalCallContent(detail),
 				status: row.status ?? row.metadata_status ?? undefined,
 				...internalTimelineFields(row),
+				internal_call_detail: detail,
+			});
+			this._internalCalls.push({
+				itemId: itemId,
+				parentRequestId: row.parent_request_id ?? undefined,
+				toolCallIds: detail.tool_call_ids ?? [],
+				detail: detail,
 			});
 			this._order.addSequence([this._items.length - 1]);
 			return;
@@ -1490,7 +1972,7 @@ export class SessionTimelineBuilder {
 			const remainingParts = messageParts.filter((part) => part.kind !== "tool_result");
 
 			toolResults.forEach((result, resultIndex) => {
-				const identifiedResult = toolResultWithCallIdentity(this._items, result);
+				const identified = toolResultWithCallIdentity(this._items, result);
 				this._items.push({
 					id: `${row.request_id}:request:${index}:tool-result:${resultIndex}`,
 					request_id: row.request_id,
@@ -1498,9 +1980,10 @@ export class SessionTimelineBuilder {
 					label: roleLabel("tool"),
 					timestamp: startTimestamp,
 					model: row.model,
-					content: contentFromTimelineParts([identifiedResult], message.content),
-					parts: [identifiedResult],
-					status: identifiedResult.status ?? row.status ?? row.metadata_status ?? undefined,
+					content: contentFromTimelineParts([identified.result], message.content),
+					parts: [identified.result],
+					...(identified.call === undefined ? {} : { call: identified.call }),
+					status: identified.result.status ?? row.status ?? row.metadata_status ?? undefined,
 					...internalTimelineFields(row),
 				});
 				addedMessage = true;
@@ -1571,7 +2054,7 @@ export class SessionTimelineBuilder {
 				});
 			}
 			toolResults.forEach((result, resultIndex) => {
-				const identifiedResult = toolResultWithCallIdentity(this._items, result);
+				const identified = toolResultWithCallIdentity(this._items, result);
 				this._items.push({
 					id: `${row.request_id}:response:tool-result:${resultIndex}`,
 					request_id: row.request_id,
@@ -1579,9 +2062,10 @@ export class SessionTimelineBuilder {
 					label: roleLabel("tool"),
 					timestamp: endTimestamp,
 					model: row.model,
-					content: contentFromTimelineParts([identifiedResult], responseMessage.content),
-					parts: [identifiedResult],
-					status: identifiedResult.status ?? row.status ?? row.metadata_status ?? undefined,
+					content: contentFromTimelineParts([identified.result], responseMessage.content),
+					parts: [identified.result],
+					...(identified.call === undefined ? {} : { call: identified.call }),
+					status: identified.result.status ?? row.status ?? row.metadata_status ?? undefined,
 					...internalTimelineFields(row),
 				});
 			});
@@ -1637,12 +2121,13 @@ export class SessionTimelineBuilder {
 	public build(): SessionTimelineResponse {
 		const startTime = this._startMs === null ? null : new Date(this._startMs).toISOString();
 		const endTime = this._endMs === null ? null : new Date(this._endMs).toISOString();
+		const data = attachInternalCalls(this._order.order(this._items), this._internalCalls);
 		return {
-			data: this._order.order(this._items),
+			data: data,
 			summary: {
 				keys: Array.from(this._keys.values()),
 				request_count: this._requestCount,
-				event_count: this._items.length,
+				event_count: data.length,
 				total_spend: this._totalSpend,
 				total_tokens: this._totalTokens,
 				duration_seconds: this._startMs === null || this._endMs === null ? 0 : Math.max(0, (this._endMs - this._startMs) / 1000),

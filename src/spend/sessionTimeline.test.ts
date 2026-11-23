@@ -222,6 +222,186 @@ describe("SessionTimelineBuilder", () => {
 		]);
 	});
 
+	it("把内置能力调用聚合到匹配的私有工具结果下，并保留参数与输出明细", () => {
+		const builder = new SessionTimelineBuilder();
+		// 审计行先于父请求落库：归属必须在 build() 时回溯计算，不能依赖 add() 顺序。
+		builder.add(
+			makeRow({
+				request_id: "web-handler",
+				call_type: "asearch",
+				model: "gpt-5.4-mini",
+				startTime: "2026-07-24T10:00:00.500Z",
+				endTime: "2026-07-24T10:00:01.200Z",
+				spend: 0.004,
+				total_tokens: 40,
+				internal_call_type: "builtin_capability",
+				builtin_capability: "web",
+				builtin_capability_stage: "handler",
+				builtin_capability_executor: "model:gpt-5.4-mini",
+				parent_request_id: "web-parent",
+				tool_call_id: "call_web_1",
+				builtin_capability_arguments: { query: "LiteLLM session timeline", recency_days: 7 },
+				response_payload: { choices: [{ message: { role: "assistant", content: "搜索结果摘要" } }] },
+			}),
+		);
+		builder.add(
+			makeRow({
+				request_id: "web-continuation",
+				call_type: "acompletion",
+				model: "claude",
+				startTime: "2026-07-24T10:00:01.300Z",
+				endTime: "2026-07-24T10:00:02.000Z",
+				internal_call_type: "builtin_capability",
+				builtin_capability: "web",
+				builtin_capability_stage: "continuation",
+				parent_request_id: "web-parent",
+				tool_call_id: "call_web_1",
+				response_payload: { choices: [{ message: { role: "assistant", content: "最终回答" } }] },
+			}),
+		);
+		builder.add(
+			makeRow({
+				request_id: "web-parent",
+				model: "claude",
+				startTime: "2026-07-24T10:00:00.000Z",
+				endTime: "2026-07-24T10:00:03.000Z",
+				request_payload_upstream: true,
+				request_payload: {
+					messages: [
+						{ role: "user", content: "查一下最新资料" },
+						{
+							role: "assistant",
+							content: "",
+							tool_calls: [
+								{
+									id: "call_web_1",
+									type: "function",
+									function: { name: "litellm__web_search", arguments: '{"query":"LiteLLM session timeline"}' },
+								},
+							],
+						},
+						{ role: "tool", tool_call_id: "call_web_1", content: "结果摘要" },
+					],
+				},
+				response_payload: { choices: [{ message: { role: "assistant", content: "已根据搜索结果回答" } }] },
+			}),
+		);
+
+		const result = builder.build();
+		const toolEvent = result.data.find((item) => item.role === "tool");
+		expect(toolEvent).toMatchObject({
+			role: "tool",
+			content: "结果摘要",
+			call: expect.objectContaining({ kind: "tool_call", id: "call_web_1", name: "litellm__web_search" }),
+		});
+		expect(toolEvent?.internal_calls?.map((call) => call.id)).toEqual(["web-handler:internal", "web-continuation:internal"]);
+		expect(toolEvent?.internal_calls?.[0]).toMatchObject({
+			capability: "web",
+			stage: "handler",
+			call_type: "asearch",
+			arguments: { query: "LiteLLM session timeline", recency_days: 7 },
+			output: "搜索结果摘要",
+			executor: "model:gpt-5.4-mini",
+			duration_ms: 700,
+			tool_call_ids: ["call_web_1"],
+		});
+		expect(toolEvent?.internal_calls?.[1]).toMatchObject({
+			stage: "continuation",
+			output: "最终回答",
+		});
+		expect(result.data.some((item) => item.internal_call)).toBe(false);
+		expect(result.summary.request_count).toBe(3);
+		expect(result.summary.event_count).toBe(result.data.length);
+	});
+
+	it("把 continuation 的 thinking 归属到内部调用，并从最终响应里移除重复段", () => {
+		const builder = new SessionTimelineBuilder();
+		builder.add(
+			makeRow({
+				request_id: "thinking-child",
+				call_type: "amessages",
+				model: "commandcode/deepseek-v4.1-flash",
+				internal_call_type: "builtin_capability",
+				builtin_capability: "web",
+				builtin_capability_stage: "continuation",
+				parent_request_id: "thinking-parent",
+				tool_call_id: "call_thinking_1",
+				response_payload: {
+					role: "assistant",
+					content: [{ type: "thinking", thinking: "看完搜索结果后继续推理。" }],
+				},
+			}),
+		);
+		builder.add(
+			makeRow({
+				request_id: "thinking-parent",
+				model: "commandcode/deepseek-v4.1-flash",
+				request_payload: {
+					messages: [
+						{
+							role: "assistant",
+							content: [
+								{ type: "thinking", thinking: "先决定搜索。" },
+								{ type: "tool_use", id: "call_thinking_1", name: "litellm__web_search", input: { query: "x" } },
+							],
+						},
+						{
+							role: "user",
+							content: [{ type: "tool_result", tool_use_id: "call_thinking_1", content: "搜索结果" }],
+						},
+					],
+				},
+				response_payload: {
+					role: "assistant",
+					content: [
+						{ type: "thinking", thinking: "先决定搜索。" },
+						{ type: "thinking", thinking: "看完搜索结果后继续推理。" },
+						{ type: "text", text: "最终回答" },
+					],
+				},
+			}),
+		);
+
+		const result = builder.build();
+		const response = result.data.find((item) => item.id === "thinking-parent:response");
+		expect(response?.parts).toEqual([expect.objectContaining({ kind: "text", text: "最终回答" })]);
+		const assistant = result.data.find((item) => item.id === "thinking-parent:request:0");
+		expect(assistant?.parts).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "thinking", text: "先决定搜索。" })]));
+		const tool = result.data.find((item) => item.role === "tool");
+		expect(tool?.internal_calls?.[0]).toMatchObject({
+			stage: "continuation",
+			thinking: "看完搜索结果后继续推理。",
+		});
+	});
+
+	it("没有匹配工具结果的内部调用保留独立事件，并带可展开明细", () => {
+		const builder = new SessionTimelineBuilder();
+		builder.add(
+			makeRow({
+				request_id: "vision-handler",
+				call_type: "acompletion",
+				internal_call_type: "builtin_capability",
+				builtin_capability: "vision",
+				builtin_capability_stage: "handler",
+				parent_request_id: "missing-parent",
+				tool_call_id: "vision_call",
+				builtin_capability_arguments: { image_refs: ["sha256:abc"], question: "图中报错是什么？", detail: "high" },
+				response_payload: { choices: [{ message: { role: "assistant", content: "TS2322" } }] },
+			}),
+		);
+
+		const event = builder.build().data[0];
+		expect(event).toMatchObject({
+			role: "request",
+			internal_call: true,
+			content: "vision · handler · acompletion",
+			internal_call_detail: expect.objectContaining({
+				arguments: { image_refs: ["sha256:abc"], question: "图中报错是什么？", detail: "high" },
+			}),
+		});
+		expect(event?.internal_call_detail?.output).toBe("TS2322");
+	});
+
 	it("内置能力审计标记不因为父请求像 Claude Code 内部调用而被过滤", () => {
 		const builder = new SessionTimelineBuilder();
 		builder.add(

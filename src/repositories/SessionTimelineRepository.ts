@@ -180,6 +180,38 @@ export class SessionTimelineRepository extends BaseRepository {
 	}
 
 	/**
+	 * 读取窗口内父请求所对应的内置能力审计行。
+	 *
+	 * 审计行在父请求结束前就已落库，`startTime` 可能落在窗口边界之外；只按窗口时间片读取会
+	 * 让工具结果和它的内部调用被分到两页。因此快照按父请求 ID 补齐：父请求在窗口里，它的
+	 * 内部调用就一起读进来，装配层才能把它们挂在同一个工具结果下。
+	 * @template T - 调用方的行类型
+	 * @param clause - 会话与可见性范围（不含时间片）
+	 * @param parentIds - 窗口内请求 ID
+	 * @returns 窗口内父请求对应的审计行
+	 */
+	async listInternalRowsByParentIds<T>(clause: SQL, parentIds: readonly string[]): Promise<T[]> {
+		if (parentIds.length === 0) {
+			return [];
+		}
+		const metadata = liteLLM_SpendLogs.metadata;
+		const rows = await this._db
+			.select(this._descriptorSelection())
+			.from(liteLLM_SpendLogs)
+			.where(
+				and(
+					clause,
+					sql`${metadata}->>'internal_call_type' = 'builtin_capability'`,
+					sql`${metadata}->>'parent_request_id' IN (
+						SELECT jsonb_array_elements_text(${JSON.stringify(parentIds)}::jsonb)
+					)`,
+				),
+			)
+			.orderBy(sql`${liteLLM_SpendLogs.startTime} ASC, ${liteLLM_SpendLogs.request_id} ASC`);
+		return rows as T[];
+	}
+
+	/**
 	 * 读取选中序号对应的请求正文。
 	 * @template T - 调用方的行类型
 	 * @param clause - 读取范围（已限定候选请求 ID）
@@ -321,6 +353,21 @@ export class SessionTimelineRepository extends BaseRepository {
 		`,
 			parent_request_id: sql<string | null>`
 			CASE WHEN jsonb_typeof(${metadata}) = 'object' THEN ${metadata}->>'parent_request_id' ELSE NULL END
+		`,
+			builtin_capability_stage: sql<string | null>`
+			CASE WHEN jsonb_typeof(${metadata}) = 'object' THEN ${metadata}->>'builtin_capability_stage' ELSE NULL END
+		`,
+			builtin_capability_executor: sql<string | null>`
+			CASE WHEN jsonb_typeof(${metadata}) = 'object' THEN ${metadata}->>'builtin_capability_executor' ELSE NULL END
+		`,
+			builtin_capability_credential: sql<string | null>`
+			CASE WHEN jsonb_typeof(${metadata}) = 'object' THEN ${metadata}->>'builtin_capability_credential' ELSE NULL END
+		`,
+			tool_call_id: sql<string | null>`
+			CASE WHEN jsonb_typeof(${metadata}) = 'object' THEN ${metadata}->>'tool_call_id' ELSE NULL END
+		`,
+			builtin_capability_arguments: sql<unknown | null>`
+			CASE WHEN jsonb_typeof(${metadata}) = 'object' THEN ${metadata}->'builtin_capability_arguments' ELSE NULL END
 		`,
 			request_payload: sql<unknown>`NULL`,
 			request_message_count: sql<number | null>`

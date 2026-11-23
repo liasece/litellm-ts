@@ -4,6 +4,7 @@ import type { SessionTimelineEvent } from "../../../support/SessionTimelineModel
 import { parseUserContextPrefixes } from "../../../logic/SessionTimelineContentLogic";
 import { isMissingSpendLogBlockRef } from "../../../logic/spendLogBlockRefs";
 import PrettyMessagePartsComponent from "../PrettyMessagePartsComponent.vue";
+import SessionTimelineInternalCallComponent from "./SessionTimelineInternalCallComponent.vue";
 import SessionTimelineToolResultComponent from "./SessionTimelineToolResultComponent.vue";
 import SessionTimelineUserContentComponent from "./SessionTimelineUserContentComponent.vue";
 import PrivacyPlaceholderText from "../../../../content/ui/PrivacyPlaceholderText.vue";
@@ -32,6 +33,7 @@ const missingBlockRef = computed(
 <template>
 	<div v-if="missingBlockRef" class="session-timeline__block-ref-missing">该条内容在日志块存储中已不可用</div>
 	<SessionTimelineToolResultComponent v-else-if="item.role === 'tool'" :item="item" />
+	<SessionTimelineInternalCallComponent v-else-if="item.internal_call_detail" :call="item.internal_call_detail" />
 	<div v-else-if="context?.blocks.length" class="session-user-context">
 		<SessionTimelineUserContentComponent :content="item.content" /><PrettyMessagePartsComponent
 			v-if="nonText.length"

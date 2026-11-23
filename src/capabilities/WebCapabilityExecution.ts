@@ -167,6 +167,13 @@ async function recordWebAttempt(
 	return audit({
 		capability: "web",
 		stage: "handler",
+		toolArguments:
+			context.request.kind === "search"
+				? {
+						query: context.request.query,
+						...(context.request.recencyDays === undefined ? {} : { recency_days: context.request.recencyDays }),
+					}
+				: { url: context.request.url, instructions: context.request.instructions },
 		callType: context.fixedCostUsd === undefined ? "acompletion" : "asearch",
 		model: context.model,
 		toolCallId: context.toolCallId,

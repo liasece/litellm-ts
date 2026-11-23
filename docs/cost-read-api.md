@@ -102,6 +102,10 @@ Authorization: Bearer $LITELLM_COMPANY_KEY
 | `key_alias`                                               | string 或 null   | 当前 key 的别名，不包含密钥                  |
 | `unit_prices`                                             | object 或 null   | 本次请求使用的单价快照；可据此复核 `spend`   |
 | `peak_tier`                                               | string 或 null   | 峰谷计价档位，没有该概念时为 null            |
+| `internal_call`                                           | boolean          | 是否为内置能力的旁路调用                     |
+| `internal_call_type`                                      | string 或 null   | `builtin_capability` 表示内置能力            |
+| `builtin_capability` / `builtin_capability_stage`         | string 或 null   | `web` / `vision` / `image_generation` 与阶段 |
+| `parent_request_id` / `tool_call_id`                      | string 或 null   | 所属父请求与触发它的私有工具调用             |
 
 未找到行时返回 `404`。**不属于当前 key 的 request_id 也返回同一个 404**，不通过 403/404 差异暴露其它公司的请求是否存在。
 
@@ -139,6 +143,12 @@ Authorization: Bearer $LITELLM_COMPANY_KEY
 
 没有匹配行时各项合计为 `0`，`first_request_at` / `last_request_at` 为 `null`。时间窗口内仍在进行的请求不会计入；等它结算后再查。汇总包含窗口内所有已落库行，与既有 spend 报表口径一致，不额外只筛成功状态。
 
+### `GET /spend/cost/session`
+
+按会话读取已结算请求行，供 cc-server 还原一次执行里的模型调用。参数为 `session_id`、可选的 `start_time` / `end_time`（必须成对，窗口最长 366 天）与 `limit`；返回 `summary` 字段以及 `request_rows`。
+
+`request_rows` 每行与单请求响应同形，并额外带 `internal_call`、`internal_call_type`、`builtin_capability`、`builtin_capability_stage`、`parent_request_id`、`tool_call_id`。这样消费方可以知道某条费用行是主请求还是某次 web/vision/生图旁路调用，并把旁路费用归到 `parent_request_id` 对应的对话；`requests` 与合计仍包含全部行，不会因为分类而少算费用。时间线里工具结果与内部调用的展示归属见 [Session 时间线](session-timeline.md)。
+
 ## 费用响应头
 
 推理路由在鉴权之后、处理之前会写：
@@ -170,6 +180,8 @@ x-litellm-request-id: <SpendLogs.request_id>
 2. 流结束后，用 `GET /spend/cost/request?request_id=<该值>` 查询费用；如果返回 404，按短退避重试几次，直到结算行出现。
 3. 需要按天/按模型核对总额时，用 `GET /spend/cost/summary?start_date=...&end_date=...&model=...`，与 `ai_usage_records` 的同窗口汇总比较。
 4. 不要用 `client_request_id` 猜存储 ID；只有在没有拿到响应头、但保留了自己发出的 `x-request-id` 时才用它。
+
+`/spend/cost/session` 新增的 `internal_call` / `parent_request_id` 等字段是附加字段。cc-server 当前的 `PriceCatalogIntegration.history()` 仍按原白名单映射，不读取这些字段，因此无需同步改动，也不会因字段增加而破坏解析；如果以后要在执行详情里区分旁路调用，再按这些字段归集即可。
 
 示例（密钥只从环境变量读取，不写进脚本或日志）：
 

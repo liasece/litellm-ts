@@ -76,7 +76,8 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 	 * 避免 J/K 来回切换时重复读，也不会把半成品当成最终结果。
 	 */
 	function remember(payload: LogDetailsPayload, requestId = state.row?.request_id, nextStartDate = startDate) {
-		if (!requestId || !nextStartDate || !hasDetailData(payload)) return;
+		// 空串代表“开区间起点”，仍是有效缓存维度；只有 undefined 才表示没有上下文。
+		if (!requestId || nextStartDate === undefined || !hasDetailData(payload)) return;
 		const cacheKey = keyFor(requestId, nextStartDate);
 		cache.delete(cacheKey);
 		cache.set(cacheKey, {
@@ -113,7 +114,7 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 		}, LOG_DETAILS_POLL_INTERVAL_MS);
 	}
 	async function refresh(): Promise<void> {
-		if (!enabled || !state.row || !startDate) return;
+		if (!enabled || !state.row) return;
 		if (inFlight) return inFlight;
 		const selectedEpoch = epoch;
 		const requestId = state.row.request_id;
@@ -125,7 +126,7 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 		state.error = null;
 		const request = (async () => {
 			try {
-				const payload = await api.detail(requestId, startDate, requestController.signal);
+				const payload = await api.detail(requestId, startDate || undefined, requestController.signal);
 				if (!enabled || selectedEpoch !== epoch || requestController.signal.aborted) return;
 				if (payload !== null && !isLogDetailPatch(payload)) throw new Error("Invalid log detail response");
 				const settledPayload = payload !== null && payload.status !== "in_progress";
@@ -234,8 +235,8 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 	 */
 	async function prefetch(rows: readonly LogEntry[], nextStartDate: string, excludeRequestId?: string): Promise<void> {
 		const batch = api.detailsBatch;
-		if (!batch || !nextStartDate) return;
-		const missing: { request_id: string; start_date: string }[] = [];
+		if (!batch) return;
+		const missing: { request_id: string; start_date?: string }[] = [];
 		const seen = new Set<string>();
 		for (const row of rows) {
 			const requestId = row.request_id;
@@ -248,7 +249,7 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 			)
 				continue;
 			seen.add(requestId);
-			missing.push({ request_id: requestId, start_date: nextStartDate });
+			missing.push(nextStartDate ? { request_id: requestId, start_date: nextStartDate } : { request_id: requestId });
 		}
 		for (let offset = 0; offset < missing.length; offset += 100) {
 			const chunk = missing.slice(offset, offset + 100);
@@ -268,7 +269,7 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 		}
 	}
 	function bind(row: LogEntry | null, nextStartDate: string, open = true) {
-		const nextEnabled = Boolean(open && row && nextStartDate);
+		const nextEnabled = Boolean(open && row);
 		const same = nextEnabled && enabled && row?.request_id === state.row?.request_id && startDate === nextStartDate;
 		if (same) {
 			const wasInProgress = isLogEntryInProgress(state.row);

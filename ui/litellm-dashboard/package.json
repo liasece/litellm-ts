@@ -12,11 +12,13 @@
 		"build:nocheck": "node scripts/BuildRuntime.mjs --skip-typecheck",
 		"preview": "vite preview --host 0.0.0.0",
 		"typecheck": "vue-tsc --noEmit",
+		"test": "vitest run",
 		"lint": "eslint . --max-warnings=0 --cache --cache-location node_modules/.cache/eslint",
 		"format": "prettier --write .",
 		"format:check": "prettier --check ."
 	},
 	"dependencies": {
+		"dompurify": "3.5.0",
 		"echarts": "6.1.0",
 		"prismjs": "1.30.0",
 		"remark-gfm": "4.0.1",
