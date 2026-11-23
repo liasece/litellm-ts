@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>时间范围筛选 · 跨工作区推广范围</title>
+<style>
+:root {
+  --ink: #18212b;
+  --muted: #5f6b78;
+  --faint: #8c96a1;
+  --line: #dfe4e8;
+  --line-strong: #c8d0d7;
+  --paper: #f6f4ef;
+  --panel: #fffefb;
+  --blue: #1f5f8b;
+  --blue-soft: #e8f1f6;
+  --teal: #2f6f64;
+  --teal-soft: #e8f2ef;
+  --amber: #9a6418;
+  --amber-soft: #fbf0dc;
+  --red: #9a4338;
+  --red-soft: #f8e9e6;
+  --shadow: 0 18px 45px rgba(31, 41, 51, 0.08);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(circle at 12% 0%, rgba(31, 95, 139, 0.08), transparent 34rem),
+    radial-gradient(circle at 100% 10%, rgba(154, 100, 24, 0.07), transparent 30rem),
+    var(--paper);
+  color: var(--ink);
+  font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code {
+  padding: 0.12em 0.35em;
+  border-radius: 4px;
+  background: #eef1f3;
+  color: #2d3a46;
+  font: 0.88em/1.5 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  overflow-wrap: anywhere;
+}
+.wrap { max-width: 1240px; margin: 0 auto; padding: 42px 34px 90px; }
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding: 46px 48px 42px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  right: -100px;
+  top: -130px;
+  width: 420px;
+  height: 420px;
+  border: 1px solid rgba(31, 95, 139, 0.18);
+  border-radius: 50%;
+  box-shadow: 0 0 0 38px rgba(31, 95, 139, 0.035), 0 0 0 78px rgba(31, 95, 139, 0.025);
+}
+.eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 18px;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.eyebrow span { color: var(--faint); font-weight: 500; letter-spacing: 0.04em; text-transform: none; }
+h1 { max-width: 820px; margin: 0; font-size: clamp(30px, 4.5vw, 54px); line-height: 1.12; letter-spacing: -0.035em; }
+.lede { max-width: 820px; margin: 20px 0 0; color: var(--muted); font-size: 17px; }
+.hero-meta { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 26px; color: var(--faint); font-size: 13px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 18px 0 0; }
+.stat { padding: 20px 22px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255, 254, 251, 0.86); }
+.stat b { display: block; color: var(--ink); font-size: 32px; line-height: 1.1; letter-spacing: -0.04em; }
+.stat span { display: block; margin-top: 6px; color: var(--muted); font-size: 13px; }
+.stat em { color: var(--blue); font-style: normal; font-weight: 700; }
+.section { margin-top: 44px; }
+.section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; margin-bottom: 16px; }
+.kicker { color: var(--blue); font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+h2 { margin: 3px 0 0; font-size: 27px; line-height: 1.25; letter-spacing: -0.025em; }
+.section-head p { max-width: 520px; margin: 0; color: var(--muted); font-size: 13px; text-align: right; }
+.callout { padding: 22px 24px; border-left: 4px solid var(--blue); border-radius: 0 14px 14px 0; background: var(--blue-soft); }
+.callout strong { color: var(--blue); }
+.callout p { margin: 0; }
+.callout p + p { margin-top: 10px; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.card { padding: 22px 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.card h3 { margin: 0 0 8px; font-size: 16px; }
+.card p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.card p + p { margin-top: 8px; }
+.card ul { margin: 9px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+.card li + li { margin-top: 5px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; line-height: 1.7; white-space: nowrap; }
+.badge.p0 { background: var(--red-soft); color: var(--red); }
+.badge.p1 { background: var(--amber-soft); color: var(--amber); }
+.badge.p2 { background: #edf0f2; color: var(--muted); }
+.badge.done { background: var(--teal-soft); color: var(--teal); }
+.badge.core { background: var(--blue-soft); color: var(--blue); }
+.ws-list { display: grid; gap: 12px; }
+.ws-row {
+  display: grid;
+  grid-template-columns: 192px 1fr 112px 88px;
+  gap: 18px;
+  align-items: center;
+  padding: 17px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.ws-row:hover { border-color: var(--line-strong); }
+.ws-name { font-weight: 750; letter-spacing: -0.01em; }
+.ws-name small { display: block; margin-top: 3px; color: var(--faint); font-size: 10.5px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; word-break: break-word; }
+.ws-desc { color: var(--muted); font-size: 13px; }
+.ws-count { color: var(--ink); font-size: 13px; text-align: right; }
+.ws-count b { font-size: 18px; }
+.ws-state { justify-self: end; }
+.note { margin-top: 12px; color: var(--faint); font-size: 12.5px; }
+.table-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+table { width: 100%; min-width: 900px; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 10px 12px; border-bottom: 1px solid #edf0f2; text-align: left; vertical-align: top; }
+th { position: sticky; top: 0; z-index: 1; background: #f2f4f5; color: var(--muted); font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: #fbfaf7; }
+td.file { font: 10.5px/1.6 "SFMono-Regular", Consolas, monospace; color: #465563; overflow-wrap: anywhere; word-break: break-word; }
+th:nth-child(1), td:nth-child(1) { width: 33%; }
+th:nth-child(2), td:nth-child(2) { width: 21%; }
+th:nth-child(3), td:nth-child(3) { width: 28%; }
+th:nth-child(4), td:nth-child(4) { width: 18%; }
+td.now { color: var(--muted); }
+td.verdict { min-width: 150px; }
+details.ws-block { margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+details.ws-block > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+  padding: 17px 20px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 700;
+}
+details.ws-block > summary::-webkit-details-marker { display: none; }
+details.ws-block > summary::after { content: "+"; color: var(--faint); font-size: 20px; font-weight: 400; }
+details.ws-block[open] > summary::after { content: "−"; }
+details.ws-block > summary small { color: var(--faint); font-size: 12px; font-weight: 500; }
+details.ws-block > .inner { padding: 0 14px 16px; }
+.timeline { display: grid; grid-template-columns: 42px 1fr; gap: 0; margin-top: 8px; }
+.timeline .rail { position: relative; border-right: 1px solid var(--line-strong); }
+.timeline .dot { position: absolute; right: -6px; top: 6px; width: 11px; height: 11px; border: 2px solid var(--blue); border-radius: 50%; background: var(--panel); }
+.timeline .step { padding: 0 0 26px 22px; }
+.timeline .step:last-child { padding-bottom: 0; }
+.timeline h3 { margin: 0 0 5px; font-size: 15px; }
+.timeline p { margin: 0; color: var(--muted); font-size: 13px; }
+.timeline p + p { margin-top: 5px; }
+.timeline code { font-size: 11.5px; }
+.principle { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+.principle div { padding: 15px 16px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 254, 251, 0.7); }
+.principle b { display: block; margin-bottom: 4px; font-size: 13px; }
+.principle span { color: var(--muted); font-size: 12.5px; }
+.split { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+.decision { padding: 20px 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.decision h3 { margin: 0 0 6px; font-size: 15px; }
+.decision p { margin: 0; color: var(--muted); font-size: 13px; }
+.decision p + p { margin-top: 7px; }
+.footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+@media (max-width: 980px) {
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .ws-row { grid-template-columns: 170px 1fr 100px; }
+  .ws-state { grid-column: 3; grid-row: 1; }
+  .ws-count { grid-column: 2; grid-row: 2; text-align: left; }
+  .split, .grid-2 { grid-template-columns: 1fr; }
+  .principle { grid-template-columns: 1fr 1fr; }
+  .section-head { display: block; }
+  .section-head p { margin-top: 6px; text-align: left; }
+}
+@media (max-width: 640px) {
+  .wrap { padding: 20px 14px 60px; }
+  .hero { padding: 28px 22px; border-radius: 16px; }
+  h1 { font-size: 31px; }
+  .lede { font-size: 15px; }
+  .stats { grid-template-columns: 1fr 1fr; gap: 9px; }
+  .stat { padding: 14px 15px; }
+  .stat b { font-size: 25px; }
+  .ws-row { display: block; }
+  .ws-name, .ws-desc, .ws-count, .ws-state { margin-top: 6px; text-align: left; justify-self: start; }
+  .principle { grid-template-columns: 1fr; }
+  th, td { padding: 8px 9px; }
+  .timeline { grid-template-columns: 26px 1fr; }
+  .timeline .step { padding-left: 14px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">Research · Scope Map <span>2026-11-23</span></div>
+    <h1>时间范围筛选<br />跨工作区推广范围</h1>
+    <p class="lede">
+      目标不是复制一个 Logs 页面，而是把同一套“Time 列漏斗 + 预设/时间线/开区间”的行为，做成每个项目自己的基础组件，再接到所有后台管理表格的时间列上。
+      本报告先回答范围：哪些工作区有后台表、哪些列值得做、现有筛选卡在哪里、执行时如何交接。
+    </p>
+    <div class="hero-meta">
+      <span>依据：DSH 当前注册的 13 个工作区</span>
+      <span>方法：源码只读盘点 + 表格/时间列/接口交叉核对</span>
+      <span>未修改任何外部工作区</span>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>13</b><span>当前 DSH 工作区</span></div>
+      <div class="stat"><b>6</b><span>存在后台管理表格</span></div>
+      <div class="stat"><b>约 90</b><span>含时间列的表（含详情子表）</span></div>
+      <div class="stat"><b>9</b><span>litellm 表已上线</span></div>
+    </div>
+  </header>
+
+  <section class="section">
+    <div class="callout">
+      <p><strong>先给结论：</strong>真正需要推广的是 6 个工作区、约 90 张表、130+ 个时间列；其中 7 个工作区没有后台管理表格，不需要开工。</p>
+      <p>不要把这理解成“每张表都加一个日期控件”。只有时间能作为<strong>全量结果集</strong>的过滤条件、且业务上值得按范围查找的列，才进入实施；只展示的 <code>updatedAt</code> 配置表、未来到期时间、排期时间、详情子表，单独降级或不改。</p>
+      <p><strong>口径差异：</strong>严格只算“现在已经存在时间/日期控件”的表，约 10 张；本报告采用推广口径“有时间列且值得按范围筛”，约 90 张（含详情/内嵌表）。两者差距就是这次真正要新增的能力。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><div class="kicker">01 · Workspace Map</div><h2>按工作区分层</h2></div>
+      <p>“表”按页面/数据表口径统计；同一页面多张表分开计。含详情、抽屉、展开行内的表，因此是范围上限，不是首批全部开工量。</p>
+    </div>
+    <div class="ws-list">
+      <div class="ws-row">
+        <div class="ws-name">litellm<small>/Users/jansen/src/jtllab/litellm-ts</small></div>
+        <div class="ws-desc">Vue 3 自定义 <code>UiTable</code>；Logs 已完成，剩余用户/团队/组织/成员/Key/Search Tools/删除记录等。</div>
+        <div class="ws-count"><b>9</b> 表 · 16 列</div>
+        <div class="ws-state"><span class="badge done">1 已完成</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">CompanyDriver<small>/Users/jansen/src/jtllab/cc-server</small></div>
+        <div class="ws-desc">Vue 3 + Element Plus；<code>CdDataTable</code>/<code>CdTableColumn</code> 已有列漏斗，但只有文本/枚举，没有区间模型与自定义面板。</div>
+        <div class="ws-count"><b>27</b> 表 · 28 列</div>
+        <div class="ws-state"><span class="badge p0">最大改造面</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">青云备考局<small>/Users/jansen/src/liasece/kao-shi</small></div>
+        <div class="ws-desc">Vue 3 BMS；<code>BmsDataTable</code> 声明式列 + 表头筛选，但只支持文本/枚举；已有 7 处时间区间是“两个独立输入框”。</div>
+        <div class="ws-count"><b>30</b> 表 · 50 列</div>
+        <div class="ws-state"><span class="badge p0">最大改造面</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">赛况先知<small>/Users/jansen/src/liasece/worldcup</small></div>
+        <div class="ws-desc">Vue 3 + Element Plus BMS；没有共享数据表组件，页面直接写 <code>el-table</code>，列头无筛选插槽。</div>
+        <div class="ws-count"><b>16</b> 表 · 28 列</div>
+        <div class="ws-state"><span class="badge p1">需补表头能力</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">观澜<small>/Users/jansen/src/liasece/guan-lan</small></div>
+        <div class="ws-desc">Vue 3；后台在 <code>web/src</code> 的 settings，不在已废弃的 <code>bms/</code>；表格全部手写，无共享表组件。</div>
+        <div class="ws-count"><b>7</b> 表 · 9 列</div>
+        <div class="ws-state"><span class="badge p1">小而精</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">小绒 Comfy<small>/Users/jansen/src/xr-com/comfy</small></div>
+        <div class="ws-desc">Vue 3 创作工作台；唯一后台表是资产审核表，已有列漏斗，但“修改时间”恰好没有挂。</div>
+        <div class="ws-count"><b>2</b> 表 · 3 列</div>
+        <div class="ws-state"><span class="badge p2">单点改造</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">OhVPN<small>/Users/jansen/src/liasece/OhClash</small></div>
+        <div class="ws-desc">HarmonyOS 客户端 + CLI 工具；无后台管理表格。</div>
+        <div class="ws-count">0 表</div>
+        <div class="ws-state"><span class="badge p2">不改</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">liasece.com<small>/Users/jansen/src/liasece/OPC</small></div>
+        <div class="ws-desc">公司协作文档/组织资料；无应用后台。</div>
+        <div class="ws-count">0 表</div>
+        <div class="ws-state"><span class="badge p2">不改</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">Toolkit<small>/Users/jansen/Documents/Toolkit</small></div>
+        <div class="ws-desc">脚本、报告与静态预览；无后台管理表格。</div>
+        <div class="ws-count">0 表</div>
+        <div class="ws-state"><span class="badge p2">不改</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">pacificx<small>/Users/jansen/src/jtllab/pacificx-claude</small></div>
+        <div class="ws-desc">Agent 配置与命令库；无 Web 后台。</div>
+        <div class="ws-count">0 表</div>
+        <div class="ws-state"><span class="badge p2">不改</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">OhMyDSH<small>/Users/jansen/src/liasece/oh-my-dsh</small></div>
+        <div class="ws-desc">DSH 插件/CLI；无后台管理表格。</div>
+        <div class="ws-count">0 表</div>
+        <div class="ws-state"><span class="badge p2">不改</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">通用<small>/Users/jansen/src/liasece/dsh-test-2</small></div>
+        <div class="ws-desc">单页测试素材；无后台。</div>
+        <div class="ws-count">0 表</div>
+        <div class="ws-state"><span class="badge p2">不改</span></div>
+      </div>
+      <div class="ws-row">
+        <div class="ws-name">ai-research<small>/Users/jansen/src/liasece/ai-research</small></div>
+        <div class="ws-desc">研究资料与报告；无后台。</div>
+        <div class="ws-count">0 表</div>
+        <div class="ws-state"><span class="badge p2">不改</span></div>
+      </div>
+    </div>
+    <p class="note">边界：以上按 DSH 工作区注册表统计。仓库里还有其他未注册项目（如 <code>internal-web-tools</code>、<code>gf-tg-mini-app</code>），不在本次“当前工作区”自动范围；若要纳入，需要另开清单。</p>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><div class="kicker">02 · Architecture</div><h2>基础组件怎么做，但不跨项目共用</h2></div>
+      <p>同样的行为契约，每个项目一份原生实现。参考实现可以阅读，不能 import、不能发共享包。</p>
+    </div>
+    <div class="principle">
+      <div><b>同一套行为</b><span>Time 列漏斗；预设只改草稿；Apply 一次提交；Cancel 不改列表；两端可有限、可 ∞；开区间不发对应日期。</span></div>
+      <div><b>每个项目一份底座</b><span>面板组件 + 纯函数 Logic + 项目自己的表格适配层；不跨仓库共享代码，只共享设计约定。</span></div>
+      <div><b>筛选必须覆盖全量</b><span>服务端分页表必须有 from/to 参数；只能筛当前页的“假筛选”不做，或先补接口。</span></div>
+    </div>
+    <div class="grid-2" style="margin-top:16px">
+      <div class="card">
+        <h3>标准底座（每个项目各建一份）</h3>
+        <ul>
+          <li><b>TimeRangeFilter</b>：预设、起止输入、时间线、比例尺、双手柄、两档吸附、Apply/Cancel、校验。</li>
+          <li><b>TimeRangeLogic</b>：尺度和跨度、吸附、格式化、开区间校验、可视窗口计算；纯函数 + 单测。</li>
+          <li><b>Table adapter</b>：列头漏斗插槽、激活态、chip、移动端入口、URL/query、请求参数。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>明确不做的事</h3>
+        <ul>
+          <li>不把 litellm 的 <code>LogsTimeFilterComponent</code> 直接复制到别的框架；Element Plus 表和自定义表结构不同。</li>
+          <li>不把区间塞进现有“单值 + fuzzy/exact”的筛选模型；区间是独立类型，避免污染标量筛选。</li>
+          <li>不对只展示的 <code>updatedAt</code>、未来到期时间、排期时间硬加范围筛选。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="table-wrap" style="margin-top:16px">
+      <table>
+        <thead><tr><th>项目</th><th>现有表头筛选能力</th><th>要补的底座</th><th>主要接口风险</th></tr></thead>
+        <tbody>
+          <tr><td><b>litellm-ts</b></td><td><code>UiTable</code> 已有 <code>filterable</code> + <code>#filter-*</code>/<code>#mobile-filter-*</code> 插槽；Logs 已接</td><td>把 Logs 里的面板/Logic 抽成平台级 <code>UiTimeRangeFilter</code>，Logs 变薄适配器</td><td>部分表是客户端全量；删除记录/Keys 需确认分页</td></tr>
+          <tr><td><b>CompanyDriver</b></td><td>列漏斗已有；面板只有文本/枚举；无自定义插槽；URL 是单值</td><td><code>CdTimeRangeFilter</code> + 区间筛选模型 + 列级面板扩展</td><td>审计固定 200 条；预制体/服务器分页；部分表只筛当前页</td></tr>
+          <tr><td><b>青云备考局</b></td><td><code>BmsDataTable</code> 有 <code>filterable</code> 与 chips；面板只有文本/枚举；表头筛选协议注释限制为文本/枚举</td><td><code>BmsTimeRangeFilter</code> + 放宽表头筛选协议 + 复用已有 from/to 键</td><td>只有 7 个接口支持时间参数；其余加参数会被静默忽略</td></tr>
+          <tr><td><b>赛况先知</b></td><td>无共享数据表；页面直接写 <code>el-table</code>，无列头插槽</td><td><code>BmsTimeRangeFilter</code> + 最小列头包装（或逐页 header slot）</td><td>订单/退款已有 from/to 但只看 createdAt；多数列表无时间参数</td></tr>
+          <tr><td><b>观澜</b></td><td>无共享表；手写 <code>&lt;table&gt;</code>/<code>role=table</code>；只有审计已有 datetime-local</td><td><code>TimeRangeFilterComponent</code> + 页面内挂载；无需先造通用表</td><td>AI runs 的查询 Schema 只接受 limit/offset；运行列表排序键与展示键不一致</td></tr>
+          <tr><td><b>小绒 Comfy</b></td><td>资产表已有表头漏斗；引擎表无时间列</td><td><code>AssetsTimeRangeFilter</code>（可独立于通用表）</td><td>资产查询无时间参数；窄侧栏 268px 固定浮层需适配</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><div class="kicker">03 · Detail</div><h2>逐工作区清单</h2></div>
+      <p>P0 = 已有时间筛选/审计财务等高价值；P1 = 高频运营列表；P2 = 资源 updatedAt、详情子表、可选。展开查看每张表。</p>
+    </div>
+
+    <details class="ws-block" open>
+      <summary><span>litellm-ts <small>9 表 / 16 列 · Logs 已完成</small></span><span class="badge done">参考实现</span></summary>
+      <div class="inner">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>表格 / 页面</th><th>时间列</th><th>现状</th><th>建议</th></tr></thead>
+            <tbody>
+              <tr><td class="file">features/logs/ui/LogsTableComponent.vue<br />features/logs/ui/LogsPageComponent.vue</td><td><code>startTime</code>（Time）</td><td class="now">已完成：Time 列漏斗 + 预设 + 时间线 + 双 ∞ + chip；服务端 <code>start_date/end_date</code></td><td class="verdict"><span class="badge done">完成</span></td></tr>
+              <tr><td class="file">features/access-control/ui/UsersTableComponent.vue</td><td><code>created_at</code>、<code>updated_at</code></td><td class="now">仅 Created 可排序；无时间筛选；数据为客户端列表</td><td class="verdict"><span class="badge p1">P1</span> 本地全量过滤</td></tr>
+              <tr><td class="file">features/access-control/ui/TeamsPageComponent.vue</td><td><code>created_at</code></td><td class="now">仅排序；无时间筛选</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">features/access-control/ui/OrganizationsPageComponent.vue</td><td><code>created_at</code></td><td class="now">默认按创建倒序；无时间筛选</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">features/access-control/ui/MembersTableComponent.vue</td><td><code>created_at</code></td><td class="now">仅排序；无时间筛选</td><td class="verdict"><span class="badge p2">P2</span> 成员量小</td></tr>
+              <tr><td class="file">features/virtual-keys/render/KeyTablePresentation.ts</td><td><code>created_at</code>、<code>updated_at</code>、<code>last_active</code>、<code>expires</code></td><td class="now">显示/排序；无时间筛选；表可能分页</td><td class="verdict"><span class="badge p1">P1</span> 先确认全量</td></tr>
+              <tr><td class="file">features/tools/ui/SearchToolsPageComponent.vue</td><td><code>created_at</code>、<code>updated_at</code></td><td class="now">有 ID/名称/供应商筛选；无时间筛选</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">features/logs/ui/auxiliary/DeletedRecordsTableComponent.vue<br />features/logs/support/DeletedLogColumnModels.ts</td><td>Deleted Keys：<code>created_at</code>、<code>deleted_at</code><br />Deleted Teams：<code>created_at</code>、<code>deleted_at</code></td><td class="now">两张删除记录表；仅展示；无时间筛选</td><td class="verdict"><span class="badge p2">P2</span> 若全量加载</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">Usage 页已有页面级 <code>AdvancedDatePicker</code>（Quick Select + 自定义起止），属于聚合口径，不是表格列筛选；暂不混入。若要统一视觉，单独立项。</p>
+      </div>
+    </details>
+
+    <details class="ws-block">
+      <summary><span>CompanyDriver <small>27 表 / 28 列 · 列漏斗已有但只有文本/枚举</small></span><span class="badge p0">P0 最多</span></summary>
+      <div class="inner">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>表格 / 页面</th><th>时间列</th><th>现状</th><th>建议</th></tr></thead>
+            <tbody>
+              <tr><td class="file">Infrastructure/Audit/UI/CompanyAuditView.vue<br /><small>/company/audit</small></td><td><code>createdAt</code> 事件时间</td><td class="now">文本漏斗（比较本地化字符串）；服务端固定最近 200 条，无时间参数</td><td class="verdict"><span class="badge p0">P0</span> 列漏斗 + <code>since/until</code>；否则会误判“没发生”</td></tr>
+              <tr><td class="file">Integrations/Channel/UI/CompanyDeliveriesView.vue</td><td><code>updatedAt</code> 最近投递</td><td class="now">文本漏斗；全量客户端</td><td class="verdict"><span class="badge p1">P1</span> 本地范围</td></tr>
+              <tr><td class="file">Company/Work/UI/CompanyRunsView.vue</td><td><code>startedAt</code> 开始（可为 null）</td><td class="now">文本漏斗；null 显示“未开始”也进入值域</td><td class="verdict"><span class="badge p1">P1</span> 按原始时间比较，明确 null 行</td></tr>
+              <tr><td class="file">Company/Group/UI/GroupDetail.vue</td><td><code>createdAt</code> 消息时间</td><td class="now">文本漏斗；详情内表格</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">Company/Work/UI/WorkDetail.vue</td><td><code>startedAt</code>、<code>finishedAt</code></td><td class="now">两列各自文本漏斗</td><td class="verdict"><span class="badge p1">P1</span> 需定“按开始还是按结束”</td></tr>
+              <tr><td class="file">Company/Session/UI/SessionDetail.vue</td><td><code>createdAt</code>（标签“开始”）</td><td class="now">文本漏斗；行数有限</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Company/Introspection/UI/IntrospectionDetail.vue</td><td><code>createdAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Company/Announcement/UI/AnnouncementDetail.vue</td><td><code>readAt</code> 已读时间</td><td class="now">文本漏斗；≤员工数</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Infrastructure/Computer/UI/ComputerRecordingFileTable.vue</td><td><code>startMs</code> 开始</td><td class="now">上层已有服务端 from/to；表内文本漏斗</td><td class="verdict"><span class="badge p2">不改</span> 避免重复入口</td></tr>
+              <tr><td class="file">Company/Announcement/UI/CompanyAnnouncementsView.vue</td><td><code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">Company/Approval/UI/CompanyApprovalsView.vue</td><td><code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">Company/Script/UI/CompanyScriptsView.vue</td><td><code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">Company/Prompt/UI/prompts/PromptPresetsView.vue</td><td><code>updatedAt</code></td><td class="now">文本漏斗；服务端分页 → 只筛当前页</td><td class="verdict"><span class="badge p1">P1</span> 必须加服务端参数</td></tr>
+              <tr><td class="file">Company/Organization/UI/CompanyDepartmentsView.vue</td><td><code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">Company/Employee/UI/EmployeeDirectoryTable.vue</td><td><code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">Infrastructure/Model/UI/ModelAliasView.vue</td><td><code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">Company/Organization/UI/DepartmentDetail.vue</td><td><code>createdAt</code> 子部门</td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Company/Employee/UI/EmployeeDetail.vue</td><td>工作 / 聊天两张表，各 <code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Integrations/Channel/UI/CompanyConnectionsView.vue</td><td><code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Integrations/Channel/UI/ConnectionDetail.vue</td><td>聊天 / 投递两张表，各 <code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Integrations/Github/UI/CompanyCredentialsView.vue</td><td><code>createdAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Company/Access/UI/CompanyAccountsView.vue</td><td><code>createdAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Company/Automation/UI/AutomationDetail.vue</td><td><code>createdAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Company/Conversation/UI/chat/ConversationDetail.vue</td><td><code>createdAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Company/Reminder/UI/EmployeeReminderSection.vue</td><td><code>updatedAt</code></td><td class="now">文本漏斗</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">Company/Access/UI/AccountDetail.vue</td><td><code>lastSeenAt</code> 最后使用</td><td class="now">文本漏斗；语义偏弱</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">明确不建议：服务器列表（服务端 25 条分页、仅展示）、网号列表/详情（最近登录、到期）、会议时间窗（排期）、模型版本历史（需先扩后端）、写作风格执行（50 条上限）、统计页（已有页面级 datetimerange）。</p>
+      </div>
+    </details>
+
+    <details class="ws-block">
+      <summary><span>青云备考局 <small>30 表 / 50 列 · 30 个资源表，7 处已有 from/to</small></span><span class="badge p0">P0 最多</span></summary>
+      <div class="inner">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>域 / 表格</th><th>时间列</th><th>现状</th><th>建议</th></tr></thead>
+            <tbody>
+              <tr><td>系统 / 审计日志<br /><span class="file">features/system/ui/AuditLogPanel.vue</span></td><td><code>createdAt</code> 发生时间</td><td class="now">专用列；未见时间筛选</td><td class="verdict"><span class="badge p0">P0</span> 审计优先</td></tr>
+              <tr><td>商业 / 支付订单<br /><span class="file">commerce/api/paymentConsoleResources.ts</span></td><td><code>paidAt</code>、<code>createdAt</code></td><td class="now">已有 <code>fromIso/toIso</code>：两个 datetime-local；只按支付时间</td><td class="verdict"><span class="badge p0">P0</span> 换单一区间 + 口径切换</td></tr>
+              <tr><td>商业 / 退款审核</td><td><code>createdAt</code>、<code>completedAt</code></td><td class="now">已有 <code>fromIso/toIso</code>；只按申请时间</td><td class="verdict"><span class="badge p0">P0</span></td></tr>
+              <tr><td>商业 / 推广提现</td><td><code>createdAt</code>、<code>completedAt</code></td><td class="now">无任何筛选</td><td class="verdict"><span class="badge p0">P0</span> 财务流水</td></tr>
+              <tr><td>商业 / 虚拟分润订单</td><td><code>paidAt</code>、<code>createdAt</code>、<code>voidedAt</code></td><td class="now">无任何筛选</td><td class="verdict"><span class="badge p0">P0</span></td></tr>
+              <tr><td>商业 / 分润明细</td><td><code>settleAt</code>、<code>createdAt</code></td><td class="now">无任何筛选</td><td class="verdict"><span class="badge p0">P0</span> 对账</td></tr>
+              <tr><td>用户 / 学生用户</td><td><code>createdAt</code> 注册、<code>lastLoginAt</code></td><td class="now">仅排序；关键词/状态</td><td class="verdict"><span class="badge p0">P0</span> 注册时间范围</td></tr>
+              <tr><td>用户 / 资料审核任务</td><td><code>requestedAt</code>、<code>resolvedAt</code>、<code>nextAttemptAt</code></td><td class="now">无时间筛选</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>用户 / 虚拟邀请码</td><td><code>createdAt</code>、<code>updatedAt</code></td><td class="now">仅关键词</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>用户 / 推广员</td><td><code>createdAt</code>、<code>updatedAt</code></td><td class="now">仅关键词</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>用户 / 邀请关系</td><td><code>createdAt</code> 建立时间</td><td class="now">无任何筛选</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>内容 / 练习会话</td><td><code>startedAt</code>、<code>submittedAt</code></td><td class="now">已有 <code>startedFrom/startedTo</code> 两个 datetime-local</td><td class="verdict"><span class="badge p0">P0</span> 升级区间</td></tr>
+              <tr><td>内容 / 每日一练分配</td><td><code>assignmentDate</code>、<code>createdAt</code>、<code>updatedAt</code></td><td class="now">已有单日 <code>assignmentDate</code>；业务日期</td><td class="verdict"><span class="badge p1">P1</span> 保留单日 + 加创建范围</td></tr>
+              <tr><td>招聘 / AI 选岗任务</td><td><code>createdAt</code></td><td class="now">已有 <code>createdFrom/createdTo</code> 两个 date 输入，未进 URL</td><td class="verdict"><span class="badge p0">P0</span> 统一并写 URL</td></tr>
+              <tr><td>教育 / 老师提现</td><td><code>createdAt</code>、<code>updatedAt</code></td><td class="now">无任何筛选</td><td class="verdict"><span class="badge p0">P0</span></td></tr>
+              <tr><td>内容 / 完整题库</td><td><code>updatedAt</code></td><td class="now">无时间筛选</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>内容 / 试卷与编排</td><td><code>updatedAt</code></td><td class="now">7 个筛选，均非时间</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>内容 / 概括速练题库</td><td><code>updatedAt</code></td><td class="now">无时间筛选</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td>招聘 / 招录信源</td><td><code>publishedAt</code>、<code>fetchedAt</code></td><td class="now">已有 <code>publishedFrom/publishedTo</code>（业务日期）</td><td class="verdict"><span class="badge p0">P0</span> 保留业务日期；采集时间另加</td></tr>
+              <tr><td>招聘 / 招录批次</td><td><code>registrationStartsAt</code>、<code>registrationEndsAt</code>、<code>updatedAt</code></td><td class="now">已有 <code>registrationFrom/registrationTo</code>（业务日期）</td><td class="verdict"><span class="badge p0">P0</span> 业务日期，非记录时间</td></tr>
+              <tr><td>教育 / 真人面试</td><td><code>updatedAt</code></td><td class="now">专用页无筛选 UI</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>AI 运营 / 任务</td><td><code>updatedAt</code></td><td class="now">仅任务 ID/状态</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>AI 运营 / 运行</td><td><code>startedAt</code></td><td class="now">仅运行 ID/任务/状态</td><td class="verdict"><span class="badge p1">P1</span> 排障主维度</td></tr>
+              <tr><td>AI 运营 / 练习 AI 分析</td><td><code>createdAt</code>、<code>updatedAt</code></td><td class="now">无时间筛选</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>AI 运营 / AI 对练会话</td><td><code>startedAt</code>、<code>completedAt</code></td><td class="now">无任何筛选</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>AI 运营 / 模型变更历史</td><td><code>createdAt</code> 变更时间</td><td class="now">无时间筛选</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td>商业 / 广告奖励发放</td><td><code>createdAt</code>、<code>usageDate</code></td><td class="now">无时间筛选；usageDate 为业务日期</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td>商业 / 广告每日用量</td><td><code>usageDate</code>、<code>updatedAt</code></td><td class="now">业务日期</td><td class="verdict"><span class="badge p2">P2</span> 单日精确</td></tr>
+              <tr><td>商业 / 支付后处理任务</td><td><code>availableAt</code> 下次执行</td><td class="now">无时间筛选</td><td class="verdict"><span class="badge p2">P2</span> 运维列</td></tr>
+              <tr><td>商业 / 退款后处理任务</td><td><code>availableAt</code></td><td class="now">无时间筛选</td><td class="verdict"><span class="badge p2">P2</span> 运维列</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">明确不改：老师等级、稿费规则、老师财务、批卷任务、会员产品、激励广告配置、权限字典、业务配置、诊断工具，以及 <code>updatedAt</code> 型低频配置表（题目标签、老师、招录单位、岗位、次卡、推广费率、通知策略、BMS 用户、角色）。</p>
+      </div>
+    </details>
+
+    <details class="ws-block">
+      <summary><span>赛况先知 <small>16 表 / 28 列 · 无共享数据表，订单/退款已有区间</small></span><span class="badge p1">需补表头</span></summary>
+      <div class="inner">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>表格 / 页面</th><th>时间列</th><th>现状</th><th>建议</th></tr></thead>
+            <tbody>
+              <tr><td class="file">features/order/views/OrdersPage.vue<br /><small>/orders · /orders-battle-analysis</small></td><td><code>createdAt</code>、<code>paidAt</code></td><td class="now">已有 fromLocal/toLocal 两个 datetime picker → fromIso/toIso，只筛 createdAt</td><td class="verdict"><span class="badge p0">P0</span> 换单控件 + 口径切换</td></tr>
+              <tr><td class="file">features/refund/views/RefundsPage.vue<br /><small>/refund-requests</small></td><td><code>createdAt</code></td><td class="now">已有 from/to，只筛 createdAt</td><td class="verdict"><span class="badge p0">P0</span></td></tr>
+              <tr><td class="file">features/app-user/views/AppUsersPage.vue</td><td><code>lastLoginAt</code>、<code>createdAt</code>、<code>updatedAt</code></td><td class="now">仅排序；关键词/状态等</td><td class="verdict"><span class="badge p0">P0</span> 注册时间</td></tr>
+              <tr><td class="file">features/ad/views/RewardedAdGrantListPage.vue</td><td><code>createdAt</code>、<code>rewardGrantedAt</code>、<code>usageDate</code></td><td class="now">日期是自由文本 YYYY-MM-DD；无区间</td><td class="verdict"><span class="badge p1">P1</span> usageDate 改日期控件</td></tr>
+              <tr><td class="file">features/battle-analysis/views/BattleAnalysisListView.vue</td><td><code>createdAt</code></td><td class="now">状态 + matchId，前端过滤；一次 200 条</td><td class="verdict"><span class="badge p1">P1</span> 本地范围</td></tr>
+              <tr><td class="file">features/battle-analysis/views/BattleAnalysisQuotaTablesPage.vue</td><td>订单 <code>settledAt/createdAt</code>；日用量 <code>usageDate/createdAt/updatedAt</code>；余额 <code>createdAt/updatedAt</code></td><td class="now">仅日用量有文本 usageDate；三 tab 无 URL 同步</td><td class="verdict"><span class="badge p1">P1</span> 业务日期分开处理</td></tr>
+              <tr><td class="file">features/membership/views/MembershipsPage.vue</td><td><code>startedAt</code>、<code>expiresAt</code></td><td class="now">仅状态/产品/关键词；无时间</td><td class="verdict"><span class="badge p1">P1</span> 到期范围</td></tr>
+              <tr><td class="file">features/promotion/views/PromotersPage.vue</td><td><code>becamePromoterAt</code></td><td class="now">仅状态</td><td class="verdict"><span class="badge p2">P2</span></td></tr>
+              <tr><td class="file">features/promotion/withdrawal/views/WithdrawalRequestsPage.vue</td><td><code>createdAt</code></td><td class="now">状态/推广员；无时间</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">features/ai-ops/components/task/TaskListTable.vue</td><td><code>createdAt</code>、<code>startedAt</code>、<code>completedAt</code></td><td class="now">状态/agent；无时间</td><td class="verdict"><span class="badge p0">P0</span> 三段排障</td></tr>
+              <tr><td class="file">features/ai-ops/components/run/RunRecordsTable.vue</td><td><code>queuedAt</code></td><td class="now">仅 agent/task；2s 自动刷新</td><td class="verdict"><span class="badge p1">P1</span> Apply 后刷新</td></tr>
+              <tr><td class="file">features/tournament/views/TournamentResourcePage.vue<br /><small>/matches</small></td><td><code>kickoffAt</code></td><td class="now">无时间筛选；后端 allowlist 有 kickoffFrom/To，类型待核实</td><td class="verdict"><span class="badge p1">P1</span> 先验证端到端</td></tr>
+              <tr><td class="file">TournamentResourcePage<br /><small>/articles · /briefs</small></td><td>文章 <code>updatedAt</code>；战报 <code>publishedAt</code>、<code>updatedAt</code></td><td class="now">服务端分页；无时间参数</td><td class="verdict"><span class="badge p1">P1</span> 加 from/to</td></tr>
+              <tr><td class="file">TournamentResourcePage<br /><small>/teams · /tournaments</small></td><td><code>updatedAt</code></td><td class="now">仅 keyword</td><td class="verdict"><span class="badge p2">P2</span> 可选</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">不改：LiveEvents（无时间列）、MembershipProducts、BmsRoleManager、Dashboard 最近执行、AI 统计、数据源工具页，以及全部详情/抽屉内嵌表。</p>
+      </div>
+    </details>
+
+    <details class="ws-block">
+      <summary><span>观澜 <small>7 表 / 9 列 · 后台在 web/src，不在废弃的 bms/</small></span><span class="badge p1">小而精</span></summary>
+      <div class="inner">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>表格 / 页面</th><th>时间列</th><th>现状</th><th>建议</th></tr></thead>
+            <tbody>
+              <tr><td class="file">web/src/features/identity/ui/AccountAuditSettingsComponent.vue<br /><small>?view=settings&amp;settings=audit</small></td><td><code>createdAt</code> 审计事件</td><td class="now">已有两个 datetime-local + 应用筛选 + 范围预览；无 preset；时区换算在页面内</td><td class="verdict"><span class="badge p0">P0</span> 作为移植基准：换底座、抽时区函数</td></tr>
+              <tr><td class="file">web/src/features/settings/ui/runs/RunHistorySettingsComponent.vue<br /><small>?view=settings&amp;settings=runs · 任务</small></td><td><code>createdAt</code>（唯一展示）</td><td class="now">关键词/状态，纯前端过滤当前页；按 updated_at 排序但展示 createdAt</td><td class="verdict"><span class="badge p1">P1</span> 先修排序/展示语义，再筛</td></tr>
+              <tr><td class="file">RunHistorySettingsComponent<br /><small>运行 tab</small></td><td><code>startedAt</code>、<code>finishedAt</code></td><td class="now">列表不展示，仅详情有 startedAt</td><td class="verdict"><span class="badge p1">P1</span> 先补可见列</td></tr>
+              <tr><td class="file">web/src/features/settings/ui/runs/AiRunDetailContentComponent.vue</td><td><code>event.createdAt</code> 时间线</td><td class="now">全量渲染本次运行事件；无筛选</td><td class="verdict"><span class="badge p1">P1</span> 范围高亮/过滤</td></tr>
+              <tr><td class="file">web/src/features/identity/ui/PublicResourceTableComponent.vue</td><td><code>updatedAt</code></td><td class="now">关键词/类型/状态；按 updated_at 排序</td><td class="verdict"><span class="badge p1">P1</span></td></tr>
+              <tr><td class="file">web/src/features/identity/ui/AccountPublicationReviewSectionComponent.vue</td><td><code>submittedAt</code>、<code>reviewedAt</code></td><td class="now">关键词/类型/审核状态；无时间</td><td class="verdict"><span class="badge p2">P2</span> 先定口径</td></tr>
+              <tr><td class="file">web/src/features/identity/ui/AccountGovernanceSettingsComponent.vue</td><td><code>lastSeenAt</code> 最近活跃</td><td class="now">仅关键词；lastSeenAt 是聚合值</td><td class="verdict"><span class="badge p2">P2</span> 口径未定</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">唯一有服务端范围能力的是审计 <code>createdAfter/createdBefore</code>；AI tasks/runs 的查询 Schema 只接受 limit/offset；公开资源只接受少量过滤参数。</p>
+      </div>
+    </details>
+
+    <details class="ws-block">
+      <summary><span>小绒 Comfy <small>2 表 / 3 列 · 资产审核是唯一强相关</small></span><span class="badge p2">单点</span></summary>
+      <div class="inner">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>表格 / 页面</th><th>时间列</th><th>现状</th><th>建议</th></tr></thead>
+            <tbody>
+              <tr><td class="file">xiaorong/ui/Assets/UI/AssetsModerationTableUI.vue<br /><small>资产 → 媒体内容管理</small></td><td><code>modified</code> 修改时间；另有未展示的 <code>updated</code> 判断时间</td><td class="now">已有表头漏斗（6 个标量），修改时间无漏斗；服务端无 from/to</td><td class="verdict"><span class="badge p1">P1</span> 接入现有漏斗 + 服务端参数</td></tr>
+              <tr><td class="file">xiaorong/ui/Tasks/UI/TasksHistoryUI.vue</td><td><code>created</code>、<code>updated</code></td><td class="now">非表格；固定最近 60 个目标</td><td class="verdict"><span class="badge p2">P2</span> 可选，需服务端时间窗</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">引擎表无时间列，不改。媒体目录有 updated 但未展示且未按时间排序，先补列再谈筛选。</p>
+      </div>
+    </details>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><div class="kicker">04 · Execution</div><h2>执行方式与交接边界</h2></div>
+      <p>当前工作区直接做；其他工作区各自开会话，不在 litellm 工作区里改别人的代码。</p>
+    </div>
+    <div class="split">
+      <div class="timeline">
+        <div class="rail"><div class="dot"></div></div>
+        <div class="step">
+          <h3>第 1 步 · 当前工作区做参考底座</h3>
+          <p>把 <code>LogsTimeFilterComponent</code> 中可复用的面板、时间线、吸附、校验抽成 <code>UiTimeRangeFilter</code> 与通用 Logic；Logs 改成薄适配器并回归。</p>
+          <p>然后给 Users / Teams / Organizations / Virtual Keys / Search Tools / 删除记录接入同一底座。先完成这个项目，其他工作区才有一个可阅读、可对照的参考实现。</p>
+        </div>
+        <div class="rail"><div class="dot"></div></div>
+        <div class="step">
+          <h3>第 2 步 · 五个外部工作区并行开会话</h3>
+          <p>CompanyDriver、青云备考局、赛况先知、观澜、小绒 Comfy 各开一个该工作区的会话。每个会话拿到：本工作区表清单、行为契约、参考实现路径、验证/部署要求。</p>
+          <p>交接只给设计约定和文件路径，不要求 import litellm 代码；每个项目实现自己的基础组件。</p>
+        </div>
+        <div class="rail"><div class="dot"></div></div>
+        <div class="step">
+          <h3>第 3 步 · 每区闭环</h3>
+          <p>按各项目既有门禁跑类型检查、单测、Lint、构建；涉及浏览器行为的做真实页面核验。各项目的部署授权与入口不同，按各自规则执行，不把 litellm 的部署脚本套过去。</p>
+        </div>
+      </div>
+      <div>
+        <div class="decision">
+          <h3>本次建议的“做/不做”</h3>
+          <p><b>做：</b>P0/P1 中能覆盖全量结果集的表；已有时间筛选但交互粗糙的表；审计、财务、执行记录、用户注册/到期等高频运营维度。</p>
+          <p><b>缓：</b>P2 的配置表 <code>updatedAt</code>、详情子表、未来到期/排期；它们只在业务确认需要时再加。</p>
+          <p><b>不做：</b>只能筛当前页却标成“全量筛选”的实现；没有服务端参数就先做前端控件的假闭环。</p>
+        </div>
+        <div class="decision" style="margin-top:12px">
+          <h3>交接时的硬约束</h3>
+          <p>1. 只在该工作区自己的会话里改代码，当前会话不跨目录写入。</p>
+          <p>2. 保留各工作区已有未提交修改，不 reset / clean / stash / commit。</p>
+          <p>3. <code>∞</code> 必须无边框；每个字段只出现一次 <code>∞</code>；预设只改草稿；Apply 一次请求；Cancel 不改已应用条件。</p>
+          <p>4. 开区间不发送对应日期；两端都 <code>∞</code> 等价于 All Time，不产生时间 chip。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><div class="kicker">05 · Progress</div><h2>litellm 实施结果</h2></div>
+      <p>基础组件、表格接入、接口边界与生产核验均已落地；其他工作区由各自会话继续。</p>
+    </div>
+    <div class="card">
+      <h3>当前事实</h3>
+      <table>
+        <thead><tr><th>范围</th><th>结果</th></tr></thead>
+        <tbody>
+          <tr><td>基础组件</td><td><code>platform/logic/TimeRangeLogic.ts</code>、<code>platform/ui/UiTimeRangeFilter.vue</code>、<code>useTimeRangeFilter.ts</code>；Logs 已改为薄适配器，外观与行为同源。</td></tr>
+          <tr><td>服务端表</td><td>Users（created/updated）、Teams（created）、Virtual Keys（created/updated/last active/expires）由查询参数下推；分页总数在过滤后计算，不做当前页筛选。</td></tr>
+          <tr><td>客户端全量表</td><td>Organizations、Organization Members、Search Tools 在本地全量行上过滤；Deleted Teams 同样本地过滤。</td></tr>
+          <tr><td>删除记录</td><td>Deleted Keys 支持 <code>created_at</code>/<code>deleted_at</code>，后端新增删除时间条件；Deleted Teams 支持本地创建/删除时间。</td></tr>
+          <tr><td>一致性约束</td><td>一个表一次只保留一个时间窗口，避免 chip 与请求不一致；切换列会清掉旧窗口。预设文案使用各表同一份 <code>DATE_RANGE_PRESETS</code>。</td></tr>
+          <tr><td>生产核验</td><td>2026-11-23 已部署；<code>litellm-prod</code> healthy，<code>/health/liveliness</code> 与 <code>/ui/?page=logs</code> 均 200；Users 选 Last 7 Days 后请求带 <code>created_after</code> 且结果变为 0；Keys 切换 Created→Updated 后旧参数不再发送；30 天档 chip 显示 “Last 30 Days”。</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">外部工作区仍在各自会话中实施；本页不把它们标记为已完成，直到各自门禁、部署和页面核验返回。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><div class="kicker">06 · External</div><h2>外部工作区交付结果</h2></div>
+      <p>截至 2026-11-23 18:05。每个工作区独立实现、独立门禁、独立发布；生产发布按各仓库授权边界执行。</p>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>工作区</th><th>覆盖范围</th><th>验证与交付</th></tr></thead>
+        <tbody>
+          <tr><td><b>CompanyDriver</b></td><td>25 个页面 / 29 条时间轴；规则、轨道、面板、表格底座与 URL 同步原生实现。</td><td><code>make ci</code> 209 套 / 1220 例；JL3 开发服 38219 已用最终树重建，<code>/health</code> ok。生产按用户当轮选择暂未发布，保留 <code>db40a49c</code>。</td></tr>
+          <tr><td><b>青云备考局</b></td><td>38 个列表资源 / 61 条时间轴；6 个并行批次，服务端行查询与 count 共用条件。</td><td><code>make all</code> 392 文件 / 2324 例；已发布 <code>kao-shi-prod:20261123-bce1f538-wt</code>，容器 healthy、0 重启、11 个 worker 正常；83 条 migration 未变，旧镜像保留。真实登录后的筛选与分页 total 未验证。</td></tr>
+          <tr><td><b>赛况先知</b></td><td>交易、商业化、战情、AI 运维、赛事、系统、会员统计等全部时间列，含 P2 与验收中补齐的遗漏入口。</td><td><code>npm run test</code> 270 文件 / 2565 例；typecheck、lint、架构、BMS build 全绿；已提交并发布 <code>worldcup-prod:20261123172155</code>，公网 API/H5/BMS 通过，容器 healthy、重启 0；开发验收服 15173 已关闭。</td></tr>
+          <tr><td><b>观澜</b></td><td>11 处筛选点：审计、运行记录/详情事件、成员、资源池、审核、模型版本等；9 个索引。</td><td><code>npm run check</code> 224 文件 / 1239 例；已部署获授权的 JL3 开发环境 <code>guan-lan:jl3-20261123171120-d8ed1da062ad</code>，health healthy；接口与 7 种宽度浏览器验收通过。审核表因开发库 0 行只做查询形态测试。</td></tr>
+          <tr><td><b>小绒 Comfy</b></td><td>资产审核、任务历史、媒体目录共 3 张表 / 4 条时间轴；共享逻辑、轨道与浮层原生实现。</td><td>镜像 <code>xiaorong-services:3c624c06e77f19de</code> healthy；business 增量热更，engine/gateway 未重启；35 项真实部署浏览器检查 34 项通过，唯一失败是 258px 侧栏两条时间列表头无法同屏的取景断言（表格可横向滚动）。</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">“未发布”与“未验证”均按事实保留，不用开发环境结果替代生产结论。WorldCup 生产发布由用户接管，CompanyDriver 生产按用户选择暂缓。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><div class="kicker">07 · Decisions</div><h2>执行后的边界</h2></div>
+      <p>这些判断已经落到各工作区的实现与交付里，不再是待选项。</p>
+    </div>
+    <div class="grid-2">
+      <div class="card"><h3>1. 范围包含 P2</h3><p>用户选择“全部都做”，因此 P2、验收中发现的遗漏表、以及 AI 运维配置列表一并纳入；没有按批次收尾。</p></div>
+      <div class="card"><h3>2. 一根轴一个口径</h3><p>订单 createdAt/paidAt、会员生效/到期、任务 created/started/completed 分别成为独立时间轴；面板标题和提示写清业务时间，不用一个窗口偷换口径。</p></div>
+      <div class="card"><h3>3. 分页表必须下推</h3><p>CompanyDriver、KaoShi、WorldCup、GuanLan 的相关接口都补了成对时间参数，行查询与 count 共用条件；Comfy 资产筛选补了 modified_from/to。只过滤当前页的实现不算完成。</p></div>
+      <div class="card"><h3>4. 发布按各仓库授权</h3><p>litellm、KaoShi、WorldCup 已发布生产；CompanyDriver 生产经用户明确选择暂缓；观澜发布到其获授权的 JL3 development；Comfy 按其持续授权完成内部热更。开发验收不冒充生产结论。</p></div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>调研范围：DSH 13 个工作区 · 只读源码与接口核对</span>
+    <span>本报告不包含任何密钥、连接串或生产凭据</span>
+  </footer>
+</div>
+</body>
+</html>

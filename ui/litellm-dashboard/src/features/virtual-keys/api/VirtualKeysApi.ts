@@ -58,6 +58,12 @@ export function listKeys(query: KeyQuery, signal?: AbortSignal): Promise<KeyList
 		key_hash: query.filters.hash,
 	};
 	for (const [name, value] of Object.entries(filters)) if (value) params.set(name, value);
+	const time = query.timeRange;
+	if (time) {
+		const prefix = time.key === "created_at" ? "created" : time.key === "updated_at" ? "updated" : time.key;
+		if (time.after) params.set(prefix + "_after", time.after);
+		if (time.before) params.set(prefix + "_before", time.before);
+	}
 	return requestJson("/key/list?" + params, { signal }, (payload) => listSchema.parse(payload) as KeyListResult);
 }
 export function createKey(payload: Record<string, unknown>): Promise<Record<string, unknown>> {

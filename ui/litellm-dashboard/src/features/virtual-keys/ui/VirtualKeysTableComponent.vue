@@ -2,6 +2,9 @@
 import { computed } from "vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
+import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
+import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
+import type { TimeRangeSelection } from "../../platform/logic/TimeRangeLogic";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
 import type { UiTableColumn, UiTableRow } from "../../platform/ui/UiTypes";
@@ -23,8 +26,10 @@ const props = withDefaults(
 		canModify?: (key: VirtualKey) => boolean;
 		filterFields?: Partial<Record<string, readonly UiTableFilterField[]>>;
 		activeFilters?: readonly UiTableActiveFilter[];
+		/** 密钥列表由 /key/list 分页；时间条件必须随查询下推。 */
+		serverFiltered?: boolean;
 	}>(),
-	{ scope: "global", pendingToken: "", canModify: () => false, filterFields: () => ({}), activeFilters: () => [] },
+	{ scope: "global", pendingToken: "", canModify: () => false, filterFields: () => ({}), activeFilters: () => [], serverFiltered: true },
 );
 const emit = defineEmits<{
 	select: [key: VirtualKey];
@@ -33,8 +38,34 @@ const emit = defineEmits<{
 	filterChange: [entries: readonly UiTableActiveFilter[]];
 	removeFilter: [key: string];
 	clearFilters: [];
+	timeRange: [payload: { key: string; after: string; before: string } | null];
 }>();
 const formatMoney = useMoneyFormatter();
+const createdTime = useTimeRangeFilter<VirtualKey>({
+	key: "created_at",
+	label: "Created At",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (key) => key.created_at,
+});
+const updatedTime = useTimeRangeFilter<VirtualKey>({
+	key: "updated_at",
+	label: "Updated At",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (key) => key.updated_at,
+});
+const lastActiveTime = useTimeRangeFilter<VirtualKey>({
+	key: "last_active",
+	label: "Last Active",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (key) => key.last_active,
+});
+const expiresTime = useTimeRangeFilter<VirtualKey>({
+	key: "expires",
+	label: "Expires",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (key) => key.expires,
+});
+const timeFilters = [createdTime, updatedTime, lastActiveTime, expiresTime];
 const columns = computed(() =>
 	props.scope === "team"
 		? keyColumns.flatMap((column) =>
@@ -59,6 +90,7 @@ const tableColumns = computed<readonly UiTableColumn[]>(() =>
 		sortable: column.sortable,
 		tooltip: column.tooltip,
 		filters: props.filterFields[column.key],
+		filterable: timeFilters.some((filter) => filter.key === column.key),
 	})),
 );
 function teamName(key: VirtualKey) {
@@ -68,12 +100,48 @@ function organizationName(key: VirtualKey) {
 	const id = key.org_id ?? key.organization_id;
 	return id ? props.catalog.organizations.find((org) => org.organization_id === id)?.organization_alias || id : "-";
 }
-const emptyText = computed(() => (props.activeFilters.length ? "No keys match the current filters" : "No keys found"));
+const allFilters = computed(() => [
+	...timeFilters.map((filter) => filter.activeFilter).filter((entry): entry is UiTableActiveFilter => entry !== null),
+	...props.activeFilters,
+]);
+const emptyText = computed(() => (allFilters.value.length ? "No keys match the current filters" : "No keys found"));
 function localeDate(value: unknown): string {
 	return value ? new Date(String(value)).toLocaleString() : "Never";
 }
 function keyRow(row: UiTableRow): VirtualKey {
 	return row as unknown as VirtualKey;
+}
+function rangePayload(key: string, value: TimeRangeSelection): { key: string; after: string; before: string } {
+	return {
+		key,
+		after: value.startUnbounded || !value.startTime ? "" : new Date(value.startTime).toISOString(),
+		before: value.endUnbounded || !value.endTime ? "" : new Date(value.endTime).toISOString(),
+	};
+}
+function applyTime(filter: { key: string; apply(value: TimeRangeSelection): void }, value: TimeRangeSelection, close: () => void): void {
+	// KeyQuery 一次只带一个时间窗口：换一列时先清掉其他列，避免 chip 与实际请求不一致。
+	for (const other of timeFilters) {
+		if (other !== filter) other.clear();
+	}
+	filter.apply(value);
+	close();
+	emit("timeRange", rangePayload(filter.key, value));
+}
+function slotClose(slot: unknown): () => void {
+	return (slot as { close?: () => void }).close ?? (() => {});
+}
+function removeFilter(key: string): void {
+	if (timeFilters.some((entry) => entry.key === key)) {
+		timeFilters.forEach((entry) => entry.clear());
+		emit("timeRange", null);
+		return;
+	}
+	emit("removeFilter", key);
+}
+function clearFilters(): void {
+	timeFilters.forEach((filter) => filter.clear());
+	emit("timeRange", null);
+	emit("clearFilters");
 }
 </script>
 
@@ -85,7 +153,7 @@ function keyRow(row: UiTableRow): VirtualKey {
 			row-key="token"
 			:loading="loading"
 			loading-text="🚅 Loading keys..."
-			:active-filters="activeFilters"
+			:active-filters="allFilters"
 			:empty-text="emptyText"
 			fixed-layout
 			resizable
@@ -95,9 +163,113 @@ function keyRow(row: UiTableRow): VirtualKey {
 			:sort-order="sortOrder"
 			@sort="emit('sort', $event.key)"
 			@filter-change="emit('filterChange', $event)"
-			@remove-filter="emit('removeFilter', $event)"
-			@clear-filters="emit('clearFilters')"
+			@remove-filter="removeFilter"
+			@clear-filters="clearFilters"
 		>
+			<template #filter-created_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="createdTime.current.startTime"
+					:end-time="createdTime.current.endTime"
+					:start-unbounded="createdTime.current.startUnbounded"
+					:end-unbounded="createdTime.current.endUnbounded"
+					:preset="createdTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Created at"
+					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #mobile-filter-created_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="createdTime.current.startTime"
+					:end-time="createdTime.current.endTime"
+					:start-unbounded="createdTime.current.startUnbounded"
+					:end-unbounded="createdTime.current.endUnbounded"
+					:preset="createdTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Created at"
+					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #filter-updated_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="updatedTime.current.startTime"
+					:end-time="updatedTime.current.endTime"
+					:start-unbounded="updatedTime.current.startUnbounded"
+					:end-unbounded="updatedTime.current.endUnbounded"
+					:preset="updatedTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Updated at"
+					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #mobile-filter-updated_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="updatedTime.current.startTime"
+					:end-time="updatedTime.current.endTime"
+					:start-unbounded="updatedTime.current.startUnbounded"
+					:end-unbounded="updatedTime.current.endUnbounded"
+					:preset="updatedTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Updated at"
+					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #filter-last_active="slotProps">
+				<UiTimeRangeFilter
+					:start-time="lastActiveTime.current.startTime"
+					:end-time="lastActiveTime.current.endTime"
+					:start-unbounded="lastActiveTime.current.startUnbounded"
+					:end-unbounded="lastActiveTime.current.endUnbounded"
+					:preset="lastActiveTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Last active"
+					@apply="applyTime(lastActiveTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #mobile-filter-last_active="slotProps">
+				<UiTimeRangeFilter
+					:start-time="lastActiveTime.current.startTime"
+					:end-time="lastActiveTime.current.endTime"
+					:start-unbounded="lastActiveTime.current.startUnbounded"
+					:end-unbounded="lastActiveTime.current.endUnbounded"
+					:preset="lastActiveTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Last active"
+					@apply="applyTime(lastActiveTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #filter-expires="slotProps">
+				<UiTimeRangeFilter
+					:start-time="expiresTime.current.startTime"
+					:end-time="expiresTime.current.endTime"
+					:start-unbounded="expiresTime.current.startUnbounded"
+					:end-unbounded="expiresTime.current.endUnbounded"
+					:preset="expiresTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Expires"
+					@apply="applyTime(expiresTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #mobile-filter-expires="slotProps">
+				<UiTimeRangeFilter
+					:start-time="expiresTime.current.startTime"
+					:end-time="expiresTime.current.endTime"
+					:start-unbounded="expiresTime.current.startUnbounded"
+					:end-unbounded="expiresTime.current.endUnbounded"
+					:preset="expiresTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Expires"
+					@apply="applyTime(expiresTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
 			<template #row="{ row }">
 				<tr class="ui-table__row ui-table__row--clickable" @click="emit('select', keyRow(row))">
 					<td

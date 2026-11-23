@@ -5,6 +5,9 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiHeaderFilterButton from "../../platform/ui/UiHeaderFilterButton.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
+import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
+import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
+import type { TimeRangeSelection } from "../../platform/logic/TimeRangeLogic";
 import UiTag from "../../platform/ui/UiTag.vue";
 import AccessActionComponent from "../../access-control/ui/AccessActionComponent.vue";
 import AccessDeleteDialogComponent from "../../access-control/ui/AccessDeleteDialogComponent.vue";
@@ -47,6 +50,23 @@ function providerLogo(value: SearchTool) {
 	return name ? "/ui/assets/logos/" + name + ".png" : null;
 }
 const activeFilters = ref<UiTableActiveFilter[]>([]);
+const createdTime = useTimeRangeFilter<Record<string, unknown>>({
+	key: "created_at",
+	label: "Created At",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (row) => row.created_at,
+});
+const updatedTime = useTimeRangeFilter<Record<string, unknown>>({
+	key: "updated_at",
+	label: "Updated At",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (row) => row.updated_at,
+});
+const timeFilters = [createdTime, updatedTime];
+const allFilters = computed(() => [
+	...activeFilters.value,
+	...timeFilters.map((filter) => filter.activeFilter).filter((entry): entry is UiTableActiveFilter => entry !== null),
+]);
 const toolIdFilter: readonly UiTableFilterField[] = [
 	{ key: "search_tool_id", label: "Search Tool ID", control: { kind: "text", placeholder: "Filter search tool ID" } },
 ];
@@ -71,8 +91,8 @@ const columns = computed(() => [
 	{ key: "search_tool_id", label: "Search Tool ID", width: 180, sortable: true, filters: toolIdFilter },
 	{ key: "search_tool_name", label: "Name", width: 200, sortable: true, filters: toolNameFilter },
 	{ key: "provider", label: "Provider", width: 160, sortable: true, filters: providerFilter.value },
-	{ key: "created_at", label: "Created At", width: 140, sortable: true, initialSortOrder: "desc" as const },
-	{ key: "updated_at", label: "Updated At", width: 140, sortable: true, initialSortOrder: "desc" as const },
+	{ key: "created_at", label: "Created At", width: 140, sortable: true, initialSortOrder: "desc" as const, filterable: true },
+	{ key: "updated_at", label: "Updated At", width: 140, sortable: true, initialSortOrder: "desc" as const, filterable: true },
 	{ key: "source", label: "Source", width: 130 },
 	{ key: "actions", label: "Actions", width: 120, sticky: "right" as const },
 ]);
@@ -93,13 +113,14 @@ function changeSort(value: unknown): void {
 	if (!key || (order !== "asc" && order !== "desc")) return;
 	sort.value = { key, order };
 }
-const filteredRows = computed(() =>
-	filterRowsByFields(rows.value, activeFilters.value, (row, key) =>
+const filteredRows = computed(() => {
+	const rowsByFields = filterRowsByFields(rows.value, activeFilters.value, (row, key) =>
 		key === "provider" ? objectValue(row.litellm_params).search_provider : row[key],
-	),
-);
+	);
+	return updatedTime.filterRows(createdTime.filterRows(rowsByFields));
+});
 const cardRows = computed(() => sortTableRows(filteredRows.value, columns.value, sort.value) as SearchTool[]);
-const emptyText = computed(() => (activeFilters.value.length ? "No records match the current filters" : "No search tools configured"));
+const emptyText = computed(() => (allFilters.value.length ? "No records match the current filters" : "No search tools configured"));
 function applyToolFilters(entries: readonly UiTableActiveFilter[]): void {
 	const next = activeFilters.value.filter((filter) => !entries.some((entry) => entry.key === filter.key));
 	for (const entry of entries) {
@@ -108,10 +129,20 @@ function applyToolFilters(entries: readonly UiTableActiveFilter[]): void {
 	activeFilters.value = next;
 }
 function removeToolFilter(key: string): void {
+	const time = timeFilters.find((filter) => filter.key === key);
+	if (time?.clear()) return;
 	activeFilters.value = activeFilters.value.filter((filter) => filter.key !== key);
 }
 function clearToolFilters(): void {
 	activeFilters.value = [];
+	timeFilters.forEach((filter) => filter.clear());
+}
+function applyTime(filter: { apply(value: TimeRangeSelection): void }, value: TimeRangeSelection, close: () => void): void {
+	filter.apply(value);
+	close();
+}
+function slotClose(slot: unknown): () => void {
+	return (slot as { close?: () => void }).close ?? (() => {});
 }
 function tool(row: Record<string, unknown>) {
 	return row as SearchTool;
@@ -190,12 +221,7 @@ onBeforeUnmount(store.dispose);
 		/>
 		<div v-if="!selected" class="tools-mobile-only">
 			<div class="tools-mobile-controls">
-				<UiHeaderFilterButton
-					label="Search tools"
-					:fields="mobileFilterFields"
-					:active="activeFilters"
-					@change="applyToolFilters"
-				/>
+				<UiHeaderFilterButton label="Search tools" :fields="mobileFilterFields" :active="allFilters" @change="applyToolFilters" />
 				<UiSelect
 					class="tools-mobile-sort"
 					size="large"
@@ -205,8 +231,38 @@ onBeforeUnmount(store.dispose);
 					aria-label="Sort search tools"
 					@update:model-value="changeSort"
 				/>
+				<UiHeaderFilterButton label="Created at" :fields="[]" :active="createdTime.activeFilter ? [createdTime.activeFilter] : []">
+					<template #default="{ close }">
+						<UiTimeRangeFilter
+							:start-time="createdTime.current.startTime"
+							:end-time="createdTime.current.endTime"
+							:start-unbounded="createdTime.current.startUnbounded"
+							:end-unbounded="createdTime.current.endUnbounded"
+							:preset="createdTime.current.preset"
+							:presets="DATE_RANGE_PRESETS"
+							title="Created at"
+							@apply="applyTime(createdTime, $event, close)"
+							@dismiss="close()"
+						/>
+					</template>
+				</UiHeaderFilterButton>
+				<UiHeaderFilterButton label="Updated at" :fields="[]" :active="updatedTime.activeFilter ? [updatedTime.activeFilter] : []">
+					<template #default="{ close }">
+						<UiTimeRangeFilter
+							:start-time="updatedTime.current.startTime"
+							:end-time="updatedTime.current.endTime"
+							:start-unbounded="updatedTime.current.startUnbounded"
+							:end-unbounded="updatedTime.current.endUnbounded"
+							:preset="updatedTime.current.preset"
+							:presets="DATE_RANGE_PRESETS"
+							title="Updated at"
+							@apply="applyTime(updatedTime, $event, close)"
+							@dismiss="close()"
+						/>
+					</template>
+				</UiHeaderFilterButton>
 			</div>
-			<UiActiveFilters v-if="activeFilters.length" :filters="activeFilters" @remove="removeToolFilter" @clear="clearToolFilters" />
+			<UiActiveFilters v-if="allFilters.length" :filters="allFilters" @remove="removeToolFilter" @clear="clearToolFilters" />
 			<div v-if="state.loading" class="tools-cards-state">Loading search tools...</div>
 			<div v-else-if="!cardRows.length" class="tools-cards-state">{{ emptyText }}</div>
 			<SearchToolsCardsComponent
@@ -230,11 +286,37 @@ onBeforeUnmount(store.dispose);
 			fixed-layout
 			:loading="state.loading"
 			row-clickable
-			:active-filters="activeFilters"
+			:active-filters="allFilters"
 			@row-click="selected = tool($event)"
 			@filter-change="applyToolFilters"
 			@remove-filter="removeToolFilter"
 			@clear-filters="clearToolFilters"
+		>
+			<template #filter-created_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="createdTime.current.startTime"
+					:end-time="createdTime.current.endTime"
+					:start-unbounded="createdTime.current.startUnbounded"
+					:end-unbounded="createdTime.current.endUnbounded"
+					:preset="createdTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Created at"
+					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #filter-updated_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="updatedTime.current.startTime"
+					:end-time="updatedTime.current.endTime"
+					:start-unbounded="updatedTime.current.startUnbounded"
+					:end-unbounded="updatedTime.current.endUnbounded"
+					:preset="updatedTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Updated at"
+					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/> </template
 			><template #cell-search_tool_id="{ row }"
 				><span v-if="tool(row).is_from_config">-</span
 				><button v-else class="tools-resource-id" @click="selected = tool(row)">{{ tool(row).search_tool_id }}</button></template

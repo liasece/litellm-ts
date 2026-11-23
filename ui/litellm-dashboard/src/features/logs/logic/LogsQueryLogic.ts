@@ -1,4 +1,3 @@
-import { isAllTimeInterval } from "../support/LogsConstants";
 import type { LogFilterState } from "./LogsFilterLogic";
 import { utcApiDate } from "./LogsDateLogic";
 import type { LogsUrlState } from "./LogsUrlLogic";
@@ -34,12 +33,10 @@ export function logsQuery(state: LogsUrlState, scope: { userId: string; role: st
 		sort_order: state.sortOrder,
 		include_active: "true",
 	});
-	if (state.isCustomDate) {
-		params.set("start_date", utcApiDate(state.startTime));
-		params.set("end_date", utcApiDate(state.endTime));
-	} else if (!isAllTimeInterval(state.selectedTimeInterval)) {
-		params.set("start_date", utcApiDate(state.startTime));
-	}
+	// 时间谓词只由两端是否有限决定：预设/All Time 也走同一套开区间语义，
+	// 不再用 isCustomDate 分支推断终点是否应该出现。
+	if (!state.startUnbounded) params.set("start_date", utcApiDate(state.startTime));
+	if (!state.endUnbounded) params.set("end_date", utcApiDate(state.endTime));
 	for (const [key, param] of Object.entries(filterParams)) {
 		const value = state.filters[key as keyof LogFilterState];
 		if (value) params.set(param, value);

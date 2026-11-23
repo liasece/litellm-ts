@@ -306,10 +306,15 @@ function changeSort(column: UiTableColumn, order: "asc" | "desc" | false): void 
 }
 function filtersForColumn(column: UiTableColumn): readonly UiTableActiveFilter[] {
 	const keys = new Set((column.filters ?? []).map((field) => field.key));
+	// 自定义筛选没有字段声明，条件键与列键一致；否则表头激活态和 chip 都找不到它。
+	if (column.filterable) keys.add(column.key);
 	return props.activeFilters.filter((filter) => keys.has(filter.key));
 }
+function filterable(column: UiTableColumn): boolean {
+	return column.filterable === true || (column.filters?.length ?? 0) > 0;
+}
 const mobileSortable = computed(() => props.columns.filter((column) => column.sortable));
-const mobileFilterable = computed(() => props.columns.filter((column) => (column.filters?.length ?? 0) > 0));
+const mobileFilterable = computed(() => props.columns.filter(filterable));
 const mobileSortValue = computed(() => {
 	const sort = effectiveSort.value;
 	return sort.key && sort.order ? sort.key + ":" + sort.order : "";
@@ -428,7 +433,11 @@ function resetWidth(column: UiTableColumn) {
 						:fields="column.filters ?? []"
 						:active="filtersForColumn(column)"
 						@change="emit('filterChange', $event)"
-					/>
+					>
+						<template v-if="$slots['mobile-filter-' + column.key]" #default="{ close, session }">
+							<slot :name="'mobile-filter-' + column.key" :column="column" :close="close" :session="session" />
+						</template>
+					</UiHeaderFilterButton>
 				</div>
 			</div>
 		</div>
@@ -487,12 +496,16 @@ function resetWidth(column: UiTableColumn) {
 										><UiIcon name="InfoCircleOutlined" class="ui-table__info"
 									/></UiPopover>
 									<UiHeaderFilterButton
-										v-if="column.filters?.length"
+										v-if="filterable(column)"
 										:label="column.label"
-										:fields="column.filters"
+										:fields="column.filters ?? []"
 										:active="filtersForColumn(column)"
 										@change="emit('filterChange', $event)"
-									/>
+									>
+										<template v-if="$slots['filter-' + column.key]" #default="{ close, session }">
+											<slot :name="'filter-' + column.key" :column="column" :close="close" :session="session" />
+										</template>
+									</UiHeaderFilterButton>
 								</div>
 								<span
 									v-if="resizable"

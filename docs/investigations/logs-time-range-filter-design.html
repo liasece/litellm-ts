@@ -1,0 +1,2826 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Logs 时间范围筛选 · 交互方案</title>
+    <style>
+      :root {
+        --ink: #101b2d;
+        --muted: #5b6b7f;
+        --faint: #8695a8;
+        --line: #dbe4ef;
+        --paper: #f2f5fa;
+        --card: #ffffff;
+        --blue: #1d4ed8;
+        --blue-deep: #163c9f;
+        --blue-soft: #eaf0ff;
+        --cyan: #0e7490;
+        --cyan-soft: #e6f7fb;
+        --green: #087443;
+        --green-soft: #e9f8f0;
+        --amber: #a85a05;
+        --amber-soft: #fff5e6;
+        --red: #b42318;
+        --red-soft: #fff0ef;
+        --shadow: 0 18px 48px rgba(16, 27, 45, 0.09);
+        --radius: 18px;
+        --mono:
+          ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          "Liberation Mono", monospace;
+        --sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background:
+          radial-gradient(circle at 12% 6%, #e8efff 0, transparent 28%),
+          var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.88em;
+        background: #eef2f8;
+        border: 1px solid #e0e8f2;
+        border-radius: 5px;
+        padding: 0.12em 0.4em;
+        overflow-wrap: anywhere;
+      }
+      a {
+        color: var(--blue);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      .wrap {
+        width: min(1180px, calc(100% - 40px));
+        margin: 0 auto;
+      }
+      .hero {
+        position: relative;
+        overflow: hidden;
+        width: min(1180px, calc(100% - 40px));
+        margin: 24px auto 0;
+        padding: 58px 56px 44px;
+        border-radius: 30px;
+        color: #fff;
+        background:
+          radial-gradient(
+            circle at 88% 3%,
+            rgba(91, 155, 255, 0.6),
+            transparent 32%
+          ),
+          radial-gradient(
+            circle at 8% 108%,
+            rgba(19, 196, 162, 0.22),
+            transparent 36%
+          ),
+          linear-gradient(135deg, #081728 0%, #102b50 56%, #17416d 100%);
+        box-shadow: var(--shadow);
+      }
+      .hero::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0.16;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.16) 1px, transparent 1px);
+        background-size: 44px 44px;
+        mask-image: linear-gradient(to bottom, black, transparent 78%);
+      }
+      .hero > * {
+        position: relative;
+        z-index: 1;
+      }
+      .eyebrow {
+        margin-bottom: 20px;
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.17em;
+        text-transform: uppercase;
+        color: #a9c5f8;
+      }
+      h1 {
+        max-width: 980px;
+        text-wrap: balance;
+        margin: 0;
+        font-size: clamp(34px, 5vw, 60px);
+        line-height: 1.06;
+        letter-spacing: -0.035em;
+        font-weight: 760;
+      }
+      .hero p.lead {
+        max-width: 780px;
+        margin: 22px 0 0;
+        font-size: 17px;
+        line-height: 1.8;
+        color: #d5e3f8;
+      }
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 28px;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 12px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        font-family: var(--mono);
+        font-size: 11px;
+        color: #dce8fb;
+      }
+      .pill b {
+        color: #fff;
+        font-weight: 600;
+      }
+      .pill--warn {
+        border-color: rgba(255, 190, 92, 0.35);
+        background: rgba(255, 176, 46, 0.12);
+        color: #ffd58b;
+      }
+      nav.toc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 18px auto 0;
+        width: min(1180px, calc(100% - 40px));
+      }
+      nav.toc a {
+        padding: 7px 12px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.78);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      nav.toc a:hover {
+        border-color: #b8c9e6;
+        color: var(--blue);
+        text-decoration: none;
+      }
+      main {
+        padding-bottom: 70px;
+      }
+      section {
+        margin-top: 54px;
+      }
+      .section-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 18px;
+        margin-bottom: 20px;
+      }
+      .section-head h2 {
+        margin: 0;
+        font-size: clamp(24px, 3vw, 36px);
+        line-height: 1.2;
+        letter-spacing: -0.025em;
+      }
+      .section-head p {
+        max-width: 560px;
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .kicker {
+        margin-bottom: 7px;
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: var(--blue);
+      }
+      .grid-4 {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: 0 8px 24px rgba(16, 27, 45, 0.045);
+      }
+      .summary-card {
+        padding: 20px;
+      }
+      .summary-card .num {
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        margin-bottom: 13px;
+        border-radius: 9px;
+        background: var(--blue-soft);
+        color: var(--blue);
+        font-family: var(--mono);
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .summary-card h3 {
+        margin: 0 0 7px;
+        font-size: 15px;
+        line-height: 1.45;
+      }
+      .summary-card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.65;
+      }
+      .callout {
+        display: flex;
+        gap: 12px;
+        padding: 15px 17px;
+        border: 1px solid #cfe0ff;
+        border-radius: 14px;
+        background: var(--blue-soft);
+        color: #17346e;
+        font-size: 13px;
+        line-height: 1.7;
+      }
+      .callout strong {
+        color: var(--blue-deep);
+      }
+      .callout--warn {
+        border-color: #f1d7ae;
+        background: var(--amber-soft);
+        color: #6e3d07;
+      }
+      .compare {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      .compare-card {
+        overflow: hidden;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: 0 8px 24px rgba(16, 27, 45, 0.045);
+      }
+      .compare-label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+        background: #f8fafc;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .compare-label .tag {
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: #eef2f7;
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0;
+        text-transform: none;
+      }
+      .compare-label .tag--new {
+        background: var(--green-soft);
+        color: var(--green);
+      }
+      .compare-body {
+        padding: 16px;
+      }
+      .mini-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .mini-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 10px;
+        border: 1px solid #e2e8f0;
+        border-radius: 7px;
+        background: #fff;
+        color: #26364a;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .mini-btn--time {
+        border-color: #cfd9e8;
+        background: #fbfcfe;
+      }
+      .mini-btn--active {
+        border-color: #b9cdf6;
+        background: var(--blue-soft);
+        color: var(--blue-deep);
+      }
+      .mini-btn .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: #10b981;
+      }
+      .ico {
+        width: 14px;
+        height: 14px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .mini-custom {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin: 10px 0 0;
+      }
+      .mini-input {
+        height: 32px;
+        padding: 7px 9px;
+        border: 1px solid #dbe4ef;
+        border-radius: 7px;
+        background: #fff;
+        color: #45566d;
+        font-family: var(--mono);
+        font-size: 10px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .mini-table {
+        overflow: hidden;
+        border: 1px solid #e4eaf2;
+        border-radius: 9px;
+      }
+      .mini-tr {
+        display: grid;
+        grid-template-columns: 1.35fr 0.7fr 1fr;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-bottom: 1px solid #edf1f6;
+        font-size: 10px;
+        color: #8090a4;
+      }
+      .mini-tr:last-child {
+        border-bottom: 0;
+      }
+      .mini-tr--head {
+        background: #f8fafc;
+        color: #5f6f80;
+        font-weight: 600;
+      }
+      .mini-th-time {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        color: #2b3b50;
+      }
+      .funnel {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 19px;
+        height: 19px;
+        margin-left: 2px;
+        border-radius: 5px;
+        color: #98a6b8;
+      }
+      .funnel--active {
+        background: var(--blue-soft);
+        color: var(--blue);
+      }
+      .funnel--active::after {
+        content: "";
+        position: absolute;
+        width: 5px;
+        height: 5px;
+        margin: -12px 0 0 12px;
+        border-radius: 999px;
+        background: #ef4444;
+        box-shadow: 0 0 0 2px #fff;
+      }
+      .funnel--active {
+        position: relative;
+      }
+      .mock-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+        gap: 28px;
+        align-items: start;
+      }
+      figure.mock-figure {
+        margin: 0;
+      }
+      .mock-panel {
+        position: relative;
+        width: 100%;
+        max-width: 470px;
+        overflow: hidden;
+        border: 1px solid #cfd9e8;
+        border-radius: 14px;
+        background: #fff;
+        box-shadow:
+          0 22px 55px rgba(16, 27, 45, 0.16),
+          0 3px 10px rgba(16, 27, 45, 0.04);
+      }
+      .mock-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 16px 10px;
+      }
+      .mock-head strong {
+        font-size: 14px;
+      }
+      .mock-head span {
+        color: var(--faint);
+        font-family: var(--mono);
+        font-size: 9px;
+      }
+      .mock-body {
+        padding: 0 16px 14px;
+      }
+      .preset-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        padding-bottom: 13px;
+        border-bottom: 1px solid #edf1f6;
+      }
+      .preset-row .chip {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        padding: 0 6px;
+        text-overflow: ellipsis;
+      }
+      .chip {
+        height: 25px;
+        padding: 0 9px;
+        border: 1px solid #e0e7f0;
+        border-radius: 999px;
+        background: #fff;
+        color: #53647a;
+        font-size: 10px;
+        line-height: 23px;
+        white-space: nowrap;
+      }
+      .chip--active {
+        border-color: #b9cdf6;
+        background: var(--blue-soft);
+        color: var(--blue-deep);
+        font-weight: 600;
+      }
+      .applied-chip {
+        display: inline-flex;
+        align-items: center;
+        max-width: 100%;
+        padding: 4px 5px 4px 10px;
+        border: 1px solid #c9d9f5;
+        border-radius: 999px;
+        background: #edf4ff;
+        color: #31537f;
+        font-size: 10px;
+        line-height: 1.2;
+      }
+      .applied-chip__key {
+        font-weight: 700;
+        color: #2c5aa8;
+      }
+      .applied-chip__key::after {
+        content: ":";
+        margin-right: 6px;
+        color: #6f8aaf;
+      }
+      .applied-chip__value {
+        overflow: hidden;
+        font-family: var(--mono);
+        font-size: 9.5px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .applied-chip__x {
+        display: grid;
+        place-items: center;
+        flex: 0 0 18px;
+        width: 18px;
+        height: 18px;
+        margin-left: 8px;
+        border: 0;
+        border-radius: 50%;
+        background: #dbe9ff;
+        color: #5477a8;
+        font-size: 12px;
+        line-height: 1;
+      }
+      .mock-section-label {
+        margin: 13px 0 7px;
+        color: #65758a;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .field-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 9px;
+      }
+      .field label {
+        display: block;
+        margin-bottom: 4px;
+        color: #7a899c;
+        font-size: 10px;
+      }
+      .fake-input {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        height: 34px;
+        padding: 0 9px;
+        border: 1px solid #d7e1ed;
+        border-radius: 7px;
+        background: #fff;
+        color: #26364a;
+        font-family: var(--mono);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .fake-input--focus {
+        border-color: #6d95ee;
+        box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
+      }
+      .fake-input svg {
+        flex: 0 0 auto;
+        color: #8b9aad;
+      }
+      .duration {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 7px;
+        color: #8492a6;
+        font-size: 9px;
+      }
+      .duration b {
+        color: #485a70;
+        font-weight: 600;
+      }
+      .timeline-block {
+        margin-top: 13px;
+        padding-top: 12px;
+        border-top: 1px solid #edf1f6;
+      }
+      .timeline-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 9px;
+      }
+      .timeline-head strong {
+        font-size: 10px;
+        color: #65758a;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      .seg {
+        display: inline-flex;
+        padding: 2px;
+        border: 1px solid #e0e7f0;
+        border-radius: 7px;
+        background: #f7f9fc;
+      }
+      .seg span {
+        padding: 3px 7px;
+        border-radius: 5px;
+        color: #7b8a9d;
+        font-size: 9px;
+      }
+      .seg .on {
+        background: #fff;
+        color: var(--blue-deep);
+        box-shadow: 0 1px 2px rgba(16, 27, 45, 0.08);
+        font-weight: 600;
+      }
+      .axis {
+        display: flex;
+        justify-content: space-between;
+        margin: 0 2px 4px;
+        color: #96a3b4;
+        font-family: var(--mono);
+        font-size: 8px;
+      }
+      .track {
+        position: relative;
+        height: 58px;
+        overflow: hidden;
+        border: 1px solid #dbe5f1;
+        border-radius: 8px;
+        background:
+          repeating-linear-gradient(
+            90deg,
+            rgba(29, 78, 216, 0.055) 0,
+            rgba(29, 78, 216, 0.055) 1px,
+            transparent 1px,
+            transparent 12.5%
+          ),
+          linear-gradient(180deg, #fbfdff, #f2f7fd);
+      }
+      .track::after {
+        content: "";
+        position: absolute;
+        top: 12px;
+        bottom: 12px;
+        left: 96%;
+        border-left: 1px dashed #e27a52;
+      }
+      .track .dim-left,
+      .track .dim-right {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        background: rgba(16, 27, 45, 0.055);
+      }
+      .track .dim-left {
+        left: 0;
+        width: 30%;
+      }
+      .track .dim-right {
+        left: 88%;
+        right: 0;
+      }
+      .band {
+        position: absolute;
+        top: 6px;
+        bottom: 6px;
+        left: 30%;
+        width: 58%;
+        border: 1px solid #6f96e8;
+        border-radius: 6px;
+        background: linear-gradient(
+          180deg,
+          rgba(74, 119, 214, 0.22),
+          rgba(74, 119, 214, 0.14)
+        );
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+      }
+      .band-label {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        padding: 2px 6px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.86);
+        color: #31528f;
+        font-size: 8px;
+        white-space: nowrap;
+      }
+      .handle {
+        position: absolute;
+        top: 50%;
+        width: 10px;
+        height: 30px;
+        margin-top: -15px;
+        border: 1px solid #4675cf;
+        border-radius: 4px;
+        background: #fff;
+        box-shadow: 0 2px 5px rgba(16, 27, 45, 0.16);
+      }
+      .handle::before {
+        content: "";
+        position: absolute;
+        top: 8px;
+        left: 3px;
+        width: 2px;
+        height: 12px;
+        border-left: 1px solid #9db4dc;
+        border-right: 1px solid #9db4dc;
+      }
+      .handle.left {
+        left: -5px;
+      }
+      .handle.right {
+        right: -5px;
+      }
+      .now-line {
+        position: absolute;
+        top: 7px;
+        bottom: 7px;
+        left: 96%;
+        width: 1px;
+        background: #e27a52;
+      }
+      .now-label {
+        position: absolute;
+        top: 2px;
+        left: calc(96% - 9px);
+        padding: 1px 4px;
+        border-radius: 3px;
+        background: #fff4ed;
+        color: #b65f2c;
+        font-family: var(--mono);
+        font-size: 7px;
+      }
+      .timeline-hint {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 5px;
+        color: #96a3b4;
+        font-size: 8px;
+      }
+      .timeline-hint span:last-child {
+        color: #5e7391;
+      }
+      .mock-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 11px 16px;
+        border-top: 1px solid #e8eef6;
+        background: #fbfcfe;
+      }
+      .mock-summary {
+        min-width: 0;
+        color: #63748a;
+        font-size: 9px;
+        line-height: 1.45;
+      }
+      .mock-summary b {
+        display: block;
+        overflow: hidden;
+        color: #26364a;
+        font-family: var(--mono);
+        font-size: 9px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .mock-actions {
+        display: flex;
+        gap: 6px;
+        flex: 0 0 auto;
+      }
+      .mock-btn {
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid #dbe4ef;
+        border-radius: 6px;
+        background: #fff;
+        color: #53647a;
+        font-size: 10px;
+      }
+      .mock-btn--primary {
+        border-color: var(--blue);
+        background: var(--blue);
+        color: #fff;
+        font-weight: 600;
+      }
+      .annotation-list {
+        counter-reset: anno;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .annotation-list li {
+        position: relative;
+        min-height: 42px;
+        padding: 0 0 17px 38px;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.65;
+      }
+      .annotation-list li:last-child {
+        padding-bottom: 0;
+      }
+      .annotation-list li::before {
+        counter-increment: anno;
+        content: counter(anno);
+        position: absolute;
+        left: 0;
+        top: 0;
+        display: grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 8px;
+        background: var(--blue-soft);
+        color: var(--blue);
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 700;
+      }
+      .annotation-list strong {
+        display: block;
+        margin-bottom: 1px;
+        color: var(--ink);
+        font-size: 13px;
+      }
+      figcaption {
+        margin-top: 10px;
+        color: var(--faint);
+        font-size: 11px;
+        line-height: 1.6;
+      }
+      .scale-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .scale-card {
+        padding: 17px;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        background: #fff;
+      }
+      .scale-card .scale-name {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 9px;
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .scale-card .scale-name span {
+        font-family: var(--mono);
+        font-size: 9px;
+        font-weight: 500;
+        color: var(--faint);
+      }
+      .scale-card dl {
+        display: grid;
+        grid-template-columns: 46px 1fr;
+        gap: 4px 7px;
+        margin: 0;
+        font-size: 11px;
+        line-height: 1.55;
+      }
+      .scale-card dt {
+        color: var(--faint);
+      }
+      .scale-card dd {
+        margin: 0;
+        color: #42536a;
+      }
+      .scale-card--on {
+        border-color: #b9cdf6;
+        box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.08);
+      }
+      .scale-card--on .scale-name {
+        color: var(--blue-deep);
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin: 12px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .legend i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+      }
+      .legend .l-domain {
+        background: #eef4fb;
+        border: 1px solid #dbe5f1;
+      }
+      .legend .l-band {
+        background: rgba(74, 119, 214, 0.22);
+        border: 1px solid #6f96e8;
+      }
+      .legend .l-now {
+        background: #e27a52;
+      }
+      .interactions {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .interaction {
+        padding: 15px 16px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fff;
+      }
+      .interaction h3 {
+        margin: 0 0 5px;
+        font-size: 13px;
+      }
+      .interaction p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: #fff;
+        font-size: 12px;
+      }
+      .table-wrap {
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        box-shadow: 0 8px 24px rgba(16, 27, 45, 0.04);
+      }
+      th,
+      td {
+        padding: 12px 14px;
+        border-bottom: 1px solid #edf1f6;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: #f8fafc;
+        color: #53647a;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      tr:last-child td {
+        border-bottom: 0;
+      }
+      td {
+        color: #42536a;
+        line-height: 1.6;
+      }
+      td b {
+        color: var(--ink);
+      }
+      .tag-state {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-family: var(--mono);
+        font-size: 9px;
+        white-space: nowrap;
+      }
+      .tag-state--all {
+        background: #f0f3f7;
+        color: #5e6e82;
+      }
+      .tag-state--preset {
+        background: var(--cyan-soft);
+        color: var(--cyan);
+      }
+      .tag-state--custom {
+        background: var(--blue-soft);
+        color: var(--blue);
+      }
+      .detent-board {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: linear-gradient(180deg, #fff 0%, #fbfdff 100%);
+        overflow: hidden;
+      }
+      .detent-row {
+        display: grid;
+        grid-template-columns: 108px minmax(0, 1fr);
+        gap: 18px;
+        align-items: center;
+        padding: 20px 22px;
+      }
+      .detent-row + .detent-row {
+        border-top: 1px solid #edf2f8;
+      }
+      .detent-side__label {
+        display: block;
+        font-size: 12px;
+        font-weight: 700;
+        color: #263b55;
+      }
+      .detent-side__hint {
+        display: block;
+        margin-top: 3px;
+        font-family: var(--mono);
+        font-size: 9px;
+        color: var(--faint);
+      }
+      .detent-flow {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+      .detent-stop {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        flex: 0 0 auto;
+      }
+      .detent-tick {
+        flex: 0 0 3px;
+        width: 3px;
+        height: 34px;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #89aaf0, #3f6fce);
+        box-shadow: 0 0 0 4px #f0f6ff;
+      }
+      .detent-copy small {
+        display: block;
+        font-size: 9px;
+        letter-spacing: 0.04em;
+        color: #8b9ab0;
+        white-space: nowrap;
+      }
+      .detent-copy b {
+        display: block;
+        margin-top: 3px;
+        font-size: 15px;
+        line-height: 1.2;
+        color: #1d324b;
+        white-space: nowrap;
+      }
+      .detent-orb {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle at 32% 24%,
+          #ffffff 0%,
+          #eef5ff 45%,
+          #dce9fb 100%
+        );
+        box-shadow:
+          0 9px 22px rgba(70, 117, 207, 0.18),
+          inset 0 1px 0 #fff;
+        color: #2f5fb3;
+        font-family: var(--mono);
+        font-size: 22px;
+        line-height: 1;
+      }
+      .detent-line {
+        position: relative;
+        flex: 1 1 40px;
+        min-width: 22px;
+        height: 1px;
+        background: linear-gradient(90deg, #dce8f8, #c5d7ee);
+      }
+      .detent-line::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        top: -2px;
+        width: 5px;
+        height: 5px;
+        border-top: 1px solid #b7cce8;
+        border-right: 1px solid #b7cce8;
+        transform: rotate(45deg);
+      }
+      .detent-notes {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+        margin-top: 12px;
+      }
+      .detent-notes p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.65;
+      }
+      .bound-examples {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 14px;
+      }
+      .bound-example {
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fff;
+      }
+      .bound-example__head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 9px;
+      }
+      .bound-example__head b {
+        font-size: 12px;
+      }
+      .bound-example__head code {
+        font-size: 9px;
+      }
+      .mini-rail {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        height: 36px;
+      }
+      .mini-cap {
+        position: relative;
+        display: grid;
+        place-items: center;
+        flex: 0 0 28px;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle at 30% 24%,
+          #fff,
+          #eef5ff 62%,
+          #dfeafb
+        );
+        box-shadow:
+          0 4px 10px rgba(70, 117, 207, 0.13),
+          inset 0 1px 0 #fff;
+        color: #7f97b5;
+        font-family: var(--mono);
+        font-size: 12px;
+        opacity: 0.62;
+      }
+      .mini-cap--on {
+        color: var(--blue);
+        opacity: 1;
+        box-shadow:
+          0 7px 17px rgba(70, 117, 207, 0.22),
+          inset 0 1px 0 #fff;
+      }
+      .mini-domain {
+        position: relative;
+        flex: 1;
+        height: 30px;
+        border-top: 1px solid #dbe5f1;
+        border-bottom: 1px solid #dbe5f1;
+        background: linear-gradient(180deg, #fbfdff, #f3f8fe);
+      }
+      .mini-band {
+        position: absolute;
+        top: 4px;
+        bottom: 4px;
+        border: 1px solid #6f96e8;
+        border-radius: 4px;
+        background: rgba(74, 119, 214, 0.2);
+      }
+      .mini-band--to-inf {
+        border-right: 0;
+        border-top-right-radius: 0;
+        border-bottom-right-radius: 0;
+        background: linear-gradient(
+          90deg,
+          rgba(74, 119, 214, 0.3),
+          rgba(74, 119, 214, 0.05)
+        );
+      }
+      .mini-band--from-inf {
+        border-left: 0;
+        border-top-left-radius: 0;
+        border-bottom-left-radius: 0;
+        background: linear-gradient(
+          90deg,
+          rgba(74, 119, 214, 0.05),
+          rgba(74, 119, 214, 0.3)
+        );
+      }
+      .mini-band--all {
+        border-right: 0;
+        border-left: 0;
+        border-radius: 0;
+        background: linear-gradient(
+          90deg,
+          rgba(74, 119, 214, 0.04),
+          rgba(74, 119, 214, 0.26) 24%,
+          rgba(74, 119, 214, 0.26) 76%,
+          rgba(74, 119, 214, 0.04)
+        );
+      }
+      .mini-handle {
+        position: absolute;
+        top: 50%;
+        width: 6px;
+        height: 22px;
+        margin-top: -11px;
+        border: 1px solid #4675cf;
+        border-radius: 3px;
+        background: #fff;
+      }
+      .bound-example p {
+        margin: 9px 0 0;
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 1.6;
+      }
+      .sync-list {
+        display: grid;
+        gap: 10px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: sync;
+      }
+      .sync-list li {
+        position: relative;
+        padding: 13px 15px 13px 48px;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        background: #fff;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+      .sync-list li::before {
+        counter-increment: sync;
+        content: counter(sync, decimal-leading-zero);
+        position: absolute;
+        left: 15px;
+        top: 13px;
+        color: #9aabc0;
+        font-family: var(--mono);
+        font-size: 10px;
+      }
+      .sync-list strong {
+        color: var(--ink);
+      }
+      .flow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        background: #fff;
+      }
+      .flow-node {
+        padding: 8px 10px;
+        border: 1px solid #dbe5f1;
+        border-radius: 8px;
+        background: #f8fbff;
+        color: #33465e;
+        font-family: var(--mono);
+        font-size: 10px;
+        line-height: 1.4;
+      }
+      .flow-node--new {
+        border-color: #b9cdf6;
+        background: var(--blue-soft);
+        color: var(--blue-deep);
+      }
+      .flow-arrow {
+        color: #9bacc2;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .file-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .file-list li {
+        display: grid;
+        grid-template-columns: minmax(220px, 0.8fr) 1.2fr;
+        gap: 16px;
+        padding: 11px 0;
+        border-bottom: 1px solid #edf1f6;
+        font-size: 12px;
+      }
+      .file-list li:last-child {
+        border-bottom: 0;
+      }
+      .file-list code {
+        align-self: start;
+        background: #f6f8fb;
+      }
+      .file-list span {
+        color: var(--muted);
+      }
+      .steps {
+        display: grid;
+        gap: 11px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: step;
+      }
+      .steps li {
+        position: relative;
+        padding: 15px 17px 15px 52px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fff;
+      }
+      .steps li::before {
+        counter-increment: step;
+        content: counter(step);
+        position: absolute;
+        left: 16px;
+        top: 15px;
+        display: grid;
+        place-items: center;
+        width: 23px;
+        height: 23px;
+        border-radius: 7px;
+        background: #eef3fb;
+        color: #52657d;
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 700;
+      }
+      .steps h3 {
+        margin: 0 0 3px;
+        font-size: 13px;
+      }
+      .steps p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+      .decisions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 13px;
+      }
+      .decision {
+        padding: 17px;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        background: #fff;
+      }
+      .decision h3 {
+        margin: 0 0 4px;
+        font-size: 14px;
+      }
+      .decision p {
+        margin: 0 0 10px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+      .decision .recommend {
+        display: inline-block;
+        margin-bottom: 9px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: var(--green-soft);
+        color: var(--green);
+        font-size: 10px;
+        font-weight: 600;
+      }
+      .decision .alt {
+        color: #6f7f93;
+        font-size: 11px;
+        line-height: 1.6;
+      }
+      .decision .alt b {
+        color: #45586f;
+      }
+      .footer {
+        margin-top: 55px;
+        padding: 22px 0 0;
+        border-top: 1px solid var(--line);
+        color: var(--faint);
+        font-size: 11px;
+        line-height: 1.7;
+      }
+      .footer strong {
+        color: var(--muted);
+      }
+      @media (max-width: 980px) {
+        .grid-4 {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .scale-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .mock-layout {
+          grid-template-columns: 1fr;
+        }
+        .mock-panel {
+          max-width: 520px;
+          margin: 0 auto;
+        }
+        .interactions {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 680px) {
+        .wrap,
+        .hero,
+        nav.toc {
+          width: min(100% - 24px, 1180px);
+        }
+        .hero {
+          padding: 38px 24px 30px;
+          border-radius: 22px;
+        }
+        .hero p.lead {
+          font-size: 15px;
+        }
+        section {
+          margin-top: 38px;
+        }
+        .section-head {
+          display: block;
+        }
+        .section-head p {
+          margin-top: 8px;
+        }
+        .grid-2,
+        .compare,
+        .grid-4,
+        .scale-grid,
+        .bound-examples,
+        .detent-notes,
+        .interactions,
+        .decisions {
+          grid-template-columns: 1fr;
+        }
+        .detent-row {
+          grid-template-columns: 1fr;
+          gap: 10px;
+          padding: 18px;
+        }
+        .detent-side {
+          display: flex;
+          align-items: baseline;
+          gap: 8px;
+        }
+        .detent-side__hint {
+          margin-top: 0;
+        }
+        .detent-flow {
+          gap: 10px;
+        }
+        .detent-orb {
+          width: 36px;
+          height: 36px;
+          font-size: 20px;
+        }
+        .detent-copy b {
+          font-size: 14px;
+        }
+        .detent-notes {
+          gap: 9px;
+        }
+        .field-grid {
+          grid-template-columns: 1fr;
+        }
+        .preset-row {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .file-list li {
+          grid-template-columns: 1fr;
+          gap: 4px;
+        }
+        .mock-panel {
+          max-width: 100%;
+        }
+        .annotation-list li {
+          padding-left: 34px;
+        }
+        .axis {
+          font-size: 7px;
+        }
+        .mock-footer {
+          align-items: flex-end;
+        }
+        .mock-summary {
+          max-width: 52%;
+        }
+      }
+      @media print {
+        body {
+          background: #fff;
+        }
+        .hero {
+          box-shadow: none;
+        }
+        nav.toc,
+        .footer {
+          display: none;
+        }
+        section {
+          break-inside: avoid;
+        }
+        .mock-panel {
+          box-shadow: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="hero">
+      <div class="eyebrow">LiteLLM Dashboard / Logs · Interaction Design</div>
+      <h1>把时间范围，收进 Time 列的筛选按钮</h1>
+      <p class="lead">
+        一个筛选浮窗，两种拉选方式：精确的 datetime 输入，和视频剪辑式的时间线。
+        改任意一边，另一边立即跟着变；时间线两端各有「有限边界 / 不限」两档，
+        可以直接做开区间。拖动期间只改草稿，点 <b>Apply</b> 才刷新列表。
+      </p>
+      <div class="meta">
+        <span class="pill"><b>范围</b> 前端交互 / Logs</span>
+        <span class="pill"><b>状态</b> 待确认</span>
+        <span class="pill"><b>后端</b> 无接口与迁移改动</span>
+        <span class="pill pill--warn"><b>先看方案</b> 尚未改代码</span>
+      </div>
+    </header>
+
+    <nav class="toc" aria-label="目录">
+      <a href="#summary">结论</a>
+      <a href="#before-after">前后对比</a>
+      <a href="#popover">浮窗结构</a>
+      <a href="#timeline">时间线</a>
+      <a href="#open-bounds">开区间</a>
+      <a href="#sync">双向同步</a>
+      <a href="#architecture">实现结构</a>
+      <a href="#plan">实施与验证</a>
+      <a href="#decisions">待确认</a>
+    </nav>
+
+    <main class="wrap">
+      <section id="summary">
+        <div class="section-head">
+          <div>
+            <div class="kicker">01 / The shape of it</div>
+            <h2>先看结论</h2>
+          </div>
+          <p>
+            入口只保留一个：Time 列表头里的漏斗。工具栏不再出现“时间”按钮，
+            也不再在工具栏下面铺两个 datetime 输入框。
+          </p>
+        </div>
+        <div class="grid-4">
+          <article class="summary-card card">
+            <span class="num">01</span>
+            <h3>入口归位</h3>
+            <p>
+              Time 表头漏斗与其它列筛选完全同构；激活时高亮，并带一个小圆点。
+              工具栏只留 Live Tail、刷新与分页。
+            </p>
+          </article>
+          <article class="summary-card card">
+            <span class="num">02</span>
+            <h3>一个浮窗，两种方式</h3>
+            <p>
+              预设区间、Custom range 的起止输入、时间线拉选框同时存在，不做 tab
+              切换。
+              它们共用一个草稿范围；时间线每端两档，可只给起点或只给终点。
+            </p>
+          </article>
+          <article class="summary-card card">
+            <span class="num">03</span>
+            <h3>输入与时间线双向同步</h3>
+            <p>
+              输入 <code>2026-11-17 10:00</code>，左侧手柄就移动到对应位置；
+              拖动手柄，输入框里的本地时间同步改写。
+            </p>
+          </article>
+          <article class="summary-card card">
+            <span class="num">04</span>
+            <h3>Apply 才发请求</h3>
+            <p>
+              拖动过程中不请求列表，避免每一帧都刷新。Apply 一次提交， Cancel /
+              Esc / 点外部则丢弃草稿，保持现有筛选浮窗的手感。
+            </p>
+          </article>
+        </div>
+        <div class="callout" style="margin-top: 14px">
+          <span aria-hidden="true">◎</span>
+          <div>
+            <strong>不做后端改动。</strong>
+            现有 <code>start_date</code> /
+            <code>end_date</code>、<code>logs_custom_date</code>、
+            <code>logs_start</code>、<code>logs_end</code>、<code
+              >logs_time_value</code
+            >
+            / <code>logs_time_unit</code> 继续使用；深链接、分页、Live
+            Tail、权限收敛都不受影响。
+          </div>
+        </div>
+        <div class="callout" style="margin-top: 10px">
+          <span aria-hidden="true">i</span>
+          <div>
+            <strong>“chip” 指什么：</strong>表格上方“已应用筛选”的胶囊标签，例如
+            <code>Time: Last 24 Hours ×</code>。它只展示当前生效条件、点
+            <b>×</b> 清除该筛选； 不是新的时间入口。入口始终是 Time 表头漏斗。
+          </div>
+        </div>
+      </section>
+
+      <section id="before-after">
+        <div class="section-head">
+          <div>
+            <div class="kicker">02 / Before &amp; after</div>
+            <h2>工具栏少一个按钮，表头多一个入口</h2>
+          </div>
+          <p>
+            现在是“工具栏按钮 + 浮层预设 + 浮层外两个输入框”；目标是把三层收成
+            “Time 表头按钮 + 一个浮层”，视觉与其它列筛选一致。
+          </p>
+        </div>
+        <div class="compare">
+          <article class="compare-card">
+            <div class="compare-label">
+              <span>Before · 当前</span>
+              <span class="tag">3 个落点</span>
+            </div>
+            <div class="compare-body">
+              <div class="mini-toolbar">
+                <span class="mini-btn mini-btn--time">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="16" rx="2" />
+                    <path d="M16 3v4M8 3v4M3 11h18" />
+                  </svg>
+                  All Time
+                  <span style="color: #98a6b8">⌄</span>
+                </span>
+                <span class="mini-btn"
+                  ><span class="dot"></span> Live Tail · 10s</span
+                >
+                <span class="mini-btn">Fetch</span>
+              </div>
+              <div class="mini-custom" aria-hidden="true">
+                <div class="mini-input">2026-11-17 10:00</div>
+                <div class="mini-input">2026-11-23 13:00</div>
+              </div>
+              <div class="mini-table" style="margin-top: 14px">
+                <div class="mini-tr mini-tr--head">
+                  <span class="mini-th-time"
+                    >Time <span style="color: #a6b4c7">↕</span></span
+                  >
+                  <span>Cost</span>
+                  <span>Status</span>
+                </div>
+                <div class="mini-tr">
+                  <span>Nov 23, 13:58:21</span><span>$0.0042</span
+                  ><span>200</span>
+                </div>
+                <div class="mini-tr">
+                  <span>Nov 23, 13:57:04</span><span>$0.0011</span
+                  ><span>200</span>
+                </div>
+              </div>
+              <p style="margin: 12px 0 0; color: #7b8a9d; font-size: 11px">
+                时间状态不在表头，用户要先把视线移回工具栏；自定义输入还会把工具栏撑高。
+              </p>
+            </div>
+          </article>
+
+          <article class="compare-card">
+            <div class="compare-label">
+              <span>After · 目标</span>
+              <span class="tag tag--new">1 个入口</span>
+            </div>
+            <div class="compare-body">
+              <div class="mini-toolbar">
+                <span class="mini-btn"
+                  ><span class="dot"></span> Live Tail · 10s</span
+                >
+                <span class="mini-btn">Fetch</span>
+              </div>
+              <div class="mini-table" style="margin-top: 0">
+                <div class="mini-tr mini-tr--head">
+                  <span class="mini-th-time">
+                    Time
+                    <span style="color: #a6b4c7">↕</span>
+                    <span
+                      class="funnel funnel--active"
+                      title="Time range filter"
+                    >
+                      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M4 5h16l-6.5 7.5V19l-3 1.5v-8L4 5z" />
+                      </svg>
+                    </span>
+                  </span>
+                  <span>Cost</span>
+                  <span>Status</span>
+                </div>
+                <div class="mini-tr">
+                  <span>Nov 23, 13:58:21</span><span>$0.0042</span
+                  ><span>200</span>
+                </div>
+                <div class="mini-tr">
+                  <span>Nov 23, 13:57:04</span><span>$0.0011</span
+                  ><span>200</span>
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; margin-top: 12px">
+                <span class="applied-chip">
+                  <span class="applied-chip__key">Time</span>
+                  <span class="applied-chip__value"
+                    >Nov 17, 10:00 → Nov 23, 13:00</span
+                  >
+                  <button
+                    class="applied-chip__x"
+                    aria-label="Remove Time filter"
+                  >
+                    ×
+                  </button>
+                </span>
+              </div>
+              <p style="margin: 12px 0 0; color: #7b8a9d; font-size: 11px">
+                表格上方这条可关闭的胶囊标签就是
+                <b>chip</b>。它只展示已应用条件， 点 <b>×</b> 清除；入口仍然是
+                Time 表头漏斗。
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="popover">
+        <div class="section-head">
+          <div>
+            <div class="kicker">03 / The panel</div>
+            <h2>浮窗结构：预设在上，精确与拉选并排</h2>
+          </div>
+          <p>
+            宽度约 420–470px，最大高度受视口约束；内容可滚动，底部 Apply 固定。
+            两个模式始终同时可见，不靠 tab 隐藏，因为同步关系本身要能被看见。
+          </p>
+        </div>
+        <div class="mock-layout">
+          <figure class="mock-figure">
+            <div
+              class="mock-panel"
+              role="img"
+              aria-label="时间范围筛选浮窗示意图"
+            >
+              <div class="mock-head">
+                <strong>Time range</strong>
+                <span>Local · Asia/Shanghai</span>
+              </div>
+              <div class="mock-body">
+                <div class="preset-row">
+                  <span class="chip chip--active">Last 24 Hours</span>
+                  <span class="chip">Last 15 Minutes</span>
+                  <span class="chip">Last Hour</span>
+                  <span class="chip">Last 4 Hours</span>
+                  <span class="chip">Last 7 Days</span>
+                  <span class="chip">All Time</span>
+                </div>
+
+                <div class="mock-section-label">Custom range</div>
+                <div class="field-grid">
+                  <div class="field">
+                    <label>Start</label>
+                    <div class="fake-input fake-input--focus">
+                      2026-11-17 10:00
+                      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="3" y="5" width="18" height="16" rx="2" />
+                        <path d="M16 3v4M8 3v4M3 11h18" />
+                      </svg>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label>End</label>
+                    <div class="fake-input">
+                      2026-11-23 13:00
+                      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="3" y="5" width="18" height="16" rx="2" />
+                        <path d="M16 3v4M8 3v4M3 11h18" />
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+                <div class="duration">
+                  <span>Duration</span>
+                  <span><b>6d 3h</b> · minute precision</span>
+                </div>
+
+                <div class="timeline-block">
+                  <div class="timeline-head">
+                    <strong>Timeline</strong>
+                    <div class="seg" aria-label="Timeline scale">
+                      <span>Day</span>
+                      <span class="on">Week</span>
+                      <span>Month</span>
+                      <span>Year</span>
+                    </div>
+                  </div>
+                  <div class="axis" aria-hidden="true">
+                    <span>Nov 14</span><span>Nov 16</span><span>Nov 18</span>
+                    <span>Nov 20</span><span>Nov 22</span><span>Nov 24</span>
+                  </div>
+                  <div class="track" aria-hidden="true">
+                    <div class="dim-left"></div>
+                    <div class="dim-right"></div>
+                    <div class="band">
+                      <span class="band-label">6d 3h</span>
+                      <span class="handle left"></span>
+                      <span class="handle right"></span>
+                    </div>
+                    <div class="now-line"></div>
+                    <div class="now-label">now</div>
+                  </div>
+                  <div class="timeline-hint">
+                    <span>Drag handles or the band · snap 30m</span>
+                    <span>Nov 17, 10:00 → Nov 23, 13:00</span>
+                  </div>
+                </div>
+              </div>
+              <div class="mock-footer">
+                <div class="mock-summary">
+                  Selected
+                  <b>Nov 17, 10:00 → Nov 23, 13:00</b>
+                </div>
+                <div class="mock-actions">
+                  <button class="mock-btn">Cancel</button>
+                  <button class="mock-btn mock-btn--primary">Apply</button>
+                </div>
+              </div>
+            </div>
+            <figcaption>
+              交互示意，不是最终像素稿。实际实现沿用现有表格筛选的边框、阴影和间距语汇，宽度按内容加宽；
+              不另起一套视觉。
+            </figcaption>
+          </figure>
+
+          <ol class="annotation-list">
+            <li>
+              <strong>标题与本地时区</strong>
+              明确写出 “Local · Asia/Shanghai”，避免和 UTC
+              混淆。时区取浏览器解析结果， 不新增时区选择器。
+            </li>
+            <li>
+              <strong>预设区间</strong>
+              保留现有 All
+              Time、15m、1h、4h、24h、7d。已确定：点预设只改草稿并高亮，
+              需要再点 Apply；不会在点预设时自动发请求。
+            </li>
+            <li>
+              <strong>Custom range</strong>
+              两个原生 <code>datetime-local</code>，分钟精度。输入即改共享草稿，
+              时间线立刻重绘；非法输入在字段下方提示，Apply 禁用。
+            </li>
+            <li>
+              <strong>时间线与尺度</strong>
+              选中范围是中间半透明带，两端手柄拖动起止，拖带体整体平移。
+              手柄到视野边界后还能再吸进外侧的 ∞ 槽，表示该方向不限。 右上是日 /
+              周 / 月 / 年尺度切换；它只改视野与刻度，不改选中的起止时间。
+            </li>
+            <li>
+              <strong>草稿摘要与提交</strong>
+              左侧重复当前草稿，右侧固定 Cancel / Apply。Apply 才写入 store
+              并发列表请求； Cancel、Esc、点外部都丢弃草稿。
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="timeline">
+        <div class="section-head">
+          <div>
+            <div class="kicker">04 / Timeline behavior</div>
+            <h2>像剪时间线一样，但按日历尺度对齐</h2>
+          </div>
+          <p>
+            “日 / 周 / 月 / 年”是视野与刻度，不是把起止时间强行对齐到整天。
+            拖动会按当前尺度吸附；需要精确到分钟时，回到上面的输入框改。
+          </p>
+        </div>
+        <div class="scale-grid">
+          <article class="scale-card">
+            <div class="scale-name">Day <span>24h</span></div>
+            <dl>
+              <dt>视野</dt>
+              <dd>所在本地日历日；选中超出则扩展</dd>
+              <dt>刻度</dt>
+              <dd>每 2–3 小时</dd>
+              <dt>拖动</dt>
+              <dd>15 分钟</dd>
+              <dt>适合</dt>
+              <dd>定位某个小时内的异常</dd>
+            </dl>
+          </article>
+          <article class="scale-card scale-card--on">
+            <div class="scale-name">Week <span>7d</span></div>
+            <dl>
+              <dt>视野</dt>
+              <dd>所在周（周一开始）</dd>
+              <dt>刻度</dt>
+              <dd>每天</dd>
+              <dt>拖动</dt>
+              <dd>30 分钟</dd>
+              <dt>适合</dt>
+              <dd>日常排查与前后对比</dd>
+            </dl>
+          </article>
+          <article class="scale-card">
+            <div class="scale-name">Month <span>calendar</span></div>
+            <dl>
+              <dt>视野</dt>
+              <dd>所在自然月；跨月则扩展</dd>
+              <dt>刻度</dt>
+              <dd>每 2–3 天 / 周界</dd>
+              <dt>拖动</dt>
+              <dd>2 小时</dd>
+              <dt>适合</dt>
+              <dd>看一段时间的趋势与成本</dd>
+            </dl>
+          </article>
+          <article class="scale-card">
+            <div class="scale-name">Year <span>12mo</span></div>
+            <dl>
+              <dt>视野</dt>
+              <dd>所在自然年；跨年则扩展</dd>
+              <dt>刻度</dt>
+              <dd>每月</dd>
+              <dt>拖动</dt>
+              <dd>1 天</dd>
+              <dt>适合</dt>
+              <dd>长周期回溯、找某个月</dd>
+            </dl>
+          </article>
+        </div>
+        <div class="legend">
+          <span><i class="l-domain"></i> 视野（domain）</span>
+          <span><i class="l-band"></i> 选中范围</span>
+          <span><i class="l-now"></i> 当前时间标记</span>
+        </div>
+        <div class="grid-2" style="margin-top: 14px">
+          <div class="card" style="padding: 18px">
+            <h3 style="margin: 0 0 10px; font-size: 14px">
+              尺度切换不改变选中范围
+            </h3>
+            <p style="margin: 0; color: var(--muted); font-size: 12px">
+              例如当前选中 6 天，从 Week 切到 Day：视野扩展到能容纳这 6 天，
+              刻度变密，起止值保持不变；切到 Year
+              时，选中带会变得很窄，但仍有最小可视宽度， 并可用
+              <b>Fit</b> 把视野收回到选中范围。
+            </p>
+          </div>
+          <div class="card" style="padding: 18px">
+            <h3 style="margin: 0 0 10px; font-size: 14px">
+              日历对齐，而不是固定毫秒
+            </h3>
+            <p style="margin: 0; color: var(--muted); font-size: 12px">
+              Day 从本地 00:00 开始，Week 从周一 00:00 开始，Month 从 1 日、Year
+              从 1 月 1 日。 这样刻度与“昨天 / 上周 / 上个月”的直觉一致；DST
+              日按本地日历长度处理，不假设每天 24h。
+            </p>
+          </div>
+        </div>
+
+        <div class="interactions" style="margin-top: 14px">
+          <div class="interaction">
+            <h3>拖两端</h3>
+            <p>
+              左/右手柄改起止；拖整条选区时保持时长整体平移，单端 ∞
+              时只移动有限端。到视野边界后继续拖入外侧凹槽，吸附为
+              ∞；越过对端时夹住，保持至少 1 分钟。
+            </p>
+          </div>
+          <div class="interaction">
+            <h3>拖带体</h3>
+            <p>
+              按住选中带中间整体平移，时长不变；适合“这段窗口整体往前挪一天”。
+            </p>
+          </div>
+          <div class="interaction">
+            <h3>点轨道</h3>
+            <p>
+              点击轨道空白处，把最近的一端移过去；拖动时浮出本地时间气泡，松手即写入草稿。
+            </p>
+          </div>
+          <div class="interaction">
+            <h3>前后翻页</h3>
+            <p>
+              视野左右箭头按当前尺度翻一页（日 / 周 / 月 /
+              年）；“Now”回到当前时间。翻页若会把已选有限端点挤出视野，就夹住视野，保持端点可见。
+            </p>
+          </div>
+          <div class="interaction">
+            <h3>Fit</h3>
+            <p>
+              把视野收缩到选中范围加一点留白；两端都是 ∞
+              时回到默认最近一屏，但不改变 All
+              Time。选中很窄但尺度很大时，这是恢复可操作性的快捷方式。
+            </p>
+          </div>
+          <div class="interaction">
+            <h3>键盘</h3>
+            <p>
+              手柄可聚焦；←/→ 按吸附步长移动，Home/End 到视野边界，Shift+Home /
+              Shift+End 切到该端的 ∞。每个手柄都有
+              <code>role="slider"</code> 与可读的
+              <code>aria-valuetext</code>（Unlimited 时明确播报）。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="open-bounds">
+        <div class="section-head">
+          <div>
+            <div class="kicker">05 / Open bounds</div>
+            <h2>每端两档：有限边界，或不限</h2>
+          </div>
+          <p>
+            时间线的左右两端各留两个吸附位：内侧是当前视野的有限边界，外侧是“不限”。
+            “不限”不是某个更早/更晚的时间，而是查询里真的省略该方向的日期。
+          </p>
+        </div>
+
+        <div class="detent-board">
+          <div class="detent-row">
+            <div class="detent-side">
+              <span class="detent-side__label">左端</span>
+              <span class="detent-side__hint">start bound</span>
+            </div>
+            <div class="detent-flow">
+              <div class="detent-stop">
+                <span class="detent-tick" aria-hidden="true"></span>
+                <span class="detent-copy">
+                  <small>第 1 档 · 视野起点</small>
+                  <b>Nov 14</b>
+                </span>
+              </div>
+              <span class="detent-line" aria-hidden="true"></span>
+              <div class="detent-stop detent-stop--inf">
+                <span class="detent-orb" aria-hidden="true">∞</span>
+                <span class="detent-copy">
+                  <small>第 2 档 · 全部历史</small>
+                  <b>不限</b>
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="detent-row">
+            <div class="detent-side">
+              <span class="detent-side__label">右端</span>
+              <span class="detent-side__hint">end bound</span>
+            </div>
+            <div class="detent-flow">
+              <div class="detent-stop">
+                <span class="detent-tick" aria-hidden="true"></span>
+                <span class="detent-copy">
+                  <small>第 1 档 · 视野终点</small>
+                  <b>Nov 24</b>
+                </span>
+              </div>
+              <span class="detent-line" aria-hidden="true"></span>
+              <div class="detent-stop detent-stop--inf">
+                <span class="detent-orb" aria-hidden="true">∞</span>
+                <span class="detent-copy">
+                  <small>第 2 档 · 一直往后</small>
+                  <b>不限</b>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="detent-notes">
+          <p>
+            <b>左端：</b>从轨道内向外拖，第 1 档吸附当前视野起点，第 2
+            档进入外侧 ∞。 ∞ 不是“Nov 13”，而是不带
+            <code>start_date</code
+            >；有限档跟随视野，要看更早的有限时间先翻页或缩小尺度。
+          </p>
+          <p>
+            <b>右端：</b>第 1 档是视野终点，第 2 档是 ∞。∞ 不带
+            <code>end_date</code>， 由服务端按 now
+            取上界，刚注册的在途行不会被整秒截掉。
+          </p>
+        </div>
+        <p
+          style="
+            margin: 10px 0 0;
+            color: var(--muted);
+            font-size: 11px;
+            line-height: 1.65;
+          "
+        >
+          两档之间留 10px 磁吸死区：进入外侧槽 12px 才锁定 ∞，退回轨道 8px
+          才解除， 避免拖过边界时误选“不限”。
+        </p>
+
+        <div class="bound-examples">
+          <article class="bound-example">
+            <div class="bound-example__head">
+              <b>From</b><code>start_date only</code>
+            </div>
+            <div class="mini-rail">
+              <span class="mini-cap">∞</span>
+              <div class="mini-domain">
+                <span
+                  class="mini-band mini-band--to-inf"
+                  style="left: 32%; right: 0"
+                ></span>
+                <span class="mini-handle" style="left: calc(32% - 3px)"></span>
+              </div>
+              <span class="mini-cap mini-cap--on">∞</span>
+            </div>
+            <p>从 Nov 17 10:00 到最新；终点不限，实时刷新能看到新行。</p>
+          </article>
+          <article class="bound-example">
+            <div class="bound-example__head">
+              <b>Until</b><code>end_date only</code>
+            </div>
+            <div class="mini-rail">
+              <span class="mini-cap mini-cap--on">∞</span>
+              <div class="mini-domain">
+                <span
+                  class="mini-band mini-band--from-inf"
+                  style="left: 0; right: 32%"
+                ></span>
+                <span class="mini-handle" style="left: calc(68% - 3px)"></span>
+              </div>
+              <span class="mini-cap">∞</span>
+            </div>
+            <p>从全部历史到 Nov 23 13:00；起点不限，适合追某个截止时刻之前。</p>
+          </article>
+          <article class="bound-example">
+            <div class="bound-example__head">
+              <b>All Time</b><code>no date params</code>
+            </div>
+            <div class="mini-rail">
+              <span class="mini-cap mini-cap--on">∞</span>
+              <div class="mini-domain">
+                <span
+                  class="mini-band mini-band--all"
+                  style="left: 0; right: 0"
+                ></span>
+              </div>
+              <span class="mini-cap mini-cap--on">∞</span>
+            </div>
+            <p>两端都不限；没有 Time chip，表头漏斗回到未激活态。</p>
+          </article>
+        </div>
+
+        <div class="table-wrap" style="margin-top: 14px">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 18%">起点</th>
+                <th style="width: 18%">终点</th>
+                <th style="width: 30%">请求</th>
+                <th>含义</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>有限</td>
+                <td>有限</td>
+                <td><code>start_date</code> + <code>end_date</code></td>
+                <td>闭区间，现有 Custom range 的行为不变</td>
+              </tr>
+              <tr>
+                <td>∞</td>
+                <td>有限</td>
+                <td><code>end_date</code> only</td>
+                <td>
+                  全部历史到指定终点；<code>start_date</code> 缺失即不加下界
+                </td>
+              </tr>
+              <tr>
+                <td>有限</td>
+                <td>∞</td>
+                <td><code>start_date</code> only</td>
+                <td>从指定起点到最新；现有 Preset 就是这个形状</td>
+              </tr>
+              <tr>
+                <td>∞</td>
+                <td>∞</td>
+                <td>无日期参数</td>
+                <td>All Time；不伪造任何时间边界</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout" style="margin-top: 14px">
+          <span aria-hidden="true">∞</span>
+          <div>
+            <strong>输入框也要能表达 ∞。</strong>
+            每一侧增加一个 <code>∞</code> 切换；处于不限状态时字段显示
+            <b>Unlimited</b
+            >，点字段或关闭切换即回到有限值，默认预填当前视野边界。 两端都 ∞
+            就是 All Time，不是另一个禁用态。摘要与 chip
+            也只在两端有限时显示完整区间； 一端 ∞ 时写 <b>From …</b> /
+            <b>Until …</b>，不编造一个假的时长。
+          </div>
+        </div>
+      </section>
+
+      <section id="sync">
+        <div class="section-head">
+          <div>
+            <div class="kicker">06 / One draft, two projections</div>
+            <h2>双向同步的关键：只有一份草稿</h2>
+          </div>
+          <p>
+            输入框和时间线都不是“另一个状态”。它们只是同一个
+            <code>{ start, end }</code>
+            的两种显示；每一端可以是有限时间，也可以是
+            <code>Unlimited</code>。任何编辑都写回这份草稿。
+          </p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 16%">状态</th>
+                <th style="width: 24%">怎么进入</th>
+                <th style="width: 20%">Time 表头</th>
+                <th style="width: 20%">筛选 chip</th>
+                <th>浮窗内</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="tag-state tag-state--all">All Time</span></td>
+                <td>默认；点 All Time 后 Apply；移除 Time chip；“Clear all”</td>
+                <td>灰色漏斗，无激活点</td>
+                <td>无</td>
+                <td>
+                  预设 All Time 高亮；两端输入均显示
+                  <b>Unlimited</b>，两个手柄停在最外侧 ∞ 槽，选中带铺满整条轨道
+                </td>
+              </tr>
+              <tr>
+                <td><span class="tag-state tag-state--preset">Preset</span></td>
+                <td>点 15m / 1h / 4h / 24h / 7d 后 Apply</td>
+                <td>蓝色漏斗 + 激活点</td>
+                <td><b>Last 24 Hours</b></td>
+                <td>
+                  起点有限、终点为 <b>Unlimited</b>；左柄在轨道内，右柄停在右侧
+                  ∞ 槽；预设 chip 高亮
+                </td>
+              </tr>
+              <tr>
+                <td><span class="tag-state tag-state--custom">Custom</span></td>
+                <td>改任一输入 / 从 ∞ 槽拖入轨道 / 切换某一侧的 ∞ 后 Apply</td>
+                <td>蓝色漏斗 + 激活点</td>
+                <td>
+                  <b>Nov 17, 10:00 → Nov 23, 13:00</b>（超长省略，title
+                  显示全文）
+                </td>
+                <td>
+                  预设 chip
+                  取消高亮；输入与时间线保持同一草稿。只有一端有限时，chip 写
+                  <b>From …</b> 或 <b>Until …</b>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="grid-2" style="margin-top: 14px">
+          <ul class="sync-list">
+            <li>
+              <strong>输入 → 时间线</strong><br />原生
+              <code>datetime-local</code> 的 change
+              事件解析成本地时间字符串，写回草稿；时间线按百分比重新定位两端手柄。
+            </li>
+            <li>
+              <strong>时间线 → 输入</strong
+              ><br />拖动时按当前尺度吸附，再格式化为分钟精度的本地字符串；输入框实时显示同样的值。
+            </li>
+            <li>
+              <strong>预设 → 两端</strong><br />点预设只写草稿并把模式切到
+              Preset；起点变成有限值，终点固定为 <b>Unlimited</b>。点 Apply
+              才调用 <code>selectInterval</code>，请求只带
+              <code>start_date</code>。
+            </li>
+            <li>
+              <strong>端点 ∞</strong><br />手柄停进外侧槽或点输入旁的
+              <code>∞</code>，该端变为 Unlimited。两端都 ∞ 时规范化为 All
+              Time；只有一端 ∞ 则是 Custom 开区间。
+            </li>
+            <li>
+              <strong>尺度 / 视野 → 不改草稿</strong><br />切换
+              Day/Week/Month/Year、前后翻页、Fit
+              都只改视图，不改变起止时间；避免“只是放大看看”却意外改了筛选。
+            </li>
+            <li>
+              <strong>非法输入</strong><br />只有两端都有限时才比较先后，并要求
+              start &lt; end；任一端是 ∞
+              都不会倒置。保留最后一次合法范围用于时间线，字段下方显示原因，Apply
+              禁用；不要在输入过程中自动交换起止。
+            </li>
+            <li>
+              <strong>应用与关闭</strong><br />Apply 写入 store 并关闭；Cancel /
+              Esc / 外部点击关闭并丢弃草稿；重新打开时从已应用状态重建。
+            </li>
+          </ul>
+          <div class="card" style="padding: 18px">
+            <h3 style="margin: 0 0 8px; font-size: 14px">同步示例</h3>
+            <div
+              style="
+                display: grid;
+                gap: 9px;
+                font-size: 12px;
+                color: var(--muted);
+              "
+            >
+              <div>
+                <code>Start</code> 输入 <b>2026-11-17 10:00</b> → 左柄移到视野
+                30% 处，摘要变 <b>6d 3h</b>。
+              </div>
+              <div>
+                把右柄拖到 <b>Nov 21 18:30</b> → <code>End</code> 立刻变成
+                <b>2026-11-21 18:30</b>，摘要变 <b>4d 8h 30m</b>。
+              </div>
+              <div>
+                点 <b>Last 7 Days</b> → 起点变成“现在往前 7 天”，终点显示
+                <b>Unlimited</b>；右柄停在最右侧 ∞ 槽。
+              </div>
+              <div>
+                把右柄从 ∞ 槽拖回轨道，或关闭 End 的 ∞ →
+                终点变回有限时间；Summary 从 <b>From …</b> 变成完整区间。
+              </div>
+              <div>
+                切到 <b>Year</b> → 选中带仍在这 4
+                天，但视野变成全年，带子变窄；点 <b>Fit</b> 回到这 4 天。
+              </div>
+            </div>
+            <div class="callout callout--warn" style="margin-top: 14px">
+              <span aria-hidden="true">!</span>
+              <div>
+                相对预设的现有语义不变：Apply 时按当时的 now
+                计算起点；终点本来就是
+                <code>∞</code>，所以服务端不发送 <code>end_date</code>。这里的 ∞
+                表示“上界是请求时的当前时刻”，不是未来，也不是冻结值；本方案不把预设改成
+                “随刷新滚动”，避免改变查询语义。
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="architecture">
+        <div class="section-head">
+          <div>
+            <div class="kicker">07 / Wiring</div>
+            <h2>接到现有筛选体系里，而不是另起一套</h2>
+          </div>
+          <p>
+            表格的通用筛选控件只认识 text / select / remote 三种标量控件；
+            时间范围需要两个值，因此在
+            <code>UiTable</code> 上开一个列级自定义触发器 slot，
+            浮窗和逻辑仍留在 Logs 域内。
+          </p>
+        </div>
+        <div class="flow" aria-label="组件数据流">
+          <span class="flow-node"
+            >LogsPageComponent<br />持有 applied time state</span
+          >
+          <span class="flow-arrow">→</span>
+          <span class="flow-node"
+            >LogsTableComponent<br />传 time props / 接 apply</span
+          >
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">UiTable<br />#filter-startTime slot</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node flow-node--new"
+            >LogsTimeFilterButton<br />漏斗 + 激活点</span
+          >
+          <span class="flow-arrow">→</span>
+          <span class="flow-node flow-node--new"
+            >LogsTimeRangePanel<br />输入 + 时间线</span
+          >
+          <span class="flow-arrow">→</span>
+          <span class="flow-node flow-node--new"
+            >LogsTimeRangeLogic<br />纯函数 / 可单测</span
+          >
+        </div>
+
+        <div class="grid-2" style="margin-top: 14px">
+          <div class="card" style="padding: 18px">
+            <h3 style="margin: 0 0 11px; font-size: 14px">
+              共享 UI 的最小扩展
+            </h3>
+            <ul class="file-list">
+              <li>
+                <code>UiTable.vue</code>
+                <span
+                  >给 <code>UiTableColumn</code> 加可选的
+                  <code>filterable</code>；新增
+                  <code>#filter-&lt;key&gt;</code> 与
+                  <code>#mobile-filter-&lt;key&gt;</code> 两个 slot。没有 slot
+                  时仍渲染原来的
+                  <code>UiHeaderFilterButton</code>，其它表零改动。</span
+                >
+              </li>
+              <li>
+                <code>UiHeaderFilterButton.vue</code>
+                <span
+                  >增加可选的默认 slot：传入自定义面板时不再渲染
+                  <code>UiTableFilterPanel</code>；slot 暴露
+                  <code>close()</code
+                  >，浮层定位、外部点击、Esc、滚动关闭全部复用。</span
+                >
+              </li>
+              <li>
+                <code>UiTableFilterModels.ts</code>
+                <span
+                  >不改
+                  <code>UiTableFilterControl</code>
+                  的三种标量类型。时间范围不是文本筛选，不硬塞进
+                  select/text，避免污染所有使用方。</span
+                >
+              </li>
+            </ul>
+          </div>
+          <div class="card" style="padding: 18px">
+            <h3 style="margin: 0 0 11px; font-size: 14px">Logs 域内的文件</h3>
+            <ul class="file-list">
+              <li>
+                <code>LogsTimeRangeFilterButton.vue</code>
+                <span
+                  >新文件。包住
+                  <code>UiHeaderFilterButton</code>，维护打开态；把 applied
+                  状态转成初始草稿，Apply 后 emit。</span
+                >
+              </li>
+              <li>
+                <code>LogsTimeRangePanel.vue</code>
+                <span
+                  >新文件。预设、两个输入、尺度切换、时间线、校验、摘要、footer；只操作草稿，不直接发请求。</span
+                >
+              </li>
+              <li>
+                <code>LogsTimeRangeLogic.ts</code>
+                <span
+                  >新文件。有限值 / Unlimited
+                  的端点模型、范围格式化、解析/校验、日历对齐、视野
+                  fit、刻度生成、吸附步长、时长文案；全部纯函数。</span
+                >
+              </li>
+              <li>
+                <code>LogsToolbarComponent.vue</code>
+                <span
+                  >删掉独立时间按钮、<code>customDate</code> 输入、相关
+                  props/emits 与 CSS；只留 Live Tail / 刷新 / 分页。</span
+                >
+              </li>
+              <li>
+                <code>LogsPageComponent.vue</code>
+                <span
+                  >新增 Time chip 到 <code>activeFilters</code>；<code
+                    >applyLogFilters</code
+                  >
+                  跳过合成 key；移除/清空时把时间重置为 All
+                  Time；开区间时详情不再传伪造的全局下界。</span
+                >
+              </li>
+              <li>
+                <code>LogsTableComponent.vue</code>
+                <span
+                  >把 <code>#filter-startTime</code> /
+                  <code>#mobile-filter-startTime</code> 接到时间按钮；Time 列
+                  <code>filterable: true</code>。</span
+                >
+              </li>
+              <li>
+                <code>LogsLayoutStyles.css</code>
+                <span
+                  >删掉
+                  <code>.logs-time-*</code
+                  >、<code>.logs-custom-date</code>；新增浮窗、轨道、两端 ∞
+                  槽、手柄、刻度与移动端样式，尽量复用现有 token。</span
+                >
+              </li>
+              <li>
+                <code>LogsListStore.ts</code> / <code>LogsUrlLogic.ts</code> /
+                <code>LogsQueryLogic.ts</code>
+                <span
+                  >增加 <code>startUnbounded</code> /
+                  <code>endUnbounded</code>；开区间只给有限的一端写 URL
+                  和查询参数；两端 ∞ 规范化为 All Time。原有的
+                  <code>startTime</code> / <code>endTime</code> 仅作为视野
+                  fallback，不再冒充查询边界。</span
+                >
+              </li>
+              <li>
+                <code>LogsApi.ts</code> / <code>LogDetailsStore.ts</code>
+                <span
+                  >详情回查的 <code>start_date</code> 改为可选：起点 ∞
+                  时不再用列表默认起点冒充下界，避免老日志详情查不到。</span
+                >
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-top: 14px">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 24%">关注点</th>
+                <th>方案</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><b>后端能力</b></td>
+                <td>
+                  <code>/spend/logs/ui</code> 的两个日期本来就可选：只给
+                  <code>end_date</code> 是 end-only，只给
+                  <code>start_date</code> 时上界取服务端 now，两者都缺省是 All
+                  Time。开区间不需要后端改动。
+                </td>
+              </tr>
+              <tr>
+                <td><b>查询映射</b></td>
+                <td>
+                  沿用 <code>logsQuery</code>：只写有限的那一端；起点 ∞ 省略
+                  <code>start_date</code>，终点 ∞ 省略
+                  <code>end_date</code>，两端都 ∞ 则都不发。Preset
+                  天然是“起点有限 + 终点 ∞”。无后端改动。
+                </td>
+              </tr>
+              <tr>
+                <td><b>URL</b></td>
+                <td>
+                  沿用 <code>logs_custom_date</code> / <code>logs_start</code> /
+                  <code>logs_end</code> / <code>logs_time_*</code>，新增
+                  <code>logs_start_unbounded=1</code> /
+                  <code>logs_end_unbounded=1</code>
+                  表示该端不限；不要写假的日期。尺度只是视图偏好，默认按范围推断，可放
+                  sessionStorage，不进 URL。
+                </td>
+              </tr>
+              <tr>
+                <td><b>时区</b></td>
+                <td>
+                  输入、刻度、摘要全部本地时间；提交时仍用
+                  <code>utcApiDate</code> 转 UTC。显示浏览器时区，不做 UTC
+                  切换。
+                </td>
+              </tr>
+              <tr>
+                <td><b>移动端</b></td>
+                <td>
+                  <code>UiTable</code> 的手机筛选条同样渲染
+                  <code>#mobile-filter-startTime</code>；浮窗宽度
+                  <code>calc(100vw - 16px)</code>，内容滚动，footer
+                  固定；手柄命中区加大到 28px。
+                </td>
+              </tr>
+              <tr>
+                <td><b>性能</b></td>
+                <td>
+                  时间线只用 CSS 百分比 + pointer 事件，不引入图表库；拖动用
+                  <code>requestAnimationFrame</code> 合并更新；Apply 前 0
+                  请求。列表仍只发一次。
+                </td>
+              </tr>
+              <tr>
+                <td><b>开区间详情</b></td>
+                <td>
+                  起点 ∞ 时，列表详情回查不能再用一个假的全局
+                  <code>start_date</code>；把 <code>LogsApi.detail</code> 与
+                  <code>LogDetailsStore.bind</code>
+                  的起点改为可选，缺省时不带该参数。批量详情同样只传有限边界。
+                </td>
+              </tr>
+              <tr>
+                <td><b>可访问性</b></td>
+                <td>
+                  浮窗 <code>role="dialog"</code>；触发器
+                  <code>aria-haspopup</code> / <code>aria-expanded</code>；手柄
+                  <code>role="slider"</code>；尺度按钮
+                  <code>aria-pressed</code>；Esc
+                  关闭并回焦；不只用颜色表达激活。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="plan">
+        <div class="section-head">
+          <div>
+            <div class="kicker">08 / Build &amp; verify</div>
+            <h2>实施拆成五步，先逻辑后界面</h2>
+          </div>
+          <p>
+            不改变后端、数据库和既有查询语义。风险集中在前端交互与共享表格 slot
+            的兼容性， 因此先用纯函数测试把范围、视野、刻度和吸附固定下来。
+          </p>
+        </div>
+        <div class="grid-2">
+          <ol class="steps">
+            <li>
+              <h3>纯逻辑 + 单测</h3>
+              <p>
+                <code>LogsTimeRangeLogic.ts</code>：解析/格式化、1
+                分钟最小范围、日历对齐、视野 fit/翻页、Day–Year
+                刻度、吸附步长、时长文案；覆盖月末、年末、DST 日。
+              </p>
+            </li>
+            <li>
+              <h3>共享 UI 扩展</h3>
+              <p>
+                <code>UiTable</code> 的 <code>filterable</code> 与两个
+                slot；<code>UiHeaderFilterButton</code> 的 panel slot 与
+                <code>close()</code>。用现有 table-filters 测试确认旧列不回归。
+              </p>
+            </li>
+            <li>
+              <h3>浮窗与时间线</h3>
+              <p>
+                预设、输入、尺度、轨道、手柄、键盘、校验、摘要、footer；先静态样式，再
+                pointer 与键盘交互。
+              </p>
+            </li>
+            <li>
+              <h3>接入 Logs</h3>
+              <p>
+                Time 列 slot、Time chip、store apply/reset、移除工具栏时间
+                UI、清理 CSS；保留 Live Tail、分页、URL 恢复与空态。
+              </p>
+            </li>
+            <li>
+              <h3>门禁与浏览器验证</h3>
+              <p>
+                Vitest 逻辑测试 + Playwright
+                组件测试（打开、同步、Apply、Esc、键盘、移动端）；typecheck、lint、format:check、build，最后
+                <code>make ci-full</code>。
+              </p>
+            </li>
+          </ol>
+          <div class="card" style="padding: 18px">
+            <h3 style="margin: 0 0 10px; font-size: 14px">验证清单</h3>
+            <div class="table-wrap" style="border: 0; box-shadow: none">
+              <table>
+                <tbody>
+                  <tr>
+                    <td><b>打开</b></td>
+                    <td>
+                      Time 漏斗打开；工具栏没有时间按钮；All Time 时两端都是
+                      <b>Unlimited</b>，两个手柄停在 ∞ 槽。
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><b>同步</b></td>
+                    <td>
+                      输入改两端，时间线手柄位置变；拖手柄，输入值与摘要变；尺度切换不改起止。
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><b>提交</b></td>
+                    <td>
+                      Apply 后列表只请求一次、chip 文案正确、URL
+                      可回放；Cancel/Esc 不改变列表。
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><b>边界</b></td>
+                    <td>
+                      起止相等/倒置禁用
+                      Apply；跨月、跨年、DST、未来时间不崩溃；移动端可操作。
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><b>回归</b></td>
+                    <td>
+                      其它列筛选、分页、排序、Live
+                      Tail、详情抽屉、权限收敛不受影响。
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="decisions">
+        <div class="section-head">
+          <div>
+            <div class="kicker">09 / Decisions</div>
+            <h2>已经落定的三个点</h2>
+          </div>
+          <p>
+            你确认的 chip
+            与预设草稿语义已经进入实现；下面是最终选择，不是待选项。
+          </p>
+        </div>
+        <div class="decisions">
+          <article class="decision">
+            <h3>1. Time chip</h3>
+            <p>
+              表头漏斗负责入口；表格上方的 chip
+              负责“当前到底筛了什么”和快速清除。
+            </p>
+            <span class="recommend">已采用：一个可关闭的 Time chip</span>
+            <div class="alt">
+              <b>实现：</b>chip 是合成筛选，Apply / 撤销 / Clear all
+              都同步重置时间；它不作为新的弹窗入口。
+            </div>
+          </article>
+          <article class="decision">
+            <h3>2. All Time</h3>
+            <p>
+              每端已经有“有限边界 / 不限”两档，All Time
+              就是两端都不限，不再设计单独的禁用态。
+            </p>
+            <span class="recommend"
+              >已采用：两端 ∞ = All Time；拖任一端进轨道即变 Custom</span
+            >
+            <div class="alt">
+              <b>实现：</b>两端都不限时不显示 Time chip；只有一端有限时显示
+              <b>From …</b> / <b>Until …</b>。
+            </div>
+          </article>
+          <article class="decision">
+            <h3>3. 日 / 周 / 月 / 年</h3>
+            <p>
+              作为时间线的视野与刻度，不直接修改筛选；只改变你观察和拉选的范围。
+            </p>
+            <span class="recommend">已采用：视野 + 刻度；吸附按尺度自适应</span>
+            <div class="alt">
+              <b>吸附：</b>日 5m、周 15m、月 1h、年
+              1d。切换尺度不会改写起止时间。
+            </div>
+          </article>
+        </div>
+        <div
+          class="callout"
+          style="margin-top: 14px; border-color: #cbe8d8; background: #f4fbf7"
+        >
+          <span aria-hidden="true">✓</span>
+          <div>
+            <strong>已确定：预设只改草稿。</strong>
+            点 15m / 1h / 4h / 24h / 7d 只更新草稿、输入与时间线，预设 chip
+            高亮； 不自动发请求，点
+            <b>Apply</b>
+            才统一提交。旧工具栏“点预设立即刷新”的行为随旧按钮一起移除。
+          </div>
+        </div>
+        <div
+          class="callout"
+          style="margin-top: 14px; border-color: #cbe8d8; background: #f4fbf7"
+        >
+          <span aria-hidden="true">✓</span>
+          <div>
+            <strong>已实现。</strong>
+            Time 漏斗已接管时间筛选；预设、输入、拖整条选区、两端 ∞ 吸附和
+            Day–Year 尺度共用同一份草稿。 Apply 才请求，Cancel /
+            点外部不改变列表；开区间只发送有限端的日期，起点 ∞
+            时详情也不再伪造下界。 本地已通过
+            Vitest、vue-tsc、ESLint、Prettier、production build 和
+            <code>make ci-full</code>。
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <strong>文档版本：</strong> v5 · 2026-11-23 ·
+        <strong>范围：</strong> Logs 列表时间筛选交互 · <strong>依据：</strong>
+        <code>LogsTimeFilterComponent</code>、<code>LogsTimeRangeLogic</code>、
+        <code>LogsListStore</code>、<code>UiTable</code> 与
+        <code>LogsUrlLogic</code> 的实现。
+      </footer>
+    </main>
+  </body>
+</html>

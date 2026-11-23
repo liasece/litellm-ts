@@ -24,6 +24,7 @@ export function createUsersStore(organizationIds: string[], api: AccessApi = acc
 			pageSize: 25,
 			total: 0,
 			totalPages: 1,
+			timeRange: null as { key: string; after: string; before: string } | null,
 			detailId: "",
 			editDetail: false,
 			deleting: null as AccessUser | null,
@@ -50,6 +51,10 @@ export function createUsersStore(organizationIds: string[], api: AccessApi = acc
 						sort_by: filter.sort_by,
 						sort_order: filter.sort_order,
 						organization_ids: organizationIds.join(","),
+						created_after: state.timeRange?.key === "created_at" ? state.timeRange.after || undefined : undefined,
+						created_before: state.timeRange?.key === "created_at" ? state.timeRange.before || undefined : undefined,
+						updated_after: state.timeRange?.key === "updated_at" ? state.timeRange.after || undefined : undefined,
+						updated_before: state.timeRange?.key === "updated_at" ? state.timeRange.before || undefined : undefined,
 					},
 					controller.signal,
 				);
@@ -64,6 +69,12 @@ export function createUsersStore(organizationIds: string[], api: AccessApi = acc
 		} finally {
 			if (current === generation) state.loading = false;
 		}
+	}
+	/** 时间范围来自表头面板；换页/换筛选时保留，清空筛选时由表格显式传 null。 */
+	function setTimeRange(range: { key: string; after: string; before: string } | null) {
+		state.timeRange = range;
+		state.page = 1;
+		return refresh();
 	}
 	function filter(update: Partial<ReturnType<typeof emptyUserFilters>>) {
 		Object.assign(state.filters, update);
@@ -92,5 +103,5 @@ export function createUsersStore(organizationIds: string[], api: AccessApi = acc
 		++generation;
 		controller?.abort();
 	}
-	return { state, rows, refresh, filter, reset, remove, dispose };
+	return { state, rows, refresh, filter, reset, setTimeRange, remove, dispose };
 }

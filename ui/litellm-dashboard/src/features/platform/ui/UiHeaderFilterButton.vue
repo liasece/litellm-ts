@@ -82,6 +82,11 @@ function change(entries: UiTableActiveFilter[]): void {
 	hide(true);
 }
 
+/** 自定义筛选面板的关闭入口；保持默认面板“提交后收起并还给触发器焦点”的行为。 */
+function close(): void {
+	hide(true);
+}
+
 onBeforeUnmount(() => hide());
 </script>
 
@@ -110,7 +115,10 @@ onBeforeUnmount(() => hide());
 			:aria-label="label + ' filters'"
 			:style="{ top: position.top + 'px', left: position.left + 'px' }"
 		>
-			<UiTableFilterPanel :key="session" :label="label" :fields="fields" :active="active" @commit="change" @cancel="hide(true)" />
+			<!-- 默认面板保持原行为；有 range 等非标量筛选时，由列插槽接管面板内容。 -->
+			<slot :close="close" :session="session">
+				<UiTableFilterPanel :key="session" :label="label" :fields="fields" :active="active" @commit="change" @cancel="hide(true)" />
+			</slot>
 		</div>
 	</Teleport>
 </template>

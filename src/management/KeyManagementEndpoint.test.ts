@@ -902,3 +902,34 @@ describe("KeyManagement /key/generate Python 字段集契约", () => {
 		expect(res.body.error.message).toContain("Invalid duration format");
 	});
 });
+
+describe("KeyManagement /key/list 时间筛选", () => {
+	function makeTimeMockDb(rows: Array<Record<string, unknown>>): unknown {
+		return {
+			select: () => ({
+				from: () => ({
+					where: () => Promise.resolve(rows),
+				}),
+			}),
+		};
+	}
+	it("created_after 在服务端过滤，total_count 不是当前页计数", async () => {
+		const rows = [
+			{ token: "old", keyAlias: "old", userId: "u", teamId: "team-a", createdAt: new Date("2025-12-01T00:00:00.000Z") },
+			{ token: "new", keyAlias: "new", userId: "u", teamId: "team-a", createdAt: new Date("2026-02-01T00:00:00.000Z") },
+		];
+		const app = makeApp(makeTimeMockDb(rows));
+
+		const res = await request(app).get("/key/list?page=1&size=50&return_full_object=true&created_after=2026-01-01T00:00:00.000Z");
+
+		expect(res.status).toBe(200);
+		expect(res.body.total_count).toBe(1);
+		expect(res.body.keys).toHaveLength(1);
+		expect(res.body.keys[0].token).toBe("new");
+	});
+
+	it("非法时间参数返回 400，而不是静默忽略", async () => {
+		const res = await request(makeApp(makeTimeMockDb([]))).get("/key/list?created_after=not-a-date");
+		expect(res.status).toBe(400);
+	});
+});

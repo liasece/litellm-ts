@@ -5,6 +5,7 @@ import { createEmptyLogFilters, FILTER_KEYS, type LogFilterState } from "../logi
 import { localDateTime, subtractInterval } from "../logic/LogsDateLogic";
 import { logsQuery } from "../logic/LogsQueryLogic";
 import { readLogsUrlState, writeLogsUrlState, type LogsUrlState } from "../logic/LogsUrlLogic";
+import type { LogsTimeRangeSelection } from "../logic/LogsTimeRangeLogic";
 import { shareLogRows } from "../logic/LogsIdentityLogic";
 import { createRefreshScheduler } from "../../platform/logic/RefreshSchedulerLogic";
 import {
@@ -222,6 +223,8 @@ export function createLogsListStore(options: LogsListOptions) {
 			pageSize: 25,
 			startTime: subtractInterval(24, "hours"),
 			endTime: localDateTime(),
+			startUnbounded: true,
+			endUnbounded: true,
 			isCustomDate: false,
 			selectedTimeInterval: { value: ALL_TIME_INTERVAL.value, unit: ALL_TIME_INTERVAL.unit },
 			sortBy: "startTime",
@@ -259,6 +262,8 @@ export function createLogsListStore(options: LogsListOptions) {
 			currentPage: 1,
 			startTime: intervalStartTime(ALL_TIME_INTERVAL.value, ALL_TIME_INTERVAL.unit),
 			endTime: localDateTime(),
+			startUnbounded: true,
+			endUnbounded: true,
 			isCustomDate: false,
 			selectedTimeInterval: { value: ALL_TIME_INTERVAL.value, unit: ALL_TIME_INTERVAL.unit },
 		});
@@ -266,12 +271,41 @@ export function createLogsListStore(options: LogsListOptions) {
 	}
 	function selectInterval(value: number, unit: string): void {
 		if (!QUICK_SELECT_OPTIONS.some((option) => option.value === value && option.unit === unit)) return;
+		const allTime = isAllTimeInterval({ value, unit });
 		Object.assign(state, {
 			currentPage: 1,
 			startTime: intervalStartTime(value, unit),
 			endTime: localDateTime(),
+			startUnbounded: allTime,
+			endUnbounded: true,
 			selectedTimeInterval: { value, unit },
 			isCustomDate: false,
+		});
+		schedule();
+	}
+	/**
+	 * 浮窗 Apply 的唯一入口。
+	 *
+	 * 预设仍按提交时刻重算起点，避免浮窗打开期间“现在”漂移；
+	 * 自定义范围直接采用草稿的两端和开闭，不再从 isCustomDate 推断。
+	 */
+	function setTimeRange(selection: LogsTimeRangeSelection): void {
+		if (selection.preset) {
+			selectInterval(selection.preset.value, selection.preset.unit);
+			return;
+		}
+		// 两端都不限是 All Time 的规范形态；保留 custom 状态会让 chip 与 URL 自相矛盾。
+		if (selection.startUnbounded && selection.endUnbounded) {
+			selectInterval(ALL_TIME_INTERVAL.value, ALL_TIME_INTERVAL.unit);
+			return;
+		}
+		Object.assign(state, {
+			currentPage: 1,
+			startTime: selection.startTime,
+			endTime: selection.endTime,
+			startUnbounded: selection.startUnbounded,
+			endUnbounded: selection.endUnbounded,
+			isCustomDate: true,
 		});
 		schedule();
 	}
@@ -281,8 +315,7 @@ export function createLogsListStore(options: LogsListOptions) {
 			selectInterval(state.selectedTimeInterval.value, state.selectedTimeInterval.unit);
 			return;
 		}
-		Object.assign(state, { currentPage: 1, startTime: start, endTime: end, isCustomDate: true });
-		schedule();
+		setTimeRange({ startTime: start, endTime: end, startUnbounded: false, endUnbounded: false, preset: null });
 	}
 	function setLiveEnabled(value: boolean): void {
 		state.liveTailEnabled = value;
@@ -347,6 +380,7 @@ export function createLogsListStore(options: LogsListOptions) {
 		resetFilters,
 		selectInterval,
 		setCustomDate,
+		setTimeRange,
 		setLiveEnabled,
 		setLiveInterval,
 		setTab,

@@ -5,11 +5,11 @@ import { LiteLLM_TeamTable } from "../db/schema/teams";
 import { LiteLLM_UserTable } from "../db/schema/users";
 import { LiteLLM_TeamMembership } from "../db/schema/team-memberships";
 
-function makeApp(): express.Express {
+function makeApp(teamOverrides: Record<string, unknown> = {}): express.Express {
 	const app = express();
 	app.use(express.json());
 	const router = express.Router();
-	const teamRow = { teamId: "team-a", models: [], admins: [], members: [], blocked: false };
+	const teamRow = { teamId: "team-a", models: [], admins: [], members: [], blocked: false, ...teamOverrides };
 	const userRow = { userId: "u1", userEmail: null, userRole: null, models: [], metadata: {} };
 	const membershipRow = { userId: "u1", teamId: "team-a", spend: 0, budgetId: null };
 	const db = {
@@ -226,5 +226,62 @@ describe("TeamEndpoint 写操作响应 Python 契约", () => {
 		expect(res.body.team_info.team_member_budget_table).toBeNull();
 		expect(res.body.keys).toEqual([]);
 		expect(res.body.team_memberships).toEqual([]);
+	});
+});
+
+describe("TeamEndpoint /v2/team/list 时间筛选", () => {
+	function makeListApp(team: Record<string, unknown>): express.Express {
+		const app = express();
+		app.use(express.json());
+		const router = express.Router();
+		const db = {
+			select: () => ({
+				from: (table: unknown) => {
+					const rows =
+						table === LiteLLM_TeamTable ? [team] : table === LiteLLM_TeamMembership || table === LiteLLM_UserTable ? [] : [];
+					const result = Promise.resolve(rows) as Promise<unknown[]> & {
+						where: () => { limit: () => Promise<unknown[]> };
+					};
+					result.where = () => ({ limit: () => Promise.resolve(rows) });
+					return result;
+				},
+			}),
+		};
+		createTeamRoutes(router, db as never, null);
+		app.use(router);
+		return app;
+	}
+
+	it("created_after/created_before 在内存分页前生效，total 是过滤后的数量", async () => {
+		const res = await request(
+			makeListApp({
+				teamId: "team-a",
+				teamAlias: "recent",
+				models: [],
+				admins: [],
+				members: [],
+				createdAt: new Date("2026-02-01T00:00:00.000Z"),
+			}),
+		).get("/v2/team/list?page=1&page_size=10&created_after=2026-01-01T00:00:00.000Z");
+
+		expect(res.status).toBe(200);
+		expect(res.body.total).toBe(1);
+		expect(res.body.teams[0].team_id).toBe("team-a");
+	});
+
+	it("窗口外的团队不进入结果", async () => {
+		const res = await request(
+			makeListApp({
+				teamId: "team-a",
+				teamAlias: "old",
+				models: [],
+				admins: [],
+				members: [],
+				createdAt: new Date("2025-12-01T00:00:00.000Z"),
+			}),
+		).get("/v2/team/list?page=1&page_size=10&created_after=2026-01-01T00:00:00.000Z");
+
+		expect(res.body.total).toBe(0);
+		expect(res.body.teams).toEqual([]);
 	});
 });

@@ -125,8 +125,27 @@ interface UserListQuery {
 	readonly userEmail: string | null;
 	readonly role: string | null;
 	readonly team: string | null;
+	/** 创建时间下界（毫秒）；null 表示不限。 */
+	readonly createdAfter: number | null;
+	readonly createdBefore: number | null;
+	/** 更新时间下界（毫秒）；null 表示不限。 */
+	readonly updatedAfter: number | null;
+	readonly updatedBefore: number | null;
 	readonly sortBy: UserSortField;
 	readonly sortOrder: UserSortOrder;
+}
+
+/**
+ * 解析 ISO / RFC 3339 时间查询参数；非法值按未提供处理，避免整页 500。
+ * @param value
+ */
+function parseQueryDateTime(value: unknown): number | null {
+	const raw = firstQueryString(value);
+	if (raw === null) {
+		return null;
+	}
+	const parsed = Date.parse(raw);
+	return Number.isFinite(parsed) ? parsed : null;
 }
 
 function parseUserListPageSize(value: unknown): number {
@@ -194,9 +213,36 @@ function parseUserListQuery(req: Request): UserListQuery {
 		userEmail: firstQueryString(req.query.user_email),
 		role: firstQueryString(req.query.role),
 		team: firstQueryString(req.query.team),
+		createdAfter: parseQueryDateTime(req.query.created_after),
+		createdBefore: parseQueryDateTime(req.query.created_before),
+		updatedAfter: parseQueryDateTime(req.query.updated_after),
+		updatedBefore: parseQueryDateTime(req.query.updated_before),
 		sortBy: parseUserSortField(req.query.sort_by),
 		sortOrder: parseUserSortOrder(req.query.sort_order),
 	};
+}
+
+/**
+ * 时间列缺失时，只要设了该列边界就不匹配；两端都不限则保留。
+ * @param value
+ * @param after
+ * @param before
+ */
+function inTimeWindow(value: Date | null | undefined, after: number | null, before: number | null): boolean {
+	if (after === null && before === null) {
+		return true;
+	}
+	if (value === null || value === undefined) {
+		return false;
+	}
+	const at = value.getTime();
+	if (after !== null && at < after) {
+		return false;
+	}
+	if (before !== null && at > before) {
+		return false;
+	}
+	return true;
 }
 
 function includesCaseInsensitive(value: string | null, needle: string): boolean {
@@ -297,7 +343,9 @@ function matchesUserListQuery(row: UserRow, query: UserListQuery): boolean {
 		(query.organizationIds.length === 0 || (row.organizationId !== null && query.organizationIds.includes(row.organizationId))) &&
 		(query.userEmail === null || includesCaseInsensitive(row.userEmail, query.userEmail)) &&
 		(query.role === null || row.userRole === query.role) &&
-		(query.team === null || row.teamId === query.team || row.teams?.includes(query.team) === true)
+		(query.team === null || row.teamId === query.team || row.teams?.includes(query.team) === true) &&
+		inTimeWindow(row.createdAt, query.createdAfter, query.createdBefore) &&
+		inTimeWindow(row.updatedAt, query.updatedAfter, query.updatedBefore)
 	);
 }
 

@@ -224,6 +224,24 @@ function isExpiredValue(value: unknown): boolean {
 	return Number.isFinite(expires.getTime()) && expires.getTime() < Date.now();
 }
 
+function matchesTimeWindow(value: unknown, after: Date | undefined, before: Date | undefined): boolean {
+	if (after === undefined && before === undefined) {
+		return true;
+	}
+	const date = value instanceof Date ? value : typeof value === "string" || typeof value === "number" ? new Date(value) : null;
+	if (date === null || !Number.isFinite(date.getTime())) {
+		return false;
+	}
+	const at = date.getTime();
+	if (after !== undefined && at < after.getTime()) {
+		return false;
+	}
+	if (before !== undefined && at > before.getTime()) {
+		return false;
+	}
+	return true;
+}
+
 function matchesKeyListFilters(row: VerificationTokenRowLike, filters: KeyListFilters): boolean {
 	if (filters.userId !== undefined && row.userId !== filters.userId) {
 		return false;
@@ -269,14 +287,48 @@ function matchesKeyListFilters(row: VerificationTokenRowLike, filters: KeyListFi
 	if (filters.status === "expired" && (row.blocked === true || !isExpiredValue(row.expires))) {
 		return false;
 	}
+	if (!matchesTimeWindow(row.createdAt, filters.createdAfter, filters.createdBefore)) {
+		return false;
+	}
+	if (!matchesTimeWindow(row.updatedAt, filters.updatedAfter, filters.updatedBefore)) {
+		return false;
+	}
+	if (!matchesTimeWindow(row.lastActive, filters.lastActiveAfter, filters.lastActiveBefore)) {
+		return false;
+	}
+	if (!matchesTimeWindow(row.expires, filters.expiresAfter, filters.expiresBefore)) {
+		return false;
+	}
+	if (!matchesTimeWindow(row.deletedAt, filters.deletedAfter, filters.deletedBefore)) {
+		return false;
+	}
 	return true;
+}
+
+/**
+ * 解析 ISO 时间参数；非法值抛 400，避免用户以为筛选生效但实际被忽略。
+ * @param value - query 中的原始时间字符串
+ * @param name - 参数名，用于错误信息
+ * @returns 解析后的 Date；未提供时返回 undefined
+ * @throws 当值不是合法日期时抛 400 `ApiError`
+ */
+function parseTimeBound(value: unknown, name: string): Date | undefined {
+	const raw = firstString(value);
+	if (raw === undefined) {
+		return undefined;
+	}
+	const parsed = new Date(raw);
+	if (!Number.isFinite(parsed.getTime())) {
+		throw ApiError.badRequest(`${name} must be an ISO datetime`);
+	}
+	return parsed;
 }
 
 /**
  * 解析 `/key/list` 的 query 过滤条件；`key_hash` 允许明文 sk-*（与 Python 一致先 hash）。
  * @param query - Express 请求 query
  * @returns 归一化后的过滤条件；`key_hash` 已转成哈希
- * @throws 当 `expires` 不是 expired/not_expired 时抛 400 `ApiError`
+ * @throws 当 `expires` 不是 expired/not_expired，或时间参数不是合法 ISO 时抛 400 `ApiError`
  */
 function parseKeyListFilters(query: Request["query"]): KeyListFilters {
 	const keyHash = firstString(query.key_hash);
@@ -298,6 +350,16 @@ function parseKeyListFilters(query: Request["query"]): KeyListFilters {
 			status === "active" || status === "blocked" || status === "revoked" || status === "expired" || status === "deleted"
 				? status
 				: undefined,
+		createdAfter: parseTimeBound(query.created_after, "created_after"),
+		createdBefore: parseTimeBound(query.created_before, "created_before"),
+		updatedAfter: parseTimeBound(query.updated_after, "updated_after"),
+		updatedBefore: parseTimeBound(query.updated_before, "updated_before"),
+		lastActiveAfter: parseTimeBound(query.last_active_after, "last_active_after"),
+		lastActiveBefore: parseTimeBound(query.last_active_before, "last_active_before"),
+		expiresAfter: parseTimeBound(query.expires_after, "expires_after"),
+		expiresBefore: parseTimeBound(query.expires_before, "expires_before"),
+		deletedAfter: parseTimeBound(query.deleted_after, "deleted_after"),
+		deletedBefore: parseTimeBound(query.deleted_before, "deleted_before"),
 	};
 }
 

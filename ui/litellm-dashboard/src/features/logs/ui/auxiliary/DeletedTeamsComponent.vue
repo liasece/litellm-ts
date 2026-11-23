@@ -6,15 +6,31 @@ import { deletedTeamColumns } from "../../support/DeletedLogColumnModels";
 import { filterRowsByFields } from "../../../platform/ui/UiTableFilterLogic";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../../platform/ui/UiTableFilterModels";
 import DeletedRecordsTableComponent from "./DeletedRecordsTableComponent.vue";
+import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../../platform/ui/useTimeRangeFilter";
 const store = createDeletedLogsStore("teams");
 const activeFilters = ref<UiTableActiveFilter[]>([]);
+const createdTime = useTimeRangeFilter<Record<string, unknown>>({
+	key: "created_at",
+	label: "Created",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (row) => row.created_at,
+});
+const deletedTime = useTimeRangeFilter<Record<string, unknown>>({
+	key: "deleted_at",
+	label: "Deleted At",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (row) => row.deleted_at,
+});
+const timeFilters = [createdTime, deletedTime];
 const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() => ({
 	team_alias: [{ key: "team_alias", label: "Team Alias", control: { kind: "text", placeholder: "Filter team alias" } }],
 	team_id: [{ key: "team_id", label: "Team ID", control: { kind: "text", placeholder: "Filter team ID" } }],
 	organization_id: [{ key: "organization_id", label: "Organization", control: { kind: "text", placeholder: "Filter organization ID" } }],
 	deleted_by: [{ key: "deleted_by", label: "Deleted By", control: { kind: "text", placeholder: "Filter deleted by" } }],
 }));
-const filteredRows = computed(() => filterRowsByFields(store.rows.value, activeFilters.value, (row, key) => row[key]));
+const filteredRows = computed(() =>
+	deletedTime.filterRows(createdTime.filterRows(filterRowsByFields(store.rows.value, activeFilters.value, (row, key) => row[key]))),
+);
 function applyFilters(entries: readonly UiTableActiveFilter[]): void {
 	const next = activeFilters.value.filter((filter) => !entries.some((entry) => entry.key === filter.key));
 	for (const entry of entries) {
@@ -47,6 +63,7 @@ onBeforeUnmount(store.dispose);
 			kind="teams"
 			:filter-fields="filterFields"
 			:active-filters="activeFilters"
+			:time-filters="timeFilters"
 			@filter-change="applyFilters"
 			@remove-filter="removeFilter"
 			@clear-filters="clearFilters"
