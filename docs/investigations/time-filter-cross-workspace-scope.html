@@ -577,7 +577,7 @@ details.ws-block > .inner { padding: 0 14px 16px; }
         <div class="decision" style="margin-top:12px">
           <h3>交接时的硬约束</h3>
           <p>1. 只在该工作区自己的会话里改代码，当前会话不跨目录写入。</p>
-          <p>2. 保留各工作区已有未提交修改，不 reset / clean / stash / commit。</p>
+          <p>2. 交接时保留各工作区已有修改；收尾经用户明确授权后按工作区拆分提交，不 push、不部署。</p>
           <p>3. <code>∞</code> 必须无边框；每个字段只出现一次 <code>∞</code>；预设只改草稿；Apply 一次请求；Cancel 不改已应用条件。</p>
           <p>4. 开区间不发送对应日期；两端都 <code>∞</code> 等价于 All Time，不产生时间 chip。</p>
         </div>
@@ -601,29 +601,30 @@ details.ws-block > .inner { padding: 0 14px 16px; }
           <tr><td>删除记录</td><td>Deleted Keys 支持 <code>created_at</code>/<code>deleted_at</code>，后端新增删除时间条件；Deleted Teams 支持本地创建/删除时间。</td></tr>
           <tr><td>一致性约束</td><td>一个表一次只保留一个时间窗口，避免 chip 与请求不一致；切换列会清掉旧窗口。预设文案使用各表同一份 <code>DATE_RANGE_PRESETS</code>。</td></tr>
           <tr><td>生产核验</td><td>2026-11-23 已部署；<code>litellm-prod</code> healthy，<code>/health/liveliness</code> 与 <code>/ui/?page=logs</code> 均 200；Users 选 Last 7 Days 后请求带 <code>created_after</code> 且结果变为 0；Keys 切换 Created→Updated 后旧参数不再发送；30 天档 chip 显示 “Last 30 Days”。</td></tr>
+          <tr><td>提交</td><td><code>ae9e520..30ff4c9</code> 共 5 个提交；时间筛选之外，工作区里同时待提交的模型归因、Session 时间线与订阅展示也按功能域一并入库。未 push。</td></tr>
         </tbody>
       </table>
-      <p class="muted">外部工作区仍在各自会话中实施；本页不把它们标记为已完成，直到各自门禁、部署和页面核验返回。</p>
+      <p class="muted">外部工作区均已在各自会话完成；提交、门禁、部署和页面核验结果见下。</p>
     </div>
   </section>
 
   <section class="section">
     <div class="section-head">
       <div><div class="kicker">06 · External</div><h2>外部工作区交付结果</h2></div>
-      <p>截至 2026-11-23 18:05。每个工作区独立实现、独立门禁、独立发布；生产发布按各仓库授权边界执行。</p>
+      <p>截至 2026-11-23 18:30。每个工作区独立实现、独立门禁、独立发布；生产发布按各仓库授权边界执行。</p>
     </div>
     <div class="card">
       <table>
         <thead><tr><th>工作区</th><th>覆盖范围</th><th>验证与交付</th></tr></thead>
         <tbody>
-          <tr><td><b>CompanyDriver</b></td><td>25 个页面 / 29 条时间轴；规则、轨道、面板、表格底座与 URL 同步原生实现。</td><td><code>make ci</code> 209 套 / 1220 例；JL3 开发服 38219 已用最终树重建，<code>/health</code> ok。生产按用户当轮选择暂未发布，保留 <code>db40a49c</code>。</td></tr>
-          <tr><td><b>青云备考局</b></td><td>38 个列表资源 / 61 条时间轴；6 个并行批次，服务端行查询与 count 共用条件。</td><td><code>make all</code> 392 文件 / 2324 例；已发布 <code>kao-shi-prod:20261123-bce1f538-wt</code>，容器 healthy、0 重启、11 个 worker 正常；83 条 migration 未变，旧镜像保留。真实登录后的筛选与分页 total 未验证。</td></tr>
-          <tr><td><b>赛况先知</b></td><td>交易、商业化、战情、AI 运维、赛事、系统、会员统计等全部时间列，含 P2 与验收中补齐的遗漏入口。</td><td><code>npm run test</code> 270 文件 / 2565 例；typecheck、lint、架构、BMS build 全绿；已提交并发布 <code>worldcup-prod:20261123172155</code>，公网 API/H5/BMS 通过，容器 healthy、重启 0；开发验收服 15173 已关闭。</td></tr>
-          <tr><td><b>观澜</b></td><td>11 处筛选点：审计、运行记录/详情事件、成员、资源池、审核、模型版本等；9 个索引。</td><td><code>npm run check</code> 224 文件 / 1239 例；已部署获授权的 JL3 开发环境 <code>guan-lan:jl3-20261123171120-d8ed1da062ad</code>，health healthy；接口与 7 种宽度浏览器验收通过。审核表因开发库 0 行只做查询形态测试。</td></tr>
-          <tr><td><b>小绒 Comfy</b></td><td>资产审核、任务历史、媒体目录共 3 张表 / 4 条时间轴；共享逻辑、轨道与浮层原生实现。</td><td>镜像 <code>xiaorong-services:3c624c06e77f19de</code> healthy；business 增量热更，engine/gateway 未重启；35 项真实部署浏览器检查 34 项通过，唯一失败是 258px 侧栏两条时间列表头无法同屏的取景断言（表格可横向滚动）。</td></tr>
+          <tr><td><b>CompanyDriver</b></td><td>25 个页面 / 29 条时间轴；规则、轨道、面板、表格底座与 URL 同步原生实现。</td><td><code>make ci</code> 210 套 / 1225 例；已提交 12 个（<code>d5b71bf7..965b5075</code>），工作区干净。生产已发布 <code>company-driver:20261123-timefilter-63aef85b</code>，<code>/health</code> ok；镜像标签仍记录构建时的 dirty 树。</td></tr>
+          <tr><td><b>青云备考局</b></td><td>38 个列表资源 / 61 条时间轴；6 个并行批次，服务端行查询与 count 共用条件。</td><td><code>make all</code> 392 文件 / 2324 例；已提交 12 个（<code>7bdfab7d..dbfcb008</code>），仅 README 与腾讯云部署文档两个无关改动保留。已发布 <code>kao-shi-prod:20261123-bce1f538-wt</code>，容器 healthy、0 重启、11 个 worker 正常；83 条 migration 未变。真实登录后的筛选与分页 total 未验证。</td></tr>
+          <tr><td><b>赛况先知</b></td><td>交易、商业化、战情、AI 运维、赛事、系统、会员统计等全部时间列，含 P2 与验收中补齐的遗漏入口。</td><td><code>npm run test</code> 270 文件 / 2565 例；typecheck、lint、架构、BMS build 全绿；已提交 2 个（<code>622ece3d</code>、<code>39eea81e</code>）并发布 <code>worldcup-prod:20261123172155</code>，公网 API/H5/BMS 通过，容器 healthy、重启 0；开发验收服 15173 已关闭。</td></tr>
+          <tr><td><b>观澜</b></td><td>11 处筛选点：审计、运行记录/详情事件、成员、资源池、审核、模型版本等；9 个索引。</td><td><code>npm run check</code> 224 文件 / 1239 例；已提交 13 个（<code>7509ef4..63dced7</code>），鸿蒙构建等 7 个无关路径保留。已部署 JL3 development <code>guan-lan:jl3-20261123171120-d8ed1da062ad</code>，health healthy；接口与 7 种宽度浏览器验收通过。审核表因开发库 0 行只做查询形态测试。</td></tr>
+          <tr><td><b>小绒 Comfy</b></td><td>资产审核、任务历史、媒体目录共 3 张表 / 4 条时间轴；共享逻辑、轨道与浮层原生实现。</td><td>已提交 6 个（<code>a13c648..5bab3e9</code>），仅他人 <code>test_priorities.py</code> 保留。镜像 <code>xiaorong-services:3c624c06e77f19de</code> healthy；business 增量热更，engine/gateway 未重启；35 项真实部署浏览器检查 34 项通过，唯一失败是 258px 侧栏两条时间列表头无法同屏的取景断言（表格可横向滚动）。</td></tr>
         </tbody>
       </table>
-      <p class="muted">“未发布”与“未验证”均按事实保留，不用开发环境结果替代生产结论。WorldCup 生产发布由用户接管，CompanyDriver 生产按用户选择暂缓。</p>
+      <p class="muted">“未验证”按事实保留，不用开发环境结果替代生产结论。WorldCup 生产由用户在对应会话完成；CompanyDriver 生产在该会话后续验收后发布。六个仓库均未 push。</p>
     </div>
   </section>
 
