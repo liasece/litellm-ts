@@ -1,5 +1,12 @@
 # LiteLLM TS 仓库协作约定
 
+## 快速上手
+
+- 后端入口 `src/main.ts`，容器 `src/container.ts`；核心目录 `src/router`、`src/providers`、`src/proxy`。
+- 前端在 `ui/litellm-dashboard/src/features/<域>`。
+- 先读 `docs/README.md` 选文档，目录职责看 `docs/development.md`，验证 `make ci`。
+- 需要主动维护文档的错漏。
+
 ## 适用范围与事实源
 
 以当前用户目标、有效协议和实际实现判断任务。[公司共同工作约定](/Users/jansen/src/liasece/OPC/organization/shared-guidance.md)提供通用方法，可按当前疑问参考；该绝对路径位于管理端 Mac，JL3 不默认有此路径。资料按会话需求和已有上下文选取，不设置文档阅读前置步骤；关键依据不可取得时说明影响，不猜测授权。
