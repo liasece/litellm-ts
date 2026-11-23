@@ -4,6 +4,8 @@ import {
 	formatShortResetCountdown,
 	QUOTA_TONE_COLORS,
 	isRemainingExhausted,
+	quotaCountdownColor,
+	quotaWindowPeriodSeconds,
 	remainingTone,
 	roundedRemainingPercent,
 } from "../../platform/logic/QuotaDisplayLogic";
@@ -35,6 +37,11 @@ function resetLabel(value: string | null) {
 function resetTitle(value: string | null) {
 	return value ? new Date(value).toLocaleString() : undefined;
 }
+/** 倒计时颜色：时间底色 + 消耗超支的红色渐变；周期或额度未知时保留默认灰。 */
+function resetStyle(window: QuotaWindow) {
+	const color = quotaCountdownColor(window.resets_at, quotaWindowPeriodSeconds(window.label), window.remaining_percent, now.value);
+	return color ? { color } : undefined;
+}
 </script>
 <template>
 	<!-- 各维度横向单行排开、块宽一致；名称在上、倒计时在下，条压在块底部，跨账号才好对齐比较。 -->
@@ -43,7 +50,7 @@ function resetTitle(value: string | null) {
 			<strong class="usage-quota-window-label" :class="exhaustedClass(window.remaining_percent)" :title="window.label">{{
 				window.label
 			}}</strong>
-			<small class="usage-quota-window-reset" :title="resetTitle(window.resets_at)"
+			<small class="usage-quota-window-reset" :style="resetStyle(window)" :title="resetTitle(window.resets_at)"
 				><span class="ui-sr-only">Resets </span>{{ resetLabel(window.resets_at) }}</small
 			>
 			<div
