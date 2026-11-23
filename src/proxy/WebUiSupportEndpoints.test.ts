@@ -1040,7 +1040,7 @@ describe("WebUiSupport 契约", () => {
 			});
 		});
 
-		it("订阅账号优先显示邮箱，其次 label，最后才用 auth 文件名", async () => {
+		it("订阅账号优先显示额度 whoami 邮箱，避免所有 CommandCode 账号都叫 CommandCode", async () => {
 			const hash = "d".repeat(64);
 			const row: DailyActivityTestRow = {
 				date: "2026-11-17",
@@ -1069,9 +1069,9 @@ describe("WebUiSupport 契约", () => {
 				{
 					id: "account-1",
 					accountKey: "commandcode-managed-abc.json",
-					label: "owner@example.com",
+					label: "CommandCode",
 					provider: "commandcode",
-					email: null,
+					email: "370561786@qq.com",
 					trashedAt: null,
 				},
 			];
@@ -1093,7 +1093,7 @@ describe("WebUiSupport 契约", () => {
 				metadata: {
 					kind: "subscription",
 					account_id: "account-1",
-					label: "commandcode/owner@example.com",
+					label: "commandcode/370561786@qq.com",
 					provider: "commandcode",
 					key_count: 1,
 					trashed: false,
@@ -1444,7 +1444,7 @@ describe("WebUiSupport 契约", () => {
 			expect(queryLog.rawQueries).toBe(1);
 		});
 
-		it("summary 跳过 endpoint 投影，endpoint 明细才读取", async () => {
+		it("summary 跳过 endpoint 投影，endpoint 明细才读取；模型归属读取上游正文", async () => {
 			const row: DailyActivityTestRow = {
 				date: "2026-11-17",
 				api_key: "key-1",
@@ -1471,8 +1471,10 @@ describe("WebUiSupport 契约", () => {
 			expect(summary.status).toBe(200);
 			const summarySql = queryLog.rawQuerySql ?? "";
 			expect(summarySql).toContain("NULL::text AS endpoint");
+			expect(summarySql).toContain("upstream_model");
+			expect(summarySql).toContain("proxy_server_request");
+			expect(summarySql).toContain("upstream_request");
 			expect(summarySql).not.toContain("metadata");
-			expect(summarySql).not.toContain("proxy_server_request");
 			expect(summarySql).not.toContain("jsonb_to_record");
 
 			const endpoints = await request(app).get(
@@ -1481,8 +1483,10 @@ describe("WebUiSupport 契约", () => {
 			expect(endpoints.status).toBe(200);
 			const endpointSql = queryLog.rawQuerySql ?? "";
 			expect(endpointSql).toContain('"LiteLLM_SpendLogs"."endpoint"');
+			expect(endpointSql).toContain("upstream_model");
+			expect(endpointSql).toContain("proxy_server_request");
+			expect(endpointSql).toContain("upstream_request");
 			expect(endpointSql).not.toContain("metadata");
-			expect(endpointSql).not.toContain("proxy_server_request");
 			expect(endpointSql).not.toContain("jsonb_to_record");
 			expect(queryLog.rawQueries).toBe(2);
 		});

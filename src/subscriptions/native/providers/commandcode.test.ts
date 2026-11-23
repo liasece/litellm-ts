@@ -848,6 +848,8 @@ describe("CommandCode 账号额度", () => {
 		expect(snapshot.windows?.[0]?.resetTime).toBe("2026-11-10T18:00:00.000Z");
 		expect(snapshot.windows?.[0]?.raw).toMatchObject({ id: "commandcode:five_hour", usedPercent: 25 });
 		expect(snapshot.balances).toEqual({ 剩余计划额度: 55 });
+		// Usage 只读账号表；快照必须保留 whoami 邮箱，运行时才能把它回写成账号身份。
+		expect(snapshot.email).toBe("dev@example.com");
 		expect(Number.isNaN(Date.parse(snapshot.fetchedAt))).toBe(false);
 	});
 
