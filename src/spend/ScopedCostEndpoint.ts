@@ -209,6 +209,20 @@ function toCostRequest(row: Record<string, unknown>): Record<string, unknown> {
 		// 单价是请求结束时冻结的事实，调用方可以据此复核“spend = 单价 × token”。
 		unit_prices: unitPrices && typeof unitPrices === "object" ? unitPrices : null,
 		peak_tier: row["peak_tier"] === null || row["peak_tier"] === undefined ? null : toSafeString(row["peak_tier"]),
+		// 内置能力调用是父请求的子调用：保留分类与父请求 id，消费方才能把费用归属到
+		// 同一次对话，而不是把 web/vision 的旁路调用误读成独立的一轮模型请求。
+		internal_call: row["internal_call_type"] === "builtin_capability",
+		internal_call_type:
+			row["internal_call_type"] === null || row["internal_call_type"] === undefined ? null : toSafeString(row["internal_call_type"]),
+		builtin_capability:
+			row["builtin_capability"] === null || row["builtin_capability"] === undefined ? null : toSafeString(row["builtin_capability"]),
+		builtin_capability_stage:
+			row["builtin_capability_stage"] === null || row["builtin_capability_stage"] === undefined
+				? null
+				: toSafeString(row["builtin_capability_stage"]),
+		parent_request_id:
+			row["parent_request_id"] === null || row["parent_request_id"] === undefined ? null : toSafeString(row["parent_request_id"]),
+		tool_call_id: row["tool_call_id"] === null || row["tool_call_id"] === undefined ? null : toSafeString(row["tool_call_id"]),
 	};
 }
 

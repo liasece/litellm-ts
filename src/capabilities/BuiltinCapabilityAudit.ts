@@ -70,6 +70,12 @@ export interface BuiltinCapabilityModelCall {
 	readonly query?: string;
 	/** Delegated webpage URL. */
 	readonly url?: string;
+	/**
+	 * 该次调用实际收到的工具参数，写入审计 metadata 供 Session 时间线展开。
+	 *
+	 * 只保存可安全展示的副本，密钥、图片字节等敏感字段不能放进来。
+	 */
+	readonly toolArguments?: Record<string, unknown>;
 }
 
 /** Records one private built-in capability model request. */
@@ -99,6 +105,51 @@ function mapCallType(callType: BuiltinCapabilityModelCall["callType"]): CallType
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
 	return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+/** 审计参数中单个字符串的上限；工具参数只用于展示，不承担审计取证职责。 */
+const MAX_AUDIT_ARGUMENT_STRING = 2_000;
+/** 审计参数最多保留的键/元素数量，避免异常入参把一行 metadata 撑大。 */
+const MAX_AUDIT_ARGUMENT_ITEMS = 24;
+
+/**
+ * 把工具参数裁剪成可安全写进 SpendLogs.metadata 的展示副本。
+ *
+ * metadata 会随日志详情和时间线反复传输，因此递归限制深度、数量与字符串长度；
+ * 图片 base64、密钥等由调用方负责不传进来，这里只做尺寸保护。
+ * @param value - 原始参数值
+ * @param depth - 当前递归深度
+ */
+function displayableAuditArgument(value: unknown, depth = 0): unknown {
+	if (typeof value === "string") {
+		return value.length > MAX_AUDIT_ARGUMENT_STRING ? `${value.slice(0, MAX_AUDIT_ARGUMENT_STRING)}…` : value;
+	}
+	if (typeof value === "number" || typeof value === "boolean" || value === null) {
+		return value;
+	}
+	if (depth >= 3) {
+		return null;
+	}
+	if (Array.isArray(value)) {
+		return value.slice(0, MAX_AUDIT_ARGUMENT_ITEMS).map((item) => displayableAuditArgument(item, depth + 1));
+	}
+	if (typeof value === "object") {
+		const entries = Object.entries(value as Record<string, unknown>).slice(0, MAX_AUDIT_ARGUMENT_ITEMS);
+		return Object.fromEntries(entries.map(([key, item]) => [key, displayableAuditArgument(item, depth + 1)]));
+	}
+	return undefined;
+}
+
+/**
+ * 生成写进 metadata 的 `builtin_capability_arguments`。
+ * @param call - 一次内置能力调用
+ */
+function auditedToolArguments(call: BuiltinCapabilityModelCall): Record<string, unknown> | undefined {
+	if (call.toolArguments === undefined) {
+		return undefined;
+	}
+	const sanitized = displayableAuditArgument(call.toolArguments);
+	return asRecord(sanitized);
 }
 
 /**
@@ -205,6 +256,7 @@ export function createBuiltinCapabilityAuditHook(options: BuiltinCapabilityAudit
 			typeof call.requestBody?.["metadata"] === "object" && call.requestBody["metadata"] !== null
 				? (call.requestBody["metadata"] as Record<string, unknown>)
 				: {};
+		const toolArguments = auditedToolArguments(call);
 		const auditMetadata = {
 			internal_call: true,
 			internal_call_type: "builtin_capability",
@@ -212,6 +264,7 @@ export function createBuiltinCapabilityAuditHook(options: BuiltinCapabilityAudit
 			builtin_capability_stage: call.stage,
 			parent_request_id: parentRequestId,
 			tool_call_id: call.toolCallId,
+			...(toolArguments === undefined ? {} : { builtin_capability_arguments: toolArguments }),
 			...(call.executor === undefined ? {} : { builtin_capability_executor: call.executor }),
 			...(call.credentialName === undefined ? {} : { builtin_capability_credential: call.credentialName }),
 		};

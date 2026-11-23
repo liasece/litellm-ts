@@ -40,6 +40,8 @@ let stopScroll: (() => void) | null = null,
 	scrollBody: HTMLElement | null = null,
 	/** 上一次已经画到页面上的排序，用来区分「来了新事件」和「读者切换了排序」。 */
 	renderedNewestFirst = state.newestFirst,
+	/** 排序切换在下一次 DOM 更新后要把读者带到新顺序的开头，不能沿用旧视觉位置。 */
+	orderChanged = false,
 	/** 内容变化前记下的视野内条目（顶部、中部、底部各一个），用来把读者看到的位置固定住。 */
 	scrollAnchor: Array<{ id: string; offset: number }> = [];
 const TIMELINE_EVENT_SELECTOR = "[data-event-id]";
@@ -91,7 +93,10 @@ function captureScrollAnchor() {
 	};
 	scrollAnchor = [];
 	// 排序切换是读者主动换看的一端，按新顺序从这一端看起，不补回旧位置。
-	if (state.newestFirst !== renderedNewestFirst) return;
+	if (state.newestFirst !== renderedNewestFirst) {
+		orderChanged = true;
+		return;
+	}
 	if (!keepsTimelineScrollAnchor(metrics)) return;
 	const bounds = body.getBoundingClientRect(),
 		containerTop = bounds.top,
@@ -110,10 +115,18 @@ function captureScrollAnchor() {
  */
 function restoreScrollAnchor() {
 	const previous = scrollAnchor,
-		body = scrollBody;
+		body = scrollBody,
+		switchedOrder = orderChanged;
 	scrollAnchor = [];
+	orderChanged = false;
 	renderedNewestFirst = state.newestFirst;
-	if (!previous.length || !body) return;
+	if (!body) return;
+	if (switchedOrder) {
+		// 切换后两端交换，旧 scrollTop 指向的是另一端的旧内容；统一回到新顺序的开头。
+		body.scrollTop = 0;
+		return;
+	}
+	if (!previous.length) return;
 	const containerTop = body.getBoundingClientRect().top;
 	// 视野里的条目可能被实时更新替换掉 id，按顶部、中部、底部的顺序取第一个还在的。
 	for (const sample of previous) {
@@ -310,7 +323,10 @@ function date(value: string) {
 					v-for="(item, index) in store.displayed.value"
 					:key="item.id"
 					class="session-timeline__event"
-					:class="{ 'session-timeline__event--last': index === store.displayed.value.length - 1 }"
+					:class="{
+						'session-timeline__event--last': index === store.displayed.value.length - 1,
+						'session-timeline__event--user': item.role === 'user',
+					}"
 					:data-event-id="item.id"
 				>
 					<div

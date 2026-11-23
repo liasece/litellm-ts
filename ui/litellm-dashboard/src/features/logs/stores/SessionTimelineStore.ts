@@ -55,7 +55,10 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			...(state.newestFirst ? (state.response?.active_requests ?? []).flatMap((request) => request.events) : []),
 		];
 		const byId = new Map(values.map((event) => [event.id, event]));
-		return [...byId.values()];
+		// 分页边界可能让同一次内部调用同时在页内工具结果里（嵌套）和相邻页里（独立）。
+		// 一旦它已经挂在工具结果下，就隐藏旧的独立事件；完整关联仍由服务端协议给出。
+		const nestedIds = new Set(values.flatMap((event) => event.internal_calls?.map((call) => call.id) ?? []));
+		return [...byId.values()].filter((event) => !(event.internal_call && nestedIds.has(event.id)));
 	});
 	const displayed = computed(() => (state.newestFirst ? [...combined.value].reverse() : combined.value));
 	const canLoadEarlier = computed(

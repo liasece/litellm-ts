@@ -75,6 +75,8 @@ export interface VisionCapabilityModelCall {
 	readonly toolCallId: string;
 	/** Delegated image references. */
 	readonly imageRefs?: string[];
+	/** 该次调用收到的工具参数，写入审计 metadata 供 Session 时间线展开。 */
+	readonly toolArguments?: Record<string, unknown>;
 	/** Model-authored inspection question. */
 	readonly question?: string;
 	/** Requested inspection detail. */
@@ -643,6 +645,7 @@ export async function executeVisionToolCall(
 						callType: "acompletion",
 						model: capabilityModel,
 						toolCallId: toolCallId,
+						toolArguments: { image_refs: args.imageRefs, question: args.question, detail: args.detail },
 						imageRefs: args.imageRefs,
 						question: args.question,
 						detail: args.detail,
@@ -672,6 +675,7 @@ export async function executeVisionToolCall(
 					callType: "acompletion",
 					model: capabilityModel,
 					toolCallId: toolCallId,
+					toolArguments: { image_refs: args.imageRefs, question: args.question, detail: args.detail },
 					imageRefs: args.imageRefs,
 					question: args.question,
 					detail: args.detail,

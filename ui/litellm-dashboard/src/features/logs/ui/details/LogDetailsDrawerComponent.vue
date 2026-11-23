@@ -31,10 +31,11 @@ const props = withDefaults(
 		sessionGroup?: SessionGroupRef | null;
 		allLogs: LogEntry[];
 		teamId?: string;
-		startTime: string;
+		/** 开区间起点不传，详情接口会省略 start_date；空串是 store 的内部缓存维度。 */
+		startTime?: string;
 		upstreamLogsEnabled?: boolean;
 	}>(),
-	{ sessionGroup: null, teamId: undefined, upstreamLogsEnabled: undefined },
+	{ sessionGroup: null, teamId: undefined, startTime: undefined, upstreamLogsEnabled: undefined },
 );
 const emit = defineEmits<{ close: []; select: [log: LogEntry]; refresh: []; "open-settings": [] }>();
 const money = useMoneyFormatter(),
@@ -148,7 +149,7 @@ watch(
 	},
 	{ immediate: true },
 );
-watch([current, () => props.startTime, () => props.open], () => details.bind(current.value, props.startTime, props.open), {
+watch([current, () => props.startTime, () => props.open], () => details.bind(current.value, props.startTime ?? "", props.open), {
 	immediate: true,
 });
 /**
@@ -166,7 +167,7 @@ function prefetchSessionWindow() {
 	const index = found >= 0 ? found : 0;
 	const start = Math.max(0, index - PREFETCH_RADIUS);
 	const end = Math.min(values.length, index + PREFETCH_RADIUS + 1);
-	void details.prefetch(values.slice(start, end), props.startTime, currentId || undefined);
+	void details.prefetch(values.slice(start, end), props.startTime ?? "", currentId || undefined);
 }
 watch([rows, selectedId, () => props.open, () => props.startTime], prefetchSessionWindow, { immediate: true });
 function isModelRow(row: LogEntry) {

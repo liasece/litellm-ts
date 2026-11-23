@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { MessagePart } from "../../support/PrettyMessagesModels";
 import { asRecord, safeJsonStringify } from "../../logic/PrettyMessagesBlocksLogic";
 import MarkdownContent from "../../../content/ui/MarkdownContent.vue";
+import RichTextContent from "../../../content/ui/RichTextContent.vue";
 import MarkdownImageComponent from "../../../content/ui/MarkdownImageComponent.vue";
 import PrettySimpleToolCallComponent from "./PrettySimpleToolCallComponent.vue";
 import PrivacyPlaceholderText from "../../../content/ui/PrivacyPlaceholderText.vue";
@@ -68,7 +69,7 @@ function operationStyle(part: MessagePart) {
 				data-message-part="text"
 				:style="{ marginTop: index === 0 ? 0 : '8px' }"
 			>
-				<MarkdownContent :source="part.text || ''" :image-sources="imageSources" image-preview local-image-fallback />
+				<RichTextContent :source="part.text || ''" :image-sources="imageSources" />
 			</div>
 			<PrettySimpleToolCallComponent
 				v-else-if="part.kind === 'tool_call'"

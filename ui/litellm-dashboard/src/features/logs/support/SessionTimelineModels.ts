@@ -1,4 +1,27 @@
 import type { MessagePart } from "./PrettyMessagesModels";
+export interface SessionTimelineInternalCall {
+	id: string;
+	request_id: string;
+	capability: string;
+	stage?: string;
+	call_type: string;
+	model: string;
+	status?: string;
+	start_time: string;
+	end_time: string;
+	duration_ms?: number;
+	spend: number;
+	total_tokens: number;
+	executor?: string;
+	credential?: string;
+	tool_call_ids?: string[];
+	arguments?: Record<string, unknown>;
+	thinking?: string;
+	thinking_truncated?: boolean;
+	output?: string;
+	output_truncated?: boolean;
+	error?: string;
+}
 export interface SessionTimelineEvent {
 	image_sources?: Record<string, string>;
 	id: string;
@@ -14,6 +37,9 @@ export interface SessionTimelineEvent {
 	builtin_capability?: string;
 	parent_request_id?: string;
 	private_tool_call?: boolean;
+	call?: MessagePart;
+	internal_calls?: SessionTimelineInternalCall[];
+	internal_call_detail?: SessionTimelineInternalCall;
 }
 export interface SessionActiveTimelineRequest {
 	request_id: string;

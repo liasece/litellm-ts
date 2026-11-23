@@ -471,6 +471,22 @@ export async function readSessionTimelineBatch(
 		rawDescriptorRows = windowedRows.rows;
 		windowHasMore = windowedRows.hasMore;
 		windowBaselineMessageCount = windowedRows.baselineMessageCount;
+		// 内置能力审计行的 startTime 落在父请求执行期间，可能早于窗口下界。只按时间片取
+		// 会让父请求在窗口内、审计行在窗口外，时间线便无法把内部调用挂回工具结果。
+		// 这里按窗口内的父请求 ID 补齐，保证一页里的关联关系完整。
+		const internalRows = await timelineRepository.listInternalRowsByParentIds<SessionTimelineDescriptorRow>(
+			boundedClause,
+			rawDescriptorRows.map((row) => row.request_id),
+		);
+		if (internalRows.length > 0) {
+			const byRequestId = new Map(rawDescriptorRows.map((row) => [row.request_id, row]));
+			for (const row of internalRows) {
+				if (!byRequestId.has(row.request_id)) {
+					byRequestId.set(row.request_id, row);
+				}
+			}
+			rawDescriptorRows = [...byRequestId.values()].sort(compareTimelinePositions);
+		}
 	} else {
 		rawDescriptorRows = await timelineRepository.listDescriptorRows<SessionTimelineDescriptorRow>(rangeClause, "asc");
 	}
@@ -1080,20 +1096,36 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 		this._settledBuilder = new SessionTimelineBuilder({ includeAuxiliary: this._scope.includeAuxiliary });
 	}
 
+	/**
+	 * 当前读取范围是否包含在途请求。
+	 *
+	 * 在途请求只属于会话尾部：最早优先、向更早翻页和按 `after` 向更新翻页读到的都是历史
+	 * 页面，前端也不会把它们拼进历史窗口。历史页按需读取会为一条尚未落库的长请求反序列化
+	 * 整段累积历史，既拖慢首屏，又让响应体积成倍增长。
+	 */
+	private get _includesActive(): boolean {
+		return this._window.direction !== "forward" && !this._window.before && !this._window.after;
+	}
+
 	/** 读取完整快照并把它作为下一次增量的基线。 */
 	public async snapshot(): Promise<SessionTimelinePayload> {
 		await this._reloadSettled();
-		await this._reloadActive();
+		if (this._includesActive) {
+			await this._reloadActive();
+		} else {
+			this._activeRows = [];
+			this._activeRevision = null;
+		}
 		this._activeLiveSequence = this._collectLiveSequence();
 		const payload = await this._compose();
 		this._publish(payload);
 		return this._windowInfo ? { ...payload, window: this._windowInfo } : payload;
 	}
 
-	/** 检查一次变化；没有可见变化时返回 null，调用方因此不会空转推送。 */
+	/** 检查一次变化；没有可见变化时返回 null，因此不会空转推送。 */
 	public async refresh(): Promise<SessionTimelineUpdate | null> {
 		const settledCount = await this._readSettledCount(this._db, this._scope);
-		const activeRevision = await this._readInProgressRevision(this._db, this._scope);
+		const activeRevision = this._includesActive ? await this._readInProgressRevision(this._db, this._scope) : this._activeRevision;
 		const settledChanged = settledCount !== this._loadedCount;
 		const activeChanged = activeRevision !== this._activeRevision;
 		// 流式正文只在进程内存里更新，不再推进 updated_at，需要单独看发布序号。
@@ -1106,7 +1138,9 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 			await this._appendSettled();
 		}
 		// 落库与在途只在结算事务里同时变化：已落库有新行时也重读在途行，避免两边同时保留同一请求。
-		await this._reloadActive();
+		if (this._includesActive) {
+			await this._reloadActive();
+		}
 		this._activeLiveSequence = this._collectLiveSequence();
 		const payload = await this._compose();
 		return this._publish(payload);
@@ -1257,7 +1291,15 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 				hydratedById.set(event.id, event);
 			}
 		}
-		this._settledResponse = { data: built.data.map((event) => hydratedById.get(event.id) ?? event), summary: built.summary };
+		// 同一事件 id 的内容可能因为内部调用聚合而变化，不能整体复用旧对象；只把旧事件上
+		// 已经回填的 image_sources 合并回来，否则工具结果卡片会丢失新挂上的内部调用。
+		this._settledResponse = {
+			data: built.data.map((event) => {
+				const previousEvent = hydratedById.get(event.id);
+				return previousEvent?.image_sources ? { ...event, image_sources: previousEvent.image_sources } : event;
+			}),
+			summary: built.summary,
+		};
 		this._settledDirty = false;
 		return this._settledResponse;
 	}

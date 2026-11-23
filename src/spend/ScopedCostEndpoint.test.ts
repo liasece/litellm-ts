@@ -124,6 +124,12 @@ describe("GET /spend/cost/request", () => {
 			key_alias: "company-a",
 			unit_prices: { input: 0.000001, output: 0.000002 },
 			peak_tier: "peak",
+			internal_call: false,
+			internal_call_type: null,
+			builtin_capability: null,
+			builtin_capability_stage: null,
+			parent_request_id: null,
+			tool_call_id: null,
 		});
 		const payload = paramsOf(captured[0]!);
 		expect(payload).toContain("req-1");

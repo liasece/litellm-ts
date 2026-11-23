@@ -1,0 +1,106 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import type { SessionTimelineInternalCall } from "../../../support/SessionTimelineModels";
+import {
+	capabilityLabel,
+	formatDurationMs,
+	internalStageLabel,
+	summarizeTextPreview,
+	summarizeToolArguments,
+	toolArgumentEntries,
+} from "../../../logic/SessionTimelineContentLogic";
+import { useMoneyFormatter } from "../../../../platform/stores/PriceDisplayStore";
+import UiLucideIcon from "../../../../platform/ui/UiLucideIcon.vue";
+import PrivacyPlaceholderText from "../../../../content/ui/PrivacyPlaceholderText.vue";
+import RichTextContent from "../../../../content/ui/RichTextContent.vue";
+import { detectRichTextFormat } from "../../../../content/logic/RichTextLogic";
+const props = withDefaults(defineProps<{ call: SessionTimelineInternalCall; nested?: boolean }>(), { nested: false });
+const money = useMoneyFormatter();
+const expanded = ref(false);
+const failed = computed(() => String(props.call.status ?? "").toLowerCase() === "failure" || props.call.error !== undefined);
+const argumentsList = computed(() => toolArgumentEntries(props.call.arguments));
+const argumentSummary = computed(() => summarizeToolArguments(props.call.arguments));
+const duration = computed(() => formatDurationMs(props.call.duration_ms));
+const richOutput = computed(() => (props.call.output ? detectRichTextFormat(props.call.output) !== "plain" : false));
+const icon = computed(() =>
+	props.call.capability === "vision" ? "Eye" : props.call.capability === "image_generation" ? "Sparkles" : "Globe",
+);
+const preview = computed(() => {
+	const output = props.call.error || props.call.output || "";
+	if (output) return summarizeTextPreview(output, 200);
+	if (!props.call.thinking) return summarizeTextPreview("", 200);
+	const thinking = summarizeTextPreview(props.call.thinking, 200);
+	return { ...thinking, text: thinking.text ? `思考：${thinking.text}` : "" };
+});
+</script>
+<template>
+	<section
+		class="session-internal-call"
+		:class="{ 'session-internal-call--nested': nested, 'session-internal-call--error': failed }"
+		:aria-label="'内部调用 ' + capabilityLabel(call.capability)"
+	>
+		<button
+			type="button"
+			:aria-expanded="expanded"
+			:aria-label="(expanded ? '收起' : '展开') + '内部调用 ' + capabilityLabel(call.capability)"
+			@click="expanded = !expanded"
+		>
+			<span class="session-internal-call__icon"><UiLucideIcon :name="icon" :size="14" /></span
+			><span class="session-internal-call__summary"
+				><span class="session-internal-call__title"
+					><strong>{{ capabilityLabel(call.capability) }}</strong
+					><span v-if="internalStageLabel(call.stage)" class="session-internal-call__stage">{{
+						internalStageLabel(call.stage)
+					}}</span
+					><span class="session-internal-call__model">{{ call.model }}</span></span
+				><span v-if="argumentSummary" class="session-internal-call__argument-summary"
+					><PrivacyPlaceholderText :text="argumentSummary" /></span
+				><span class="session-internal-call__preview" :class="{ 'session-internal-call__preview--full': !preview.truncated }"
+					><PrivacyPlaceholderText :text="preview.text || '无文本输出'" /></span></span
+			><span class="session-internal-call__metrics"
+				><span v-if="duration">{{ duration }}</span
+				><span>{{ money(call.spend) }}</span
+				><span>{{ call.total_tokens.toLocaleString() }} tok</span></span
+			><span class="session-internal-call__control">{{ expanded ? "收起" : "展开" }}</span
+			><UiLucideIcon name="ChevronDown" :size="14" :style="{ transform: expanded ? 'rotate(180deg)' : undefined }" />
+		</button>
+		<div v-if="expanded" class="session-internal-call__body">
+			<div class="session-internal-call__meta">
+				<span class="ld-mono">{{ call.request_id }}</span>
+				<span v-if="call.executor">执行者 {{ call.executor }}</span>
+				<span v-if="call.credential">Credential {{ call.credential }}</span>
+				<span v-if="call.tool_call_ids?.length" class="ld-mono">工具调用 {{ call.tool_call_ids.join(", ") }}</span>
+			</div>
+			<div v-if="call.thinking" class="session-internal-call__block">
+				<div class="session-internal-call__heading">
+					思考过程<span v-if="call.thinking_truncated" class="session-internal-call__truncated">已截断</span>
+				</div>
+				<pre><PrivacyPlaceholderText :text="call.thinking" /></pre>
+			</div>
+			<div v-if="argumentsList.length" class="session-internal-call__block">
+				<div class="session-internal-call__heading">调用参数</div>
+				<dl class="session-internal-call__arguments">
+					<template v-for="entry in argumentsList" :key="entry.key"
+						><dt>{{ entry.key }}</dt>
+						<dd :class="{ 'session-internal-call__value--structured': entry.structured }">
+							<PrivacyPlaceholderText :text="entry.value" /></dd
+					></template>
+				</dl>
+			</div>
+			<div v-if="call.error" class="session-internal-call__block session-internal-call__block--error">
+				<div class="session-internal-call__heading">执行失败</div>
+				<pre><PrivacyPlaceholderText :text="call.error" /></pre>
+			</div>
+			<div v-if="call.output" class="session-internal-call__block">
+				<div class="session-internal-call__heading">
+					返回结果<span v-if="call.output_truncated" class="session-internal-call__truncated">已截断</span>
+				</div>
+				<RichTextContent v-if="richOutput" :source="call.output" />
+				<pre v-else><PrivacyPlaceholderText :text="call.output" /></pre>
+			</div>
+			<div v-if="!call.thinking && !argumentsList.length && !call.output && !call.error" class="session-internal-call__empty">
+				该次调用没有记录可展示的输入或输出。
+			</div>
+		</div>
+	</section>
+</template>
