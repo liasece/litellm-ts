@@ -177,6 +177,13 @@ export interface SubscriptionQuotaSnapshot {
 	readonly windows?: readonly SubscriptionQuotaWindow[];
 	/** 抓取时间（ISO 8601）。 */
 	readonly fetchedAt: string;
+	/**
+	 * 额度接口返回的账号邮箱；当前由 CommandCode 的 whoami 提供。
+	 *
+	 * Key 型 Provider 的账号正文里没有邮箱，账号页可以临时用额度响应展示，但 Usage
+	 * 只读账号表，所以运行时拿到后要回写账号，下一次报表才能按真实身份归组。
+	 */
+	readonly email?: string;
 	/** 抓取失败时的错误。 */
 	readonly error?: string;
 }

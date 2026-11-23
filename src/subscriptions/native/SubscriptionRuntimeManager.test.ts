@@ -7,9 +7,15 @@ import { MemorySubscriptionAccountPersistence } from "./accountPersistence";
 import { SubscriptionRuntimeManager } from "./SubscriptionRuntimeManager";
 import { commandCodeAccountFilename } from "./managedAccounts";
 import type { SubscriptionProviderLookup } from "./bridge";
+import type { SubscriptionProviderAdapter } from "./types";
 
 /** 只在内存里保存参数的管理面配置仓库，覆盖 purge 需要读取的设置与投影。 */
-function createRuntime(options: { authDir: string; params?: Map<string, Record<string, unknown>>; accounts?: SubscriptionAccountStore }) {
+function createRuntime(options: {
+	authDir: string;
+	params?: Map<string, Record<string, unknown>>;
+	accounts?: SubscriptionAccountStore;
+	providers?: SubscriptionProviderLookup;
+}) {
 	const params = options.params ?? new Map<string, Record<string, unknown>>();
 	const repository = {
 		getParam: async (name: string) => params.get(name) ?? null,
@@ -24,7 +30,7 @@ function createRuntime(options: { authDir: string; params?: Map<string, Record<s
 			persistence: new MemorySubscriptionAccountPersistence(),
 			authDir: options.authDir,
 		});
-	const providers: SubscriptionProviderLookup = { get: () => undefined, list: () => [] };
+	const providers: SubscriptionProviderLookup = options.providers ?? { get: () => undefined, list: () => [] };
 	const runtime = new SubscriptionRuntimeManager(repository, "test-master-key", { accounts: accounts, providers: providers });
 	return { runtime: runtime, accounts: accounts, params: params };
 }
@@ -137,5 +143,27 @@ describe("SubscriptionRuntimeManager account purge", () => {
 		await runtime.purgeAccount(account!.auth_index);
 		await expect(runtime.purgeAccount(account!.auth_index)).rejects.toThrow("订阅账号不存在");
 		await expect(runtime.restoreAccount(account!.auth_index)).rejects.toThrow("订阅账号不存在");
+	});
+
+	it("回写额度接口的 whoami 邮箱，让 Usage 能按真实账号身份归组", async () => {
+		const adapter = {
+			source: "commandcode",
+			auth: { source: "commandcode", ensureCredential: async () => "cc-key" },
+			quota: async () => ({ email: "370561786@qq.com", fetchedAt: new Date().toISOString(), windows: [] }),
+		} as unknown as SubscriptionProviderAdapter;
+		const providers: SubscriptionProviderLookup = {
+			get: (source) => (source === "commandcode" ? adapter : undefined),
+			list: () => [adapter],
+		};
+		const { runtime, accounts } = createRuntime({ authDir: root, providers: providers });
+		await runtime.addCommandCodeAccount("cc-whoami-key", "CommandCode");
+		const [before] = await accounts.list("commandcode");
+		expect(before?.email).toBeUndefined();
+
+		await (runtime as unknown as { _refreshQuotaSnapshots(): Promise<void> })._refreshQuotaSnapshots();
+
+		const [after] = await accounts.list("commandcode");
+		expect(after?.email).toBe("370561786@qq.com");
+		runtime.shutdown();
 	});
 });

@@ -391,7 +391,43 @@ export class SubscriptionRuntimeManager {
 		}
 		const adapter = this._adapter(account.source);
 		const credential = await adapter.auth.ensureCredential(account);
-		return quotaForAccount(account.source, account, credential);
+		const quota = await quotaForAccount(account.source, account, credential);
+		await this._rememberQuotaEmail(account, quota.email);
+		return quota;
+	}
+
+	/**
+	 * 把额度接口返回的账号邮箱回写到订阅账号。
+	 *
+	 * CommandCode 这类 Key 型 Provider 创建账号时只有 API key，whoami 是唯一能给出
+	 * 真实账号身份的来源。管理面可以临时用额度响应展示邮箱，但 Usage 的账号维度只读
+	 * `LiteLLM_SubscriptionAccount.payload`，不回写就会永远显示管理员填的默认 label，
+	 * 多个账号甚至共用同一个 `commandcode/CommandCode` 名称。
+	 *
+	 * 只在账号还没有邮箱时补写，管理员手动登记的值优先；额度是辅助信息，回写失败
+	 * 不能影响额度查询本身。
+	 * @param account - 刚查询过额度的账号快照
+	 * @param email - 额度接口返回的邮箱；可能为空
+	 */
+	private async _rememberQuotaEmail(account: SubscriptionAccount, email: string | null | undefined): Promise<void> {
+		if (!email || account.email?.trim()) {
+			return;
+		}
+		let normalized: string | null;
+		try {
+			normalized = normalizeAccountEmail(email);
+		} catch {
+			// 上游返回了不符合邮箱形状的值：不写入，避免污染账号身份与 Usage 标签。
+			return;
+		}
+		if (!normalized) {
+			return;
+		}
+		try {
+			await this._accounts.setEmail(account.id, normalized);
+		} catch (error: unknown) {
+			this.appendSystemLog(`回写账号邮箱失败（${account.key}）：${messageOf(error)}`);
+		}
 	}
 
 	/**
@@ -876,6 +912,7 @@ export class SubscriptionRuntimeManager {
 					}
 					try {
 						const snapshot = await adapter.quota(account);
+						await this._rememberQuotaEmail(account, snapshot.email);
 						const before = this._quota.state(adapter.source, account.id) !== undefined;
 						const after = this._quota.applySnapshot(adapter.source, account.id, snapshot) !== undefined;
 						if (before !== after) {

@@ -111,6 +111,9 @@ function quotaSnapshotOf(quota: CliProxyAccountQuota): SubscriptionQuotaSnapshot
 		...(quota.subscription_expires_at ? { expiresAt: quota.subscription_expires_at } : {}),
 		...(Object.keys(balances).length > 0 ? { balances: balances } : {}),
 		...(windows.length > 0 ? { windows: windows } : {}),
+		// whoami 是 CommandCode 唯一能给出账号身份的地方；丢掉它，Usage 只能显示
+		// 管理员填的默认 label（多个账号都会变成 commandcode/CommandCode）。
+		...(quota.email ? { email: quota.email } : {}),
 		fetchedAt: quota.fetched_at,
 	};
 }
