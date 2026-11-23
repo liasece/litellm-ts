@@ -1859,6 +1859,48 @@ describe("SpendTracker DailySpend 聚合写入", () => {
 		expect(dailyValues).toHaveLength(1);
 		expect(dailyValues[0]?.["model_group"]).toBe("actual-fallback-model");
 	});
+
+	it("每日 Usage 的 model 与 SpendLog 小列都取上游请求体里的实际模型，而不是请求别名", async () => {
+		const dailyValues: Record<string, unknown>[] = [];
+		const spendLogValues: Record<string, unknown>[] = [];
+		const mockDb = withTransaction({
+			insert: jest.fn((table: unknown) => ({
+				values: jest.fn((values: Record<string, unknown>) => {
+					if (table === liteLLM_SpendLogs) {
+						spendLogValues.push(values);
+						return Promise.resolve();
+					}
+					dailyValues.push(values);
+					return {
+						onConflictDoUpdate: jest.fn(() => Promise.resolve()),
+					};
+				}),
+			})),
+		}) as unknown as Parameters<typeof trackSpendLog>[0];
+
+		await trackSpendLog(mockDb, {
+			api_key: "hashed-key",
+			call_type: CallType.ACompletion,
+			completion_tokens: 1,
+			endTime: "2026-01-02T23:00:01.000Z",
+			model: "MiniMax-M3",
+			model_group: "MiniMax-M3",
+			proxy_server_request: {
+				upstream_request: { body: { model: "MiniMax-M3.1-Flash" } },
+			},
+			prompt_tokens: 1,
+			request_id: "req-daily-upstream-model",
+			spend: 0.01,
+			startTime: "2026-01-02T23:00:00.000Z",
+			total_tokens: 2,
+			user: "user-1",
+		});
+
+		expect(dailyValues).toHaveLength(1);
+		expect(dailyValues[0]?.["model"]).toBe("MiniMax-M3.1-Flash");
+		expect(spendLogValues).toHaveLength(1);
+		expect(spendLogValues[0]?.["upstream_model"]).toBe("MiniMax-M3.1-Flash");
+	});
 });
 
 describe("normalizeUsageForSpend cache 折叠（PY anthropic/chat/transformation.py:1588-1611）", () => {

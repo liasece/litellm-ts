@@ -25,6 +25,7 @@ import {
 	type SpeedBucket,
 } from "../shared/ModelSpeed";
 import { singletonFor } from "./internal/registry";
+import { spendLogUpstreamModelProjection } from "./SpendLogRepository";
 
 /**
  * Speed 时间桶的 UTC ISO 文本格式。
@@ -168,6 +169,26 @@ const COST_REQUEST_SELECTION = {
 	key_alias: liteLLM_SpendLogs.key_alias,
 	unit_prices: liteLLM_SpendLogs.unit_prices,
 	peak_tier: liteLLM_SpendLogs.peak_tier,
+	internal_call_type: sql<string | null>`
+		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
+			THEN ${liteLLM_SpendLogs.metadata}->>'internal_call_type' ELSE NULL END
+	`,
+	builtin_capability: sql<string | null>`
+		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
+			THEN ${liteLLM_SpendLogs.metadata}->>'builtin_capability' ELSE NULL END
+	`,
+	builtin_capability_stage: sql<string | null>`
+		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
+			THEN ${liteLLM_SpendLogs.metadata}->>'builtin_capability_stage' ELSE NULL END
+	`,
+	parent_request_id: sql<string | null>`
+		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
+			THEN ${liteLLM_SpendLogs.metadata}->>'parent_request_id' ELSE NULL END
+	`,
+	tool_call_id: sql<string | null>`
+		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
+			THEN ${liteLLM_SpendLogs.metadata}->>'tool_call_id' ELSE NULL END
+	`,
 } as const;
 
 /**
@@ -215,12 +236,15 @@ export class SpendAggregationRepository extends BaseRepository {
 	}
 
 	/**
-	 * 按「模型组 × UTC 日期」汇总调用数与 token 数。
+	 * 按「实际上游模型 × UTC 日期」汇总调用数与 token 数。
+	 *
+	 * 不能用 `model_group`：它是客户端请求的公开名，alias/fallback 之后可能不是最终发往
+	 * 上游的模型。实际模型表达式优先读写入侧从上游正文投影的小列，缺失时才回退。
 	 * @param startDate - 起始日（UTC 零点）
 	 * @param endDate - 最后一天（包含）
 	 * @param limit - 聚合行数上限，避免一次拉回整月的所有模型
 	 * @param internalUserId - 只统计该用户的调用；管理员不传
-	 * @returns 每个模型组每天的 `{ model_group, date, api_requests, total_tokens }`
+	 * @returns 每个上游模型每天的 `{ model, date, api_requests, total_tokens }`
 	 */
 	async modelDailyActivity(
 		startDate: Date,
@@ -228,16 +252,17 @@ export class SpendAggregationRepository extends BaseRepository {
 		limit: number,
 		internalUserId?: string,
 	): Promise<Array<Record<string, unknown>>> {
+		const modelExpr = spendLogUpstreamModelProjection();
 		return await this._db
 			.select({
-				model_group: liteLLM_SpendLogs.model_group,
+				model: modelExpr,
 				date: sql<string>`DATE(${liteLLM_SpendLogs.startTime})`,
 				api_requests: sql<number>`COUNT(*)`,
 				total_tokens: sql<number>`COALESCE(SUM(${liteLLM_SpendLogs.total_tokens}), 0)`,
 			})
 			.from(liteLLM_SpendLogs)
 			.where(activityWindowClause(startDate, endDate, internalUserId))
-			.groupBy(liteLLM_SpendLogs.model_group, sql`DATE(${liteLLM_SpendLogs.startTime})`)
+			.groupBy(modelExpr, sql`DATE(${liteLLM_SpendLogs.startTime})`)
 			.orderBy(asc(sql`DATE(${liteLLM_SpendLogs.startTime})`))
 			.limit(limit);
 	}
@@ -316,14 +341,15 @@ export class SpendAggregationRepository extends BaseRepository {
 	 * @param limit - 模型行数上限
 	 */
 	async spendByModel(limit: number): Promise<Array<Record<string, unknown>>> {
+		const modelExpr = spendLogUpstreamModelProjection();
 		return await this._db
 			.select({
-				model: liteLLM_SpendLogs.model,
+				model: modelExpr,
 				total_spend: sql<number>`COALESCE(SUM(${liteLLM_SpendLogs.spend}), 0)`,
 				total_tokens: sql<number>`COALESCE(SUM(${liteLLM_SpendLogs.total_tokens}), 0)`,
 			})
 			.from(liteLLM_SpendLogs)
-			.groupBy(liteLLM_SpendLogs.model)
+			.groupBy(modelExpr)
 			.limit(limit);
 	}
 
@@ -355,16 +381,17 @@ export class SpendAggregationRepository extends BaseRepository {
 		endDate: Date | undefined,
 		limit: number,
 	): Promise<Array<Record<string, unknown>>> {
+		const modelExpr = spendLogUpstreamModelProjection();
 		return await this._db
 			.select({
-				model: liteLLM_SpendLogs.model,
+				model: modelExpr,
 				total_spend: sql<number>`COALESCE(SUM(${liteLLM_SpendLogs.spend}), 0)`,
 				total_tokens: sql<number>`COALESCE(SUM(${liteLLM_SpendLogs.total_tokens}), 0)`,
 				totalRequests: sql<number>`COUNT(*)`,
 			})
 			.from(liteLLM_SpendLogs)
 			.where(startTimeRangeClause(startDate, endDate))
-			.groupBy(liteLLM_SpendLogs.model)
+			.groupBy(modelExpr)
 			.orderBy(desc(sql`SUM(${liteLLM_SpendLogs.spend})`))
 			.limit(limit);
 	}
@@ -556,7 +583,7 @@ export class SpendAggregationRepository extends BaseRepository {
 			lt(liteLLM_SpendLogs.startTime, end),
 		];
 		if (model !== undefined) {
-			conditions.push(eq(liteLLM_SpendLogs.model, model));
+			conditions.push(eq(spendLogUpstreamModelProjection(), model));
 		}
 		const rows = await this._db
 			.select({
@@ -721,23 +748,24 @@ export class SpendAggregationRepository extends BaseRepository {
 		limit: number,
 		model?: string,
 	): Promise<Array<Record<string, unknown>>> {
+		const modelExpr = spendLogUpstreamModelProjection();
 		const conditions: SQL[] = [gte(liteLLM_SpendLogs.startTime, start), lt(liteLLM_SpendLogs.startTime, end)];
 		if (model !== undefined) {
-			conditions.push(eq(liteLLM_SpendLogs.model, model));
+			conditions.push(eq(modelExpr, model));
 		}
 		if (id !== undefined) {
 			conditions.push(this._dimensionColumn(dimension, id));
 		}
 		return await this._db
 			.select({
-				model: liteLLM_SpendLogs.model,
+				model: modelExpr,
 				total_spend: sql<number>`SUM(${liteLLM_SpendLogs.spend})`,
 				total_tokens: sql<number>`SUM(${liteLLM_SpendLogs.total_tokens})`.mapWith(Number),
 				total_requests: sql<number>`COUNT(*)`.mapWith(Number),
 			})
 			.from(liteLLM_SpendLogs)
 			.where(and(...conditions))
-			.groupBy(liteLLM_SpendLogs.model)
+			.groupBy(modelExpr)
 			.orderBy(desc(sql`SUM(${liteLLM_SpendLogs.spend})`))
 			.limit(limit);
 	}
@@ -748,9 +776,10 @@ export class SpendAggregationRepository extends BaseRepository {
 	 * 按「模型 × 供应商 × 时区时间桶」聚合输出 TPS 的分子、分母与中位数。
 	 *
 	 * SQL 里做两件容易出错、必须与原实现保持一致的事：
-	 * - 归属模型：有 deployment（model_id）时它就是实际执行的模型，否则退回
-	 *   `metadata->>'resolved_model_group'`；只在 model_id 为空的行上读 metadata，
-	 *   避免为分组 detoast 全部 JSON。
+	 * - 归属模型：优先读 `upstream_model`，它是 `proxy_server_request.upstream_request.body.model`
+	 *   的写入侧标量投影，代表 alias、fallback 与供应商改写后的发出事实；缺失时才回退
+	 *   正文、`model` 列。不能因为 `model_id` 存在就认为 `model` 已是实际模型，alias 行
+	 *   会有 deployment 但列值仍是别名。
 	 * - 时间桶：startTime 是 UTC 的 timestamp without time zone，先还原成 UTC 时刻，
 	 *   再换到调用方时区做 date_trunc，最后换回 UTC；这样「每天」对齐当地午夜。
 	 * @param startDate - 起始自然日（调用方时区，YYYY-MM-DD）
@@ -783,10 +812,7 @@ export class SpendAggregationRepository extends BaseRepository {
 		// TPS 再平均，会让短请求与长请求等权。中位数仍是逐请求指标，按行排序取分位。
 		// 统一格式化成 UTC ISO 文本：驱动层对 timestamptz 的返回类型不一致（Date 或文本），
 		// 由 SQL 固化格式后前端才能稳定解析。
-		const attributedModelExpr = sql`CASE
-				WHEN COALESCE(${liteLLM_SpendLogs.model_id}, '') <> '' THEN ${liteLLM_SpendLogs.model}
-				ELSE COALESCE(NULLIF(${liteLLM_SpendLogs.metadata}->>'resolved_model_group', ''), ${liteLLM_SpendLogs.model})
-			END`;
+		const attributedModelExpr = spendLogUpstreamModelProjection();
 		const bucketTextExpr = sql`to_char((date_trunc(${bucket}::text, (${liteLLM_SpendLogs.startTime} AT TIME ZONE 'UTC' AT TIME ZONE ${timezone}::text)) AT TIME ZONE ${timezone}::text) AT TIME ZONE 'UTC', ${sql.raw(SPEED_ISO_TEXT_FORMAT)})`;
 
 		// 区间边界：把调用方时区的自然日换算成 UTC 的 timestamp without time zone。
@@ -800,28 +826,20 @@ export class SpendAggregationRepository extends BaseRepository {
 			conditions.push(eq(liteLLM_SpendLogs.user, internalUserId));
 		}
 
-		// Speed 的原始行分两条来源：
-		// - 有 deployment（99% 的行）只读普通列，可走覆盖索引的 index-only scan；
-		// - 没有 deployment 的行（约 1%）才读 metadata 的 resolved_model_group。
-		// 两段 UNION ALL 后再聚合，p50 仍在完整样本上计算，不是两个分位数的加权近似。
-		const hasDeployment = sql`COALESCE(${liteLLM_SpendLogs.model_id}, '') <> ''`;
-		const lacksDeployment = sql`COALESCE(${liteLLM_SpendLogs.model_id}, '') = ''`;
+		// 每条请求都按实际上游模型归组：即使有 deployment，`model` 也可能是请求别名
+		// （例如 alias 指向同名上游、或供应商在发出前改写了 model），不能按 model_id
+		// 是否存在决定归属。上游正文快照缺失时才退回执行模型列。
 		const providerExpr = sql`COALESCE(${liteLLM_SpendLogs.custom_llm_provider}, '')`;
-		const speedRowSelect = (model: SQL, predicate: SQL): SQL => sql`
-			SELECT
-				${bucketTextExpr} AS bucket,
-				${model} AS model,
-				${providerExpr} AS provider,
-				CASE WHEN ${eligible} THEN ${liteLLM_SpendLogs.completion_tokens}::double precision END AS output_tokens,
-				CASE WHEN ${eligible} THEN ${generationWindowExpr} END AS generation_seconds
-			FROM ${liteLLM_SpendLogs}
-			WHERE ${and(...conditions, predicate)!}
-		`;
 		const speedRowsQuery = sql`
 			WITH speed_rows AS (
-				${speedRowSelect(sql`${liteLLM_SpendLogs.model}`, hasDeployment)}
-				UNION ALL
-				${speedRowSelect(attributedModelExpr, lacksDeployment)}
+				SELECT
+					${bucketTextExpr} AS bucket,
+					${attributedModelExpr} AS model,
+					${providerExpr} AS provider,
+					CASE WHEN ${eligible} THEN ${liteLLM_SpendLogs.completion_tokens}::double precision END AS output_tokens,
+					CASE WHEN ${eligible} THEN ${generationWindowExpr} END AS generation_seconds
+				FROM ${liteLLM_SpendLogs}
+				WHERE ${and(...conditions)!}
 			)
 			SELECT
 				bucket,

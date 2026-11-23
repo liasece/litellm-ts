@@ -1,16 +1,23 @@
 /**
  * Speed 页面纯函数工具：区间推导、时间轴标签、图表行构建、模型过滤与曲线配色。
  *
- * 这些函数不依赖 React 或网络，页面与测试共用同一套「时间怎么对齐、数字怎么显示」。
+ * 这些函数不依赖视图层或网络，页面与测试共用同一套「时间怎么对齐、数字怎么显示」。
  */
 
 import { addDays, currentDayInTimeZone } from "../support/SpeedModels";
 import type { SpeedBucket, SpeedModelSeries, SpeedPoint } from "../support/SpeedModels";
 
-/** 页面可选的统计区间（天） */
+/**
+ * 页面可选的统计区间（天）。
+ *
+ * 档位只决定起止自然日，聚合粒度由后端按区间长度推导：7 天及以内按小时，更长按天，
+ * 因此 15 天与 30/90 天一样读日线。端点只限制最大跨度、不限定具体档位，新增一项
+ * 无需改后端。
+ */
 export const SPEED_RANGE_OPTIONS: ReadonlyArray<{ readonly value: number; readonly label: string }> = [
 	{ value: 1, label: "最近 24 小时" },
 	{ value: 7, label: "最近 7 天" },
+	{ value: 15, label: "最近 15 天" },
 	{ value: 30, label: "最近 30 天" },
 	{ value: 90, label: "最近 90 天" },
 ];

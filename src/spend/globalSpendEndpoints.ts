@@ -99,7 +99,7 @@ export function registerGlobalSpendEndpoints(router: Router, db: NodePgDatabase<
 			}
 		>();
 		for (const row of rows) {
-			const modelKey = toSafeString(row.model_group);
+			const modelKey = toSafeString(row.model);
 			const apiRequests = toFiniteNumber(row.api_requests);
 			const rowTotalTokens = toFiniteNumber(row.total_tokens);
 			const entry = grouped.get(modelKey) ?? {

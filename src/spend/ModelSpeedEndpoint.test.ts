@@ -671,16 +671,17 @@ describe("GET /global/model_speed", () => {
 		expect(response.body.min_bucket_requests).toBe(2);
 	});
 
-	it("按最终执行的模型归组：缺 deployment 时用 resolved_model_group，而不是请求名", async () => {
+	it("按实际上游请求模型归组，而不是请求别名或模型组", async () => {
 		const { app, handle } = createApp(ADMIN_AUTH);
 
 		await request(app).get("/global/model_speed?start_date=2026-11-01&end_date=2026-11-02");
 
 		const query = handle.sqlText();
-		// fallback 行的 model 列会退化成请求名，必须由 resolved_model_group 纠正；
-		// 该分支只扫描 model_id 为空的行，其余行走覆盖索引。
-		expect(query).toContain("resolved_model_group");
-		expect(query).toContain("col:model_id");
+		// alias/fallback 后的 model 列仍可能是请求名；必须读上游请求体快照。
+		expect(query).toContain("col:upstream_model");
+		expect(query).toContain("proxy_server_request");
+		expect(query).toContain("upstream_request");
+		expect(query).toContain("body");
 		expect(query).toContain("col:model");
 		// 供应商是序列身份的一部分，响应必须带上实际执行的 Provider
 		expect(query).toContain("col:custom_llm_provider");

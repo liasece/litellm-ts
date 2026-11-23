@@ -209,6 +209,14 @@
       "tag": "0025_upstream_key_account",
       "file": "0025_upstream_key_account.sql",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1794790000013,
+      "tag": "0026_spend_log_upstream_model",
+      "file": "0026_spend_log_upstream_model.sql",
+      "breakpoints": true
     }
   ]
 }

@@ -344,6 +344,7 @@ export class ActiveRequestRepository extends BaseRepository {
 					cache_read_input_tokens,
 					cache_creation_input_tokens,
 					resolved_model_group,
+					upstream_model,
 					endpoint
 				)
 				SELECT
@@ -427,6 +428,12 @@ export class ActiveRequestRepository extends BaseRepository {
 						0
 					),
 					COALESCE(NULLIF(metadata ->> 'resolved_model_group', ''), NULLIF(model_group, '')),
+					COALESCE(
+						NULLIF(BTRIM("proxy_server_request" #>> '{upstream_request,body,model}'), ''),
+						NULLIF(BTRIM(model), ''),
+						NULLIF(BTRIM(model_group), ''),
+						''
+					),
 					COALESCE(split_part("proxy_server_request" ->> 'url', '?', 1), '')
 				FROM orphaned
 				ON CONFLICT (request_id) DO NOTHING
@@ -476,7 +483,7 @@ export class ActiveRequestRepository extends BaseRepository {
 					end_user, requester_ip_address, messages, response, session_id,
 					status, proxy_server_request,
 					cache_read_input_tokens, cache_creation_input_tokens,
-					resolved_model_group, endpoint
+					resolved_model_group, upstream_model, endpoint
 				)
 				SELECT
 					request_id, call_type, api_key, 0,
@@ -542,6 +549,12 @@ export class ActiveRequestRepository extends BaseRepository {
 						0
 					),
 					COALESCE(NULLIF(metadata ->> 'resolved_model_group', ''), NULLIF(model_group, '')),
+					COALESCE(
+						NULLIF(BTRIM("proxy_server_request" #>> '{upstream_request,body,model}'), ''),
+						NULLIF(BTRIM(model), ''),
+						NULLIF(BTRIM(model_group), ''),
+						''
+					),
 					COALESCE(split_part("proxy_server_request" ->> 'url', '?', 1), '')
 				FROM expired
 				ON CONFLICT (request_id) DO NOTHING
