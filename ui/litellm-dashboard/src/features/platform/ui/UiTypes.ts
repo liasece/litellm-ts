@@ -32,6 +32,11 @@ export interface UiTableColumn {
 	initialSortOrder?: "asc" | "desc";
 	/** 该列的表头筛选字段；为空表示不提供筛选入口。 */
 	filters?: readonly UiTableFilterField[];
+	/**
+	 * 提供非标量筛选入口，例如时间范围。
+	 * 列插槽 `#filter-<key>` / `#mobile-filter-<key>` 接管面板；`filters` 仍用于普通字段。
+	 */
+	filterable?: boolean;
 	ellipsis?: boolean;
 	/** 表头标题后的说明图标；用于需要解释口径的列。 */
 	tooltip?: string;

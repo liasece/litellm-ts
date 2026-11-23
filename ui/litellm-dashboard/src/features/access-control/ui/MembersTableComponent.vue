@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import UiTable from "../../platform/ui/UiTable.vue";
+import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
+import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
+import type { TimeRangeSelection } from "../../platform/logic/TimeRangeLogic";
 import { filterRowsByFields } from "../../platform/ui/UiTableFilterLogic";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -29,6 +32,12 @@ const idFilter: readonly UiTableFilterField[] = [
 	{ key: "user_id", label: "User ID", control: { kind: "text", placeholder: "Filter user ID" } },
 ];
 const activeFilters = ref<UiTableActiveFilter[]>([]);
+const createdTime = useTimeRangeFilter<AccessRecord>({
+	key: "created_at",
+	label: "Created At",
+	getValue: (row) => row.created_at,
+});
+const allFilters = computed(() => (createdTime.activeFilter ? [...activeFilters.value, createdTime.activeFilter] : activeFilters.value));
 function roleValue(row: AccessRecord): string {
 	return String((props.organization ? row.user_role || row.role : row.role) ?? "");
 }
@@ -53,7 +62,7 @@ const columns = computed(() => [
 	...(props.organization
 		? [
 				{ key: "spend", label: "Spend", width: 110, sortable: true },
-				{ key: "created_at", label: "Created At", width: 120, sortable: true },
+				{ key: "created_at", label: "Created At", width: 120, sortable: true, filterable: true },
 			]
 		: [
 				{ key: "spend", label: "Team Member Spend", width: 140, sortable: true },
@@ -62,10 +71,11 @@ const columns = computed(() => [
 			]),
 	{ key: "actions", label: "Actions", width: 120, sticky: "right" as const },
 ]);
-const filteredMembers = computed(() =>
-	filterRowsByFields(props.members, activeFilters.value, (row, key) => (key === "role" ? roleValue(row) : row[key])),
-);
-const emptyText = computed(() => (activeFilters.value.length ? "No members match the current filters" : "No members found"));
+const filteredMembers = computed(() => {
+	const rows = filterRowsByFields(props.members, activeFilters.value, (row, key) => (key === "role" ? roleValue(row) : row[key]));
+	return props.organization ? createdTime.filterRows(rows) : rows;
+});
+const emptyText = computed(() => (allFilters.value.length ? "No members match the current filters" : "No members found"));
 function applyMemberFilters(entries: readonly UiTableActiveFilter[]): void {
 	const next = activeFilters.value.filter((filter) => !entries.some((entry) => entry.key === filter.key));
 	for (const entry of entries) {
@@ -74,10 +84,19 @@ function applyMemberFilters(entries: readonly UiTableActiveFilter[]): void {
 	activeFilters.value = next;
 }
 function removeMemberFilter(key: string): void {
+	if (key === "created_at" && createdTime.clear()) return;
 	activeFilters.value = activeFilters.value.filter((filter) => filter.key !== key);
 }
 function clearMemberFilters(): void {
+	createdTime.clear();
 	activeFilters.value = [];
+}
+function applyCreatedTime(value: TimeRangeSelection, close: () => void): void {
+	createdTime.apply(value);
+	close();
+}
+function slotClose(slot: unknown): () => void {
+	return (slot as { close?: () => void }).close ?? (() => {});
 }
 function member(row: AccessRecord): AccessMember {
 	return row as AccessMember;
@@ -109,11 +128,37 @@ function rateLimits(row: AccessRecord) {
 			fixed-layout
 			min-width="max-content"
 			:empty-text="emptyText"
-			:active-filters="activeFilters"
+			:active-filters="allFilters"
 			@filter-change="applyMemberFilters"
 			@remove-filter="removeMemberFilter"
 			@clear-filters="clearMemberFilters"
-			><template #header-role
+			><template v-if="organization" #filter-created_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="createdTime.current.startTime"
+					:end-time="createdTime.current.endTime"
+					:start-unbounded="createdTime.current.startUnbounded"
+					:end-unbounded="createdTime.current.endUnbounded"
+					:preset="createdTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Created at"
+					@apply="applyCreatedTime($event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template v-if="organization" #mobile-filter-created_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="createdTime.current.startTime"
+					:end-time="createdTime.current.endTime"
+					:start-unbounded="createdTime.current.startUnbounded"
+					:end-unbounded="createdTime.current.endUnbounded"
+					:preset="createdTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Created at"
+					@apply="applyCreatedTime($event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #header-role
 				><span :class="{ 'access-member-header': !organization }"
 					>{{ organization ? "Organization Role" : "Team Role"
 					}}<UiIcon v-if="!organization" name="InfoCircleOutlined" :size="14" /></span></template

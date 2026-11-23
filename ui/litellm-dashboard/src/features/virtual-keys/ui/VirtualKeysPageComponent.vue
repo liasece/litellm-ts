@@ -109,6 +109,9 @@ function applyKeyFilters(entries: readonly UiTableActiveFilter[]): void {
 function removeKeyFilter(key: string): void {
 	void store.filter({ ...state.filters, [key]: "" });
 }
+function applyKeyTimeRange(payload: { key: string; after: string; before: string } | null): void {
+	void store.setTimeRange(payload as import("../support/VirtualKeyModels").KeyTimeRange | null);
+}
 const pageCount = computed(() => Math.ceil(state.total / state.pageSize));
 const range = computed(() => (state.page - 1) * state.pageSize + 1 + " - " + Math.min(state.page * state.pageSize, state.total));
 /** 手机端没有表头，筛选与排序入口集中到工具条；两者都映射到同一份状态。 */
@@ -259,6 +262,7 @@ onBeforeUnmount(() => {
 							@filter-change="applyKeyFilters"
 							@remove-filter="removeKeyFilter"
 							@clear-filters="store.resetFilters"
+							@time-range="applyKeyTimeRange"
 							@toggle-enabled="store.toggleEnabled"
 						/>
 					</div>

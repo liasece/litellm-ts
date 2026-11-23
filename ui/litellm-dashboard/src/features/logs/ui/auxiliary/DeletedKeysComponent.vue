@@ -7,7 +7,21 @@ import type { DeletedKeyFilters } from "../../support/DeletedLogFilterModels";
 import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../../platform/ui/UiTableFilterModels";
 import { useApplicationStore } from "../../../application/stores/ApplicationStore";
 import DeletedRecordsTableComponent from "./DeletedRecordsTableComponent.vue";
+import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../../platform/ui/useTimeRangeFilter";
 const store = createDeletedLogsStore("keys");
+const createdTime = useTimeRangeFilter<Record<string, unknown>>({
+	key: "created_at",
+	label: "Created At",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (row) => row.created_at,
+});
+const deletedTime = useTimeRangeFilter<Record<string, unknown>>({
+	key: "deleted_at",
+	label: "Deleted At",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (row) => row.deleted_at,
+});
+const timeFilters = [createdTime, deletedTime];
 const application = useApplicationStore();
 function teamLabel(id: string): string {
 	const team = application.state.teams.find((item) => item.team_id === id);
@@ -58,6 +72,14 @@ function applyFilters(entries: readonly UiTableActiveFilter[]): void {
 function removeFilter(key: string): void {
 	store.applyFilters({ [key]: "" } as Partial<DeletedKeyFilters>);
 }
+function applyTimeRange(payload: { key: string; after: string; before: string } | null): void {
+	if (payload === null) {
+		store.applyFilters({ created_after: "", created_before: "", deleted_after: "", deleted_before: "" });
+		return;
+	}
+	const prefix = payload.key === "deleted_at" ? "deleted" : "created";
+	store.applyFilters({ [prefix + "_after"]: payload.after, [prefix + "_before"]: payload.before } as Partial<DeletedKeyFilters>);
+}
 onMounted(() => void store.load());
 onBeforeUnmount(store.dispose);
 </script>
@@ -94,7 +116,9 @@ onBeforeUnmount(store.dispose);
 			kind="keys"
 			:filter-fields="filterFields"
 			:active-filters="activeFilters"
+			:time-filters="timeFilters"
 			@filter-change="applyFilters"
+			@time-range="applyTimeRange"
 			@remove-filter="removeFilter"
 			@clear-filters="store.clearFilters"
 		/>

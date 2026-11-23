@@ -4,6 +4,9 @@ import { copyText } from "../../content/logic/ClipboardLogic";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
+import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
+import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
+import type { TimeRangeSelection } from "../../platform/logic/TimeRangeLogic";
 import UiTag from "../../platform/ui/UiTag.vue";
 import UiPagination from "../../platform/ui/UiPagination.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -32,6 +35,12 @@ const auth = useAuthenticationStore(),
 	catalog = shallowRef(emptyAccessCatalog());
 const store = createTeamsStore(role.value, userId.value, () => application.initialize()),
 	{ state, rows } = store;
+const createdTime = useTimeRangeFilter<AccessRecord>({
+	key: "created_at",
+	label: "Created",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (row) => row.created_at,
+});
 const canCreate = computed(() => canManageTeams(role.value, userId.value, catalog.value.organizations));
 const teamAliasFilter: readonly UiTableFilterField[] = [
 	{ key: "team_alias", label: "Team Alias", control: { kind: "text", placeholder: "Filter team alias" } },
@@ -60,14 +69,15 @@ const columns = computed(() => [
 		ellipsis: true,
 		filters: organizationFilter.value,
 	},
-	{ key: "resources", label: "Resources", width: 240 },
-	{ key: "spend", label: "Spend / Budget", width: 200, sortable: true },
-	{ key: "created_at", label: "Created", width: 130, sortable: true, ellipsis: true },
+	{ key: "resources", label: "Resources", width: 180 },
+	{ key: "spend", label: "Spend / Budget", width: 180, sortable: true },
+	{ key: "created_at", label: "Created", width: 150, sortable: true, ellipsis: true, filterable: true },
 	{ key: "actions", label: "Actions", width: 120, align: "right" as const, sticky: "right" as const },
 ]);
 const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const entries: UiTableActiveFilter[] = [];
 	if (state.query) entries.push({ key: "team_alias", label: "Team Alias", value: state.query, text: state.query, match: "fuzzy" });
+	if (createdTime.activeFilter) entries.push(createdTime.activeFilter);
 	if (state.organizationId) {
 		const org = catalog.value.organizations.find((item) => item.organization_id === state.organizationId);
 		entries.push({
@@ -86,9 +96,29 @@ function applyTeamFilters(entries: readonly UiTableActiveFilter[]): void {
 	void store.applyFilters(update);
 }
 function removeTeamFilter(key: string): void {
+	if (key === "created_at" && createdTime.clear()) {
+		void store.setTimeRange(null);
+		return;
+	}
 	const update: { team_alias?: string; organization_id?: string } = {};
 	update[key as "team_alias" | "organization_id"] = "";
 	void store.applyFilters(update);
+}
+function applyCreatedTime(value: TimeRangeSelection, close: () => void): void {
+	createdTime.apply(value);
+	close();
+	void store.setTimeRange({
+		key: "created_at",
+		after: value.startUnbounded || !value.startTime ? "" : new Date(value.startTime).toISOString(),
+		before: value.endUnbounded || !value.endTime ? "" : new Date(value.endTime).toISOString(),
+	});
+}
+function slotClose(slot: unknown): () => void {
+	return (slot as { close?: () => void }).close ?? (() => {});
+}
+function clearTeamFilters(): void {
+	createdTime.clear();
+	void store.clearFilters();
 }
 function team(row: AccessRecord) {
 	return row as AccessTeam;
@@ -167,9 +197,35 @@ onBeforeUnmount(store.dispose);
 					@sort="store.sort($event.key, $event.order)"
 					@filter-change="applyTeamFilters"
 					@remove-filter="removeTeamFilter"
-					@clear-filters="store.clearFilters"
+					@clear-filters="clearTeamFilters"
 					empty-text="No teams yet"
-					><template #header-team_alias><span class="access-team-header-label" title="Team Alias">Team Alias</span></template
+					><template #filter-created_at="slotProps">
+						<UiTimeRangeFilter
+							:start-time="createdTime.current.startTime"
+							:end-time="createdTime.current.endTime"
+							:start-unbounded="createdTime.current.startUnbounded"
+							:end-unbounded="createdTime.current.endUnbounded"
+							:preset="createdTime.current.preset"
+							:presets="DATE_RANGE_PRESETS"
+							title="Created at"
+							@apply="applyCreatedTime($event, slotClose(slotProps))"
+							@dismiss="slotClose(slotProps)()"
+						/>
+					</template>
+					<template #mobile-filter-created_at="slotProps">
+						<UiTimeRangeFilter
+							:start-time="createdTime.current.startTime"
+							:end-time="createdTime.current.endTime"
+							:start-unbounded="createdTime.current.startUnbounded"
+							:end-unbounded="createdTime.current.endUnbounded"
+							:preset="createdTime.current.preset"
+							:presets="DATE_RANGE_PRESETS"
+							title="Created at"
+							@apply="applyCreatedTime($event, slotClose(slotProps))"
+							@dismiss="slotClose(slotProps)()"
+						/>
+					</template>
+					<template #header-team_alias><span class="access-team-header-label" title="Team Alias">Team Alias</span></template
 					><template #cell-team_id="{ row }"
 						><button type="button" class="access-id" :title="team(row).team_id" @click="open(team(row))">
 							{{ team(row).team_id }}

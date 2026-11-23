@@ -46,12 +46,19 @@ export interface KeyFilters {
 	user: string;
 	hash: string;
 }
+/** 表头发给服务端的时间窗口；空字符串表示该侧不限。 */
+export interface KeyTimeRange {
+	key: "created_at" | "updated_at" | "last_active" | "expires";
+	after: string;
+	before: string;
+}
 export interface KeyQuery {
 	page: number;
 	size: number;
 	sortBy: string;
 	sortOrder: "asc" | "desc";
 	filters: KeyFilters;
+	timeRange?: KeyTimeRange | null;
 }
 export interface KeyTeam extends Record<string, unknown> {
 	team_id: string;

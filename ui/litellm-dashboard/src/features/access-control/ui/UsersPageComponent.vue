@@ -100,6 +100,9 @@ function applyUserFilters(entries: readonly UiTableActiveFilter[]): void {
 function removeUserFilter(key: string): void {
 	store.filter({ [key]: "" } as Partial<ReturnType<typeof emptyUserFilters>>);
 }
+function applyUserTimeRange(payload: { key: string; after: string; before: string } | null): void {
+	void store.setTimeRange(payload);
+}
 async function deleted() {
 	await store.refresh();
 }
@@ -142,6 +145,7 @@ onBeforeUnmount(store.dispose);
 			</div>
 			<UsersTableComponent
 				:rows="rows"
+				server-filtered
 				:loading="state.loading"
 				:catalog="catalog"
 				:sort-by="state.filters.sort_by"
@@ -153,6 +157,7 @@ onBeforeUnmount(store.dispose);
 				@sort="(key, order) => store.filter({ sort_by: key, sort_order: order })"
 				@filter-change="applyUserFilters"
 				@remove-filter="removeUserFilter"
+				@time-range="applyUserTimeRange"
 				@clear-filters="store.reset"
 			/>
 		</section>

@@ -5,6 +5,9 @@ import UiTable from "../../platform/ui/UiTable.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
+import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
+import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
+import type { TimeRangeSelection } from "../../platform/logic/TimeRangeLogic";
 import AccessHeroIconComponent from "./AccessHeroIconComponent.vue";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
@@ -20,8 +23,10 @@ const props = withDefaults(
 		sortOrder: "asc" | "desc";
 		filterFields?: Partial<Record<string, readonly UiTableFilterField[]>>;
 		activeFilters?: readonly UiTableActiveFilter[];
+		/** 服务端分页表：时间条件交给接口，表格不再过滤当前页。 */
+		serverFiltered?: boolean;
 	}>(),
-	{ filterFields: () => ({}), activeFilters: () => [] },
+	{ filterFields: () => ({}), activeFilters: () => [], serverFiltered: false },
 );
 const emit = defineEmits<{
 	open: [user: AccessUser, edit?: boolean];
@@ -30,6 +35,7 @@ const emit = defineEmits<{
 	filterChange: [entries: readonly UiTableActiveFilter[]];
 	removeFilter: [key: string];
 	clearFilters: [];
+	timeRange: [payload: { key: string; after: string; before: string } | null];
 }>();
 const money = useMoneyFormatter();
 interface UserColumn {
@@ -49,10 +55,22 @@ const columns: readonly UserColumn[] = [
 	{ key: "max_budget", label: "Budget", width: 110 },
 	{ key: "sso_user_id", label: "SSO ID", width: 120 },
 	{ key: "key_count", label: "Virtual Keys", width: 110 },
-	{ key: "created_at", label: "Created At", sortable: true, width: 120 },
-	{ key: "updated_at", label: "Updated At", width: 120 },
+	{ key: "created_at", label: "Created At", sortable: true, width: 150 },
+	{ key: "updated_at", label: "Updated At", width: 150 },
 	{ key: "actions", label: "Actions", width: 120, sticky: "right" },
 ];
+const createdTime = useTimeRangeFilter<AccessUser>({
+	key: "created_at",
+	label: "Created At",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (user) => user.created_at,
+});
+const updatedTime = useTimeRangeFilter<AccessUser>({
+	key: "updated_at",
+	label: "Updated At",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (user) => user.updated_at,
+});
 const tableColumns = computed<readonly UiTableColumn[]>(() =>
 	columns.map((column) => ({
 		key: column.key,
@@ -62,9 +80,16 @@ const tableColumns = computed<readonly UiTableColumn[]>(() =>
 		initialSortOrder: column.key === "spend" ? "desc" : "asc",
 		sticky: column.sticky,
 		filters: props.filterFields[column.key],
+		filterable: column.key === "created_at" || column.key === "updated_at",
 	})),
 );
-const emptyText = computed(() => (props.activeFilters.length ? "No users match the current filters" : "No users found"));
+const tableRows = computed(() => (props.serverFiltered ? props.rows : updatedTime.filterRows(createdTime.filterRows(props.rows))));
+const allFilters = computed(() =>
+	[createdTime.activeFilter, updatedTime.activeFilter, ...props.activeFilters].filter(
+		(entry): entry is UiTableActiveFilter => entry !== null,
+	),
+);
+const emptyText = computed(() => (allFilters.value.length ? "No users match the current filters" : "No users found"));
 /** 行级点击打开用户详情；行内按钮（复制/编辑/删除/重置）自行处理，不重复触发。 */
 function openRow(event: MouseEvent, user: AccessUser): void {
 	if (isTableRowInteractiveTarget(event)) return;
@@ -84,12 +109,46 @@ function userTeams(user: AccessUser): AccessTeam[] {
 function copy(id: string) {
 	void copyText(id).catch(() => undefined);
 }
+function applyTime(filter: { apply(value: TimeRangeSelection): void; key: string }, value: TimeRangeSelection, close: () => void): void {
+	// UsersStore 一次只发送一个时间窗口；换列时清掉另一列，保证 chip 与请求一致。
+	const other = filter.key === createdTime.key ? updatedTime : createdTime;
+	other.clear();
+	filter.apply(value);
+	close();
+	if (props.serverFiltered) emit("timeRange", rangePayload(filter.key, value));
+}
+/** 只有有限端才转 ISO；开区间发送空字符串，接口侧不生成对应条件。 */
+function rangePayload(key: string, value: TimeRangeSelection): { key: string; after: string; before: string } {
+	return {
+		key,
+		after: value.startUnbounded || !value.startTime ? "" : new Date(value.startTime).toISOString(),
+		before: value.endUnbounded || !value.endTime ? "" : new Date(value.endTime).toISOString(),
+	};
+}
+function slotClose(slot: unknown): () => void {
+	return (slot as { close?: () => void }).close ?? (() => {});
+}
+function removeFilter(key: string): void {
+	if (key === createdTime.key || key === updatedTime.key) {
+		createdTime.clear();
+		updatedTime.clear();
+		if (props.serverFiltered) emit("timeRange", null);
+		return;
+	}
+	emit("removeFilter", key);
+}
+function clearFilters(): void {
+	createdTime.clear();
+	updatedTime.clear();
+	if (props.serverFiltered) emit("timeRange", null);
+	emit("clearFilters");
+}
 </script>
 <template>
 	<div class="access-users-table-section">
 		<UiTable
 			:columns="tableColumns"
-			:rows="rows"
+			:rows="tableRows"
 			row-key="user_id"
 			:loading="loading"
 			loading-text="🚅 Loading users..."
@@ -98,13 +157,65 @@ function copy(id: string) {
 			:sort-by="sortBy || undefined"
 			:sort-order="sortOrder"
 			:sort-clearable="false"
-			:active-filters="activeFilters"
+			:active-filters="allFilters"
 			:empty-text="emptyText"
 			@sort="changeSort"
 			@filter-change="emit('filterChange', $event)"
-			@remove-filter="emit('removeFilter', $event)"
-			@clear-filters="emit('clearFilters')"
+			@remove-filter="removeFilter"
+			@clear-filters="clearFilters"
 		>
+			<template #filter-created_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="createdTime.current.startTime"
+					:end-time="createdTime.current.endTime"
+					:start-unbounded="createdTime.current.startUnbounded"
+					:end-unbounded="createdTime.current.endUnbounded"
+					:preset="createdTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Created at"
+					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #mobile-filter-created_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="createdTime.current.startTime"
+					:end-time="createdTime.current.endTime"
+					:start-unbounded="createdTime.current.startUnbounded"
+					:end-unbounded="createdTime.current.endUnbounded"
+					:preset="createdTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Created at"
+					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #filter-updated_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="updatedTime.current.startTime"
+					:end-time="updatedTime.current.endTime"
+					:start-unbounded="updatedTime.current.startUnbounded"
+					:end-unbounded="updatedTime.current.endUnbounded"
+					:preset="updatedTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Updated at"
+					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template #mobile-filter-updated_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="updatedTime.current.startTime"
+					:end-time="updatedTime.current.endTime"
+					:start-unbounded="updatedTime.current.startUnbounded"
+					:end-unbounded="updatedTime.current.endUnbounded"
+					:preset="updatedTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Updated at"
+					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
 			<template #row="{ row }">
 				<tr
 					v-for="user in [userRow(row)]"

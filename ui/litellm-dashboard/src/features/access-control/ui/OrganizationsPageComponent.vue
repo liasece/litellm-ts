@@ -4,6 +4,9 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
+import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
+import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
+import type { TimeRangeSelection } from "../../platform/logic/TimeRangeLogic";
 import AccessActionComponent from "./AccessActionComponent.vue";
 import AccessNoticeComponent from "./AccessNoticeComponent.vue";
 import AccessDeleteDialogComponent from "./AccessDeleteDialogComponent.vue";
@@ -36,6 +39,12 @@ const auth = useAuthenticationStore(),
 	tab = ref("organizations");
 const store = createResourceStore((signal) => accessApi.organizations({ org_id: orgId.value, org_alias: alias.value }, signal)),
 	{ state, rows } = store;
+const createdTime = useTimeRangeFilter<AccessRecord>({
+	key: "created_at",
+	label: "Created",
+	presets: DATE_RANGE_PRESETS,
+	getValue: (row) => row.created_at,
+});
 const organizationIdFilter: readonly UiTableFilterField[] = [
 	{ key: "org_id", label: "Organization ID", control: { kind: "text", placeholder: "Filter organization ID" } },
 ];
@@ -45,7 +54,7 @@ const organizationNameFilter: readonly UiTableFilterField[] = [
 const columns: readonly UiTableColumn[] = [
 	{ key: "organization_id", label: "Organization ID", width: 180, sortable: true, filters: organizationIdFilter },
 	{ key: "organization_alias", label: "Organization Name", width: 200, sortable: true, filters: organizationNameFilter },
-	{ key: "created_at", label: "Created", width: 120, sortable: true, initialSortOrder: "desc" },
+	{ key: "created_at", label: "Created", width: 150, sortable: true, initialSortOrder: "desc", filterable: true },
 	{ key: "spend", label: "Spend", width: 100, sortable: true, initialSortOrder: "desc" },
 	{ key: "budget", label: "Budget", width: 110 },
 	{ key: "models", label: "Models", width: 180 },
@@ -57,6 +66,7 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const entries: UiTableActiveFilter[] = [];
 	if (orgId.value) entries.push({ key: "org_id", label: "Organization ID", value: orgId.value, text: orgId.value, match: "fuzzy" });
 	if (alias.value) entries.push({ key: "org_alias", label: "Organization Name", value: alias.value, text: alias.value, match: "fuzzy" });
+	if (createdTime.activeFilter) entries.push(createdTime.activeFilter);
 	return entries;
 });
 function applyOrganizationFilters(entries: readonly UiTableActiveFilter[]): void {
@@ -67,14 +77,23 @@ function applyOrganizationFilters(entries: readonly UiTableActiveFilter[]): void
 	void store.refresh();
 }
 function removeOrganizationFilter(key: string): void {
+	if (key === "created_at" && createdTime.clear()) return;
 	if (key === "org_id") orgId.value = "";
 	if (key === "org_alias") alias.value = "";
 	void store.refresh();
 }
 function clearOrganizationFilters(): void {
+	createdTime.clear();
 	orgId.value = "";
 	alias.value = "";
 	void store.refresh();
+}
+function applyCreatedTime(value: TimeRangeSelection, close: () => void): void {
+	createdTime.apply(value);
+	close();
+}
+function slotClose(slot: unknown): () => void {
+	return (slot as { close?: () => void }).close ?? (() => {});
 }
 function organization(row: AccessRecord) {
 	return row as AccessOrganization;
@@ -177,7 +196,7 @@ onBeforeUnmount(store.dispose);
 					</div>
 				</div>
 				<UiTable
-					:rows="rows"
+					:rows="createdTime.filterRows(rows)"
 					:columns="columns"
 					row-key="organization_id"
 					appearance="tremor"
@@ -192,7 +211,33 @@ onBeforeUnmount(store.dispose);
 					@filter-change="applyOrganizationFilters"
 					@remove-filter="removeOrganizationFilter"
 					@clear-filters="clearOrganizationFilters"
-					><template #cell-organization_id="{ row }"
+					><template #filter-created_at="slotProps">
+						<UiTimeRangeFilter
+							:start-time="createdTime.current.startTime"
+							:end-time="createdTime.current.endTime"
+							:start-unbounded="createdTime.current.startUnbounded"
+							:end-unbounded="createdTime.current.endUnbounded"
+							:preset="createdTime.current.preset"
+							:presets="DATE_RANGE_PRESETS"
+							title="Created at"
+							@apply="applyCreatedTime($event, slotClose(slotProps))"
+							@dismiss="slotClose(slotProps)()"
+						/>
+					</template>
+					<template #mobile-filter-created_at="slotProps">
+						<UiTimeRangeFilter
+							:start-time="createdTime.current.startTime"
+							:end-time="createdTime.current.endTime"
+							:start-unbounded="createdTime.current.startUnbounded"
+							:end-unbounded="createdTime.current.endUnbounded"
+							:preset="createdTime.current.preset"
+							:presets="DATE_RANGE_PRESETS"
+							title="Created at"
+							@apply="applyCreatedTime($event, slotClose(slotProps))"
+							@dismiss="slotClose(slotProps)()"
+						/>
+					</template>
+					<template #cell-organization_id="{ row }"
 						><button
 							class="access-id"
 							type="button"

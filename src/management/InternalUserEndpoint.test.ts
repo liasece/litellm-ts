@@ -498,3 +498,36 @@ describe("InternalUserEndpoint /user/update、/user/delete、/user/info 契约",
 		expect(res.body.teams).toEqual([]);
 	});
 });
+
+describe("InternalUserEndpoint /user/list 时间筛选", () => {
+	it("created_after/created_before 只保留窗口内行，并让 total 反映过滤结果", async () => {
+		const app = makeApp({
+			users: [
+				makeUser({ userId: "old", createdAt: new Date("2025-12-01T00:00:00.000Z") }),
+				makeUser({ userId: "new", createdAt: new Date("2026-02-01T00:00:00.000Z") }),
+			],
+		});
+
+		const res = await request(app).get(
+			"/user/list?page=1&page_size=50&created_after=2026-01-01T00:00:00.000Z&created_before=2026-03-01T00:00:00.000Z",
+		);
+
+		expect(res.status).toBe(200);
+		expect(res.body.total).toBe(1);
+		expect(res.body.users.map((user: { user_id: string }) => user.user_id)).toEqual(["new"]);
+	});
+
+	it("更新时间窗口与创建时间窗口独立生效", async () => {
+		const app = makeApp({
+			users: [
+				makeUser({ userId: "old-update", updatedAt: new Date("2025-12-01T00:00:00.000Z") }),
+				makeUser({ userId: "new-update", updatedAt: new Date("2026-02-01T00:00:00.000Z") }),
+			],
+		});
+
+		const res = await request(app).get("/user/list?page=1&page_size=50&updated_after=2026-01-01T00:00:00.000Z");
+
+		expect(res.body.total).toBe(1);
+		expect(res.body.users[0].user_id).toBe("new-update");
+	});
+});

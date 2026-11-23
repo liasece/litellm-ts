@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import UiTable from "../../../platform/ui/UiTable.vue";
+import UiTimeRangeFilter from "../../../platform/ui/UiTimeRangeFilter.vue";
+import { DATE_RANGE_PRESETS, type LocalTimeRangeFilter } from "../../../platform/ui/useTimeRangeFilter";
+import type { TimeRangeSelection } from "../../../platform/logic/TimeRangeLogic";
 import UiTag from "../../../platform/ui/UiTag.vue";
 import UiTooltip from "../../../platform/ui/UiTooltip.vue";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../../platform/ui/UiTableFilterModels";
@@ -17,13 +20,16 @@ const props = withDefaults(
 		kind: "keys" | "teams";
 		filterFields?: Partial<Record<string, readonly UiTableFilterField[]>>;
 		activeFilters?: readonly UiTableActiveFilter[];
+		/** 时间筛选由父层持有；本组件只负责面板和 chip，不猜数据边界。 */
+		timeFilters?: readonly LocalTimeRangeFilter<Record<string, unknown>>[];
 	}>(),
-	{ filterFields: () => ({}), activeFilters: () => [] },
+	{ filterFields: () => ({}), activeFilters: () => [], timeFilters: () => [] },
 );
 const emit = defineEmits<{
 	filterChange: [entries: readonly UiTableActiveFilter[]];
 	removeFilter: [key: string];
 	clearFilters: [];
+	timeRange: [payload: { key: string; after: string; before: string } | null];
 }>();
 const compact = useCompactViewport(),
 	money = useMoneyFormatter(),
@@ -37,6 +43,7 @@ const tableColumns = computed<readonly UiTableColumn[]>(() =>
 		sortable: true,
 		initialSortOrder: initialSort(column),
 		filters: props.filterFields[column.key],
+		filterable: props.timeFilters.some((filter) => filter.key === column.key),
 	})),
 );
 const sorted = computed(() => {
@@ -62,8 +69,14 @@ const sorted = computed(() => {
 		})
 		.map((item) => item.row);
 });
+const allFilters = computed(() => [
+	...props.activeFilters,
+	...props.timeFilters.map((filter) => filter.activeFilter).filter((entry): entry is UiTableActiveFilter => entry !== null),
+]);
+const createdTime = computed(() => props.timeFilters.find((filter) => filter.key === "created_at"));
+const deletedTime = computed(() => props.timeFilters.find((filter) => filter.key === "deleted_at"));
 const emptyText = computed(() =>
-	props.activeFilters.length ? "No deleted " + props.kind + " match the current filters" : "No deleted " + props.kind + " found",
+	allFilters.value.length ? "No deleted " + props.kind + " match the current filters" : "No deleted " + props.kind + " found",
 );
 function initialSort(column: DeletedLogColumn): "asc" | "desc" {
 	return column.kind === "date" || column.kind === "money" || column.kind === "key-budget" || column.kind === "team-budget"
@@ -90,6 +103,38 @@ function modelName(value: string) {
 function rowKey(row: UiTableRow): string {
 	return String(row.token || row.team_id || "");
 }
+function rangePayload(key: string, value: TimeRangeSelection): { key: string; after: string; before: string } {
+	return {
+		key,
+		after: value.startUnbounded || !value.startTime ? "" : new Date(value.startTime).toISOString(),
+		before: value.endUnbounded || !value.endTime ? "" : new Date(value.endTime).toISOString(),
+	};
+}
+function applyTime(filter: LocalTimeRangeFilter<Record<string, unknown>>, value: TimeRangeSelection, close: () => void): void {
+	// 删除记录一次只看一个时间窗口，避免另一列的 chip 留在界面上却没有进入请求。
+	for (const other of props.timeFilters) {
+		if (other !== filter) other.clear();
+	}
+	filter.apply(value);
+	close();
+	emit("timeRange", rangePayload(filter.key, value));
+}
+function slotClose(slot: unknown): () => void {
+	return (slot as { close?: () => void }).close ?? (() => {});
+}
+function removeFilter(key: string): void {
+	if (props.timeFilters.some((entry) => entry.key === key)) {
+		props.timeFilters.forEach((entry) => entry.clear());
+		emit("timeRange", null);
+		return;
+	}
+	emit("removeFilter", key);
+}
+function clearFilters(): void {
+	props.timeFilters.forEach((filter) => filter.clear());
+	emit("timeRange", null);
+	emit("clearFilters");
+}
 </script>
 <template>
 	<div class="deleted-records-scroll" :class="{ 'deleted-records-scroll--cards': compact }">
@@ -106,13 +151,65 @@ function rowKey(row: UiTableRow): string {
 			:mobile-cards="compact"
 			:sort-by="sort.order ? sort.key : undefined"
 			:sort-order="sort.order ?? 'desc'"
-			:active-filters="activeFilters"
+			:active-filters="allFilters"
 			:empty-text="emptyText"
 			@sort="changeSort"
 			@filter-change="emit('filterChange', $event)"
-			@remove-filter="emit('removeFilter', $event)"
-			@clear-filters="emit('clearFilters')"
+			@remove-filter="removeFilter"
+			@clear-filters="clearFilters"
 		>
+			<template v-if="createdTime" #filter-created_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="createdTime.current.startTime"
+					:end-time="createdTime.current.endTime"
+					:start-unbounded="createdTime.current.startUnbounded"
+					:end-unbounded="createdTime.current.endUnbounded"
+					:preset="createdTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Created at"
+					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template v-if="createdTime" #mobile-filter-created_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="createdTime.current.startTime"
+					:end-time="createdTime.current.endTime"
+					:start-unbounded="createdTime.current.startUnbounded"
+					:end-unbounded="createdTime.current.endUnbounded"
+					:preset="createdTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Created at"
+					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template v-if="deletedTime" #filter-deleted_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="deletedTime.current.startTime"
+					:end-time="deletedTime.current.endTime"
+					:start-unbounded="deletedTime.current.startUnbounded"
+					:end-unbounded="deletedTime.current.endUnbounded"
+					:preset="deletedTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Deleted at"
+					@apply="applyTime(deletedTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
+			<template v-if="deletedTime" #mobile-filter-deleted_at="slotProps">
+				<UiTimeRangeFilter
+					:start-time="deletedTime.current.startTime"
+					:end-time="deletedTime.current.endTime"
+					:start-unbounded="deletedTime.current.startUnbounded"
+					:end-unbounded="deletedTime.current.endUnbounded"
+					:preset="deletedTime.current.preset"
+					:presets="DATE_RANGE_PRESETS"
+					title="Deleted at"
+					@apply="applyTime(deletedTime, $event, slotClose(slotProps))"
+					@dismiss="slotClose(slotProps)()"
+				/>
+			</template>
 			<template #row="{ row }">
 				<tr class="ui-table__row">
 					<td

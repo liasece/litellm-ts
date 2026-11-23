@@ -15,6 +15,7 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		sortBy: "created_at",
 		sortOrder: "desc" as "asc" | "desc",
 		filters: emptyKeyFilters(),
+		timeRange: null as import("../support/VirtualKeyModels").KeyTimeRange | null,
 		catalog: emptyKeyCatalog(),
 		catalogLoading: false,
 		loading: true,
@@ -34,7 +35,14 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		state.error = "";
 		try {
 			const response = await api.listKeys(
-				{ page: state.page, size: state.pageSize, sortBy: state.sortBy, sortOrder: state.sortOrder, filters: { ...state.filters } },
+				{
+					page: state.page,
+					size: state.pageSize,
+					sortBy: state.sortBy,
+					sortOrder: state.sortOrder,
+					filters: { ...state.filters },
+					timeRange: state.timeRange,
+				},
 				controller.signal,
 			);
 			if (current !== generation) return;
@@ -71,7 +79,13 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		return refresh();
 	}
 	function resetFilters() {
+		state.timeRange = null;
 		return filter(emptyKeyFilters());
+	}
+	function setTimeRange(range: import("../support/VirtualKeyModels").KeyTimeRange | null) {
+		state.timeRange = range;
+		state.page = 1;
+		return refresh();
 	}
 	function sort(key: string) {
 		state.sortOrder =
@@ -105,6 +119,6 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		generation = -1;
 		controller?.abort();
 	}
-	return { state, refresh, catalog, filter, resetFilters, sort, setSort, page, toggleEnabled, dispose };
+	return { state, refresh, catalog, filter, resetFilters, setTimeRange, sort, setSort, page, toggleEnabled, dispose };
 }
 export type VirtualKeysStore = ReturnType<typeof createVirtualKeysStore>;

@@ -33,6 +33,9 @@ export interface LogsUrlState {
 	pageSize: number;
 	startTime: string;
 	endTime: string;
+	/** true 表示查询里不发送该端日期，而不是把某个更早/更晚的时间当成边界。 */
+	startUnbounded: boolean;
+	endUnbounded: boolean;
 	isCustomDate: boolean;
 	selectedTimeInterval: {
 		value: number;
@@ -88,9 +91,30 @@ export function readLogsUrlState(search: string, defaults: LogsUrlDefaults): Log
 
 	const requestedStartTime = params.get("logs_start");
 	const requestedEndTime = params.get("logs_end");
-	const isCustomDate = params.get("logs_custom_date") === "1" && isValidDateTime(requestedStartTime) && isValidDateTime(requestedEndTime);
+	const hasStart = isValidDateTime(requestedStartTime);
+	const hasEnd = isValidDateTime(requestedEndTime);
+	const startFlag = params.get("logs_start_unbounded") === "1";
+	const endFlag = params.get("logs_end_unbounded") === "1";
+	// 新链接用显式 flag 表示开区间；旧链接仍按“两个日期都存在”恢复 Custom。
+	let isCustomDate = params.get("logs_custom_date") === "1" && (hasStart || hasEnd || startFlag || endFlag);
+	let startUnbounded = false;
+	let endUnbounded = false;
+	if (isCustomDate) {
+		startUnbounded = startFlag || !hasStart;
+		endUnbounded = endFlag || !hasEnd;
+		// 两端都不限就是 All Time；不再保留一个没有边界的 custom 状态。
+		if (startUnbounded && endUnbounded) isCustomDate = false;
+	}
 	// All Time 不参与区间换算：startTime 仅作为自定义输入的默认值与详情回查提示保留。
 	const isDefaultInterval = isAllTimeInterval(selectedTimeInterval);
+	if (!isCustomDate && isDefaultInterval) {
+		startUnbounded = true;
+		endUnbounded = true;
+	} else if (!isCustomDate) {
+		// 预设只固定起点，终点交给服务端 now；这是开区间在列表协议里的既有语义。
+		startUnbounded = false;
+		endUnbounded = true;
+	}
 
 	return {
 		filters,
@@ -98,11 +122,15 @@ export function readLogsUrlState(search: string, defaults: LogsUrlDefaults): Log
 		currentPage: readPositiveInteger(params.get("logs_page"), 1),
 		pageSize,
 		startTime: isCustomDate
-			? requestedStartTime
+			? !startUnbounded && hasStart
+				? requestedStartTime
+				: defaults.startTime
 			: isDefaultInterval
 				? defaults.startTime
 				: subtractInterval(selectedTimeInterval.value, selectedTimeInterval.unit),
-		endTime: isCustomDate ? requestedEndTime : defaults.endTime,
+		endTime: isCustomDate && !endUnbounded && hasEnd ? requestedEndTime : defaults.endTime,
+		startUnbounded,
+		endUnbounded,
 		isCustomDate,
 		selectedTimeInterval: {
 			value: selectedTimeInterval.value,
@@ -143,8 +171,11 @@ export function writeLogsUrlState(params: URLSearchParams, state: LogsUrlState):
 	setOptionalParam(next, "logs_sort_by", state.sortBy, state.sortBy !== "startTime");
 	setOptionalParam(next, "logs_sort_order", state.sortOrder, state.sortOrder !== "desc");
 	setOptionalParam(next, "logs_custom_date", "1", state.isCustomDate);
-	setOptionalParam(next, "logs_start", state.startTime, state.isCustomDate);
-	setOptionalParam(next, "logs_end", state.endTime, state.isCustomDate);
+	// 只序列化有限端；开区间由 flag 表达，避免把兜底输入值误写成真实边界。
+	setOptionalParam(next, "logs_start", state.startTime, state.isCustomDate && !state.startUnbounded);
+	setOptionalParam(next, "logs_end", state.endTime, state.isCustomDate && !state.endUnbounded);
+	setOptionalParam(next, "logs_start_unbounded", "1", state.isCustomDate && state.startUnbounded);
+	setOptionalParam(next, "logs_end_unbounded", "1", state.isCustomDate && state.endUnbounded);
 
 	const isDefaultInterval = isAllTimeInterval(state.selectedTimeInterval);
 	setOptionalParam(next, "logs_time_value", String(state.selectedTimeInterval.value), !state.isCustomDate && !isDefaultInterval);

@@ -7,6 +7,8 @@ import type { UiTableColumn, UiTableSort } from "../../platform/ui/UiTypes";
 import { computeLogsColumnWidths } from "../logic/LogsTableLayoutLogic";
 import { logsColumns, type LogsColumn } from "../support/LogsColumnModels";
 import LogsTableRowComponent from "./LogsTableRowComponent.vue";
+import LogsTimeFilterComponent from "./LogsTimeFilterComponent.vue";
+import type { LogsTimeRangeSelection } from "../logic/LogsTimeRangeLogic";
 const props = withDefaults(
 	defineProps<{
 		data: LogEntry[];
@@ -17,6 +19,12 @@ const props = withDefaults(
 		live: boolean;
 		filterFields?: Partial<Record<string, readonly UiTableFilterField[]>>;
 		activeFilters?: readonly UiTableActiveFilter[];
+		startTime: string;
+		endTime: string;
+		startUnbounded: boolean;
+		endUnbounded: boolean;
+		customDate: boolean;
+		selectedInterval: { value: number; unit: string };
 	}>(),
 	{ visibleColumns: () => [], filterFields: () => ({}), activeFilters: () => [] },
 );
@@ -28,6 +36,7 @@ const emit = defineEmits<{
 	filterChange: [entries: readonly UiTableActiveFilter[]];
 	removeFilter: [key: string];
 	clearFilters: [];
+	timeRange: [value: LogsTimeRangeSelection];
 }>();
 const columns = computed(() => logsColumns(props.visibleColumns));
 const host = ref<HTMLElement>();
@@ -56,11 +65,24 @@ const tableColumns = computed<readonly UiTableColumn[]>(() =>
 		sortable: Boolean(column.sort),
 		initialSortOrder: "desc" as const,
 		filters: props.filterFields[column.id],
+		// Time 是范围筛选，面板由插槽接管；普通 filterFields 只声明标量字段。
+		filterable: column.id === "startTime",
 	})),
 );
 const emptyText = computed(() => (props.activeFilters.length ? "No logs match the current filters" : "No logs found"));
 function logRow(row: Record<string, unknown>): LogEntry {
 	return row as unknown as LogEntry;
+}
+/** UiTable 的动态 slot 类型来自通用表格，无法在调用侧静态展开 close；这里只做边界收窄。 */
+function slotClose(props: unknown): () => void {
+	return (props as { close?: () => void }).close ?? (() => {});
+}
+function dismissPanel(props: unknown): void {
+	slotClose(props)();
+}
+function applyTimeRange(value: LogsTimeRangeSelection, close: () => void): void {
+	emit("timeRange", value);
+	close();
 }
 function changeSort(sort: UiTableSort): void {
 	if (sort.order) emit("sort", sort.key as LogsSortField, sort.order);
@@ -92,6 +114,30 @@ function changeSort(sort: UiTableSort): void {
 			@remove-filter="emit('removeFilter', $event)"
 			@clear-filters="emit('clearFilters')"
 		>
+			<template #filter-startTime="slotProps">
+				<LogsTimeFilterComponent
+					:start-time="startTime"
+					:end-time="endTime"
+					:start-unbounded="startUnbounded"
+					:end-unbounded="endUnbounded"
+					:is-custom-date="customDate"
+					:selected-interval="selectedInterval"
+					@apply="applyTimeRange($event, slotClose(slotProps))"
+					@dismiss="dismissPanel(slotProps)"
+				/>
+			</template>
+			<template #mobile-filter-startTime="slotProps">
+				<LogsTimeFilterComponent
+					:start-time="startTime"
+					:end-time="endTime"
+					:start-unbounded="startUnbounded"
+					:end-unbounded="endUnbounded"
+					:is-custom-date="customDate"
+					:selected-interval="selectedInterval"
+					@apply="applyTimeRange($event, slotClose(slotProps))"
+					@dismiss="dismissPanel(slotProps)"
+				/>
+			</template>
 			<template #row="{ row, index }">
 				<LogsTableRowComponent
 					:key="logRow(row).request_id || index"

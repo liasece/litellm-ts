@@ -33,6 +33,11 @@ interface TeamListQuery {
 	readonly organizationId: string | null;
 	readonly teamId: string | null;
 	readonly teamAlias: string | null;
+	/** 创建/更新时间窗口（毫秒）；null 表示不限。 */
+	readonly createdAfter: number | null;
+	readonly createdBefore: number | null;
+	readonly updatedAfter: number | null;
+	readonly updatedBefore: number | null;
 	readonly page: number;
 	readonly pageSize: number;
 	readonly sortBy: TeamSortField | null;
@@ -158,12 +163,42 @@ function parseTeamSortField(value: unknown): TeamSortField | null {
 	return rawValue !== null && isTeamSortField(rawValue) ? rawValue : null;
 }
 
+function parseQueryDateTime(value: unknown): number | null {
+	const raw = firstQueryString(value);
+	if (raw === null) {
+		return null;
+	}
+	const parsed = Date.parse(raw);
+	return Number.isFinite(parsed) ? parsed : null;
+}
+
+function inTimeWindow(value: Date | null | undefined, after: number | null, before: number | null): boolean {
+	if (after === null && before === null) {
+		return true;
+	}
+	if (value === null || value === undefined) {
+		return false;
+	}
+	const at = value.getTime();
+	if (after !== null && at < after) {
+		return false;
+	}
+	if (before !== null && at > before) {
+		return false;
+	}
+	return true;
+}
+
 function parseTeamListQuery(req: Request): TeamListQuery {
 	return {
 		userId: firstQueryString(req.query.user_id),
 		organizationId: firstQueryString(req.query.organization_id),
 		teamId: firstQueryString(req.query.team_id),
 		teamAlias: firstQueryString(req.query.team_alias),
+		createdAfter: parseQueryDateTime(req.query.created_after),
+		createdBefore: parseQueryDateTime(req.query.created_before),
+		updatedAfter: parseQueryDateTime(req.query.updated_after),
+		updatedBefore: parseQueryDateTime(req.query.updated_before),
 		page: parsePositiveInt(req.query.page, DEFAULT_TEAM_LIST_PAGE),
 		pageSize: parseTeamPageSize(req.query.page_size),
 		sortBy: parseTeamSortField(req.query.sort_by),
@@ -240,7 +275,14 @@ function matchesTeamListQuery(team: TeamRow, membershipRows: TeamMembershipRow[]
 	const matchesOrganization = query.organizationId === null || team.organizationId === query.organizationId;
 	const matchesTeamId = query.teamId === null || team.teamId === query.teamId;
 	const matchesAlias = query.teamAlias === null || (team.teamAlias ?? "").toLowerCase().includes(query.teamAlias.toLowerCase());
-	return matchesUser && matchesOrganization && matchesTeamId && matchesAlias;
+	return (
+		matchesUser &&
+		matchesOrganization &&
+		matchesTeamId &&
+		matchesAlias &&
+		inTimeWindow(team.createdAt, query.createdAfter, query.createdBefore) &&
+		inTimeWindow(team.updatedAt, query.updatedAfter, query.updatedBefore)
+	);
 }
 
 function makeTeamSortValue(team: TeamRow, sortBy: TeamSortField | null): string | number {

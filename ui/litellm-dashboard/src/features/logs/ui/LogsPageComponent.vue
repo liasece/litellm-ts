@@ -15,7 +15,8 @@ import { FILTER_KEYS, type LogFilterState } from "../logic/LogsFilterLogic";
 import { navigableSessionGroup } from "../logic/LogsIdentityLogic";
 import { endUserChoices, endUserChoicesQuery } from "../logic/LogsFilterChoicesLogic";
 import { utcApiDate } from "../logic/LogsDateLogic";
-import { ERROR_CODE_OPTIONS } from "../support/LogsConstants";
+import { formatTimeRangeText } from "../logic/LogsTimeRangeLogic";
+import { ALL_TIME_INTERVAL, ERROR_CODE_OPTIONS } from "../support/LogsConstants";
 import type { LogEntry, SessionGroupRef } from "../support/LogsModels";
 import { fetchChoicePage } from "../../selectors/api/PaginatedChoiceApi";
 import LogsToolbarComponent from "./LogsToolbarComponent.vue";
@@ -170,6 +171,18 @@ const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() 
 const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const filters = list.state.filters;
 	const entries: UiTableActiveFilter[] = [];
+	// Time 范围不是标量字段，但同样以 chip 展示当前生效条件；All Time 时没有这条。
+	const time = {
+		startTime: list.state.startTime,
+		endTime: list.state.endTime,
+		startUnbounded: list.state.startUnbounded,
+		endUnbounded: list.state.endUnbounded,
+		preset: list.state.isCustomDate ? null : list.state.selectedTimeInterval,
+	};
+	if (!(time.startUnbounded && time.endUnbounded)) {
+		const text = formatTimeRangeText(time);
+		entries.push({ key: "startTime", label: "Time", value: text, text, match: "exact" });
+	}
 	const add = (key: keyof LogFilterState, label: string, text?: string, match: "fuzzy" | "exact" = "exact") => {
 		const value = filters[key];
 		if (!value) return;
@@ -198,6 +211,7 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 function applyLogFilters(entries: readonly UiTableActiveFilter[]): void {
 	const next: Partial<LogFilterState> = {};
 	for (const entry of entries) {
+		if (entry.key === "startTime") continue;
 		next[entry.key as keyof LogFilterState] = entry.value;
 		if (entry.value) filterTexts.value[entry.key] = entry.text || entry.value;
 		else delete filterTexts.value[entry.key];
@@ -205,12 +219,18 @@ function applyLogFilters(entries: readonly UiTableActiveFilter[]): void {
 	list.applyFilters(next);
 }
 function removeLogFilter(key: string): void {
+	if (key === "startTime") {
+		list.selectInterval(ALL_TIME_INTERVAL.value, ALL_TIME_INTERVAL.unit);
+		return;
+	}
 	delete filterTexts.value[key];
 	list.applyFilters({ [key]: "" } as Partial<LogFilterState>);
 }
 function clearLogFilters(): void {
 	filterTexts.value = {};
 	list.clearFilters();
+	// “Clear all” 也清除时间范围；否则 chip 消失后列表仍被旧时间窗约束。
+	list.selectInterval(ALL_TIME_INTERVAL.value, ALL_TIME_INTERVAL.unit);
 }
 function openLog(log: LogEntry, writeUrl = true) {
 	selectedLog.value = log;
@@ -334,16 +354,10 @@ watch(
 							<div class="logs-controls-row" data-testid="logs-controls-row">
 								<div class="logs-controls-toolbar">
 									<LogsToolbarComponent
-										:start-time="list.state.startTime"
-										:end-time="list.state.endTime"
-										:custom-date="list.state.isCustomDate"
-										:selected-interval="list.state.selectedTimeInterval"
 										:live-tail-interval-ms="list.state.liveTailIntervalMs"
 										:live-tail-enabled="list.state.liveTailEnabled"
 										:live-tail-connected="list.state.connected"
 										:fetching="list.state.fetching"
-										@interval="list.selectInterval"
-										@custom="list.setCustomDate"
 										@live-enabled="list.setLiveEnabled"
 										@live-interval="list.setLiveInterval"
 										@refresh="list.refresh"
@@ -369,6 +383,13 @@ watch(
 							:live="list.liveActive.value"
 							:filter-fields="filterFields"
 							:active-filters="activeFilters"
+							:start-time="list.state.startTime"
+							:end-time="list.state.endTime"
+							:start-unbounded="list.state.startUnbounded"
+							:end-unbounded="list.state.endUnbounded"
+							:custom-date="list.state.isCustomDate"
+							:selected-interval="list.state.selectedTimeInterval"
+							@time-range="list.setTimeRange"
 							@sort="list.setSort"
 							@select="selectLog"
 							@key="openKey"
@@ -404,7 +425,7 @@ watch(
 			:session-group="selectedSession"
 			:all-logs="list.page.value.data"
 			:team-id="list.state.filters['Team ID'] || undefined"
-			:start-time="utcApiDate(list.state.startTime)"
+			:start-time="list.state.startUnbounded ? undefined : utcApiDate(list.state.startTime)"
 			:upstream-logs-enabled="settings.state.storeUpstream"
 			@close="closeDrawer"
 			@select="selectLog"

@@ -15,7 +15,7 @@
  * 弃用密钥与已删除密钥是轮换/删除的附属表，读取直接查库（鉴权侧弃用记录另有缓存键）。
  */
 
-import { and, eq, ilike, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
+import { and, eq, gte, ilike, inArray, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
 import type { DrizzleDb } from "../core/db/Database";
 import { BaseRepository } from "../core/db/BaseRepository";
 import { liteLLM_DeletedVerificationToken } from "../db/schema/deleted-verification-tokens";
@@ -66,6 +66,26 @@ export interface KeyListFilters {
 	readonly expires?: "expired" | "not_expired";
 	/** 状态过滤；`deleted` 只对已删除密钥表有意义。 */
 	readonly status?: "active" | "blocked" | "revoked" | "expired" | "deleted";
+	/** created_at 下界（含）；undefined 表示不限。 */
+	readonly createdAfter?: Date;
+	/** created_at 上界（含）；undefined 表示不限。 */
+	readonly createdBefore?: Date;
+	/** updated_at 下界（含）；undefined 表示不限。 */
+	readonly updatedAfter?: Date;
+	/** updated_at 上界（含）；undefined 表示不限。 */
+	readonly updatedBefore?: Date;
+	/** last_active 下界（含）；undefined 表示不限。 */
+	readonly lastActiveAfter?: Date;
+	/** last_active 上界（含）；undefined 表示不限。 */
+	readonly lastActiveBefore?: Date;
+	/** expires 下界（含）；undefined 表示不限。 */
+	readonly expiresAfter?: Date;
+	/** expires 上界（含）；undefined 表示不限。 */
+	readonly expiresBefore?: Date;
+	/** deleted_at 下界（含），只对已删除密钥表有意义。 */
+	readonly deletedAfter?: Date;
+	/** deleted_at 上界（含），只对已删除密钥表有意义。 */
+	readonly deletedBefore?: Date;
 }
 
 /** `/key/aliases` 的过滤条件。 */
@@ -460,6 +480,10 @@ function buildKeyListWhere(filters: KeyListFilters): ReturnType<typeof and> {
 	if (filters.status === "active") {
 		conditions.push(or(isNull(LiteLLM_VerificationToken.blocked), eq(LiteLLM_VerificationToken.blocked, false)));
 	}
+	pushTimeRange(conditions, LiteLLM_VerificationToken.createdAt, filters.createdAfter, filters.createdBefore);
+	pushTimeRange(conditions, LiteLLM_VerificationToken.updatedAt, filters.updatedAfter, filters.updatedBefore);
+	pushTimeRange(conditions, LiteLLM_VerificationToken.lastActive, filters.lastActiveAfter, filters.lastActiveBefore);
+	pushTimeRange(conditions, LiteLLM_VerificationToken.expires, filters.expiresAfter, filters.expiresBefore);
 	return and(...conditions);
 }
 
@@ -489,7 +513,33 @@ function buildDeletedKeyListWhere(filters: KeyListFilters): ReturnType<typeof an
 	if (filters.projectId !== undefined) {
 		conditions.push(eq(liteLLM_DeletedVerificationToken.projectId, filters.projectId));
 	}
+	pushTimeRange(conditions, liteLLM_DeletedVerificationToken.createdAt, filters.createdAfter, filters.createdBefore);
+	pushTimeRange(conditions, liteLLM_DeletedVerificationToken.updatedAt, filters.updatedAfter, filters.updatedBefore);
+	pushTimeRange(conditions, liteLLM_DeletedVerificationToken.lastActive, filters.lastActiveAfter, filters.lastActiveBefore);
+	pushTimeRange(conditions, liteLLM_DeletedVerificationToken.expires, filters.expiresAfter, filters.expiresBefore);
+	pushTimeRange(conditions, liteLLM_DeletedVerificationToken.deletedAt, filters.deletedAfter, filters.deletedBefore);
 	return and(...conditions);
+}
+
+/**
+ * 给 where 条件追加时间上下界；只给一侧时生成半开区间。
+ * @param conditions - 现有条件列表
+ * @param column - 目标时间列
+ * @param after - 下界（含）
+ * @param before - 上界（含）
+ */
+function pushTimeRange(
+	conditions: ReturnType<typeof and> extends never ? never : unknown[],
+	column: Parameters<typeof gte>[0],
+	after: Date | undefined,
+	before: Date | undefined,
+): void {
+	if (after !== undefined) {
+		conditions.push(gte(column, after));
+	}
+	if (before !== undefined) {
+		conditions.push(lte(column, before));
+	}
 }
 
 /**

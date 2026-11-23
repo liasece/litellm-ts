@@ -14,6 +14,7 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 			total: 0,
 			query: "",
 			organizationId: "",
+			timeRange: null as { key: string; after: string; before: string } | null,
 			sortBy: "created_at",
 			sortOrder: "desc" as "asc" | "desc",
 			tab: "your-teams",
@@ -40,6 +41,10 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 					user_id: role !== "Admin" && role !== "Admin Viewer" ? userId : null,
 					sort_by: state.sortBy,
 					sort_order: state.sortOrder,
+					created_after: state.timeRange?.key === "created_at" ? state.timeRange.after || undefined : undefined,
+					created_before: state.timeRange?.key === "created_at" ? state.timeRange.before || undefined : undefined,
+					updated_after: state.timeRange?.key === "updated_at" ? state.timeRange.after || undefined : undefined,
+					updated_before: state.timeRange?.key === "updated_at" ? state.timeRange.before || undefined : undefined,
 				},
 				controller.signal,
 			);
@@ -60,9 +65,15 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 		state.page = 1;
 		return refresh();
 	}
+	function setTimeRange(range: { key: string; after: string; before: string } | null) {
+		state.timeRange = range;
+		state.page = 1;
+		return refresh();
+	}
 	function clearFilters() {
 		state.query = "";
 		state.organizationId = "";
+		state.timeRange = null;
 		state.page = 1;
 		return refresh();
 	}
@@ -110,5 +121,5 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 		++generation;
 		controller?.abort();
 	}
-	return { state, rows, refresh, applyFilters, clearFilters, sort, create, remove, dispose };
+	return { state, rows, refresh, applyFilters, setTimeRange, clearFilters, sort, create, remove, dispose };
 }
