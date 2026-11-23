@@ -10,6 +10,8 @@ import {
 	formatResetCountdown,
 	QUOTA_TONE_COLORS,
 	isRemainingExhausted,
+	quotaCountdownColor,
+	quotaWindowPeriodSeconds,
 	remainingTone,
 	roundedRemainingPercent,
 } from "../../platform/logic/QuotaDisplayLogic";
@@ -23,6 +25,11 @@ const exhaustedClass = (remaining: number | null) => (isRemainingExhausted(remai
 const resetLabel = (value: string | null) => {
 	const countdown = formatResetCountdown(value, now.value);
 	return countdown === null ? null : `Resets ${countdown}`;
+};
+/** 与 Usage 表格共用同一套倒计时颜色：时间底色 + 消耗超支的红色渐变。 */
+const resetStyle = (window: { label: string; resets_at: string | null; remaining_percent: number | null }) => {
+	const color = quotaCountdownColor(window.resets_at, quotaWindowPeriodSeconds(window.label), window.remaining_percent, now.value);
+	return color ? { color } : undefined;
 };
 </script>
 <template>
@@ -92,9 +99,13 @@ const resetLabel = (value: string | null) => {
 						}"
 					/>
 				</div>
-				<span v-if="resetLabel(window.resets_at)" :title="date(window.resets_at)" class="cp-secondary cp-xs">{{
-					resetLabel(window.resets_at)
-				}}</span>
+				<span
+					v-if="resetLabel(window.resets_at)"
+					:style="resetStyle(window)"
+					:title="date(window.resets_at)"
+					class="cp-secondary cp-xs"
+					>{{ resetLabel(window.resets_at) }}</span
+				>
 			</div>
 			<div v-for="balance in quotaState.data.balances" :key="balance.label + '-' + balance.unit" class="cp-between cp-balance">
 				<strong>{{ balance.label }}</strong

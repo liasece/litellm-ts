@@ -4,6 +4,10 @@ import {
 	formatShortResetCountdown,
 	isRemainingExhausted,
 	QUOTA_TONE_COLORS,
+	QUOTA_TONE_TEXT_COLORS,
+	quotaCountdownColor,
+	quotaCountdownTone,
+	quotaWindowPeriodSeconds,
 	remainingTone,
 	roundedRemainingPercent,
 } from "./QuotaDisplayLogic";
@@ -70,6 +74,80 @@ describe("quota display logic", () => {
 			expect(formatShortResetCountdown("2026-11-18T11:59:00Z", now)).toBe("now");
 			expect(formatShortResetCountdown(null, now)).toBeNull();
 			expect(formatShortResetCountdown("not-a-date", now)).toBeNull();
+		});
+	});
+
+	describe("quota countdown tone", () => {
+		const hour = 3_600_000;
+		const now = Date.parse("2026-11-18T12:00:00Z");
+
+		it("从常见窗口名推断完整周期", () => {
+			expect(quotaWindowPeriodSeconds("MiniMax · 5-hour")).toBe(5 * 3_600);
+			expect(quotaWindowPeriodSeconds("Codex · 7 天 Opus")).toBe(7 * 86_400);
+			expect(quotaWindowPeriodSeconds("5h")).toBe(5 * 3_600);
+			expect(quotaWindowPeriodSeconds("周")).toBe(7 * 86_400);
+			expect(quotaWindowPeriodSeconds("月度")).toBe(30 * 86_400);
+			expect(quotaWindowPeriodSeconds("weekly")).toBe(7 * 86_400);
+			expect(quotaWindowPeriodSeconds("主要窗口")).toBeNull();
+		});
+
+		it("纯时间兜底按剩余比例给红黄绿，只有最后 10% 才变绿", () => {
+			const period = 5 * 3_600;
+			expect(quotaCountdownTone(new Date(now + 4 * hour).toISOString(), period, now)).toBe("danger");
+			expect(quotaCountdownTone(new Date(now + 3 * hour).toISOString(), period, now)).toBe("warning");
+			expect(quotaCountdownTone(new Date(now + 2 * hour).toISOString(), period, now)).toBe("warning");
+			expect(quotaCountdownTone(new Date(now + 1 * hour).toISOString(), period, now)).toBe("warning");
+			expect(quotaCountdownTone(new Date(now + 30 * 60_000).toISOString(), period, now)).toBe("ok");
+			expect(quotaCountdownTone(new Date(now + 20 * 60_000).toISOString(), period, now)).toBe("ok");
+			expect(quotaCountdownTone(new Date(now).toISOString(), period, now)).toBe("ok");
+		});
+
+		it("周期未知或重置时间非法时不着色", () => {
+			expect(quotaCountdownTone(new Date(now + hour).toISOString(), null, now)).toBeNull();
+			expect(quotaCountdownTone("not-a-date", 5 * 3_600, now)).toBeNull();
+			expect(quotaCountdownTone(null, 5 * 3_600, now)).toBeNull();
+		});
+	});
+
+	describe("quota countdown color", () => {
+		const period = 5 * 3_600;
+		const now = Date.parse("2026-11-18T12:00:00Z");
+		const at = (hoursLeft: number, remainingPercent: number | null) =>
+			quotaCountdownColor(new Date(now + hoursLeft * 3_600_000).toISOString(), period, remainingPercent, now);
+
+		it("未耗尽时按消耗差上色：不超前为绿，轻微超前渐黄，严重超前渐深红", () => {
+			// 5 小时周期，剩 4 小时 = 已过 20%；剩余额度 80% = 已用 20%，刚好同速。
+			expect(at(4, 80)).toBe(QUOTA_TONE_TEXT_COLORS.ok);
+			expect(at(4, 70)).toBe(QUOTA_TONE_TEXT_COLORS.warning);
+			expect(at(4, 75)).toBe(QUOTA_TONE_TEXT_COLORS.warning);
+			expect(at(4, 65)).toBe(QUOTA_TONE_TEXT_COLORS.warning);
+			expect(at(4, 60)).not.toBe(QUOTA_TONE_TEXT_COLORS.warning);
+			expect(at(4, 55)).not.toBe("#8b0d18");
+			expect(at(4, 50)).toBe("#8b0d18");
+			expect(at(4, 40)).toBe("#8b0d18");
+		});
+
+		it("截图中的高余额窗口不会因为离重置远就一律变红", () => {
+			const fiveHour = quotaCountdownColor(new Date(now + (4 + 28 / 60) * 3_600_000).toISOString(), 5 * 3_600, 98, now);
+			expect(fiveHour).toBe(QUOTA_TONE_TEXT_COLORS.ok);
+
+			const weekly = quotaCountdownColor(new Date(now + (6 * 24 + 13) * 3_600_000).toISOString(), 7 * 86_400, 87, now);
+			expect(weekly).toBe(QUOTA_TONE_TEXT_COLORS.warning);
+		});
+
+		it("已耗尽时跳过消耗差，仍按距离重置的时间取色", () => {
+			expect(at(4, 0)).toBe(QUOTA_TONE_TEXT_COLORS.danger);
+			expect(at(2, 0)).toBe(QUOTA_TONE_TEXT_COLORS.warning);
+			expect(at(0.5, 0)).toBe(QUOTA_TONE_TEXT_COLORS.ok);
+			expect(at(0.25, 0)).toBe(QUOTA_TONE_TEXT_COLORS.ok);
+			expect(at(0.25, 0.21)).toBe(QUOTA_TONE_TEXT_COLORS.ok);
+		});
+
+		it("额度或周期未知时保持中性，不猜测颜色", () => {
+			expect(at(2, null)).toBeNull();
+			expect(quotaCountdownColor(new Date(now + 3_600_000).toISOString(), null, 50, now)).toBeNull();
+			expect(quotaCountdownColor("not-a-date", period, 50, now)).toBeNull();
+			expect(quotaCountdownColor(null, period, 50, now)).toBeNull();
 		});
 	});
 });
