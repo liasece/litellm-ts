@@ -39,9 +39,17 @@ export const liteLLM_SpendLogs = pgTable(
 		model_group: text("model_group").default(""),
 		/**
 		 * 最终实际执行的公共模型组；`model_group` 仍保留客户端原始请求值。
-		 * Usage/Speed 读取此列，避免为每个分组解压 metadata。
+		 * Usage/Speed 的「模型组」维度读取此列，避免为每个分组解压 metadata。
 		 */
 		resolved_model_group: text("resolved_model_group"),
+		/**
+		 * 实际上游请求体里的模型名（alias/fallback/供应商改写后）。
+		 *
+		 * `model` 在部分路由仍保留请求别名；统计若按它分组会把 alias 与真实执行模型混在
+		 * 一起。写入侧投影到小列，迁移回填历史行，Usage/Speed 聚合直接按此列分组，
+		 * 不再为每行 detoast `proxy_server_request`。空值表示旧行或未记录正文，读取侧回退。
+		 */
+		upstream_model: text("upstream_model"),
 		custom_llm_provider: text("custom_llm_provider").default(""),
 		api_base: text("api_base").default(""),
 		/**

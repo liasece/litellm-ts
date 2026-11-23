@@ -149,6 +149,26 @@ export function spendLogExecutionModelProjection() {
 }
 
 /**
+ * 统计与报表使用的「实际上游模型」。
+ *
+ * 下游请求的 `model` / `model_group` 可能在 alias、fallback 或供应商改写后已经不再等于
+ * 真正发往上游的模型；`upstream_model` 是写入时从
+ * `proxy_server_request.upstream_request.body.model` 投影的小列，迁移已回填历史行。
+ * 优先读小列以避免每行 detoast 大 JSONB；只有旧行/未记录正文时才回退到 JSON、执行模型列，
+ * 最后用模型组兜底，避免统计维度出现空 key。
+ * @returns 实际上游模型列的 SQL 表达式
+ */
+export function spendLogUpstreamModelProjection() {
+	return sql<string>`COALESCE(
+		NULLIF(BTRIM(${liteLLM_SpendLogs.upstream_model}), ''),
+		NULLIF(BTRIM(${liteLLM_SpendLogs.proxy_server_request}#>>'{upstream_request,body,model}'), ''),
+		NULLIF(BTRIM(${liteLLM_SpendLogs.model}), ''),
+		NULLIF(BTRIM(${liteLLM_SpendLogs.model_group}), ''),
+		''
+	)`;
+}
+
+/**
  * 列表耗时：DB NULL 时回退到 `endTime - startTime` 的毫秒数（对齐 Python UI logs）。
  * @returns 耗时列的 SQL 表达式
  */

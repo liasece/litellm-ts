@@ -25,8 +25,10 @@
  * 前者挡长请求里的短窗口，后者挡短请求里的短窗口。
  *
  * 归属口径：按「最终实际执行的上游模型」统计，而不是客户端请求的模型名。
- * 正常情况下 model 列就是执行的 deployment 模型（带 provider 前缀）；但发生 fallback、
- * 或在选到部署前就失败时，model 会退化成请求名，此时以 resolved_model_group 为准。
+ * 优先读 `upstream_model`：它是 `proxy_server_request.upstream_request.body.model` 的
+ * 写入侧标量投影，代表 alias、fallback 与供应商改写全部完成后的发出事实；没有记录时
+ * 才退回 `model` 列。不能按 `model_id` 是否存在决定归属——有 deployment 的行也可能把
+ * `model` 留成请求别名。
  * 否则一次 claude-opus → gpt-6-astra 的 fallback 会被算成 claude-opus 的速度。
  *
  * 模型相同不代表速度相同：同一个上游 ID 可能由不同订阅账号或 Provider 执行（例如

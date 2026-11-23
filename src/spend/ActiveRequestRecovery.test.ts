@@ -69,6 +69,8 @@ describe("active request startup recovery", () => {
 			expect(statement).toContain("cache_read_input_tokens");
 			expect(statement).toContain("cache_creation_input_tokens");
 			expect(statement).toContain("resolved_model_group");
+			expect(statement).toContain("upstream_model");
+			expect(statement).toContain("upstream_request");
 			expect(statement).toContain("COALESCE(split_part(\"proxy_server_request\" ->> 'url', '?', 1), '')");
 		}
 		expect(statements[0]).toContain("'SERVER_RESTART'");

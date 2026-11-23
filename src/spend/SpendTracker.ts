@@ -198,6 +198,35 @@ function resolveSpendLogModelGroup(log: SpendLog): string | null {
 type SpendLedgerTransaction = Parameters<Parameters<NodePgDatabase<typeof schema>["transaction"]>[0]>[0];
 
 /**
+ * 从落库的 proxy 负载里取实际上游模型，而不是客户端请求名。
+ *
+ * `SpendLogs.model` 在 alias 指向同名部署、或供应商在发请求前改写 model 时仍可能保留
+ * 请求别名；上游请求体里的 model 是发出时的事实快照，日汇总与 Usage 的模型维度都用它。
+ * 没有记录上游正文时退回执行模型列。
+ * @param proxyServerRequest - 实际写入 SpendLogs 的 proxy 负载（可能已做块编码）
+ * @param fallbackModel - 上游正文缺失时的执行模型列
+ * @returns 实际上游模型名；都为空时返回空串
+ */
+function resolveUpstreamModel(proxyServerRequest: unknown, fallbackModel: string): string {
+	const upstreamRequest =
+		typeof proxyServerRequest === "object" && proxyServerRequest !== null
+			? (proxyServerRequest as Record<string, unknown>)["upstream_request"]
+			: undefined;
+	const upstreamBody =
+		typeof upstreamRequest === "object" && upstreamRequest !== null ? (upstreamRequest as Record<string, unknown>)["body"] : undefined;
+	const upstreamModel =
+		typeof upstreamBody === "object" && upstreamBody !== null ? (upstreamBody as Record<string, unknown>)["model"] : undefined;
+	if (typeof upstreamModel === "string" && upstreamModel.trim().length > 0) {
+		return upstreamModel.trim();
+	}
+	return fallbackModel.trim();
+}
+
+function resolveDailySpendModel(log: SpendLog): string {
+	return resolveUpstreamModel(log.proxy_server_request, log.model || "");
+}
+
+/**
  * 构造日汇总写入所需的请求事实。
  *
  * 这里只做「从 SpendLog 取值 + 归一默认值」，维度的表名/键列解析与 upsert SQL 都在
@@ -206,7 +235,7 @@ type SpendLedgerTransaction = Parameters<Parameters<NodePgDatabase<typeof schema
  * @returns 日汇总仓库的入参
  */
 function buildDailySpendEntry(log: SpendLog): DailySpendEntry {
-	const model = log.model || "";
+	const model = resolveDailySpendModel(log);
 	return {
 		requestId: log.request_id,
 		startTime: log.startTime,
@@ -1842,6 +1871,7 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 	const blockEncoding = (await shouldDeduplicateSpendLogBlocks())
 		? collectSpendLogBlocks({ messages: logEntry.messages ?? {}, proxyServerRequest: sanitizedProxyServerRequest })
 		: null;
+	const storedProxyServerRequest = (blockEncoding?.proxyServerRequest ?? sanitizedProxyServerRequest) as Record<string, unknown>;
 	// 写前判存：跨轮次重发的历史消息块绝大多数已存在，先过滤掉，只把真正新增的块送进事务。
 	const blocksToInsert = blockEncoding === null ? [] : await selectMissingSpendLogBlocks(db, blockEncoding.blocks);
 	const sourceMetadata = logEntry.metadata ?? {};
@@ -1916,6 +1946,9 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		completionStartTime: logEntry.completionStartTime ? new Date(logEntry.completionStartTime) : null,
 		model: logEntry.model || "",
 		model_group: logEntry.model_group || "",
+		// 与日汇总同源的上游事实；Usage/Speed 聚合读这一列，避免逐行解压 proxy JSON。
+		// 从实际落库的 proxy（可能已被块编码）取 model，而不是未加工的 logEntry。
+		upstream_model: resolveUpstreamModel(storedProxyServerRequest, logEntry.model || ""),
 		resolved_model_group: resolvedModelGroup,
 		model_id: logEntry.model_id ?? null,
 		custom_llm_provider: logEntry.custom_llm_provider ?? extractProvider(logEntry.model),
@@ -1938,7 +1971,7 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		// Python str(bool) 首字母大写，写 "True"/"False"
 		cache_hit: logEntry.cache_hit ? "True" : "False",
 		requester_ip_address: logEntry.requester_ip_address ?? null,
-		proxy_server_request: blockEncoding?.proxyServerRequest ?? sanitizedProxyServerRequest,
+		proxy_server_request: storedProxyServerRequest,
 		metadata: persistedMetadata,
 		// 表头过滤用的冗余列：与 metadata 同源，读取侧据此避免为过滤解压整份 metadata。
 		key_alias: filterColumnText(persistedMetadata["user_api_key_alias"]),
@@ -2012,6 +2045,8 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 				total_tokens: totalTokens,
 				cache_creation_input_tokens: cacheCreationTokens,
 				cache_read_input_tokens: cacheReadTokens,
+				// 与 SpendLog 实际落库的 proxy 保持同一份：日汇总也要从上游正文取模型。
+				proxy_server_request: storedProxyServerRequest,
 			};
 			await upsertDailySpend(tx, "user", logEntry.user ?? null, normalizedLog, spend);
 			await upsertDailySpend(tx, "team", logEntry.team_id ?? null, normalizedLog, spend);

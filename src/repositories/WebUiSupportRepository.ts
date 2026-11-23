@@ -27,6 +27,7 @@ import { LiteLLM_UserTable } from "../db/schema/users";
 import { LiteLLM_VerificationToken } from "../db/schema/verification-tokens";
 import { localDayRangeUtc, nextCalendarDay, type DailyActivityTimezone } from "../spend/DailyActivityTimezone";
 import { singletonFor } from "./internal/registry";
+import { spendLogUpstreamModelProjection } from "./SpendLogRepository";
 
 /**
  * 取得与数据库连接绑定的 WebUI 支撑仓储。
@@ -422,6 +423,7 @@ export class WebUiSupportRepository extends BaseRepository {
 		const endDay = filters.endDate;
 		const logs = liteLLM_SpendLogs;
 		const entityExpression = this._spendLogEntityExpression(entityField);
+		const upstreamModelExpression = spendLogUpstreamModelProjection();
 		const conditions: SQL[] = [];
 		const range = timezone.name ? null : localDayRangeUtc(startDay, endDay, timezone.offsetMinutes ?? 0);
 		if (timezone.name) {
@@ -450,7 +452,7 @@ export class WebUiSupportRepository extends BaseRepository {
 			conditions.push(sql`NOT (${entityExpression} = ANY(${sql.param([...filters.excludeEntityIds])}::text[]))`);
 		}
 		if (filters.model !== undefined) {
-			conditions.push(sql`${logs.model} = ${filters.model}`);
+			conditions.push(sql`${upstreamModelExpression} = ${filters.model}`);
 		}
 		if (filters.apiKeys.length > 0) {
 			conditions.push(sql`${logs.api_key} = ANY(${sql.param([...filters.apiKeys])}::text[])`);
@@ -497,7 +499,7 @@ export class WebUiSupportRepository extends BaseRepository {
 		SELECT
 			${localDate} AS date,
 			${logs.api_key} AS api_key,
-			COALESCE(${logs.model}, '') AS model,
+			${upstreamModelExpression} AS model,
 			COALESCE(NULLIF(${logs.resolved_model_group}, ''), NULLIF(${logs.model_group}, '')) AS model_group,
 			COALESCE(${logs.custom_llm_provider}, '') AS custom_llm_provider,
 			COALESCE(${logs.mcp_namespaced_tool_name}, '') AS mcp_namespaced_tool_name,

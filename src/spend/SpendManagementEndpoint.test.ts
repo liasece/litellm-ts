@@ -458,9 +458,9 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 		it("每 model 含 sum_api_requests/sum_total_tokens；daily_data 字段为 api_requests/total_tokens", async () => {
 			const { db } = makeMockDb({
 				data: [
-					{ model_group: "gpt-4", date: "2025-01-15", api_requests: 5, total_tokens: 100 },
-					{ model_group: "gpt-4", date: "2025-01-16", api_requests: 7, total_tokens: 200 },
-					{ model_group: "claude", date: "2025-01-15", api_requests: 3, total_tokens: 50 },
+					{ model: "gpt-4", date: "2025-01-15", api_requests: 5, total_tokens: 100 },
+					{ model: "gpt-4", date: "2025-01-16", api_requests: 7, total_tokens: 200 },
+					{ model: "claude", date: "2025-01-15", api_requests: 3, total_tokens: 50 },
 				],
 			});
 			const app = makeAppWithAuth(db);
@@ -2050,7 +2050,7 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 			];
 			// 时间线快照先读会话总数，再切窗口、读清单、分类与选中消息。
 			const { db } = makeMockDb({
-				responses: [[{ count: 2 }], descriptors, descriptors, [descriptors[0]], payloads],
+				responses: [[{ count: 2 }], descriptors, descriptors, [], [descriptors[0]], payloads],
 			});
 			const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get(
 				"/spend/logs/session/timeline?session_group_type=session_id&session_group_id=session-A",
@@ -2211,7 +2211,7 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				},
 			];
 			const { db, calls } = makeMockDb({
-				responses: [[{ count: 3 }], descriptors, descriptors, [descriptors[0]], compactPayloads],
+				responses: [[{ count: 3 }], descriptors, descriptors, [], [descriptors[0]], compactPayloads],
 			});
 			const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get(
 				"/spend/logs/session/timeline?session_group_type=session_id&session_group_id=session-A",
@@ -2268,7 +2268,7 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 					request_payload: [{ role: "user", content: "最新一问" }],
 				},
 			];
-			const { db } = makeMockDb({ responses: [[{ count: 3 }], scanRows, descriptors, payloads] });
+			const { db } = makeMockDb({ responses: [[{ count: 3 }], scanRows, descriptors, [], payloads] });
 
 			const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get(
 				"/spend/logs/session/timeline?session_group_type=session_id&session_group_id=session-A",
@@ -2327,6 +2327,7 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 					[{ count: 2 }],
 					rows,
 					rows,
+					[],
 					[],
 					[],
 					[
@@ -2405,6 +2406,7 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 					[settledRow],
 					[settledRow],
 					[settledRow],
+					[],
 					[{ request_id: "req-1", request_payload: [{ role: "user", content: "第一问" }] }],
 					[{ count: 1, latest: new Date("2026-07-24T10:00:03.000Z") }],
 					[activeRow],
