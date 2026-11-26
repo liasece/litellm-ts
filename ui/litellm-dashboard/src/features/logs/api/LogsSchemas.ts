@@ -12,6 +12,7 @@ export const logEntrySchema = z
 		key_alias: text,
 		team_id: text,
 		model: text,
+		upstream_model: text,
 		model_id: text,
 		api_base: text,
 		call_type: text,

@@ -10,6 +10,8 @@ export interface LogEntry {
 	key_alias?: string | null;
 	team_id?: string | null;
 	model?: string | null;
+	/** 实际写入上游请求正文的模型名；列表与详情都用它表达 Executed。 */
+	upstream_model?: string | null;
 	model_id?: string | null;
 	api_base?: string | null;
 	call_type?: string | null;

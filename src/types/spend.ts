@@ -53,10 +53,17 @@ export interface SpendLog {
 	endTime: string;
 	/** 首次向下游交付内容的时间；无可测首字时为 null。 */
 	completionStartTime?: string | null;
-	/** 模型名称 */
+	/** 模型名称（客户端请求名，alias 解析前） */
 	model: string;
 	/** 模型组名称 */
 	model_group?: string;
+	/**
+	 * 写入时从上游请求正文投影的实际模型名。
+	 *
+	 * `model` / `model_group` 保留客户端请求名；不能只凭它们判断真正执行的模型。
+	 * 该列由 0026 迁移建立，历史行已回填。
+	 */
+	upstream_model?: string | null;
 	/**
 	 * 最终实际执行的公共模型组名称。
 	 * 仅用于每日 Usage 聚合；SpendLogs.model_group 继续保留客户端原始请求模型。

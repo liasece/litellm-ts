@@ -31,6 +31,7 @@ import {
 	streamRequestedSql,
 } from "../spend/spendLogProjections";
 import { singletonFor } from "./internal/registry";
+import { spendLogUpstreamModelProjection } from "./SpendLogRepository";
 
 const logger = createModuleLogger("SpendReportingRepository");
 
@@ -821,9 +822,14 @@ export class SpendReportingRepository extends BaseRepository {
 			startTime: liteLLM_SpendLogs.startTime,
 			endTime: liteLLM_SpendLogs.endTime,
 			completionStartTime: liteLLM_SpendLogs.completionStartTime,
-			model: spendLogExecutionModelSql(),
+			// 列表 Model 列展示最终执行的上游模型，而不是客户端请求的 alias；
+			// alias 展开过程仍由详情弹层的 Request / Alias / Executed 轨迹表达。
+			model: spendLogUpstreamModelProjection(),
 			model_id: liteLLM_SpendLogs.model_id,
 			model_group: liteLLM_SpendLogs.model_group,
+			// 列表 model 已按实际上游模型展示；该列仍显式下发，供弹层表达 Executed，
+			// 也避免前端在 model 被展示层改写后失去独立事实。
+			upstream_model: liteLLM_SpendLogs.upstream_model,
 			custom_llm_provider: sql<string | null>`${liteLLM_SpendLogs.custom_llm_provider}`,
 			api_base: sql<string | null>`${liteLLM_SpendLogs.api_base}`,
 			user: liteLLM_SpendLogs.user,
@@ -883,6 +889,8 @@ export class SpendReportingRepository extends BaseRepository {
 			model: liteLLM_ActiveRequests.model,
 			model_id: liteLLM_ActiveRequests.model_id,
 			model_group: liteLLM_ActiveRequests.model_group,
+			// ActiveRequests 没有独立的 upstream_model 列，UNION 需要与 Spends 侧对齐。
+			upstream_model: sql<string | null>`NULL`,
 			// ActiveRequests 侧非空，UNION 需要与 SpendLogs 侧的可空类型对齐。
 			custom_llm_provider: sql<string | null>`${liteLLM_ActiveRequests.custom_llm_provider}`,
 			api_base: sql<string | null>`${liteLLM_ActiveRequests.api_base}`,
