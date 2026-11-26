@@ -22,8 +22,29 @@ export const SPEED_RANGE_OPTIONS: ReadonlyArray<{ readonly value: number; readon
 	{ value: 90, label: "最近 90 天" },
 ];
 
-/** 曲线配色的上界：200 TPS 视为 100% 饱和（纯红），更高的取值不再更红 */
-export const SPEED_FULL_SATURATION_TPS = 200;
+/** 曲线配色的默认上界：250 TPS 视为 100% 饱和（纯红），更高的取值不再更红 */
+export const SPEED_FULL_SATURATION_TPS = 250;
+
+/** 颜色上限的允许范围。上限太低会让几乎所有模型都变成纯红，太高则失去区分度。 */
+export const SPEED_SATURATION_TPS_MIN = 1;
+export const SPEED_SATURATION_TPS_MAX = 10_000;
+
+/**
+ * 把用户输入或浏览器里读到的颜色上限收敛成一个可用值。
+ *
+ * 空值、非数字和非正数回退到默认上限；有效数字四舍五入并夹在允许范围内。
+ * 颜色计算和持久化都走这里，避免界面上出现「输入 0 后整张图全红」或写入 NaN。
+ * @param value - 输入框、localStorage 或旧数据里的原始值
+ */
+export function normalizeSpeedSaturationTps(value: unknown): number {
+	let numeric = Number.NaN;
+	if (typeof value === "number") numeric = value;
+	else if (typeof value === "string" && value.trim() !== "") numeric = Number(value);
+	if (!Number.isFinite(numeric) || numeric <= 0) {
+		return SPEED_FULL_SATURATION_TPS;
+	}
+	return Math.min(SPEED_SATURATION_TPS_MAX, Math.max(SPEED_SATURATION_TPS_MIN, Math.round(numeric)));
+}
 
 export interface SpeedRange {
 	readonly startDate: string;
@@ -195,13 +216,15 @@ export function filterSpeedModels(models: readonly SpeedModelSeries[], query: st
 /**
  * 按输出 TPS 取曲线颜色。
  *
- * 绝对标尺：0 TPS 是青绿，200 TPS 是 100% 饱和的纯红，超过 200 仍是纯红。
+ * 绝对标尺：0 TPS 是青绿，达到配置的上限时是 100% 饱和的纯红，超过上限仍是纯红。
  * 用绝对值而不是「本图最高点」来决定颜色，跨卡片才能横向比较：同样是红色，
  * 在任何一张卡片里都代表同一个速度量级。
  * @param tps - 输出 TPS
+ * @param saturationTps - 颜色饱和上限，默认 250 TPS；页面设置会传同一个值给所有卡片
  */
-export function speedStrokeColor(tps: number): string {
-	const ratio = Number.isFinite(tps) && tps > 0 ? Math.min(1, tps / SPEED_FULL_SATURATION_TPS) : 0;
+export function speedStrokeColor(tps: number, saturationTps: number = SPEED_FULL_SATURATION_TPS): string {
+	const full = normalizeSpeedSaturationTps(saturationTps);
+	const ratio = Number.isFinite(tps) && tps > 0 ? Math.min(1, tps / full) : 0;
 	const hue = 175 * (1 - ratio);
 	const saturation = 70 + 30 * ratio;
 	return "hsl(" + hue.toFixed(1) + ", " + saturation.toFixed(1) + "%, 45%)";
@@ -214,11 +237,17 @@ export function speedStrokeColor(tps: number): string {
  * 与 recharts 折线在 objectBoundingBox 中的纵向位置一致。
  * @param domainMin - 本图纵轴最小值
  * @param domainMax - 本图纵轴最大值
+ * @param saturationTps - 颜色饱和上限，默认 250 TPS
  */
-export function buildSpeedStrokeStops(domainMin: number, domainMax: number): SpeedStrokeStop[] {
+export function buildSpeedStrokeStops(
+	domainMin: number,
+	domainMax: number,
+	saturationTps: number = SPEED_FULL_SATURATION_TPS,
+): SpeedStrokeStop[] {
+	const full = normalizeSpeedSaturationTps(saturationTps);
 	const span = domainMax - domainMin;
 	if (!Number.isFinite(span) || span <= 0) {
-		const flat = speedStrokeColor(domainMax);
+		const flat = speedStrokeColor(domainMax, full);
 		return [
 			{ offset: 0, color: flat },
 			{ offset: 1, color: flat },
@@ -230,15 +259,15 @@ export function buildSpeedStrokeStops(domainMin: number, domainMax: number): Spe
 	for (let index = 0; index <= steps; index += 1) {
 		values.add(domainMin + (span * index) / steps);
 	}
-	// 200 是饱和拐点：落在区间内时固定一个停靠点，避免拐点被采样跨过
-	if (SPEED_FULL_SATURATION_TPS > domainMin && SPEED_FULL_SATURATION_TPS < domainMax) {
-		values.add(SPEED_FULL_SATURATION_TPS);
+	// 饱和拐点落在区间内时固定一个停靠点，避免拐点被采样跨过
+	if (full > domainMin && full < domainMax) {
+		values.add(full);
 	}
 
 	return Array.from(values)
 		.sort((left, right) => right - left)
 		.map((value) => ({
 			offset: Math.min(1, Math.max(0, (domainMax - value) / span)),
-			color: speedStrokeColor(value),
+			color: speedStrokeColor(value, full),
 		}));
 }

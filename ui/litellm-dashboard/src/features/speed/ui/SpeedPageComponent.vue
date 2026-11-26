@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount } from "vue";
+import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
+import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
 import SpeedEmptyStateComponent from "./SpeedEmptyStateComponent.vue";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
 import { getProviderLogoAndName, modelSupplier } from "../../providers/logic/ProviderIdentityLogic";
@@ -11,7 +12,6 @@ import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import {
 	filterSpeedModels,
 	resolveSpeedAxisMax,
-	SPEED_FULL_SATURATION_TPS,
 	SPEED_RANGE_OPTIONS,
 	sortSpeedModels,
 	speedModelKey,
@@ -35,14 +35,25 @@ function withoutTitle(entry: { model: string; supplierLabel: string; calls: numb
 	const identity = entry.supplierLabel ? entry.model + " · " + entry.supplierLabel : entry.model;
 	return identity + " · " + entry.calls + " 次调用";
 }
-const gradient =
-	"linear-gradient(90deg, " +
-	speedStrokeColor(0) +
-	", " +
-	speedStrokeColor(SPEED_FULL_SATURATION_TPS / 2) +
-	", " +
-	speedStrokeColor(SPEED_FULL_SATURATION_TPS) +
-	")";
+const saturationDraft = ref<number | null>(state.saturationTps),
+	gradient = computed(
+		() =>
+			"linear-gradient(90deg, " +
+			speedStrokeColor(0, state.saturationTps) +
+			", " +
+			speedStrokeColor(state.saturationTps / 2, state.saturationTps) +
+			", " +
+			speedStrokeColor(state.saturationTps, state.saturationTps) +
+			")",
+	);
+function changeSaturation(value: number | null) {
+	saturationDraft.value = value;
+	if (value !== null) store.setSaturationTps(value);
+}
+function commitSaturation() {
+	store.setSaturationTps(saturationDraft.value);
+	saturationDraft.value = state.saturationTps;
+}
 onMounted(store.initialize);
 onBeforeUnmount(store.dispose);
 </script>
@@ -60,15 +71,32 @@ onBeforeUnmount(store.dispose);
 					（如非流式、上游缓冲整段回答）不计入。曲线点与卡片底部的平均值按 token 加权：Σ输出 token ÷ Σ生成秒数，不是各请求 TPS
 					的算术平均；卡片右上角取逐请求 TPS 的中位数，避免少数长请求把整体印象拉偏。每个时间段至少要有
 					{{ state.data?.min_bucket_requests ?? 3 }} 个请求才作为数据点，样本不足的时段留空、曲线在那里断开。 纵轴固定从 0
-					起，曲线越红表示越快。
+					起，曲线越红表示越快；颜色在设定的上限处饱和（默认 250 TPS）。
 				</p>
 			</div>
-			<UiSelect
-				:model-value="state.rangeDays"
-				:options="SPEED_RANGE_OPTIONS"
-				aria-label="统计区间"
-				@update:model-value="store.setRange(Number($event))"
-			/>
+			<div class="speed-header-controls">
+				<div class="speed-saturation" title="颜色达到纯红的速度上限，保存在当前浏览器">
+					<span>颜色上限</span>
+					<UiInputNumber
+						:model-value="saturationDraft"
+						:min="1"
+						:max="10000"
+						:step="10"
+						:precision="0"
+						aria-label="颜色饱和上限 TPS"
+						@update:model-value="changeSaturation"
+						@blur="commitSaturation"
+						@press-enter="commitSaturation"
+					/>
+					<span>TPS</span>
+				</div>
+				<UiSelect
+					:model-value="state.rangeDays"
+					:options="SPEED_RANGE_OPTIONS"
+					aria-label="统计区间"
+					@update:model-value="store.setRange(Number($event))"
+				/>
+			</div>
 		</div>
 		<UiAlert v-if="state.error" type="error" title="加载模型速度失败">{{ state.error.message || "请稍后重试" }}</UiAlert>
 		<div v-if="state.loading && !state.data" class="speed-loading">
@@ -89,7 +117,7 @@ onBeforeUnmount(store.dispose);
 					><span class="speed-separator">|</span
 					><span class="speed-legend"
 						><span>越红越快</span><span aria-hidden="true" :style="{ background: gradient }" /><span
-							>0 / {{ SPEED_FULL_SATURATION_TPS }} TPS</span
+							>0 / {{ state.saturationTps }} TPS</span
 						></span
 					></template
 				>
@@ -111,6 +139,7 @@ onBeforeUnmount(store.dispose);
 					:bucket="state.data.bucket"
 					:timezone="state.data.timezone"
 					:y-max="axisMax"
+					:saturation-tps="state.saturationTps"
 				/>
 			</div>
 			<SpeedEmptyStateComponent
