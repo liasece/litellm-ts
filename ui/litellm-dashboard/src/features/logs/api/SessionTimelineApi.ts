@@ -58,6 +58,7 @@ const internalCallSchema = z.object({
 });
 const eventSchema = z.object({
 	id: z.string(),
+	branch_id: z.string().optional(),
 	request_id: z.string(),
 	role: z.enum(["system", "user", "assistant", "tool", "request", "error"]),
 	label: z.string(),
@@ -96,10 +97,21 @@ const windowSchema = z.object({
 	after: z.string().nullable().optional(),
 	limit: z.number().nullable(),
 });
+const branchSchema = z.object({
+	id: z.string(),
+	label: z.string(),
+	preview: z.string().optional(),
+	request_count: z.number(),
+	message_count: z.number(),
+	event_count: z.number(),
+	start_time: z.string().nullable().optional(),
+	end_time: z.string().nullable().optional(),
+});
 const responseSchema = z.object({
 	data: z.array(eventSchema),
 	summary: summarySchema,
 	active_requests: z.array(activeSchema).optional(),
+	branches: z.array(branchSchema).optional(),
 	window: windowSchema.optional(),
 });
 const updateSchema = z.object({
@@ -108,6 +120,7 @@ const updateSchema = z.object({
 	removed: z.array(z.string()).optional(),
 	summary: summarySchema,
 	active_requests: z.array(activeSchema),
+	branches: z.array(branchSchema).optional(),
 });
 export const parseSessionTimeline = (value: unknown): SessionTimelineResponse => responseSchema.parse(value);
 export const parseSessionTimelineUpdate = (value: unknown): SessionTimelineUpdate => updateSchema.parse(value);

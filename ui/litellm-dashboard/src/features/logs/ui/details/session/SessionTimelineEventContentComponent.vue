@@ -32,15 +32,21 @@ const missingBlockRef = computed(
 </script>
 <template>
 	<div v-if="missingBlockRef" class="session-timeline__block-ref-missing">该条内容在日志块存储中已不可用</div>
-	<SessionTimelineToolResultComponent v-else-if="item.role === 'tool'" :item="item" />
+	<SessionTimelineToolResultComponent v-else-if="item.role === 'tool'" :item="item" collapsible-thinking />
 	<SessionTimelineInternalCallComponent v-else-if="item.internal_call_detail" :call="item.internal_call_detail" />
 	<div v-else-if="context?.blocks.length" class="session-user-context">
 		<SessionTimelineUserContentComponent :content="item.content" /><PrettyMessagePartsComponent
 			v-if="nonText.length"
 			:parts="nonText"
 			:image-sources="item.image_sources"
+			collapsible-thinking
 		/>
 	</div>
-	<PrettyMessagePartsComponent v-else-if="item.parts?.length" :parts="item.parts" :image-sources="item.image_sources" />
+	<PrettyMessagePartsComponent
+		v-else-if="item.parts?.length"
+		:parts="item.parts"
+		:image-sources="item.image_sources"
+		collapsible-thinking
+	/>
 	<div v-else class="session-user-text"><PrivacyPlaceholderText :text="item.content || '（空内容）'" /></div>
 </template>

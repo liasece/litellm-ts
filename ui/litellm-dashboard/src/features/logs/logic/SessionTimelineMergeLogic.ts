@@ -16,6 +16,7 @@ export function applySessionTimelineUpdate(
 		data,
 		summary: update.summary,
 		active_requests: update.active_requests,
+		...((update.branches ?? previous?.branches) ? { branches: update.branches ?? previous?.branches } : {}),
 		...(previous?.window ? { window: previous.window } : {}),
 	};
 }

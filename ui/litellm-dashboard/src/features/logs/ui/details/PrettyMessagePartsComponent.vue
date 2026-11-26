@@ -1,16 +1,28 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { MessagePart } from "../../support/PrettyMessagesModels";
 import { asRecord, safeJsonStringify } from "../../logic/PrettyMessagesBlocksLogic";
+import { messageImageSource } from "../../logic/SessionTimelineImageLogic";
 import MarkdownContent from "../../../content/ui/MarkdownContent.vue";
 import RichTextContent from "../../../content/ui/RichTextContent.vue";
 import MarkdownImageComponent from "../../../content/ui/MarkdownImageComponent.vue";
 import PrettySimpleToolCallComponent from "./PrettySimpleToolCallComponent.vue";
 import PrivacyPlaceholderText from "../../../content/ui/PrivacyPlaceholderText.vue";
-const props = withDefaults(defineProps<{ parts: MessagePart[]; compact?: boolean; imageSources?: Readonly<Record<string, string>> }>(), {
-	compact: false,
-	imageSources: undefined,
-});
+import UiLucideIcon from "../../../platform/ui/UiLucideIcon.vue";
+const props = withDefaults(
+	defineProps<{
+		parts: MessagePart[];
+		compact?: boolean;
+		imageSources?: Readonly<Record<string, string>>;
+		/** 时间线里思考块默认折叠；普通日志详情保持原来的展开渲染。 */
+		collapsibleThinking?: boolean;
+	}>(),
+	{
+		compact: false,
+		imageSources: undefined,
+		collapsibleThinking: false,
+	},
+);
 const tones: Record<string, { background: string; border: string; color: string }> = {
 	thinking: { background: "#faf5ff", border: "#e9d5ff", color: "#7e22ce" },
 	redacted_thinking: { background: "#fafafa", border: "#e5e7eb", color: "#6b7280" },
@@ -26,6 +38,29 @@ const tones: Record<string, { background: string; border: string; color: string 
 	refusal: { background: "#fef2f2", border: "#fecaca", color: "#b91c1c" },
 	unknown: { background: "#fffbeb", border: "#fde68a", color: "#92400e" },
 };
+const expandedThinking = ref<Set<string>>(new Set());
+/** 思考块以组件内位置和 kind 为 key；同一事件的多段思考可以各自展开。 */
+function thinkingKey(part: MessagePart, index: number): string {
+	return `${part.kind}:${part.id || index}`;
+}
+function isThinkingPart(part: MessagePart): boolean {
+	return props.collapsibleThinking && (part.kind === "thinking" || part.kind === "redacted_thinking");
+}
+function thinkingExpanded(part: MessagePart, index: number): boolean {
+	return expandedThinking.value.has(thinkingKey(part, index));
+}
+function toggleThinking(part: MessagePart, index: number): void {
+	const key = thinkingKey(part, index),
+		next = new Set(expandedThinking.value);
+	if (next.has(key)) next.delete(key);
+	else next.add(key);
+	expandedThinking.value = next;
+}
+function thinkingPreview(part: MessagePart): string {
+	const text = detail(part).replace(/\s+/g, " ").trim();
+	if (text) return text.length > 160 ? `${text.slice(0, 160)}…` : text;
+	return part.kind === "redacted_thinking" ? "已隐藏的思考内容" : "（空内容）";
+}
 const displayed = computed(() => {
 	const paired = new Set<number>(),
 		results = new Map<number, MessagePart>();
@@ -42,13 +77,7 @@ const displayed = computed(() => {
 	return props.parts.flatMap((part, index) => (paired.has(index) ? [] : [{ part, index, result: results.get(index) }]));
 });
 function imageSource(part: MessagePart) {
-	const record = asRecord(part.data),
-		candidate = typeof record?.src === "string" ? record.src : part.text;
-	return typeof candidate === "string" &&
-		!candidate.includes("litellm_truncated") &&
-		/^(?:data:image\/(?:png|jpe?g|webp|gif);base64,|https?:\/\/)/i.test(candidate)
-		? candidate
-		: undefined;
+	return messageImageSource(part);
 }
 function detail(part: MessagePart) {
 	return part.kind === "image" && (asRecord(part.data)?.truncated === true || part.text?.includes("litellm_truncated"))
@@ -80,6 +109,47 @@ function operationStyle(part: MessagePart) {
 				><template v-if="result?.parts?.length" #result
 					><PrettyMessagePartsComponent :parts="result.parts" :compact="compact" :image-sources="imageSources" /></template
 			></PrettySimpleToolCallComponent>
+			<div
+				v-else-if="isThinkingPart(part)"
+				class="pretty-operation pretty-operation--thinking"
+				:data-message-part="part.kind"
+				:style="operationStyle(part)"
+			>
+				<button
+					type="button"
+					class="pretty-thinking__toggle"
+					data-testid="session-thinking-toggle"
+					:aria-expanded="thinkingExpanded(part, index)"
+					:aria-label="(thinkingExpanded(part, index) ? '收起' : '展开') + '思考'"
+					@click="toggleThinking(part, index)"
+				>
+					<strong class="pretty-thinking__label">{{ part.label || "思考" }}</strong>
+					<span class="pretty-thinking__preview"><PrivacyPlaceholderText :text="thinkingPreview(part)" /></span>
+					<span class="pretty-thinking__chevron" aria-hidden="true"
+						><UiLucideIcon
+							name="ChevronDown"
+							:size="14"
+							:style="{ transform: thinkingExpanded(part, index) ? 'rotate(180deg)' : undefined }"
+					/></span>
+				</button>
+				<div v-if="thinkingExpanded(part, index)" class="pretty-operation__markdown pretty-message-markdown pretty-thinking__body">
+					<PrettyMessagePartsComponent
+						v-if="part.parts?.length"
+						:parts="part.parts"
+						:compact="compact"
+						:image-sources="imageSources"
+						:collapsible-thinking="collapsibleThinking"
+					/>
+					<MarkdownContent
+						v-else-if="detail(part)"
+						:source="detail(part)"
+						:image-sources="imageSources"
+						image-preview
+						local-image-fallback
+					/>
+					<span v-else class="pretty-thinking__empty">无可展示的思考内容</span>
+				</div>
+			</div>
 			<div v-else class="pretty-operation" :data-message-part="part.kind" :style="operationStyle(part)">
 				<div class="pretty-operation__header" :style="{ marginBottom: detail(part) || part.parts?.length ? '6px' : 0 }">
 					<strong>{{ part.label }}</strong
@@ -92,7 +162,7 @@ function operationStyle(part: MessagePart) {
 				<template v-if="part.kind === 'image' && imageSource(part)"
 					><MarkdownImageComponent
 						:src="imageSource(part)"
-						:alt="part.text !== imageSource(part) ? part.text : part.label || 'Generated image'"
+						:alt="part.text && part.text !== imageSource(part) ? part.text : part.label || 'Generated image'"
 						preview
 						:style="{ maxHeight: compact ? '360px' : '640px' }" />
 					<div v-if="part.text && part.text !== imageSource(part)" class="pretty-operation__caption">

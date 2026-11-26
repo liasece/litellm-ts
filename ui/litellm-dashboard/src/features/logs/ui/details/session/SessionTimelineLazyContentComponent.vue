@@ -3,9 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { SessionTimelineEvent } from "../../../support/SessionTimelineModels";
 import PrivacyPlaceholderText from "../../../../content/ui/PrivacyPlaceholderText.vue";
 import SessionTimelineEventContentComponent from "./SessionTimelineEventContentComponent.vue";
+import { useClippedPreview } from "../../../logic/useClippedPreview";
 const props = defineProps<{ item: SessionTimelineEvent }>();
 const host = ref<HTMLElement | null>(null);
+const previewElement = ref<HTMLElement | null>(null);
 const visible = ref(false);
+const previewClipped = useClippedPreview(previewElement, () => [props.item, visible.value]);
 let observer: IntersectionObserver | null = null;
 /**
  * 未挂载时的纯文本摘要。
@@ -40,6 +43,13 @@ onBeforeUnmount(() => {
 <template>
 	<div ref="host">
 		<SessionTimelineEventContentComponent v-if="visible" :item="item" />
-		<div v-else class="session-timeline__lazy-preview"><PrivacyPlaceholderText :text="preview" /></div>
+		<div
+			v-else
+			ref="previewElement"
+			class="session-timeline__lazy-preview"
+			:class="{ 'session-timeline__lazy-preview--clipped': previewClipped }"
+		>
+			<PrivacyPlaceholderText :text="preview" />
+		</div>
 	</div>
 </template>

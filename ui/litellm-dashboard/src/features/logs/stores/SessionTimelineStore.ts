@@ -26,6 +26,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		earlierError: null as string | null,
 		laterError: null as string | null,
 		newestFirst: true,
+		branchId: null as string | null,
 		earlierHasMore: false,
 		earlierLoaded: false,
 		laterHasMore: false,
@@ -60,7 +61,24 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		const nestedIds = new Set(values.flatMap((event) => event.internal_calls?.map((call) => call.id) ?? []));
 		return [...byId.values()].filter((event) => !(event.internal_call && nestedIds.has(event.id)));
 	});
-	const displayed = computed(() => (state.newestFirst ? [...combined.value].reverse() : combined.value));
+	const branches = computed(() => state.response?.branches ?? []);
+	/**
+	 * 当前 Tab。
+	 *
+	 * 服务端已按消息数降序给出分支；用户选择的分支在新响应里消失时回退到第一个，
+	 * 不把旧分支名继续挂在界面上。
+	 */
+	const activeBranchId = computed(() =>
+		state.branchId && branches.value.some((branch) => branch.id === state.branchId) ? state.branchId : (branches.value[0]?.id ?? ""),
+	);
+	const displayed = computed(() => {
+		const active = activeBranchId.value,
+			first = branches.value[0]?.id ?? "";
+		const values = active
+			? combined.value.filter((event) => event.branch_id === active || (!event.branch_id && active === first))
+			: combined.value;
+		return state.newestFirst ? [...values].reverse() : values;
+	});
 	const canLoadEarlier = computed(
 		() => state.newestFirst && (state.earlierHasMore || (!state.earlierLoaded && Boolean(state.response?.window?.has_more))),
 	);
@@ -185,6 +203,13 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 	 * 两端的分页方向相反（更早 vs 更新），混用旧页会让加载按钮指向错误的端点。
 	 * @param value - true 为最新优先，false 为最早优先
 	 */
+	/**
+	 * 切换当前分支；只过滤已加载事件，不重新请求。
+	 * @param value - 分支 id
+	 */
+	function setBranch(value: string) {
+		if (branches.value.some((branch) => branch.id === value)) state.branchId = value;
+	}
 	async function setNewestFirst(value: boolean) {
 		if (state.newestFirst === value) return;
 		state.newestFirst = value;
@@ -199,6 +224,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		earlierCursor = null;
 		laterCursor = null;
 		state.response = undefined;
+		state.branchId = null;
 		state.earlier = [];
 		state.later = [];
 		state.earlierHasMore = false;
@@ -305,6 +331,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		state.laterLoaded = false;
 		Object.assign(state, {
 			response: undefined,
+			branchId: null,
 			earlier: [],
 			later: [],
 			loading: false,
@@ -320,6 +347,8 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 	return {
 		state,
 		combined,
+		branches,
+		activeBranchId,
 		displayed,
 		canLoadEarlier,
 		canLoadLater,
@@ -327,6 +356,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		refresh,
 		loadEarlier,
 		loadLater,
+		setBranch,
 		setNewestFirst,
 		close,
 		dispose: close,
