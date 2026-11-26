@@ -323,6 +323,7 @@ export class SessionTimelineRepository extends BaseRepository {
 	 * 清单投影。数组 payload 只取便宜的长度，正文留给 payload 查询按高水位选中的序号取。
 	 */
 	private _descriptorSelection() {
+		const proxy = liteLLM_SpendLogs.proxy_server_request;
 		const messages = liteLLM_SpendLogs.messages;
 		const metadata = liteLLM_SpendLogs.metadata;
 		return {
@@ -377,6 +378,62 @@ export class SessionTimelineRepository extends BaseRepository {
 					THEN jsonb_array_length(${messages} -> ${SPEND_LOG_MESSAGE_REF_KEY})
 				ELSE NULL
 			END
+		`,
+			/**
+			 * 分支身份必须来自压缩前的完整行。
+			 *
+			 * payload 选择只带请求尾部，长会话里 system 往往在窗口之外；若从选中的 payload
+			 * 再解析，所有行都会退化成 default。这里在 SQL 侧取首个 system 块的摘要：
+			 * body.system、内联 messages[0] 或内容寻址块三种形态都覆盖。
+			 */
+			request_branch_system_key: sql<string | null>`
+			CASE
+				WHEN jsonb_typeof(${proxy}#>'{body,system}') IS NOT NULL
+					THEN md5((${proxy}#>'{body,system}')::text)
+				WHEN ${messages}#>>'{0,role}' = 'system'
+					THEN md5((${messages}#>'{0}')::text)
+				ELSE (
+					SELECT md5(payload::text)
+					FROM ${liteLLM_SpendLogBlocks}
+					WHERE block_id = ${messages}#>>'{_litellm_ref_messages,0}'
+						AND payload->>'role' = 'system'
+					LIMIT 1
+				)
+			END
+		`,
+			/** 供分支 Tab 显示的首个 system 提示词前缀，和 key 来自同一位置。 */
+			request_branch_system_prompt: sql<string | null>`
+			COALESCE(
+				LEFT(
+					COALESCE(
+						${proxy}#>>'{body,system,0,text}',
+						${proxy}#>>'{body,system,0}'
+					),
+					256
+				),
+				CASE WHEN ${messages}#>>'{0,role}' = 'system'
+					THEN LEFT(${messages}#>>'{0,content}', 256)
+				END,
+				(
+					SELECT LEFT(payload->>'content', 256)
+					FROM ${liteLLM_SpendLogBlocks}
+					WHERE block_id = ${messages}#>>'{_litellm_ref_messages,0}'
+						AND payload->>'role' = 'system'
+					LIMIT 1
+				)
+			)
+		`,
+			request_first_message_role: sql<string | null>`
+			COALESCE(
+				${messages}#>>'{0,role}',
+				(
+					SELECT payload->>'role'
+					FROM ${liteLLM_SpendLogBlocks}
+					WHERE block_id = ${messages}#>>'{_litellm_ref_messages,0}'
+					LIMIT 1
+				),
+				${proxy}#>>'{body,messages,0,role}'
+			)
 		`,
 			upstream_message_count: this._upstreamMessageCountSql(),
 			response_payload: liteLLM_SpendLogs.response,
