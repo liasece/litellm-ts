@@ -20,7 +20,7 @@ import { providerCatalogSlug } from "../logic/ModelProviderLogic";
 import { isSubscriptionProviderSlug, subscriptionAccountsHref } from "../../subscriptions/logic/SubscriptionProviderLogic";
 import { getServerRootPath } from "../../platform/api/HttpApiClient";
 const props = defineProps<{ catalog: ModelCatalog; admin: boolean; teamAdmin: boolean; premium: boolean; userId: string }>();
-const emit = defineEmits<{ created: [] }>();
+const emit = defineEmits<{ created: []; cancel: [] }>();
 const values = ref<ModelCreateDraft>({ litellm_credential_name: null }),
 	provider = ref("Anthropic"),
 	teamOnly = ref(false),
@@ -169,6 +169,7 @@ async function submit() {
 						><a href="https://github.com/BerriAI/litellm/issues" target="_blank" rel="noreferrer">Need Help?</a></UiTooltip
 					>
 					<div>
+						<UiButton @click="emit('cancel')">Cancel</UiButton>
 						<UiButton type="submit" :loading="pending">Add Model</UiButton>
 					</div>
 				</div>
