@@ -33,8 +33,9 @@ import { COLD_STORAGE_BATCH_CONCURRENCY, mapWithConcurrency } from "./spendManag
 import { sessionTimelineRepositoryFor } from "../repositories/SessionTimelineRepository";
 import { spendReportingRepositoryFor } from "../repositories/SpendReportingRepository";
 import {
-	SessionTimelineBuilder,
+	SessionTimelineBranchBuilder,
 	isClaudeCodeAuxiliaryTimelineRequest,
+	type SessionTimelineBranch,
 	type SessionTimelineItem,
 	type SessionTimelinePart,
 	type SessionTimelineResponse,
@@ -42,6 +43,7 @@ import {
 	type SessionTimelineWindow,
 } from "./sessionTimeline";
 import { hydrateSessionTimelineImages, type SessionImageCandidate, type SessionImageLookup } from "./sessionTimelineImages";
+import { createSessionTimelineImageToken, sessionTimelineImageHash } from "./sessionTimelineImageAssets";
 import { encodeSessionPosition, sessionPositionFromRow, type SessionPosition } from "./sessionPosition";
 
 const logger = createModuleLogger("SessionTimeline");
@@ -109,6 +111,8 @@ export interface SessionTimelineUpdate {
 	readonly summary: SessionTimelineResponse["summary"];
 	/** 当前全部进行中请求事件组，前端整体替换叠加层 */
 	readonly active_requests: SessionActiveTimelineRequest[];
+	/** 分支列表；进行中出现新分支时随更新下发，前端据此更新 Tab。 */
+	readonly branches?: readonly SessionTimelineBranch[];
 }
 
 /** 已落库行的一次批量读取结果。 */
@@ -524,7 +528,12 @@ export async function readSessionTimelineBatch(
 	const planningStartedAt = performance.now();
 	// 窗口首行没有前序行时退回调用方传入的高水位（一次性读取为 0，增量读取为上次的计数）。
 	const baselineMessageCount = windowBaselineMessageCount ?? options.seenMessageCount ?? 0;
-	const payloadPlan = planSessionTimelinePayloads(descriptorRows, scope.includeAuxiliary, baselineMessageCount);
+	const payloadPlan = planSessionTimelinePayloads(
+		descriptorRows,
+		scope.includeAuxiliary,
+		baselineMessageCount,
+		options.direction === "forward" && options.after == null,
+	);
 	const compactArrayPayloadRequestIds = [...payloadPlan.indicesByRequestId.keys()].filter(
 		(requestId) => (payloadPlan.indicesByRequestId.get(requestId)?.length ?? 0) > 0,
 	);
@@ -773,37 +782,65 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * 时间线响应中单张内联图片允许的最大字符数。
  *
  * 工具结果常把截图以 base64 内联在消息里，一次 50 条窗口的响应可达数十 MB；首屏只需要
- * 可读的对话，原图仍保留在日志详情中，因此超过该阈值的时间线图片改为占位。
+ * 可读的对话，原图仍保留在日志详情中，因此超过该阈值的时间线图片改为短时签名引用。
  */
 export const SESSION_TIMELINE_MAX_INLINE_IMAGE_CHARS = 256 * 1024;
-const SESSION_TIMELINE_OMITTED_IMAGE_MESSAGE = "图片过大，时间线中已省略原图。";
+const SESSION_TIMELINE_OMITTED_IMAGE_MESSAGE = "图片过大，时间线中未加载。";
+const RASTER_IMAGE_DATA_URI = /^data:(image\/(?:png|jpe?g|webp|gif))(?:;[^,]*)?;base64,/i;
 
 /**
  * 压缩单个时间线部分，只改传输形态，不改事件语义。
  *
  * 体积主要来自两处：图片的 base64 文本；工具结果的原始 `data` 与结构化 `parts` 表达同一份
- * 内容。图片超过阈值时换为占位，已有结构化 `parts` 时省略重复的原始 `data`。
+ * 内容。超过阈值的栅格图改为受签名的按需引用，浏览器再取原图；已有结构化 `parts` 时省略
+ * 重复的原始 `data`。
  * @param part - 原始内容块
+ * @param requestId - 图片所属请求，用于签发按需读取凭证
  */
-function compactSessionTimelinePart(part: SessionTimelinePart): SessionTimelinePart {
-	const nestedParts = part.parts?.map(compactSessionTimelinePart);
+function compactSessionTimelinePart(part: SessionTimelinePart, requestId: string): SessionTimelinePart {
+	const nestedParts = part.parts?.map((child) => compactSessionTimelinePart(child, requestId));
 	const nestedChanged = part.parts?.some((child, index) => nestedParts?.[index] !== child) ?? false;
 	const source = isRecord(part.data) ? part.data.src : undefined;
-	const omitImage = part.kind === "image" && typeof source === "string" && source.length > SESSION_TIMELINE_MAX_INLINE_IMAGE_CHARS;
+	const oversizedImage = part.kind === "image" && typeof source === "string" && source.length > SESSION_TIMELINE_MAX_INLINE_IMAGE_CHARS;
 	const dropData = part.kind === "tool_result" && part.data !== undefined && (nestedParts?.length ?? 0) > 0;
-	if (!nestedChanged && !omitImage && !dropData) {
+	if (!nestedChanged && !oversizedImage && !dropData) {
 		return part;
 	}
-	const { data: _data, ...rest } = part;
-	if (omitImage) {
+	const { data: originalData, text: rawText, ...rest } = part;
+	if (oversizedImage) {
+		const trimmed = source.trim();
+		const mimeMatch = RASTER_IMAGE_DATA_URI.exec(trimmed);
+		if (mimeMatch) {
+			const mimeType = mimeMatch[1]!.toLowerCase() === "image/jpg" ? "image/jpeg" : mimeMatch[1]!.toLowerCase();
+			const token = createSessionTimelineImageToken(requestId, sessionTimelineImageHash(trimmed), mimeType);
+			// 图片自身的 text 通常是完整 data URI；保留有意义的说明文字，别再把它塞回响应。
+			const caption =
+				typeof rawText === "string" &&
+				rawText.length > 0 &&
+				!rawText.startsWith("data:image/") &&
+				!rawText.includes("litellm_truncated")
+					? rawText
+					: undefined;
+			return {
+				...rest,
+				...(caption === undefined ? {} : { text: caption }),
+				data: { imageRef: token, mimeType: mimeType },
+				...(nestedParts ? { parts: nestedParts } : {}),
+			};
+		}
 		return {
 			...rest,
 			text: SESSION_TIMELINE_OMITTED_IMAGE_MESSAGE,
-			data: { truncated: true },
+			data: { omitted: true },
 			...(nestedParts ? { parts: nestedParts } : {}),
 		};
 	}
-	return { ...rest, ...(nestedParts ? { parts: nestedParts } : {}) };
+	return {
+		...rest,
+		...(rawText === undefined ? {} : { text: rawText }),
+		...(dropData || originalData === undefined ? {} : { data: originalData }),
+		...(nestedParts ? { parts: nestedParts } : {}),
+	};
 }
 
 /**
@@ -812,22 +849,50 @@ function compactSessionTimelinePart(part: SessionTimelinePart): SessionTimelineP
 const compactedTimelineEvents = new WeakMap<SessionTimelineItem, SessionTimelineItem>();
 
 /**
+ * 含图片引用的事件缓存时间。
+ *
+ * 图片引用自带两小时有效期，但已落库事件会被 live 会话缓存复用；如果一直返回同一个
+ * 引用，页面开着超过有效期后再加载图片就会 404。半小时刷新一次引用，既避免每个快照
+ * 都让浏览器重载图片，也保证长时间打开的页面拿到的链接仍在有效期内。
+ */
+const COMPACTED_IMAGE_REF_CACHE_MS = 30 * 60 * 1000;
+
+/** 图片引用事件压缩时刻；没有图片的事件不需要记录。 */
+const compactedImageRefAt = new WeakMap<SessionTimelineItem, number>();
+
+/**
+ * 内容块里是否带服务端的按需图片引用。
+ * @param part - 内容块
+ */
+function partHasImageRef(part: SessionTimelinePart): boolean {
+	if (isRecord(part.data) && typeof part.data.imageRef === "string" && part.data.imageRef.length > 0) {
+		return true;
+	}
+	return part.parts?.some(partHasImageRef) ?? false;
+}
+
+/**
  * 压缩一批时间线事件的内容块。
  * @param events - 原始事件
  */
 function compactSessionTimelineEvents(events: readonly SessionTimelineItem[]): SessionTimelineItem[] {
 	return events.map((event) => {
 		const cached = compactedTimelineEvents.get(event);
-		if (cached) {
+		const cachedHasImageRef = cached?.parts?.some(partHasImageRef) ?? false;
+		const cachedImageRefFresh = cachedHasImageRef && Date.now() - (compactedImageRefAt.get(event) ?? 0) < COMPACTED_IMAGE_REF_CACHE_MS;
+		if (cached && (!cachedHasImageRef || cachedImageRefFresh)) {
 			return cached;
 		}
 		if (!event.parts?.length) {
 			compactedTimelineEvents.set(event, event);
 			return event;
 		}
-		const parts = event.parts.map(compactSessionTimelinePart);
+		const parts = event.parts.map((part) => compactSessionTimelinePart(part, event.request_id));
 		const compacted = parts.some((part, index) => part !== event.parts?.[index]) ? { ...event, parts: parts } : event;
 		compactedTimelineEvents.set(event, compacted);
+		if (parts.some(partHasImageRef)) {
+			compactedImageRefAt.set(event, Date.now());
+		}
 		return compacted;
 	});
 }
@@ -873,11 +938,16 @@ function effectiveTimelineMessageCount(row: {
  * @param rows - Chronologically ordered timeline manifest rows.
  * @param includeAuxiliary - Whether Claude Code internal service calls remain visible.
  * @param initialSeenMessageCount - High-water mark carried over by an incremental read.
+ * @param includeLeadingSystem - Whether this is the first forward page and should include the
+ * session's opening system message even when the payload is compacted to its tail. Without it,
+ * a large session's system prompt (often hundreds of messages before the tail) disappears from
+ * the very page that claims to show the conversation from the beginning.
  */
 function planSessionTimelinePayloads(
 	rows: readonly SessionTimelineDescriptorRow[],
 	includeAuxiliary: boolean,
 	initialSeenMessageCount: number,
+	includeLeadingSystem = false,
 ): SessionTimelinePayloadPlan {
 	let seenMessageCount = initialSeenMessageCount;
 	const indicesByRequestId = new Map<string, readonly number[]>();
@@ -955,6 +1025,22 @@ function planSessionTimelinePayloads(
 			row.request_id,
 			Array.from({ length: messageCount - tailStart }, () => false),
 		);
+	}
+
+	const leadingRow = includeLeadingSystem ? rows[0] : undefined;
+	const leadingIndices = leadingRow ? indicesByRequestId.get(leadingRow.request_id) : undefined;
+	if (
+		leadingRow &&
+		leadingIndices &&
+		leadingIndices.length > 0 &&
+		!leadingIndices.includes(0) &&
+		leadingRow.request_first_message_role === "system"
+	) {
+		// The first page is the only page where the opening system belongs at the very top;
+		// later pages already have it through history dedup and should not pay for the extra block.
+		indicesByRequestId.set(leadingRow.request_id, [0, ...leadingIndices]);
+		occurrencesByRequestId.set(leadingRow.request_id, [0, ...(occurrencesByRequestId.get(leadingRow.request_id) ?? [])]);
+		deltaFlagsByRequestId.set(leadingRow.request_id, [false, ...(deltaFlagsByRequestId.get(leadingRow.request_id) ?? [])]);
 	}
 
 	return {
@@ -1049,7 +1135,7 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 	private readonly _readInProgressRevision: NonNullable<SessionTimelineStreamDeps["readInProgressRevision"]>;
 	private readonly _findImages: SessionTimelineStreamDeps["findImages"];
 	private readonly _recordTiming: SessionTimelineStreamDeps["recordTiming"];
-	private _settledBuilder: SessionTimelineBuilder;
+	private _settledBuilder: SessionTimelineBranchBuilder;
 	/** 已回填图片的已落库时间线 */
 	private _settledResponse: SessionTimelineResponse | null = null;
 	/** 已落库 builder 有了新行，需要重建响应 */
@@ -1093,7 +1179,7 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 		this._readInProgressRevision = deps.readInProgressRevision ?? readInProgressSessionRevision;
 		this._findImages = deps.findImages;
 		this._recordTiming = deps.recordTiming;
-		this._settledBuilder = new SessionTimelineBuilder({ includeAuxiliary: this._scope.includeAuxiliary });
+		this._settledBuilder = new SessionTimelineBranchBuilder({ includeAuxiliary: this._scope.includeAuxiliary });
 	}
 
 	/**
@@ -1165,7 +1251,7 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 			after: batch.position ? encodeSessionPosition(batch.position) : null,
 			limit: this._window.limit ?? null,
 		};
-		this._settledBuilder = new SessionTimelineBuilder({ includeAuxiliary: this._scope.includeAuxiliary });
+		this._settledBuilder = new SessionTimelineBranchBuilder({ includeAuxiliary: this._scope.includeAuxiliary });
 		this._keyByRequestId.clear();
 		for (const row of batch.rows) {
 			this._settledBuilder.add(row);
@@ -1299,6 +1385,7 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 				return previousEvent?.image_sources ? { ...event, image_sources: previousEvent.image_sources } : event;
 			}),
 			summary: built.summary,
+			branches: built.branches,
 		};
 		this._settledDirty = false;
 		return this._settledResponse;
@@ -1308,7 +1395,12 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 	private async _compose(): Promise<SessionTimelinePayload> {
 		const settled = await this._settledTimeline();
 		if (this._activeRows.length === 0) {
-			return compactSessionTimelinePayload({ data: settled.data, summary: settled.summary, active_requests: [] });
+			return compactSessionTimelinePayload({
+				data: settled.data,
+				summary: settled.summary,
+				active_requests: [],
+				branches: settled.branches,
+			});
 		}
 		const overlay = this._settledBuilder.fork();
 		const activeIds = new Set<string>();
@@ -1340,7 +1432,12 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 				events: await this._hydrateActiveEvents(row, events, overlaid.summary),
 			});
 		}
-		return compactSessionTimelinePayload({ data: settled.data, summary: overlaid.summary, active_requests: activeRequests });
+		return compactSessionTimelinePayload({
+			data: settled.data,
+			summary: overlaid.summary,
+			active_requests: activeRequests,
+			branches: overlaid.branches,
+		});
 	}
 
 	/**
@@ -1403,6 +1500,7 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 			...(removed.length > 0 ? { removed: removed } : {}),
 			summary: payload.summary,
 			active_requests: payload.active_requests,
+			...(payload.branches ? { branches: payload.branches } : {}),
 		};
 	}
 

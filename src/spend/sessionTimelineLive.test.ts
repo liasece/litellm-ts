@@ -167,6 +167,35 @@ const runningRequest = buildRow({
 });
 
 describe("session timeline stream state", () => {
+	it("按投影的 system key 分组旁路请求，事件带 branch_id 且默认分支最长", async () => {
+		const main = buildRow({
+			request_id: "req-main",
+			request_message_count: 9,
+			request_branch_system_key: "main-system",
+			request_branch_system_prompt: "主会话系统",
+			request_payload: conversation("main question"),
+			response_payload: { choices: [{ message: { role: "assistant", content: "main answer" } }] },
+		});
+		const side = buildRow({
+			request_id: "req-side",
+			startTime: new Date("2026-01-01T00:00:02.000Z"),
+			request_message_count: 3,
+			request_branch_system_key: "side-system",
+			request_branch_system_prompt: "下一条用户消息建议",
+			request_payload: conversation("suggested follow up"),
+			response_payload: { choices: [{ message: { role: "assistant", content: "suggestion" } }] },
+		});
+		const store = new FakeSessionStore([main, side]);
+		const snapshot = await createState(store).snapshot();
+
+		expect(snapshot.branches?.map((branch) => [branch.label, branch.message_count])).toEqual([
+			["主会话系统", 9],
+			["下一条用户消息建议", 3],
+		]);
+		expect(snapshot.data.every((event) => Boolean(event.branch_id))).toBe(true);
+		expect(new Set(snapshot.data.map((event) => event.branch_id))).toEqual(new Set(snapshot.branches?.map((branch) => branch.id)));
+	});
+
 	it("keeps in-progress requests out of settled data and only adds their new messages", async () => {
 		const store = new FakeSessionStore([settledRequest], [runningRequest]);
 		const state = createState(store);
@@ -181,6 +210,62 @@ describe("session timeline stream state", () => {
 		expect(activeContents).not.toContain("first question");
 		expect(snapshot.summary.in_progress_request_count).toBe(1);
 		expect(snapshot.summary.request_count).toBe(2);
+	});
+
+	it("进行中的请求不把会话开头的 system 当成新事件刷到顶部", async () => {
+		const systemPrompt = "You are an AI agent powered by DeepSeek Harness.";
+		const active = buildRow({
+			request_id: "req-running",
+			startTime: new Date("2026-01-01T00:00:10.000Z"),
+			status: "in_progress",
+			metadata_status: "in_progress",
+			request_payload: {
+				body: {
+					messages: [
+						{ role: "system", content: systemPrompt },
+						{ role: "user", content: "first question" },
+						{ role: "assistant", content: "first answer" },
+						{ role: "user", content: "follow up" },
+					],
+				},
+			},
+			response_payload: null,
+		});
+		const store = new FakeSessionStore([settledRequest], [active]);
+		const state = createState(store);
+		const snapshot = await state.snapshot();
+
+		const activeEvents = snapshot.active_requests[0]!.events;
+		expect(activeEvents.some((event) => event.role === "system")).toBe(false);
+		expect(activeEvents.map((event) => event.content)).toContain("follow up");
+
+		// 结算后 system 仍由真正包含它的落库行展示一次，进行中阶段的抑制不能污染 seen 集合。
+		store.active = [];
+		store.activeRevision = "1";
+		store.settled = [
+			settledRequest,
+			buildRow({
+				request_id: "req-running",
+				startTime: new Date("2026-01-01T00:00:10.000Z"),
+				endTime: new Date("2026-01-01T00:00:20.000Z"),
+				request_payload: {
+					body: {
+						messages: [
+							{ role: "system", content: systemPrompt },
+							{ role: "user", content: "first question" },
+							{ role: "assistant", content: "first answer" },
+							{ role: "user", content: "follow up" },
+						],
+					},
+				},
+				response_payload: { choices: [{ message: { role: "assistant", content: "second answer" } }] },
+			}),
+		];
+		const update = await state.refresh();
+
+		expect(update).not.toBeNull();
+		const systemEvents = update!.upsert.filter((event) => event.role === "system");
+		expect(systemEvents.map((event) => event.content)).toEqual([systemPrompt]);
 	});
 
 	it("进行中的请求展示最终上游消息里的私有工具调用与结果", async () => {
@@ -626,7 +711,7 @@ describe("compactSessionTimelinePayload", () => {
 		expect(compacted?.parts).toEqual([{ kind: "text", label: "Text", text: "nested" }]);
 	});
 
-	it("内联图片超过阈值时换成占位，并保留结构化 parts 的其余内容", () => {
+	it("内联图片超过阈值时换成受签名的按需引用，并保留结构化 parts 的其余内容", () => {
 		const source = `data:image/png;base64,${"a".repeat(SESSION_TIMELINE_MAX_INLINE_IMAGE_CHARS + 1)}`;
 		const image: SessionTimelinePart = {
 			kind: "image",
@@ -636,8 +721,34 @@ describe("compactSessionTimelinePayload", () => {
 		};
 		const payload = compactSessionTimelinePayload({ data: [item([image])], summary, active_requests: [] });
 		const compacted = payload.data[0]?.parts?.[0];
-		expect(compacted?.text).toBe("图片过大，时间线中已省略原图。");
-		expect(compacted?.data).toEqual({ truncated: true });
+		expect(compacted?.text).toBeUndefined();
+		expect(compacted?.data).toEqual({ imageRef: expect.any(String), mimeType: "image/png" });
+		expect(String((compacted?.data as Record<string, unknown>).imageRef)).not.toContain("data:image");
+	});
+
+	it("缓存的图片引用在临近过期前刷新，避免长时间打开的页面拿到过期链接", () => {
+		const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+		try {
+			const source = `data:image/png;base64,${"a".repeat(SESSION_TIMELINE_MAX_INLINE_IMAGE_CHARS + 1)}`;
+			const image: SessionTimelinePart = {
+				kind: "image",
+				label: "Image",
+				data: { src: source, mimeType: "image/png" },
+			};
+			const event = item([image]);
+			const first = compactSessionTimelinePayload({ data: [event], summary, active_requests: [] });
+			const firstRef = (first.data[0]?.parts?.[0]?.data as Record<string, unknown>).imageRef;
+
+			now.mockReturnValue(1_000_000 + 10 * 60 * 1000);
+			const reused = compactSessionTimelinePayload({ data: [event], summary, active_requests: [] });
+			expect((reused.data[0]?.parts?.[0]?.data as Record<string, unknown>).imageRef).toBe(firstRef);
+
+			now.mockReturnValue(1_000_000 + 31 * 60 * 1000);
+			const refreshed = compactSessionTimelinePayload({ data: [event], summary, active_requests: [] });
+			expect((refreshed.data[0]?.parts?.[0]?.data as Record<string, unknown>).imageRef).not.toBe(firstRef);
+		} finally {
+			now.mockRestore();
+		}
 	});
 
 	it("小图片和没有结构化 parts 的工具结果保持原引用", () => {

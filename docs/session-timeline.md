@@ -24,6 +24,7 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 | 字段                   | 说明                                                                |
 | ---------------------- | ------------------------------------------------------------------- |
 | `id`                   | 稳定事件 id；增量更新按它 upsert/remove                             |
+| `branch_id`            | 事件所属的上下文分支；旧响应没有该字段时按单分支处理                |
 | `role`                 | `system/user/assistant/tool/request/error`                          |
 | `parts`                | 结构化内容块，`tool_call`/`tool_result`/图片等                      |
 | `call`                 | 工具结果事件上匹配到的 `tool_call` 块，带 `id`、`name`、`data` 参数 |
@@ -31,6 +32,29 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 | `internal_call_detail` | 独立内部调用事件的明细；没有匹配工具结果时使用                      |
 
 工具结果卡片因此可以直接显示「工具名 + 参数 + 返回值」。`call.data` 是解析后的参数对象，和 `tool_result` 的 `text`/`data`/`parts` 同属一次工具调用；不需要前端再从相邻消息里找配对。
+
+## 分支与 Tab
+
+同一个 `session_group_key` 可能被多个逻辑上下文复用：主对话、下一条用户消息建议、旁路研究请求都会写入同一组。它们的请求快照彼此不可归并，按全局时间铺开会让不同上下文的消息互相穿插。服务端在装配时先分分支，再分别去重和排序：
+
+1. 分支身份取请求 `messages` 中首个 system/developer 提示词的第一行，而不是整段提示词。同一 agent 升级提示词（模型名、工具清单变化）仍归入同一分支；不同用途的 system 首行不同，会被分开。
+2. 首个 system 块在压缩 payload 之前由 SQL 投影为 `request_branch_system_key` / `request_branch_system_prompt`。不能从窗口里的压缩消息重新解析——长会话的 system 通常在选中尾部之外，否则所有行都会退化成默认分支。
+3. 每个分支使用独立的 `SessionTimelineBuilder`，互不共享请求内序号和去重状态；内部能力调用归到父请求所在分支。
+4. `SessionTimelineBranchBuilder` 按分支最大请求消息数降序合并，第一个是默认 Tab；`data` 按分支顺序拼接，事件带 `branch_id`。
+5. 前端 `SessionTimelineStore` 默认只显示 `branches[0]`，切换 Tab 只过滤已加载事件，不重新请求；分页和实时增量仍按原协议合并。新分支在后续页面才出现时，Tab 会在该页响应中追加。
+
+`branches` 字段：
+
+| 字段            | 说明                                          |
+| --------------- | --------------------------------------------- |
+| `id`            | 稳定的分支 id，由 system 首行摘要生成         |
+| `label`         | Tab 标签，取 system 首行                      |
+| `preview`       | 更长的 system 提示词前缀，用于悬停/诊断       |
+| `request_count` | 当前响应内该分支的请求数                      |
+| `message_count` | 该分支内最大的请求消息数，用于排序与 Tab 计数 |
+| `event_count`   | 该分支在本次响应内渲染的事件数                |
+
+分支只改变展示组织，不改变 `summary` 的会话总量；窗口、游标和 `active_requests` 仍描述整个 session 分组。
 
 ## 内部调用的归属
 
@@ -69,9 +93,40 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 
 因此最终 `response` 只保留本轮真正的回复文本，工具循环里的续写思考在对应内部调用卡片里展开查看；已经在历史 assistant 轮次出现过的思考不会在末尾重复一遍。
 
+### 累计快照里的 reasoning-only 条目
+
+Codex/DSH 的累计请求历史会把上一轮的 reasoning item 原样放进下一次请求。它已经由上一轮 `response` 的 thinking 部分展示过；如果再次渲染，会出现在下一次请求的开始时间，和上一轮回答的结束时间错位，造成「先看到下一轮提问、再看到上一轮回答」的乱序。服务端会按 thinking 文本匹配已出现的条目：匹配到就只推进 occurrence，不生成新事件；当前请求自己的首次 reasoning 仍然保留。
+
 ## system 提示词
 
-`system` 事件来自请求正文里实际记录的 system/instructions，并且只在它第一次出现时生成一条。若会话开头没有 system，通常是这段日志本身没有保存 system（例如客户端压缩了历史或上游只记录增量输入），时间线不会凭模型或客户端猜测补一条；后续请求里真正出现新的 system 时，它仍会按时间顺序出现。
+`system` 事件来自请求正文里实际记录的 system/instructions，并且只在它第一次出现时生成一条。长会话的请求快照会压缩到最近 40 条消息，system 通常在选中窗口之外；最早优先的第一页会额外选入首条消息（仅当它是 system），否则“从头回放”的页面反而看不到真正开头的提示词。
+
+若会话开头没有 system，通常是这段日志本身没有保存 system（例如客户端压缩了历史或上游只记录增量输入），时间线不会凭模型或客户端猜测补一条；后续请求里真正出现新的 system 时，它仍会按时间顺序出现。
+
+进行中的请求在 `ActiveRequests` 里保存的是从会话开头开始的完整请求，因此它的 system 不是本轮增量；实时叠加层不生成 system 事件，也不把该提示词记入已见集合。等请求结算、由真正包含它的落库行装配时，system 才在正确位置出现一次。否则在最新优先窗口里没有更早的 system 可去重，每次刷新都会在时间线顶部刷出一条相同的系统消息。
+
+## 前端展示与滚动
+
+思考块（`thinking` / `redacted_thinking`）在 Session 时间线默认折叠，只保留一行标签和内容预览；点击标题展开 Markdown，再次点击收起。预览超出可用宽度时用单行省略号截断。折叠由时间线传入 `collapsibleThinking` 开启，普通日志详情的 `PrettyMessageParts` 仍按原样展开。
+
+消息内容容器和右侧定位条不能使用 `overscroll-behavior: contain`：内容没有超出、没有滚动条时，Chromium 仍会把滚轮事件截获在容器内，鼠标停在消息上就无法滚动抽屉。保留默认的链式滚动，长内容先在卡片内滚动，到底后继续带动外层时间线。
+
+工具结果、内部调用和懒加载摘要使用三行预览。只要预览还有被行数上限裁掉的文本，就必须显示省略号；`-webkit-line-clamp` 在按钮内或中文换行时可能只裁切不画省略号，因此用 `scrollHeight > clientHeight` 检测并补一个可见标记，不能因为最后一行较短或发生换行就省略提示。
+
+### 大图按需加载
+
+时间线不把大图 base64 塞进首屏响应。图片部分超过 256 KiB 时，服务端只下发
+`data.imageRef`（短时签名凭证）与 `data.mimeType`，前端按当前 API base 拼成
+`/spend/logs/session/image/:token`，交给 `<img>` 直接加载；工具结果折叠时先显示缩略图，
+展开后仍保留完整图片与工具原文。
+
+按需入口挂在 publicRouter 上，因为 `<img>` 无法附加 Bearer 头。授权由签名凭证承担：
+凭证只在时间线响应通过 spend 可见性检查后签发，有效期 2 小时，且只能读取签发时的
+`request_id` 与图片摘要；篡改或过期返回 404。当前服务是单实例，密钥只存在进程内，
+重启后旧引用失效并由页面重新拉取时间线；改成多实例时需要共享密钥。
+
+`data.truncated` 只表示日志入库时图片数据真的被截断，UI 仍显示“日志入库时被截断”；
+时间线为了传输预算省略图片时使用 `imageRef`，不能再复用这句提示。
 
 ## 增量与汇总
 
@@ -80,7 +135,7 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 ## 验证
 
 ```bash
-npx jest src/spend/sessionTimeline.test.ts src/spend/sessionTimelineLive.test.ts --runInBand
+npm test -- src/spend/sessionTimeline.test.ts src/spend/sessionTimelineLive.test.ts src/spend/sessionTimelineImageAssets.test.ts
 npm run typecheck
 ```
 

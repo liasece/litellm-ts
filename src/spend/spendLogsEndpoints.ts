@@ -52,6 +52,12 @@ import {
 import { createModuleLogger } from "../core/utils/logger";
 import { getRequestResponsePayloadFromColdStorage } from "./SpendLogColdStorage";
 import { buildUiSpendLogDetail } from "./UiLogDetail";
+import {
+	SESSION_TIMELINE_IMAGE_PATH,
+	decodeSessionTimelineImage,
+	findSessionTimelineImageSource,
+	verifySessionTimelineImageToken,
+} from "./sessionTimelineImageAssets";
 import { hydrateSpendLogRows } from "./SpendLogBlocks";
 import { spendReportingRepositoryFor } from "../repositories/SpendReportingRepository";
 import {
@@ -101,6 +107,38 @@ interface UiSpendLogsPage {
 	total_pages: number;
 	snapshot?: string;
 	next_cursor?: string;
+}
+
+/**
+ * 时间线大图的按需读取入口。
+ *
+ * 挂在 publicRouter 上，由短时签名凭证承担授权：凭证只在时间线响应通过 spend 可见性
+ * 检查后签发，不能由 request_id/hash 自行构造。端点不做用户鉴权，因此 `<img>`（无法附加
+ * Bearer）和纯 API key 会话都能直接加载；过期或篡改一律返回 404。
+ * @param router - 无 authMiddleware 的 publicRouter
+ * @param db - Drizzle 数据库实例
+ */
+export function registerSessionTimelineImageEndpoint(router: Router, db: NodePgDatabase<typeof schema>): void {
+	registerRoute(router, { method: "get", path: `${SESSION_TIMELINE_IMAGE_PATH}/:token` }, async (req, res) => {
+		const token = verifySessionTimelineImageToken(String(req.params.token ?? ""));
+		if (!token) {
+			res.status(HTTP_STATUS.NOT_FOUND).end();
+			return;
+		}
+		const payload = await buildUiSpendLogDetail(db, token.requestId, undefined, undefined, { compactAliases: false });
+		const source = payload === null ? undefined : findSessionTimelineImageSource(payload, token);
+		const image = source === undefined ? null : decodeSessionTimelineImage(source);
+		if (image === null) {
+			res.status(HTTP_STATUS.NOT_FOUND).end();
+			return;
+		}
+		res.setHeader("Content-Type", image.mimeType);
+		res.setHeader("Content-Length", String(image.bytes.length));
+		res.setHeader("Cache-Control", "private, max-age=1800, immutable");
+		res.setHeader("X-Content-Type-Options", "nosniff");
+		res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+		res.status(200).end(image.bytes);
+	});
 }
 
 /**
@@ -220,6 +258,10 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 	// 刷出行）；now 也避免受浏览器时钟影响。v2 保持与 Python 一致，两个日期都必填。
 	// 错误不捕获为 fallback，让 registerRoute 返回 4xx/5xx。
 
+	/**
+	 * 构造 UI / v2 日志列表处理器。
+	 * @param isV2 - 是否走 v2 的必填日期与额外过滤语义
+	 */
 	const handleUiSpendLogs = (isV2: boolean) => async (req: { query: Record<string, unknown>; auth?: UserAPIKeyAuth }) => {
 		const page = parsePageParam(req.query.page);
 		const pageSize = parsePageSizeParam(req.query.page_size, req.query.pageSize);
@@ -498,6 +540,11 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 	// proxy_server_request 不会进入 HTTP 响应。WebSocket 长连接复用同一装配实现。
 	registerRoute(router, { method: "get", path: "/spend/logs/session/timeline" }, async (req, res) => {
 		const timings: Array<{ name: string; durationMs: number }> = [];
+		/**
+		 * 把一段耗时写入 Server-Timing。
+		 * @param name - 阶段名
+		 * @param startedAt - 阶段起始的 performance.now()
+		 */
 		const recordTiming = (name: string, startedAt: number): void => {
 			timings.push({ name: name, durationMs: performance.now() - startedAt });
 		};
@@ -638,9 +685,13 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 		// GAP 6: 支持请求体传 custom_cost_per_token，对齐 PY deployment 级 override。
 		const customBody = body.custom_cost_per_token as
 			| {
+					/** 输入 token 单价。 */
 					input_cost_per_token?: number;
+					/** 输出 token 单价。 */
 					output_cost_per_token?: number;
+					/** 缓存写入 token 单价。 */
 					cache_creation_input_token_cost?: number;
+					/** 缓存读取 token 单价。 */
 					cache_read_input_token_cost?: number;
 			  }
 			| undefined;

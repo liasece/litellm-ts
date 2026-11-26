@@ -50,6 +50,7 @@ import { createModelManagementRoutes } from "./management/ModelManagementEndpoin
 
 // 消费端点
 import { registerSpendManagementEndpoints } from "./spend/SpendManagementEndpoint";
+import { registerSessionTimelineImageEndpoint } from "./spend/spendLogsEndpoints";
 import { spendRequestIdHeaderMiddleware } from "./spend/SpendRequestIdHeader";
 
 // 兼容端点（WebUI 支撑、别名与保留 API 表面）
@@ -305,6 +306,8 @@ export class LiteLLMServer {
 		);
 		registerDiscoveryRoutes(publicRouter);
 		registerWebUiSupportPublicRoutes(publicRouter, this._container!.modelCostMapService);
+		// 大图引用自带短时签名，放在 publicRouter 才能让无法附加 Bearer 的 <img> 直接加载。
+		registerSessionTimelineImageEndpoint(publicRouter, container.db.db);
 		publicRouter.get("/", (_req, res) => {
 			res.redirect("/ui");
 		});

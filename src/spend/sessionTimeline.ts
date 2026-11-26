@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { SessionTimelineOrder } from "./sessionTimelineOrder";
 import { SPEND_LOG_REF_MISSING_KEY, isMissingSpendLogBlockRef } from "./SpendLogBlocks";
 import { CONTENT_FIELD_RULES, readFieldRule, reasoningTextFromBlock } from "../core/utils/contentFields";
@@ -112,9 +113,13 @@ export interface SessionTimelineSourceRow {
 	readonly request_first_tool_name?: string | null;
 	/** Prefix of the first system prompt used for auxiliary request classification. */
 	readonly request_first_system_prompt?: string | null;
+	/** Stable identity of the first system block, available before payload compaction. */
+	readonly request_branch_system_key?: string | null;
+	/** Prefix of the first system prompt used as a branch tab label. */
+	readonly request_branch_system_prompt?: string | null;
 	/** Prefix of the second system prompt used for auxiliary request classification. */
 	readonly request_second_system_prompt?: string | null;
-	/** First message role projected for auxiliary classification without loading full history. */
+	/** First message role projected for auxiliary classification and opening-system selection. */
 	readonly request_first_message_role?: string | null;
 	/** Second message role projected for auxiliary classification without loading full history. */
 	readonly request_second_message_role?: string | null;
@@ -166,6 +171,14 @@ export interface SessionTimelineSourceRow {
 export interface SessionTimelineItem {
 	/** Stable event identifier derived from its request and position within that request. */
 	readonly id: string;
+	/**
+	 * 该事件所属的会话分支。
+	 *
+	 * 同一个 `session_group_key` 下可能同时存在多个上下文根（例如主会话与“下一条用户
+	 * 消息建议”旁路请求）。分支由首条 system 提示词区分，事件只在自己的分支内排序；
+	 * 不带该字段的旧响应按单分支处理。
+	 */
+	readonly branch_id?: string;
 	/** Spend-log request identity used to open the underlying request details. */
 	readonly request_id: string;
 	/** Conversation role or synthetic event category used for rendering. */
@@ -278,6 +291,32 @@ export interface SessionTimelineWindow {
 	readonly limit: number | null;
 }
 
+/**
+ * 同一会话分组里的一个上下文分支。
+ *
+ * 一个 `session_group_key` 可能被多个逻辑上下文复用：主对话、旁路建议请求、不同 agent
+ * 的独立上下文都会写入同一组。分支以首条 system 提示词为身份，统计和排序只在自己的
+ * 请求集合内进行，避免把无关上下文的消息按全局时间穿插。
+ */
+export interface SessionTimelineBranch {
+	/** Stable branch identity derived from the first system prompt. */
+	readonly id: string;
+	/** Short label for the branch tab. */
+	readonly label: string;
+	/** Longer system-prompt preview used as the tab title when available. */
+	readonly preview?: string;
+	/** Number of requests included in this branch. */
+	readonly request_count: number;
+	/** Largest recorded request message count in this branch, before compaction. */
+	readonly message_count: number;
+	/** Number of rendered events in this branch. */
+	readonly event_count: number;
+	/** Earliest event time in this branch, or null when it has no timestamps. */
+	readonly start_time?: string | null;
+	/** Latest event time in this branch, or null when it has no timestamps. */
+	readonly end_time?: string | null;
+}
+
 /** Reconstructed events and aggregates for the included requests in a session. */
 export interface SessionTimelineResponse {
 	/** Events ordered by request history, falling back to time for unrelated events. */
@@ -310,6 +349,14 @@ export interface SessionTimelineResponse {
 		/** Number of still-running requests overlaid on the settled events. */
 		readonly in_progress_request_count: number;
 	};
+	/**
+	 * Branches found in the included requests, longest first.
+	 *
+	 * The first entry is the default branch. Top-level `data` contains events from all
+	 * branches in this order; each event carries `branch_id` so the client can filter
+	 * without losing shared pagination or live-update handling.
+	 */
+	readonly branches?: readonly SessionTimelineBranch[];
 	/** Window bounds when only part of a long session was returned. */
 	readonly window?: SessionTimelineWindow;
 }
@@ -1465,6 +1512,85 @@ function messageHistoryFingerprint(message: ParsedMessage): string {
 	});
 }
 
+/**
+ * 会话分支身份：同一个 session 分组里，以首条 system/developer 提示词区分上下文。
+ *
+ * 为什么不用第一条用户消息：Codex/DSH 会在上下文压缩后重写首条用户消息，按用户消息分组
+ * 会把同一条主对话拆成很多“分支”。system 提示词是请求方声明“我在做什么”的稳定边界，
+ * 主 agent、下一条消息建议、子 agent 通常各有自己的 system；没有 system 的旧调用回退到
+ * 单分支，保持原有行为。
+ * @param requestPayload - 已解析的请求体（完整或压缩后的累计历史）
+ * @param systemKey - 压缩前投影的首个 system 块摘要；缺省时从 payload 解析
+ * @param systemPrompt - 压缩前投影的 system 提示词前缀，用于标签与首行身份
+ */
+export function sessionTimelineBranchIdentity(
+	requestPayload: unknown,
+	systemKey?: string | null,
+	systemPrompt?: string | null,
+): {
+	readonly id: string;
+	readonly label: string;
+	readonly preview?: string;
+} {
+	const messages = systemKey || systemPrompt ? [] : requestMessagesFrom(requestPayload);
+	const system = messages.find((message) => message.role === "system");
+	if (!systemKey && !system && !systemPrompt) {
+		return { id: "default", label: "会话" };
+	}
+	const rawPrompt = systemPrompt ?? system?.content ?? "";
+	// 分支身份只取 system 的第一行：同一 agent 升级提示词（例如模型名、工具清单变化）
+	// 仍然是同一条主会话，不该因为正文中段变化拆成多个 Tab；不同用途的 system 首行
+	// 通常不同（主 agent vs 下一条消息建议），足以把旁路上下文分开。
+	const firstLine = rawPrompt.split(/\r?\n/, 1)[0]?.trim().slice(0, 160) ?? "";
+	const seed = firstLine || systemKey || messageHistoryFingerprint(system!);
+	const digest = createHash("sha256").update(seed, "utf8").digest("base64url").slice(0, 16);
+	const preview = rawPrompt.replace(/\s+/g, " ").trim().slice(0, 200);
+	const label = firstLine.length > 36 ? `${firstLine.slice(0, 35)}…` : firstLine || "会话";
+	return { id: `branch-${digest}`, label: label, ...(preview ? { preview: preview } : {}) };
+}
+
+/**
+ * 请求累计历史里的 reasoning-only 条目是否需要当成独立消息展示。
+ *
+ * Codex/DSH 的累计快照会把上一轮的 reasoning item 原样放进下一条请求；真正的回答由
+ * `response` 记录（thinking + text）已经展示过。把 reasoning-only 条目再渲染一次，会在
+ * 下一次请求的开始时间制造一条“助理消息”，与上一轮回答的结束时间错位，造成时间线乱序。
+ * 因此只把带正文、工具调用或其它可见内容的条目当作会话消息。
+ * @param message - 请求快照中的一条消息
+ */
+function isReasoningOnlyHistoryMessage(message: ParsedMessage): boolean {
+	const parts = message.parts ?? [];
+	return (
+		message.role === "assistant" &&
+		parts.length > 0 &&
+		parts.every((part) => part.kind === "thinking" || part.kind === "redacted_thinking")
+	);
+}
+
+/**
+ * 取一条消息中全部 thinking 文本，用于和后续累计快照里的 reasoning-only 条目比对。
+ * @param message - 请求或响应消息
+ */
+function thinkingTextOfMessage(message: ParsedMessage): string {
+	return (message.parts ?? [])
+		.filter((part) => part.kind === "thinking" || part.kind === "redacted_thinking")
+		.map((part) => part.text?.trim() ?? "")
+		.filter(Boolean)
+		.join("\n");
+}
+
+/**
+ * 取已生成事件中的 thinking 文本；没有 thinking 时返回空串。
+ * @param item - 时间线事件
+ */
+function thinkingTextOfItem(item: SessionTimelineItem | undefined): string {
+	return (item?.parts ?? [])
+		.filter((part) => part.kind === "thinking" || part.kind === "redacted_thinking")
+		.map((part) => part.text?.trim() ?? "")
+		.filter(Boolean)
+		.join("\n");
+}
+
 function roleLabel(role: SessionTimelineRole): string {
 	switch (role) {
 		case "user":
@@ -1819,6 +1945,8 @@ function stripRepeatedThinking(items: readonly SessionTimelineItem[], internalTh
 export class SessionTimelineBuilder {
 	private _seenHistoryOccurrences = new Map<string, number>();
 	private _historyItemIndices = new Map<string, Map<number, readonly number[]>>();
+	/** 已出现的 thinking 文本到条目的映射，用于识别累计快照里重复的 reasoning-only 条目。 */
+	private _thinkingItemIndices = new Map<string, readonly number[]>();
 	private _order = new SessionTimelineOrder();
 	private _seenSystemMessages = new Set<string>();
 	private _keys = new Map<string, { alias: string | null; hash: string }>();
@@ -1846,6 +1974,7 @@ export class SessionTimelineBuilder {
 		const fork = new SessionTimelineBuilder(this._options);
 		fork._seenHistoryOccurrences = new Map(this._seenHistoryOccurrences);
 		fork._historyItemIndices = new Map([...this._historyItemIndices].map(([key, value]) => [key, new Map(value)]));
+		fork._thinkingItemIndices = new Map(this._thinkingItemIndices);
 		fork._order = this._order.fork();
 		for (const systemMessage of this._seenSystemMessages) {
 			fork._seenSystemMessages.add(systemMessage);
@@ -1876,7 +2005,8 @@ export class SessionTimelineBuilder {
 			this._filteredRequestCount += 1;
 			return;
 		}
-		if (String(row.status ?? row.metadata_status ?? "").toLowerCase() === "in_progress") {
+		const inProgressRequest = String(row.status ?? row.metadata_status ?? "").toLowerCase() === "in_progress";
+		if (inProgressRequest) {
 			this._inProgressRequestCount += 1;
 		}
 		const keyHash = row.api_key?.trim() ?? "";
@@ -1932,6 +2062,7 @@ export class SessionTimelineBuilder {
 		}
 
 		const { requestMessages, responseMessage } = parseMessages(row.request_payload, row.response_payload);
+		const messageItemStart = this._items.length;
 		let addedMessage = false;
 		const snapshotOccurrences = new Map<string, number>();
 		const requestItemIndices: number[] = [];
@@ -1953,6 +2084,12 @@ export class SessionTimelineBuilder {
 					(message.role === "assistant" || message.role === "system") && seenOccurrence > 0 ? seenOccurrence : seenOccurrence + 1;
 			}
 			snapshotOccurrences.set(fingerprint, Math.max(snapshotOccurrence, occurrence));
+			if (message.role === "system" && inProgressRequest) {
+				// 进行中的请求快照从会话开头带上完整 system 提示词；它属于历史，不属于本次请求
+				// 的增量。这里既不生成事件，也不记入 seen：结算后仍应由真正包含它的落库行展示一次。
+				// 否则在最新优先窗口里没有更早的 system 可去重，每次刷新都会在顶部刷出同一条系统消息。
+				return;
+			}
 			if (message.role === "system" && this._seenSystemMessages.has(fingerprint)) {
 				requestItemIndices.push(...(this._historyItemIndices.get(fingerprint)?.get(seenOccurrence) ?? []));
 				return;
@@ -1961,6 +2098,15 @@ export class SessionTimelineBuilder {
 				this._seenSystemMessages.add(fingerprint);
 			}
 			this._seenHistoryOccurrences.set(fingerprint, Math.max(seenOccurrence, occurrence));
+			if (isReasoningOnlyHistoryMessage(message)) {
+				// reasoning 已由上一轮 response 的 thinking 部分展示；累计快照里再出现一次时
+				// 只推进 occurrence，不生成新的助理事件，否则它会被放在本次请求的开始时间。
+				// 首次出现（例如当前请求自己的 reasoning）仍保留，否则会丢失真实的思考内容。
+				const thinking = thinkingTextOfMessage(message);
+				if (thinking && this._thinkingItemIndices.has(thinking)) {
+					return;
+				}
+			}
 			if (occurrence <= seenOccurrence) {
 				requestItemIndices.push(...(this._historyItemIndices.get(fingerprint)?.get(occurrence) ?? []));
 				return;
@@ -2103,7 +2249,29 @@ export class SessionTimelineBuilder {
 				...internalTimelineFields(row),
 			});
 		}
+		this._recordThinkingItems(messageItemStart);
 		this._order.addSequence(requestItemIndices);
+	}
+
+	/**
+	 * 记录本次请求新增条目里的 thinking 文本。
+	 *
+	 * 只在每条请求结束时扫描新增条目，避免累计历史每条消息都回头遍历全部事件。
+	 * @param start - 本次请求开始前的条目数
+	 */
+	private _recordThinkingItems(start: number): void {
+		for (let index = start; index < this._items.length; index += 1) {
+			const text = thinkingTextOfItem(this._items[index]);
+			if (!text) {
+				continue;
+			}
+			const existing = this._thinkingItemIndices.get(text);
+			if (existing) {
+				this._thinkingItemIndices.set(text, [...existing, index]);
+			} else {
+				this._thinkingItemIndices.set(text, [index]);
+			}
+		}
 	}
 
 	private _recordHistoryItems(fingerprint: string, occurrence: number, firstItemIndex: number): readonly number[] {
@@ -2137,5 +2305,168 @@ export class SessionTimelineBuilder {
 				in_progress_request_count: this._inProgressRequestCount,
 			},
 		};
+	}
+}
+
+/**
+ * 按上下文分支装配会话时间线。
+ *
+ * `SessionTimelineBuilder` 负责一个连续消息序列内的去重与排序；当同一个 session 分组里
+ * 出现多个 system 根时，把全部请求塞进一个 builder 会让两条上下文的请求内序号互相干扰。
+ * 这个包装器先按 {@link sessionTimelineBranchIdentity} 分组，再分别构建，最后按“消息数最多
+ * 的分支在前”合并。事件保留 `branch_id`，前端切换 Tab 时只过滤事件，不需要再请求。
+ *
+ * 内部能力调用先挂起，构建时归到父请求所在分支；父请求不在当前窗口时落入单分支兜底，
+ * 仍保留审计事件，不会因分组改动丢失。
+ */
+export class SessionTimelineBranchBuilder {
+	private readonly _branches = new Map<
+		string,
+		{
+			readonly identity: { readonly id: string; readonly label: string; readonly preview?: string };
+			readonly builder: SessionTimelineBuilder;
+			messageCount: number;
+		}
+	>();
+	private _branchByRequestId = new Map<string, string>();
+	private _pendingInternalRows: SessionTimelineSourceRow[] = [];
+
+	public constructor(private readonly _options: SessionTimelineBuilderOptions = {}) {}
+
+	/**
+	 * 把一条请求加入其 system 分支；内部调用先挂起，等父请求分支确定后再归档。
+	 * @param row - 已落库或在途的请求行
+	 */
+	public add(row: SessionTimelineSourceRow): void {
+		if (row.internal_call_type === "builtin_capability") {
+			this._pendingInternalRows.push(row);
+			return;
+		}
+		this._addToBranch(
+			row,
+			sessionTimelineBranchIdentity(row.request_payload, row.request_branch_system_key, row.request_branch_system_prompt),
+		);
+	}
+
+	/**
+	 * 复制分支集合与各分支的去重/排序状态，用于叠加进行中的请求。
+	 */
+	public fork(): SessionTimelineBranchBuilder {
+		const fork = new SessionTimelineBranchBuilder(this._options);
+		for (const [key, branch] of this._branches) {
+			fork._branches.set(key, {
+				identity: branch.identity,
+				builder: branch.builder.fork(),
+				messageCount: branch.messageCount,
+			});
+		}
+		fork._branchByRequestId = new Map(this._branchByRequestId);
+		fork._pendingInternalRows = [...this._pendingInternalRows];
+		return fork;
+	}
+
+	/** 构建所有分支，并把每个事件标上稳定的 branch_id。 */
+	public build(): SessionTimelineResponse {
+		this._flushPendingInternalRows();
+		const built = [...this._branches.values()]
+			.map((branch) => ({ ...branch, response: branch.builder.build() }))
+			.filter((branch) => branch.response.data.length > 0)
+			.sort((left, right) => {
+				if (right.messageCount !== left.messageCount) {
+					return right.messageCount - left.messageCount;
+				}
+				if (right.response.data.length !== left.response.data.length) {
+					return right.response.data.length - left.response.data.length;
+				}
+				return String(left.response.summary.start_time ?? "").localeCompare(String(right.response.summary.start_time ?? ""));
+			});
+		const data: SessionTimelineItem[] = built.flatMap((branch) =>
+			branch.response.data.map((item) => (item.branch_id ? item : { ...item, branch_id: branch.identity.id })),
+		);
+		const keys = new Map<string, { alias: string | null; hash: string }>();
+		let requestCount = 0,
+			totalSpend = 0,
+			totalTokens = 0,
+			filteredRequestCount = 0,
+			inProgressRequestCount = 0,
+			startMs: number | null = null,
+			endMs: number | null = null;
+		for (const branch of built) {
+			const summary = branch.response.summary;
+			requestCount += summary.request_count;
+			totalSpend += summary.total_spend;
+			totalTokens += summary.total_tokens;
+			filteredRequestCount += summary.filtered_request_count;
+			inProgressRequestCount += summary.in_progress_request_count;
+			for (const key of summary.keys) {
+				keys.set(key.hash || `alias:${key.alias ?? ""}`, key);
+			}
+			const start = summary.start_time === null ? Number.NaN : Date.parse(summary.start_time);
+			const end = summary.end_time === null ? Number.NaN : Date.parse(summary.end_time);
+			if (Number.isFinite(start)) {
+				startMs = startMs === null ? start : Math.min(startMs, start);
+			}
+			if (Number.isFinite(end)) {
+				endMs = endMs === null ? end : Math.max(endMs, end);
+			}
+		}
+		return {
+			data: data,
+			branches: built.map((branch) => ({
+				id: branch.identity.id,
+				label: branch.identity.label,
+				...(branch.identity.preview ? { preview: branch.identity.preview } : {}),
+				request_count: branch.response.summary.request_count,
+				message_count: branch.messageCount,
+				event_count: branch.response.data.length,
+				start_time: branch.response.summary.start_time,
+				end_time: branch.response.summary.end_time,
+			})),
+			summary: {
+				keys: [...keys.values()],
+				request_count: requestCount,
+				event_count: data.length,
+				total_spend: totalSpend,
+				total_tokens: totalTokens,
+				duration_seconds: startMs === null || endMs === null ? 0 : Math.max(0, (endMs - startMs) / 1000),
+				start_time: startMs === null ? null : new Date(startMs).toISOString(),
+				end_time: endMs === null ? null : new Date(endMs).toISOString(),
+				filtered_request_count: filteredRequestCount,
+				in_progress_request_count: inProgressRequestCount,
+			},
+		};
+	}
+
+	private _addToBranch(
+		row: SessionTimelineSourceRow,
+		identity: { readonly id: string; readonly label: string; readonly preview?: string },
+	): void {
+		let branch = this._branches.get(identity.id);
+		if (!branch) {
+			branch = { identity: identity, builder: new SessionTimelineBuilder(this._options), messageCount: 0 };
+			this._branches.set(identity.id, branch);
+		}
+		const count = row.request_message_count;
+		if (typeof count === "number" && Number.isSafeInteger(count) && count > branch.messageCount) {
+			branch.messageCount = count;
+		}
+		branch.builder.add(row);
+		this._branchByRequestId.set(row.request_id, identity.id);
+	}
+
+	/**
+	 * 把审计阶段提前落库的内部调用补到父请求分支；没有父请求时归入默认分支。
+	 */
+	private _flushPendingInternalRows(): void {
+		if (this._pendingInternalRows.length === 0) {
+			return;
+		}
+		const rows = this._pendingInternalRows;
+		this._pendingInternalRows = [];
+		for (const row of rows) {
+			const parentId = row.parent_request_id ? this._branchByRequestId.get(row.parent_request_id) : undefined;
+			const identity = parentId ? this._branches.get(parentId)?.identity : { id: "default", label: "会话" };
+			this._addToBranch(row, identity ?? { id: "default", label: "会话" });
+		}
 	}
 }

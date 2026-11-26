@@ -1,4 +1,4 @@
-import { SessionTimelineBuilder, type SessionTimelineSourceRow } from "./sessionTimeline";
+import { SessionTimelineBranchBuilder, SessionTimelineBuilder, type SessionTimelineSourceRow } from "./sessionTimeline";
 
 function makeRow(overrides: Partial<SessionTimelineSourceRow>): SessionTimelineSourceRow {
 	return {
@@ -1024,6 +1024,46 @@ describe("SessionTimelineBuilder", () => {
 		expect(result.summary.event_count).toBe(9);
 	});
 
+	it("累计快照里重复的 reasoning-only 条目不再生成第二条助理事件", () => {
+		const builder = new SessionTimelineBuilder();
+		builder.add(
+			makeRow({
+				request_payload: [{ role: "user", content: "开始" }],
+				response_payload: {
+					choices: [
+						{
+							message: {
+								role: "assistant",
+								reasoning_content: "正在分析",
+								content: "回答",
+							},
+						},
+					],
+				},
+			}),
+		);
+		builder.add(
+			makeRow({
+				request_id: "req-2",
+				startTime: "2026-07-24T10:00:02.000Z",
+				endTime: "2026-07-24T10:00:03.000Z",
+				request_payload: [
+					{ role: "user", content: "开始" },
+					{ type: "reasoning", summary: [{ type: "summary_text", text: "正在分析" }] },
+					{ role: "user", content: "继续" },
+				],
+				response_payload: { choices: [{ message: { role: "assistant", content: "继续回答" } }] },
+			}),
+		);
+
+		expect(builder.build().data.map((item) => [item.role, item.content])).toEqual([
+			["user", "开始"],
+			["assistant", "[Thinking]\n正在分析\n回答"],
+			["user", "继续"],
+			["assistant", "继续回答"],
+		]);
+	});
+
 	it("为无响应的失败请求生成可渲染错误事件", () => {
 		const builder = new SessionTimelineBuilder();
 		builder.add(
@@ -1235,5 +1275,102 @@ describe("SessionTimelineBuilder", () => {
 			event_count: 3,
 			filtered_request_count: 4,
 		});
+	});
+});
+
+describe("SessionTimelineBranchBuilder", () => {
+	it("按首个 system 分组、按消息数降序排列，并为事件标注分支", () => {
+		const builder = new SessionTimelineBranchBuilder();
+		builder.add(
+			makeRow({
+				request_id: "main-1",
+				request_message_count: 8,
+				request_payload: [
+					{ role: "system", content: "主会话系统" },
+					{ role: "user", content: "主问题" },
+				],
+				response_payload: { choices: [{ message: { role: "assistant", content: "主回答" } }] },
+			}),
+		);
+		builder.add(
+			makeRow({
+				request_id: "side-1",
+				startTime: "2026-07-24T10:00:02.000Z",
+				endTime: "2026-07-24T10:00:03.000Z",
+				request_message_count: 2,
+				request_payload: [
+					{ role: "system", content: "建议系统" },
+					{ role: "user", content: "建议问题" },
+				],
+				response_payload: { choices: [{ message: { role: "assistant", content: "建议回答" } }] },
+			}),
+		);
+
+		const result = builder.build();
+		expect(result.branches?.map((branch) => [branch.label, branch.message_count, branch.request_count])).toEqual([
+			["主会话系统", 8, 1],
+			["建议系统", 2, 1],
+		]);
+		expect(result.data.map((item) => [item.branch_id, item.content])).toEqual([
+			[result.branches?.[0]?.id, "主会话系统"],
+			[result.branches?.[0]?.id, "主问题"],
+			[result.branches?.[0]?.id, "主回答"],
+			[result.branches?.[1]?.id, "建议系统"],
+			[result.branches?.[1]?.id, "建议问题"],
+			[result.branches?.[1]?.id, "建议回答"],
+		]);
+		expect(result.summary.request_count).toBe(2);
+		expect(result.summary.event_count).toBe(6);
+	});
+
+	it("system 首行相同但后续版本不同时仍归并为一个分支", () => {
+		const builder = new SessionTimelineBranchBuilder();
+		for (const [index, model] of ["模型 A", "模型 B"].entries()) {
+			builder.add(
+				makeRow({
+					request_id: `main-${index}`,
+					startTime: `2026-07-24T10:00:0${index}.000Z`,
+					endTime: `2026-07-24T10:00:0${index + 1}.000Z`,
+					request_message_count: 6 + index,
+					request_branch_system_prompt: `主会话系统\n${model}`,
+					request_payload: [{ role: "user", content: `问题 ${index}` }],
+					response_payload: { choices: [{ message: { role: "assistant", content: `回答 ${index}` } }] },
+				}),
+			);
+		}
+
+		const result = builder.build();
+		expect(result.branches).toHaveLength(1);
+		expect(result.branches?.[0]).toMatchObject({ label: "主会话系统", message_count: 7, request_count: 2 });
+	});
+
+	it("使用投影的 system key 分组，不依赖压缩后的 payload 是否保留 system", () => {
+		const builder = new SessionTimelineBranchBuilder();
+		builder.add(
+			makeRow({
+				request_id: "main-1",
+				request_message_count: 20,
+				request_branch_system_key: "main-system",
+				request_branch_system_prompt: "主会话系统",
+				request_payload: [{ role: "user", content: "压缩后只剩尾部" }],
+				response_payload: { choices: [{ message: { role: "assistant", content: "回答" } }] },
+			}),
+		);
+		builder.add(
+			makeRow({
+				request_id: "side-1",
+				startTime: "2026-07-24T10:00:02.000Z",
+				endTime: "2026-07-24T10:00:03.000Z",
+				request_message_count: 2,
+				request_branch_system_key: "side-system",
+				request_branch_system_prompt: "建议系统",
+				request_payload: [{ role: "user", content: "建议问题" }],
+				response_payload: { choices: [{ message: { role: "assistant", content: "建议回答" } }] },
+			}),
+		);
+
+		const result = builder.build();
+		expect(result.branches?.map((branch) => branch.label)).toEqual(["主会话系统", "建议系统"]);
+		expect(new Set(result.data.map((item) => item.branch_id)).size).toBe(2);
 	});
 });
