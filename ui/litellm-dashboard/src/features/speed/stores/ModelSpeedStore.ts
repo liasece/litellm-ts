@@ -1,9 +1,30 @@
 import { reactive } from "vue";
 import { modelSpeed } from "../api/ModelSpeedApi";
-import { resolveSpeedRange } from "../logic/ModelSpeedLogic";
+import { normalizeSpeedSaturationTps, resolveSpeedRange, SPEED_FULL_SATURATION_TPS } from "../logic/ModelSpeedLogic";
 import type { ModelSpeedReport, SpeedApi } from "../support/SpeedModels";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import { HttpApiError } from "../../platform/api/HttpApiClient";
+
+const SATURATION_STORAGE_KEY = "speedColorSaturationTps";
+
+function readStoredSaturation(): number {
+	try {
+		if (typeof window === "undefined") return SPEED_FULL_SATURATION_TPS;
+		return normalizeSpeedSaturationTps(window.localStorage.getItem(SATURATION_STORAGE_KEY));
+	} catch {
+		/* 浏览器禁用存储时只影响设置是否记住，不影响页面使用默认值 */
+		return SPEED_FULL_SATURATION_TPS;
+	}
+}
+
+function persistSaturation(value: number): void {
+	try {
+		if (typeof window !== "undefined") window.localStorage.setItem(SATURATION_STORAGE_KEY, String(value));
+	} catch {
+		/* 隐私模式或存储配额不足时不阻断图表设置 */
+	}
+}
+
 export function createModelSpeedStore(api: SpeedApi = modelSpeed) {
 	let timezone = "UTC";
 	try {
@@ -16,6 +37,8 @@ export function createModelSpeedStore(api: SpeedApi = modelSpeed) {
 		range: resolveSpeedRange(7, timezone),
 		timezone,
 		query: "",
+		/** 颜色饱和上限，保存在当前浏览器；图表、图例和卡片共用同一个值。 */
+		saturationTps: readStoredSaturation(),
 		data: null as ModelSpeedReport | null,
 		loading: true,
 		error: null as Error | null,
@@ -90,6 +113,12 @@ export function createModelSpeedStore(api: SpeedApi = modelSpeed) {
 		state.range = resolveSpeedRange(days, timezone);
 		void load();
 	}
+	function setSaturationTps(value: number | null) {
+		const next = normalizeSpeedSaturationTps(value);
+		if (next === state.saturationTps) return;
+		state.saturationTps = next;
+		persistSaturation(next);
+	}
 	function focus() {
 		if (document.visibilityState === "visible") void load();
 	}
@@ -110,5 +139,5 @@ export function createModelSpeedStore(api: SpeedApi = modelSpeed) {
 			initialized = false;
 		}
 	}
-	return { state, initialize, setRange, load, dispose };
+	return { state, initialize, setRange, setSaturationTps, load, dispose };
 }

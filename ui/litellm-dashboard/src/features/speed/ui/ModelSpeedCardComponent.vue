@@ -7,7 +7,14 @@ import ProviderLogoComponent from "../../providers/ui/ProviderLogoComponent.vue"
 import { buildSpeedChartRows, formatTps } from "../logic/ModelSpeedLogic";
 import type { SpeedBucket, SpeedModelSeries } from "../support/SpeedModels";
 import ModelSpeedChartComponent from "./ModelSpeedChartComponent.vue";
-const props = defineProps<{ model: SpeedModelSeries; buckets: string[]; bucket: SpeedBucket; timezone: string; yMax: number }>();
+const props = defineProps<{
+	model: SpeedModelSeries;
+	buckets: string[];
+	bucket: SpeedBucket;
+	timezone: string;
+	yMax: number;
+	saturationTps: number;
+}>();
 const rows = computed(() => buildSpeedChartRows(props.model.points, props.buckets, props.bucket, props.timezone));
 // 后端已把历史 cliproxy 行归一成真实订阅供应商；这里再走一遍 modelSupplier，
 // 兼容旧响应或缓存里的原始 provider，保证与 Logs 列表同一套身份识别。
@@ -42,7 +49,7 @@ const title = computed(() => (provider.value ? props.model.model + " · " + prov
 				<div>中位 TPS</div>
 			</div>
 		</div>
-		<ModelSpeedChartComponent :rows="rows" :bucket="bucket" :timezone="timezone" :y-max="yMax" />
+		<ModelSpeedChartComponent :rows="rows" :bucket="bucket" :timezone="timezone" :y-max="yMax" :saturation-tps="saturationTps" />
 		<div class="speed-card-footer">平均 {{ formatTps(model.avg_tps) }} TPS · 全部调用 {{ formatNumberWithCommas(model.calls) }}</div>
 	</div>
 </template>

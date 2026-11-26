@@ -35,8 +35,26 @@
 	font-weight: 500;
 	color: #4b5563;
 }
-.speed-header > .ui-select {
+.speed-header-controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.speed-header-controls > .ui-select {
 	width: 160px;
+}
+.speed-saturation {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	white-space: nowrap;
+	font-size: 12px;
+	line-height: 16px;
+	color: #6b7280;
+}
+.speed-saturation .ui-input-number {
+	width: 76px;
 }
 .speed-summary {
 	display: flex;
@@ -271,8 +289,16 @@
 
 /* 手机：摘要拆行、搜索框和区间选择放大、图表加高、模型名允许两行，避免横向溢出和挤在一起的轴标签。 */
 @media (max-width: 767px) {
-	.speed-header .ui-select {
+	.speed-header-controls {
+		width: 100%;
+		justify-content: space-between;
+	}
+	.speed-header-controls > .ui-select {
 		min-height: 40px;
+	}
+	.speed-saturation .ui-input-number {
+		height: 40px;
+		width: 88px;
 	}
 	.speed-summary {
 		display: grid;

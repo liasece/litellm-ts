@@ -10,7 +10,13 @@ import { completeSpeedTickMeasurement, measureSpeedTickText } from "../render/Sp
 import type { SpeedBucket } from "../support/SpeedModels";
 import SpeedChartAxesComponent from "./SpeedChartAxesComponent.vue";
 use([CustomChart, SVGRenderer]);
-const props = defineProps<{ rows: SpeedChartRow[]; bucket: SpeedBucket; timezone: string; yMax: number }>();
+const props = defineProps<{
+	rows: SpeedChartRow[];
+	bucket: SpeedBucket;
+	timezone: string;
+	yMax: number;
+	saturationTps: number;
+}>();
 const root = ref<HTMLElement>(),
 	tooltip = ref<HTMLElement>(),
 	width = ref(0);
@@ -66,7 +72,13 @@ onBeforeUnmount(() => {
 });
 const option = computed<ComposeOption<CustomSeriesOption>>(() => {
 	const layout = geometry.value;
-	const gradient = new graphic.LinearGradient(0, 0, 0, 1, buildSpeedStrokeStops(Math.min(...values.value), Math.max(...values.value)));
+	const gradient = new graphic.LinearGradient(
+		0,
+		0,
+		0,
+		1,
+		buildSpeedStrokeStops(Math.min(...values.value), Math.max(...values.value), props.saturationTps),
+	);
 	return {
 		animation: false,
 		series: [
@@ -167,7 +179,7 @@ watch(
 				:cx="dot.x"
 				:cy="dot.y"
 				:r="rows.length > 80 ? 1.6 : 2.4"
-				:fill="speedStrokeColor(dot.row.tps!)"
+				:fill="speedStrokeColor(dot.row.tps!, saturationTps)"
 				stroke="none"
 			/>
 		</svg>
