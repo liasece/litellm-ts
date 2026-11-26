@@ -82,12 +82,34 @@ export function localLogTime(value: string): string {
 export function logStatus(log: LogEntry): string {
 	return String(log.metadata?.status || log.status || "success").toLowerCase();
 }
+/**
+ * 取本次请求最终执行到的模型名。
+ *
+ * 列表接口为了控制体积不下发 `proxy_server_request`，此时 `model` 只是客户端请求名；
+ * 直接拿它当执行名会把 MiniMax-M3 误报成真正执行的 MiniMax-M3.1-Flash。
+ * `upstream_model` 是服务端从上游正文投影的实际模型，`resolved_model_group` 是走完
+ * alias / Model Override / fallback 后的最终公共模型组，链末项则是没有该字段时的同一事实。
+ * 上游正文只在详情接口或历史行里作为补充。
+ * @param log - 日志行
+ * @param upstreamModel - 上游请求正文里的 model，可能仍是请求别名
+ */
+function executionModel(log: LogEntry, upstreamModel: string): string {
+	const stored = typeof log.upstream_model === "string" ? log.upstream_model.trim() : "";
+	if (stored) return stored;
+	const metadata = record(log.metadata);
+	const resolved = typeof metadata.resolved_model_group === "string" ? metadata.resolved_model_group.trim() : "";
+	if (resolved) return resolved;
+	const chain = normalizeModelResolutionChain(metadata.model_resolution_chain).sort((a, b) => a.fallback_index - b.fallback_index);
+	const final = chain.at(-1)?.resolved_model?.trim();
+	if (final) return final;
+	return upstreamModel || log.model || "";
+}
 export function modelIdentity(log: LogEntry) {
 	const model = log.model || "";
 	const request = record(record(log.proxy_server_request).upstream_request);
 	const upstream = record(request.body).model;
 	const upstreamModel = typeof upstream === "string" ? upstream.trim() : "";
-	const executed = upstreamModel || model;
+	const executed = executionModel(log, upstreamModel);
 	const provider = modelSupplier(model, log.custom_llm_provider) || modelSupplier(executed, log.custom_llm_provider);
 	const prefix = log.custom_llm_provider || "";
 	const displayName = prefix && model.toLowerCase().startsWith(prefix.toLowerCase() + "/") ? model.slice(prefix.length + 1) : model;

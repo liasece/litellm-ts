@@ -219,7 +219,7 @@ const costFields = computed(() => [
 							<div class="logs-field-value logs-field-value--icon">
 								<ModelName
 									:model="model.executed"
-									:name="model.displayName"
+									:name="model.executed"
 									:family="model.family"
 									:provider="model.provider"
 									:size="16"
