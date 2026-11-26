@@ -196,7 +196,15 @@ onBeforeUnmount(() => {
 				<ModelAliases v-else-if="section === 'aliases' && ready" :catalog="catalog" />
 				<ModelPriceData v-else-if="section === 'prices'" @reloaded="refresh" />
 			</div>
-			<UiDialog :open="addOpen" title="Add Model" width="900" scroll-mode="overlay" @update:open="addOpen = $event">
+			<!-- 表单自带「Add Model」提交按钮；弹窗默认页脚的 OK 没有绑定任何动作，点了不会提交也不会关闭，所以整条页脚关掉。 -->
+			<UiDialog
+				:open="addOpen"
+				title="Add Model"
+				width="900"
+				scroll-mode="overlay"
+				:show-footer="false"
+				@update:open="addOpen = $event"
+			>
 				<ModelAdd
 					v-if="addOpen && ready"
 					:catalog="catalog"
@@ -205,6 +213,7 @@ onBeforeUnmount(() => {
 					:premium="premium"
 					:user-id="userId"
 					@created="created"
+					@cancel="addOpen = false"
 				/>
 			</UiDialog>
 			<ModelActionsDialog
