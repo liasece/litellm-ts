@@ -14,9 +14,12 @@ import UiLucideIcon from "../../../../platform/ui/UiLucideIcon.vue";
 import PrivacyPlaceholderText from "../../../../content/ui/PrivacyPlaceholderText.vue";
 import RichTextContent from "../../../../content/ui/RichTextContent.vue";
 import { detectRichTextFormat } from "../../../../content/logic/RichTextLogic";
+import { useClippedPreview } from "../../../logic/useClippedPreview";
 const props = withDefaults(defineProps<{ call: SessionTimelineInternalCall; nested?: boolean }>(), { nested: false });
 const money = useMoneyFormatter();
 const expanded = ref(false);
+const previewElement = ref<HTMLElement | null>(null);
+const previewClipped = useClippedPreview(previewElement, () => [props.call, expanded.value]);
 const failed = computed(() => String(props.call.status ?? "").toLowerCase() === "failure" || props.call.error !== undefined);
 const argumentsList = computed(() => toolArgumentEntries(props.call.arguments));
 const argumentSummary = computed(() => summarizeToolArguments(props.call.arguments));
@@ -55,7 +58,13 @@ const preview = computed(() => {
 					><span class="session-internal-call__model">{{ call.model }}</span></span
 				><span v-if="argumentSummary" class="session-internal-call__argument-summary"
 					><PrivacyPlaceholderText :text="argumentSummary" /></span
-				><span class="session-internal-call__preview" :class="{ 'session-internal-call__preview--full': !preview.truncated }"
+				><span
+					ref="previewElement"
+					class="session-internal-call__preview"
+					:class="{
+						'session-internal-call__preview--full': !preview.truncated,
+						'session-internal-call__preview--clipped': previewClipped,
+					}"
 					><PrivacyPlaceholderText :text="preview.text || '无文本输出'" /></span></span
 			><span class="session-internal-call__metrics"
 				><span v-if="duration">{{ duration }}</span

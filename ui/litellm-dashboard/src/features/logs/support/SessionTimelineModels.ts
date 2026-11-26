@@ -25,6 +25,8 @@ export interface SessionTimelineInternalCall {
 export interface SessionTimelineEvent {
 	image_sources?: Record<string, string>;
 	id: string;
+	/** 事件所属的上下文分支；旧响应可能没有该字段。 */
+	branch_id?: string;
 	request_id: string;
 	role: "system" | "user" | "assistant" | "tool" | "request" | "error";
 	label: string;
@@ -65,10 +67,28 @@ export interface SessionTimelineWindow {
 	after?: string | null;
 	limit: number | null;
 }
+/**
+ * 同一 session 分组里的一个上下文分支。
+ *
+ * 一个分组可能同时承载主对话与旁路请求，二者首条 system 提示词不同；Tab 按
+ * `message_count` 降序排列，第一个是消息最多的默认分支。
+ */
+export interface SessionTimelineBranch {
+	id: string;
+	label: string;
+	preview?: string;
+	request_count: number;
+	message_count: number;
+	event_count: number;
+	start_time?: string | null;
+	end_time?: string | null;
+}
+
 export interface SessionTimelineResponse {
 	data: SessionTimelineEvent[];
 	summary: SessionTimelineSummary;
 	active_requests?: SessionActiveTimelineRequest[];
+	branches?: SessionTimelineBranch[];
 	window?: SessionTimelineWindow;
 }
 export interface SessionTimelineUpdate {
@@ -77,4 +97,5 @@ export interface SessionTimelineUpdate {
 	removed?: string[];
 	summary: SessionTimelineSummary;
 	active_requests: SessionActiveTimelineRequest[];
+	branches?: SessionTimelineBranch[];
 }

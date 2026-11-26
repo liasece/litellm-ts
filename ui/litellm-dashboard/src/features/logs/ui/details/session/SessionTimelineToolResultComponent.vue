@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { SessionTimelineEvent } from "../../../support/SessionTimelineModels";
+import type { MessagePart } from "../../../support/PrettyMessagesModels";
 import { safeJsonStringify } from "../../../logic/PrettyMessagesBlocksLogic";
 import { summarizeTextPreview, summarizeToolArguments, toolArgumentEntries } from "../../../logic/SessionTimelineContentLogic";
 import UiLucideIcon from "../../../../platform/ui/UiLucideIcon.vue";
 import PrettyMessagePartsComponent from "../PrettyMessagePartsComponent.vue";
+import MarkdownImageComponent from "../../../../content/ui/MarkdownImageComponent.vue";
+import { messageImageSource } from "../../../logic/SessionTimelineImageLogic";
 import PrivacyPlaceholderText from "../../../../content/ui/PrivacyPlaceholderText.vue";
 import RichTextContent from "../../../../content/ui/RichTextContent.vue";
 import { detectRichTextFormat } from "../../../../content/logic/RichTextLogic";
 import SessionTimelineInternalCallComponent from "./SessionTimelineInternalCallComponent.vue";
-const props = defineProps<{ item: SessionTimelineEvent }>();
+import { useClippedPreview } from "../../../logic/useClippedPreview";
+const props = defineProps<{ item: SessionTimelineEvent; collapsibleThinking?: boolean }>();
+const previewElement = ref<HTMLElement | null>(null);
+const previewClipped = useClippedPreview(previewElement, () => [props.item, expanded.value]);
 const expanded = ref(false),
 	result = computed(() => props.item.parts?.find((part) => part.kind === "tool_result")),
 	call = computed(() => props.item.call ?? props.item.parts?.find((part) => part.kind === "tool_call")),
@@ -27,6 +33,28 @@ const detail = computed(
 		(result.value?.data !== undefined ? safeJsonStringify(result.value.data, true) : props.item.content || "（空输出）"),
 );
 const collapsedDetail = computed(() => summarizeTextPreview(detail.value));
+/**
+ * read_image 等工具把图片放在结构化结果的嵌套 parts 里。折叠态只显示摘要文字时，
+ * 用户仍要再展开才能看到图片；这里把可渲染图片提出来做缩略图，展开后由完整结果区
+ * 统一呈现，避免同一张图出现两次。
+ */
+const resultImages = computed(() => {
+	const images: Array<{ src: string; alt: string }> = [];
+	const visit = (parts: readonly MessagePart[] | undefined): void => {
+		for (const part of parts ?? []) {
+			if (part.kind === "image") {
+				const src = messageImageSource(part);
+				if (src) {
+					const caption = part.text && !part.text.startsWith("data:image/") ? part.text : undefined;
+					images.push({ src: src, alt: caption || part.label || "图片" });
+				}
+			}
+			visit(part.parts);
+		}
+	};
+	visit(result.value?.parts);
+	return images;
+});
 const richDetail = computed(() => detectRichTextFormat(detail.value) !== "plain");
 const failed = computed(
 	() =>
@@ -52,12 +80,21 @@ const failed = computed(
 					></span
 				><span v-if="argumentSummary" class="session-tool-result__arguments"
 					><PrivacyPlaceholderText :text="argumentSummary" /></span
-				><span class="session-tool-result__preview" :class="{ 'session-tool-result__preview--full': !collapsedDetail.truncated }"
+				><span
+					ref="previewElement"
+					class="session-tool-result__preview"
+					:class="{
+						'session-tool-result__preview--full': !collapsedDetail.truncated,
+						'session-tool-result__preview--clipped': previewClipped,
+					}"
 					><PrivacyPlaceholderText :text="collapsedDetail.text || '（空输出）'" /></span
 			></span>
 			<span class="session-tool-result__control">{{ expanded ? "收起" : "展开" }}</span
 			><UiLucideIcon name="ChevronDown" :size="15" :style="{ transform: expanded ? 'rotate(180deg)' : undefined }" />
 		</button>
+		<div v-if="!expanded && resultImages.length" class="session-tool-result__media">
+			<MarkdownImageComponent v-for="(image, index) in resultImages" :key="index" :src="image.src" :alt="image.alt" preview />
+		</div>
 		<div v-if="expanded" role="region" :aria-label="'工具结果全文 ' + name" class="session-tool-result__body">
 			<div class="session-tool-result__meta">
 				<span>{{ detail.length.toLocaleString("zh-CN") }} 字符</span
@@ -76,7 +113,11 @@ const failed = computed(
 			<div class="session-tool-result__section">
 				<div class="session-tool-result__heading">返回结果</div>
 				<div v-if="result?.parts?.length" class="session-tool-result__structured">
-					<PrettyMessagePartsComponent :parts="result.parts" :image-sources="item.image_sources" />
+					<PrettyMessagePartsComponent
+						:parts="result.parts"
+						:image-sources="item.image_sources"
+						:collapsible-thinking="collapsibleThinking"
+					/>
 				</div>
 				<RichTextContent v-else-if="richDetail" :source="detail" :image-sources="item.image_sources" />
 				<pre v-else><PrivacyPlaceholderText :text="detail" /></pre>

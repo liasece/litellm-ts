@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { SessionGroupRef } from "../../../support/LogsModels";
 import type { SessionTimelineEvent } from "../../../support/SessionTimelineModels";
 import { createSessionTimelineStore } from "../../../stores/SessionTimelineStore";
@@ -12,6 +12,8 @@ import {
 } from "../../../logic/SessionTimelineScrollLogic";
 import { useMoneyFormatter } from "../../../../platform/stores/PriceDisplayStore";
 import UiDrawer from "../../../../platform/ui/UiDrawer.vue";
+import UiTabs from "../../../../platform/ui/UiTabs.vue";
+import type { UiTabItem } from "../../../../platform/ui/UiTypes";
 import UiButton from "../../../../platform/ui/UiButton.vue";
 import UiIcon from "../../../../platform/ui/UiIcon.vue";
 import UiTag from "../../../../platform/ui/UiTag.vue";
@@ -30,6 +32,38 @@ const store = createSessionTimelineStore(),
 	money = useMoneyFormatter(),
 	summary = computed(() => state.response?.summary),
 	keys = computed(() => (summary.value?.keys ?? []).map(formatSessionKey));
+/**
+ * 分支 Tab 的显示数据。
+ *
+ * 分支由服务端按 system 根分组并按消息数降序返回；这里只做展示映射，切换时过滤
+ * 已加载事件，不触发新的网络请求。
+ */
+const branchItems = computed<UiTabItem[]>(() =>
+	store.branches.value.map((branch) => ({
+		key: branch.id,
+		label: branch.label,
+		count: branch.message_count || branch.event_count,
+	})),
+);
+/** 吸顶摘要的实际高度：跳转时要把目标条目停在它下方，而不是被摘要盖住。 */
+const summaryEl = ref<HTMLElement | null>(null);
+const activeUserEventId = ref(""),
+	locatedUserEventId = ref("");
+const anchorPreview = ref<{ id: string; preview: string; timestamp: string; top: number } | null>(null);
+let locatedTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * 用户消息在时间线中的定位点。
+ *
+ * 只收录屏幕上的用户事件：分页之外的更早/更新消息还没有 DOM，给一个点却点不到会误导。
+ * `preview` 供悬停提示与读屏使用，不参与滚动计算。
+ */
+const userAnchors = computed(() =>
+	store.displayed.value.flatMap((item) => {
+		if (item.role !== "user") return [];
+		const text = (item.content ?? "").replace(/\s+/g, " ").trim();
+		return [{ id: item.id, preview: text.slice(0, 140) || item.label, timestamp: item.timestamp }];
+	}),
+);
 watch(
 	[() => props.open, () => props.sessionGroup.type, () => props.sessionGroup.id, () => props.teamId],
 	() => store.bind(props.sessionGroup, props.teamId, props.open),
@@ -42,6 +76,9 @@ let stopScroll: (() => void) | null = null,
 	renderedNewestFirst = state.newestFirst,
 	/** 排序切换在下一次 DOM 更新后要把读者带到新顺序的开头，不能沿用旧视觉位置。 */
 	orderChanged = false,
+	/** 当前已画到页面上的分支，用来区分「来了新事件」和「读者切换了分支」。 */
+	renderedBranchId = store.activeBranchId.value,
+	branchChanged = false,
 	/** 内容变化前记下的视野内条目（顶部、中部、底部各一个），用来把读者看到的位置固定住。 */
 	scrollAnchor: Array<{ id: string; offset: number }> = [];
 const TIMELINE_EVENT_SELECTOR = "[data-event-id]";
@@ -77,6 +114,87 @@ function visibleEvents(body: HTMLElement, containerTop: number, containerBottom:
 	return visible;
 }
 /**
+ * 根据当前视野更新右侧定位条上的高亮。
+ *
+ * 以滚动容器中线为探针，取最后一个已经越过中线的用户消息；即使消息很长、一个屏幕
+ * 只露出半条，定位条也会指向读者正在看的那一条。
+ * @param body - 抽屉的滚动容器
+ */
+function updateActiveUserAnchor(body: HTMLElement | null = scrollBody) {
+	const anchors = userAnchors.value;
+	if (!body || !anchors.length) {
+		activeUserEventId.value = "";
+		return;
+	}
+	const probe = body.getBoundingClientRect().top + body.clientHeight / 2,
+		nodes = body.querySelectorAll<HTMLElement>(".session-timeline__event--user[data-event-id]");
+	let active = anchors[0]?.id ?? "";
+	for (const node of nodes) {
+		const eventId = node.dataset.eventId;
+		if (!eventId) continue;
+		if (node.getBoundingClientRect().top <= probe) active = eventId;
+		else break;
+	}
+	activeUserEventId.value = active;
+}
+/**
+ * 点击右侧定位点后，把目标用户消息直接放到吸顶摘要下方。
+ *
+ * 不用 `scrollIntoView`：它不知道抽屉摘要吸顶占了多高，目标会被盖住；这里按
+ * 滚动容器坐标计算，长距离跳转也不经过动画，点击即到位。
+ * @param eventId - 目标用户消息的事件 id
+ */
+function placeUserMessage(body: HTMLElement, node: HTMLElement) {
+	const bodyRect = body.getBoundingClientRect(),
+		stickyHeight = summaryEl.value?.getBoundingClientRect().height ?? 0,
+		delta = node.getBoundingClientRect().top - bodyRect.top - stickyHeight - 12;
+	body.scrollTop = Math.max(0, body.scrollTop + delta);
+}
+function jumpToUserMessage(eventId: string) {
+	const body = scrollBody;
+	if (!body) return;
+	const node = body.querySelector<HTMLElement>(`${TIMELINE_EVENT_SELECTOR}[data-event-id="${CSS.escape(eventId)}"]`);
+	if (!node) return;
+	placeUserMessage(body, node);
+	activeUserEventId.value = eventId;
+	locatedUserEventId.value = eventId;
+	// 跳转会把目标上方原本在屏外的 Markdown 懒加载内容带进视野，它们撑开高度后
+	// 会把目标往下推。先立即落地，再在接下来几帧里跟着布局把目标放回摘要下方。
+	let settleFrames = 0;
+	const settle = () => {
+		if (locatedUserEventId.value !== eventId || settleFrames >= 5) return;
+		settleFrames += 1;
+		placeUserMessage(body, node);
+		requestAnimationFrame(settle);
+	};
+	requestAnimationFrame(settle);
+	if (locatedTimer !== null) clearTimeout(locatedTimer);
+	locatedTimer = setTimeout(() => {
+		if (locatedUserEventId.value === eventId) locatedUserEventId.value = "";
+	}, 1600);
+	hideAnchorPreview();
+}
+/**
+ * 悬停或聚焦定位点时，在定位条左侧显示一条消息摘要。
+ *
+ * 定位条本身只占 18px，放不下正文；预览用 fixed 浮层，不参与时间线滚动，也不会被
+ * 定位条的 overflow 裁掉。
+ * @param anchor - 用户消息定位点
+ * @param event - 触发预览的鼠标或焦点事件
+ */
+function showAnchorPreview(anchor: { id: string; preview: string; timestamp: string }, event: Event) {
+	const target = event.currentTarget;
+	if (!(target instanceof HTMLElement)) return;
+	const rect = target.getBoundingClientRect();
+	anchorPreview.value = {
+		...anchor,
+		top: Math.max(12, Math.min(rect.top - 10, window.innerHeight - 120)),
+	};
+}
+function hideAnchorPreview() {
+	anchorPreview.value = null;
+}
+/**
  * 记录当前阅读位置：视野顶部、中部、底部各一个条目的 id 与相对容器顶部的偏移。
  *
  * 实时更新会把进行中的条目换成新的 id，多个样例保证至少有一个还能对上。
@@ -85,6 +203,12 @@ function visibleEvents(body: HTMLElement, containerTop: number, containerBottom:
 function captureScrollAnchor() {
 	const body = scrollBody;
 	if (!body) return;
+	// 分支切换是读者主动换看另一段上下文，直接回到该分支时间线顶部。
+	if (store.activeBranchId.value !== renderedBranchId) {
+		branchChanged = true;
+		renderedBranchId = store.activeBranchId.value;
+		return;
+	}
 	const metrics = {
 		newestFirst: state.newestFirst,
 		scrollTop: body.scrollTop,
@@ -116,12 +240,16 @@ function captureScrollAnchor() {
 function restoreScrollAnchor() {
 	const previous = scrollAnchor,
 		body = scrollBody,
-		switchedOrder = orderChanged;
+		switchedOrder = orderChanged,
+		// 分支切换不一定经过滚动事件；直接比较已渲染分支，避免保留上一分支的滚动位置。
+		switchedBranch = branchChanged || store.activeBranchId.value !== renderedBranchId;
 	scrollAnchor = [];
 	orderChanged = false;
+	branchChanged = false;
 	renderedNewestFirst = state.newestFirst;
+	renderedBranchId = store.activeBranchId.value;
 	if (!body) return;
-	if (switchedOrder) {
+	if (switchedOrder || switchedBranch) {
 		// 切换后两端交换，旧 scrollTop 指向的是另一端的旧内容；统一回到新顺序的开头。
 		body.scrollTop = 0;
 		return;
@@ -164,9 +292,14 @@ onMounted(() => {
 	scrollBody = root.value?.closest<HTMLElement>(".ui-drawer__body") ?? null;
 	if (!scrollBody) return;
 	const body = scrollBody,
-		listener = (event: Event) => loadPageWhenScrolled(event);
+		listener = (event: Event) => {
+			hideAnchorPreview();
+			loadPageWhenScrolled(event);
+			updateActiveUserAnchor(event.currentTarget as HTMLElement);
+		};
 	body.addEventListener("scroll", listener, { passive: true });
 	stopScroll = () => body.removeEventListener("scroll", listener);
+	void nextTick(() => updateActiveUserAnchor());
 });
 // 列表由抽屉的插槽承载，重新渲染发生在 UiDrawer 里，所以在这里按数据变化取锚点：
 // pre 在 DOM 更新前记录位置，post 在更新后补回偏移。
@@ -180,10 +313,19 @@ watch(
 	() => restoreScrollAnchor(),
 	{ flush: "post" },
 );
+// 分页、实时更新或排序都会改变用户消息的显示顺序，下一帧重新判定当前定位点。
+watch(
+	() => store.displayed.value,
+	() => {
+		void nextTick(() => updateActiveUserAnchor());
+	},
+	{ flush: "post" },
+);
 onBeforeUnmount(() => {
 	stopScroll?.();
 	scrollBody = null;
 	scrollAnchor = [];
+	if (locatedTimer !== null) clearTimeout(locatedTimer);
 	store.dispose();
 });
 const tones = {
@@ -221,7 +363,7 @@ function date(value: string) {
 			><span class="session-simulation-id">{{ sessionGroup.id }}</span></template
 		>
 		<div ref="root" data-testid="session-simulation-drawer" class="session-simulation">
-			<div class="session-simulation__summary">
+			<div ref="summaryEl" class="session-simulation__summary">
 				<div class="session-simulation__summary-row">
 					<div class="session-simulation__stats">
 						<span :title="keys.join('、') || '未记录 Key'"
@@ -266,6 +408,38 @@ function date(value: string) {
 								: "按历史 Spend Logs 重放，仅用于查看，不会重新调用模型。"
 					}}
 				</div>
+				<UiTabs
+					v-if="branchItems.length > 1"
+					class="session-simulation__branches"
+					data-testid="session-simulation-branches"
+					:model-value="store.activeBranchId.value"
+					:items="branchItems"
+					label="会话分支"
+					@update:model-value="store.setBranch"
+				/>
+			</div>
+			<nav v-if="userAnchors.length" class="session-timeline-nav" :aria-label="`用户消息快速定位（共 ${userAnchors.length} 条）`">
+				<button
+					v-for="(anchor, index) in userAnchors"
+					:key="anchor.id"
+					type="button"
+					class="session-timeline-nav__item"
+					:class="{ 'session-timeline-nav__item--active': activeUserEventId === anchor.id }"
+					:aria-label="`跳转到第 ${index + 1} 条用户消息：${anchor.preview}`"
+					:aria-current="activeUserEventId === anchor.id ? 'true' : undefined"
+					:data-testid="`session-user-anchor-${index}`"
+					@mouseenter="showAnchorPreview(anchor, $event)"
+					@mouseleave="hideAnchorPreview"
+					@focus="showAnchorPreview(anchor, $event)"
+					@blur="hideAnchorPreview"
+					@click="jumpToUserMessage(anchor.id)"
+				>
+					<span class="session-timeline-nav__tick" aria-hidden="true" />
+				</button>
+			</nav>
+			<div v-if="anchorPreview" class="session-timeline-nav__preview" :style="{ top: anchorPreview.top + 'px' }" role="tooltip">
+				<span class="session-timeline-nav__preview-meta">用户消息 · {{ date(anchorPreview.timestamp) }}</span>
+				<span class="session-timeline-nav__preview-text">{{ anchorPreview.preview }}</span>
 			</div>
 			<div
 				v-if="
@@ -317,7 +491,7 @@ function date(value: string) {
 			<div v-else-if="!store.displayed.value.length" class="session-simulation__empty">
 				<UiEmptyState description="暂无历史会话" />
 			</div>
-			<div v-else class="session-timeline">
+			<div v-else class="session-timeline" :class="{ 'session-timeline--with-nav': userAnchors.length > 0 }">
 				<div class="session-timeline__line" />
 				<div
 					v-for="(item, index) in store.displayed.value"
@@ -326,6 +500,7 @@ function date(value: string) {
 					:class="{
 						'session-timeline__event--last': index === store.displayed.value.length - 1,
 						'session-timeline__event--user': item.role === 'user',
+						'session-timeline__event--located': locatedUserEventId === item.id,
 					}"
 					:data-event-id="item.id"
 				>
