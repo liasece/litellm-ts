@@ -412,6 +412,8 @@ interface DailyActivityDetailItem extends DailyActivityDimensionItem {
 	readonly daily: DailyActivityDayMetrics[];
 	readonly top_api_keys?: DailyActivityDimensionItem[];
 	readonly top_models?: DailyActivityDimensionItem[];
+	/** 展示名；只有并项（如交叉图里的 Other）需要，缺省时由客户端按维度规则取 key/metadata。 */
+	readonly label?: string;
 }
 
 interface DailyActivitySummaryResponse {
@@ -436,7 +438,33 @@ interface DailyActivityDetailResponse {
 	readonly metadata: DailyActivityMetadata & {
 		readonly total_count: number;
 	};
+	/** 请求带 `cross=1` 时，同一批行在其它维度上的每日分组；见 `buildDailyActivityCross`。 */
+	readonly cross?: DailyActivityCrossBreakdown;
 }
+
+/** 交叉图可以拆分的方向；不含 model_groups/providers，那是汇总页的榜单，不在这组实体视图里。 */
+const DAILY_ACTIVITY_CROSS_DIMENSIONS = ["models", "api_keys", "endpoints", "upstream_accounts"] as const;
+
+type DailyActivityCrossDimension = (typeof DAILY_ACTIVITY_CROSS_DIMENSIONS)[number];
+
+/**
+ * 交叉图每个维度最多单独画多少段，其余并成一条 Other。
+ *
+ * 交叉拆分的基数不受控：一个模型可能被上百个 Key 调用，而图不能分页。截断时保留花费最高的
+ * 前几段并把余量合并，柱高因此仍然是当天总量；与按花费排序的分页截断不同，这里是显式并项，
+ * 图例与提示都写着 `Other (N)`，读者不会把它误当某个实体。
+ */
+const DAILY_ACTIVITY_CROSS_MAX_SERIES = 12;
+
+/** 某个请求的交叉拆分开关。 */
+interface DailyActivityCrossOptions {
+	/** 是否请求了交叉拆分。 */
+	readonly requested: boolean;
+	/** 允许的交叉维度（已排除当前视图与无权限的账号维度）。 */
+	readonly dimensions: readonly DailyActivityCrossDimension[];
+}
+
+type DailyActivityCrossBreakdown = Partial<Record<DailyActivityCrossDimension, DailyActivityDetailItem[]>>;
 
 type DailyActivityResponsePayload = DailyActivityResponse | DailyActivitySummaryResponse | DailyActivityDetailResponse;
 
@@ -466,6 +494,23 @@ function addDailyActivityMetrics(metrics: DailyActivityMetrics, row: DailyActivi
 	metrics.successful_requests += row.successful_requests ?? 0;
 	metrics.failed_requests += row.failed_requests ?? 0;
 	metrics.api_requests += row.api_requests ?? 0;
+}
+
+/**
+ * 合并两份已算好的指标；用于把交叉图里被截断的余量并成一条 Other。
+ * @param target - 接收累加的指标
+ * @param source - 被合并进来的指标
+ */
+function mergeDailyActivityMetrics(target: DailyActivityMetrics, source: DailyActivityMetrics): void {
+	target.spend += source.spend;
+	target.prompt_tokens += source.prompt_tokens;
+	target.completion_tokens += source.completion_tokens;
+	target.cache_read_input_tokens += source.cache_read_input_tokens;
+	target.cache_creation_input_tokens += source.cache_creation_input_tokens;
+	target.total_tokens += source.total_tokens;
+	target.successful_requests += source.successful_requests;
+	target.failed_requests += source.failed_requests;
+	target.api_requests += source.api_requests;
 }
 
 function makeDailyActivityKeyMetadata(
@@ -888,6 +933,45 @@ function parseDailyActivityView(query: Record<string, unknown>): DailyActivityVi
 }
 
 /**
+ * 交叉拆分是否按 Usage 管理员的账号权限开放。
+ *
+ * 上游账号是跨 Key 的供应商身份，普通用户不能通过交叉图绕过账号视图的鉴权。
+ * @param req - HTTP 请求
+ */
+function allowsUpstreamAccountView(req: DailyActivityRequest): boolean {
+	return req.auth !== undefined && isUsageAdmin(req.auth);
+}
+
+/**
+ * 解析 `cross=1`：在某个维度的明细里，同时给出其它维度的每日拆分。
+ *
+ * 结果按当前视图排除自身维度——那正是明细列表本身；账号维度再按权限收紧。
+ * @param view - 当前明细视图
+ * @param query - Express 查询参数
+ * @param allowAccounts - 是否允许返回账号维度
+ * @throws {ApiError} 汇总视图（full/summary）上带 `cross` 时拒绝，那里每个实体都是独立的，没有“当前实体”
+ */
+function parseDailyActivityCross(
+	view: DailyActivityView,
+	query: Record<string, unknown>,
+	allowAccounts: boolean,
+): DailyActivityCrossOptions {
+	const value = query["cross"];
+	if (value === undefined || value === "0" || value === "false") {
+		return { requested: false, dimensions: [] };
+	}
+	if (view !== "full" && view !== "summary") {
+		return {
+			requested: true,
+			dimensions: DAILY_ACTIVITY_CROSS_DIMENSIONS.filter(
+				(dimension) => dimension !== view && (dimension !== "upstream_accounts" || allowAccounts),
+			),
+		};
+	}
+	throw ApiError.badRequest("cross is only supported on a dimension detail view");
+}
+
+/**
  * 返回某个维度对应的字段值；空值不生成 breakdown，避免 UI 出现 "-" 分组。
  * @param row - 已按权限过滤的 Usage 行
  * @param dimension - 目标维度
@@ -1195,12 +1279,150 @@ interface MutableDailyActivityDetailItem {
 }
 
 /**
+ * 交叉图里按维度累积的中间态；与明细项的差别是没有 Top 关联项，只保留日序列。
+ */
+interface MutableDailyActivityCrossItem {
+	readonly metrics: DailyActivityMetrics;
+	readonly daily: Map<string, DailyActivityMetrics>;
+	/** 账号维度用于补展示名（key 指纹与 provider），其它维度为空。 */
+	readonly keyHashes: Set<string>;
+	readonly providers: Set<string>;
+}
+
+/**
+ * 把截断后的余量并成一条 Other。
+ *
+ * 传入的 items 已按花费降序，保留前 N-1 名，其余累加成 `__other`；日序列同样合并，
+ * 所以图上任意一天的柱高仍等于该天的总量。余量里的实体身份不再出现在响应里，
+ * 只留数量交给图例文案。
+ * @param dimension - 当前交叉维度，决定 Other 的 metadata 形状
+ * @param items - 已按花费排序的分组
+ */
+function limitDailyActivityCrossSeries(
+	dimension: DailyActivityCrossDimension,
+	items: DailyActivityDetailItem[],
+): DailyActivityDetailItem[] {
+	if (items.length <= DAILY_ACTIVITY_CROSS_MAX_SERIES) {
+		return items;
+	}
+	const kept = items.slice(0, DAILY_ACTIVITY_CROSS_MAX_SERIES - 1);
+	const others = items.slice(DAILY_ACTIVITY_CROSS_MAX_SERIES - 1);
+	const metrics = makeDailyActivityMetrics();
+	const daily = new Map<string, DailyActivityMetrics>();
+	for (const item of others) {
+		mergeDailyActivityMetrics(metrics, item.metrics);
+		for (const day of item.daily) {
+			const merged = daily.get(day.date) ?? makeDailyActivityMetrics();
+			mergeDailyActivityMetrics(merged, day.metrics);
+			daily.set(day.date, merged);
+		}
+	}
+	return [
+		...kept,
+		{
+			key: "__other",
+			label: `Other (${others.length})`,
+			metrics: metrics,
+			metadata: dimension === "api_keys" ? makeDailyActivityKeyMetadata() : undefined,
+			daily: [...daily.entries()]
+				.map(([date, value]) => ({ date: date, metrics: value }))
+				.sort((left, right) => left.date.localeCompare(right.date)),
+		},
+	];
+}
+
+/**
+ * 生成某个实体在其它维度上的每日分组，供展开区的交叉堆叠图使用。
+ *
+ * 输入是已经按当前实体过滤过的行，所以这些分组与明细卡片上的总量同源：任何一天的
+ * 各段之和都等于当天这一实体的用量。每个维度按花费取前若干名，余量并成一条 Other
+ * （见 `DAILY_ACTIVITY_CROSS_MAX_SERIES`），避免一个模型被上百个 Key 调用时把图撑爆。
+ * @param db - 数据库连接
+ * @param config - 当前 Usage 路由配置
+ * @param rows - 已按当前实体过滤的 Usage 行
+ * @param dimensions - 要拆分的维度（已排除当前视图与无权限的账号维度）
+ * @param keyMetadataMap - 已按同一批行加载的 Key 元数据
+ */
+async function buildDailyActivityCross(
+	db: DrizzleDb,
+	config: DailyActivityRouteConfig,
+	rows: readonly DailyActivityRow[],
+	dimensions: readonly DailyActivityCrossDimension[],
+	keyMetadataMap: DailyActivityKeyMetadataMap,
+): Promise<DailyActivityCrossBreakdown | undefined> {
+	if (dimensions.length === 0) {
+		return undefined;
+	}
+	const grouped = new Map<DailyActivityCrossDimension, Map<string, MutableDailyActivityCrossItem>>();
+	for (const dimension of dimensions) {
+		grouped.set(dimension, new Map<string, MutableDailyActivityCrossItem>());
+	}
+	for (const row of rows) {
+		for (const [dimension, bucket] of grouped) {
+			const key = dailyActivityDimensionValue(row, dimension, config.entityField);
+			if (!key) {
+				continue;
+			}
+			const item = bucket.get(key) ?? {
+				metrics: makeDailyActivityMetrics(),
+				daily: new Map<string, DailyActivityMetrics>(),
+				keyHashes: new Set<string>(),
+				providers: new Set<string>(),
+			};
+			if (dimension === "upstream_accounts") {
+				for (const hash of row.upstream_key_hashes ?? []) {
+					item.keyHashes.add(hash);
+				}
+				if (row.upstream_key_hash) {
+					item.keyHashes.add(row.upstream_key_hash);
+				}
+				if (row.custom_llm_provider) {
+					item.providers.add(row.custom_llm_provider);
+				}
+			}
+			addDailyActivityMetrics(item.metrics, row);
+			const day = item.daily.get(row.date) ?? makeDailyActivityMetrics();
+			addDailyActivityMetrics(day, row);
+			item.daily.set(row.date, day);
+			bucket.set(key, item);
+		}
+	}
+
+	const accountGroups = grouped.get("upstream_accounts");
+	const accountMetadata = accountGroups ? await loadDailyActivityAccountMetadata(db, accountGroups) : undefined;
+	const cross: DailyActivityCrossBreakdown = {};
+	for (const [dimension, bucket] of grouped) {
+		const items = [...bucket.entries()]
+			.map(([key, item]) => {
+				const result: DailyActivityDetailItem = {
+					key: key,
+					metrics: item.metrics,
+					metadata:
+						dimension === "api_keys"
+							? getDailyActivityKeyMetadata(keyMetadataMap, key)
+							: dimension === "upstream_accounts"
+								? accountMetadata?.get(key)
+								: undefined,
+					daily: [...item.daily.entries()]
+						.map(([date, metrics]) => ({ date: date, metrics: metrics }))
+						.sort((left, right) => left.date.localeCompare(right.date)),
+				};
+				return result;
+			})
+			.sort(compareDailyActivityItems);
+		cross[dimension] = limitDailyActivityCrossSeries(dimension, items);
+	}
+	return cross;
+}
+
+/**
  * 生成某一维度的分页明细；每个实体只带自身日序列和 Top 关联项，避免全维度复制。
  * @param db - 数据库连接
  * @param config - 当前 Usage 路由配置
  * @param rows - 已合并原始日志与历史日汇总的行
  * @param view - 目标维度
  * @param req - HTTP 请求，提供 entity/page/page_size
+ * @param cross - 交叉拆分开关与维度（`cross=1` 时由 handler 解析）
  */
 async function buildDailyActivityDetail(
 	db: DrizzleDb,
@@ -1208,10 +1430,17 @@ async function buildDailyActivityDetail(
 	rows: readonly DailyActivityRow[],
 	view: DailyActivityDetailView,
 	req: DailyActivityRequest,
+	cross: DailyActivityCrossOptions,
 ): Promise<DailyActivityDetailResponse> {
 	const entity = typeof req.query["entity"] === "string" ? req.query["entity"] : null;
+	if (cross.requested && (!entity || entity.length === 0)) {
+		throw ApiError.badRequest("cross requires entity");
+	}
 	const filteredRows = entity ? rows.filter((row) => dailyActivityDimensionValue(row, view, config.entityField) === entity) : rows;
 	const keyMetadataMap = await loadDailyActivityKeyMetadata(db, filteredRows);
+	const crossBreakdown = cross.requested
+		? await buildDailyActivityCross(db, config, filteredRows, cross.dimensions, keyMetadataMap)
+		: undefined;
 	const grouped = new Map<string, MutableDailyActivityDetailItem>();
 	for (const row of filteredRows) {
 		const key = dailyActivityDimensionValue(row, view, config.entityField);
@@ -1291,6 +1520,7 @@ async function buildDailyActivityDetail(
 		results: aggregateDailyActivityDays(filteredRows),
 		items: pageItems,
 		metadata: { ...metadata, total_count: items.length },
+		...(crossBreakdown ? { cross: crossBreakdown } : {}),
 	};
 }
 
@@ -1367,10 +1597,14 @@ function buildDailyActivityHandler(
 		}
 		const page = aggregated ? DAILY_ACTIVITY_DEFAULT_PAGE : parseDailyActivityPage(req.query["page"], DAILY_ACTIVITY_DEFAULT_PAGE);
 		const pageSize = Math.min(1000, parseDailyActivityPage(req.query["page_size"], 50));
-		// endpoint 已由 0019 迁移投影为小列；仍只在 Endpoint 页和完整导出返回该维度，
+		// 交叉拆分要在同一批行上给出其它维度，endpoint 与账号投影只为它开启。
+		const cross = parseDailyActivityCross(view, req.query, allowsUpstreamAccountView(req));
+		const crossNeedsEndpoint = cross.dimensions.includes("endpoints");
+		const crossNeedsAccount = cross.dimensions.includes("upstream_accounts");
+		// endpoint 已由 0019 迁移投影为小列；仍只在 Endpoint 页、完整导出与交叉拆分时返回该维度，
 		// summary/其它明细页保持 NULL，既维持现有 API 契约也减少返回宽度。
-		const includeEndpoint = !aggregated || view === "endpoints" || view === "full";
-		const includeUpstreamAccount = aggregated && view === "upstream_accounts";
+		const includeEndpoint = !aggregated || view === "endpoints" || view === "full" || crossNeedsEndpoint;
+		const includeUpstreamAccount = aggregated && (view === "upstream_accounts" || crossNeedsAccount);
 
 		if (timezone) {
 			// 原始日志从 TS 服务开始写入时才有数据；早于它覆盖范围的历史交给日汇总表。
@@ -1421,7 +1655,7 @@ function buildDailyActivityHandler(
 					return buildDailyActivitySummary(db, config, combined);
 				}
 				if (view !== "full") {
-					return buildDailyActivityDetail(db, config, combined, view, req);
+					return buildDailyActivityDetail(db, config, combined, view, req, cross);
 				}
 				return buildDailyActivityResponse(db, config, combined, {
 					aggregated: true,
@@ -1469,7 +1703,7 @@ function buildDailyActivityHandler(
 			return buildDailyActivitySummary(db, config, rows as unknown as DailyActivityRow[]);
 		}
 		if (view !== "full") {
-			return buildDailyActivityDetail(db, config, rows as unknown as DailyActivityRow[], view, req);
+			return buildDailyActivityDetail(db, config, rows as unknown as DailyActivityRow[], view, req, cross);
 		}
 		return buildDailyActivityResponse(db, config, rows as unknown as DailyActivityRow[], {
 			aggregated: aggregated,

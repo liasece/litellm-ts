@@ -1111,6 +1111,143 @@ describe("WebUiSupport 契约", () => {
 			expect(res.status).toBe(400);
 		});
 
+		it("交叉拆分把同一实体在其它维度上按日分组", async () => {
+			const accountKey = "subscription:account-1";
+			const makeRow = (date: string, model: string, apiKey: string, endpoint: string, spend: number): DailyActivityTestRow => ({
+				date: date,
+				api_key: apiKey,
+				model: model,
+				model_group: model,
+				custom_llm_provider: "openai",
+				mcp_namespaced_tool_name: null,
+				endpoint: endpoint,
+				prompt_tokens: 10,
+				completion_tokens: 4,
+				cache_read_input_tokens: 0,
+				cache_creation_input_tokens: 0,
+				spend: spend,
+				api_requests: 1,
+				successful_requests: 1,
+				failed_requests: 0,
+				user_id: "user-1",
+				upstream_account_key: accountKey,
+				upstream_key_hashes: ["a".repeat(64)],
+			});
+			const rawRows = [
+				makeRow("2026-11-17", "model-a", "key-one", "/v1/chat/completions", 1),
+				makeRow("2026-11-17", "model-b", "key-two", "/v1/messages", 0.5),
+				makeRow("2026-11-18", "model-a", "key-one", "/v1/chat/completions", 2),
+			];
+			const { db } = makeMockDailyActivityDb(new Map(), [], [], false, rawRows);
+			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
+			const res = await request(app).get(
+				`/user/daily/activity/aggregated?start_date=2026-11-17&end_date=2026-11-18&timezone=-480&timezone_name=Asia/Shanghai&view=upstream_accounts&entity=${accountKey}&cross=1`,
+			);
+
+			expect(res.status).toBe(200);
+			expect(res.body.items).toHaveLength(1);
+			// 当前维度是明细列表本身，不再重复出现在交叉图里。
+			expect(res.body.cross.upstream_accounts).toBeUndefined();
+			expect(res.body.cross.models.map((item: { key: string }) => item.key)).toEqual(["model-a", "model-b"]);
+			expect(res.body.cross.models[0].metrics.spend).toBeCloseTo(3, 10);
+			expect(res.body.cross.models[0].daily).toEqual([
+				{ date: "2026-11-17", metrics: expect.objectContaining({ spend: 1 }) },
+				{ date: "2026-11-18", metrics: expect.objectContaining({ spend: 2 }) },
+			]);
+			expect(res.body.cross.api_keys.map((item: { key: string }) => item.key)).toEqual(["key-one", "key-two"]);
+			expect(res.body.cross.endpoints.map((item: { key: string }) => item.key)).toEqual(["/v1/chat/completions", "/v1/messages"]);
+			// 交叉图与明细同源：任何一天的各段之和都等于当天这一实体的用量。
+			let dailySpend = 0;
+			for (const item of res.body.cross.models) {
+				for (const day of item.daily) {
+					dailySpend += day.metrics.spend;
+				}
+			}
+			expect(dailySpend).toBeCloseTo(res.body.metadata.total_spend, 10);
+		});
+
+		it("交叉拆分必须指定实体", async () => {
+			const { db } = makeMockDailyActivityDb(new Map(), [], [], false, []);
+			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
+			const res = await request(app).get(
+				"/user/daily/activity/aggregated?start_date=2026-11-17&end_date=2026-11-17&timezone=-480&timezone_name=Asia/Shanghai&view=upstream_accounts&cross=1",
+			);
+			expect(res.status).toBe(400);
+		});
+
+		it("非管理员的交叉拆分不返回上游账号维度", async () => {
+			const row: DailyActivityTestRow = {
+				date: "2026-11-17",
+				api_key: "key-one",
+				model: "model-a",
+				model_group: "model-a",
+				custom_llm_provider: "openai",
+				mcp_namespaced_tool_name: null,
+				endpoint: "/v1/chat/completions",
+				prompt_tokens: 10,
+				completion_tokens: 4,
+				cache_read_input_tokens: 0,
+				cache_creation_input_tokens: 0,
+				spend: 1,
+				api_requests: 1,
+				successful_requests: 1,
+				failed_requests: 0,
+				user_id: "user-1",
+				upstream_account_key: "subscription:account-1",
+			};
+			const { db, queryLog } = makeMockDailyActivityDb(new Map(), [], [], false, [row]);
+			const app = buildAuthedApp(
+				makeConfig(),
+				undefined,
+				{ api_key: "sk-test-user", user_role: "internal_user", user_id: "user-1" },
+				db,
+			);
+			const res = await request(app).get(
+				"/user/daily/activity/aggregated?start_date=2026-11-17&end_date=2026-11-17&timezone=-480&timezone_name=Asia/Shanghai&view=models&entity=model-a&cross=1",
+			);
+
+			expect(res.status).toBe(200);
+			expect(Object.keys(res.body.cross).sort()).toEqual(["api_keys", "endpoints"]);
+			// 账号维度要 join 关联表；普通用户拿不到这份投影，也就无法通过交叉图绕过账号视图。
+			expect(queryLog.rawQuerySql).not.toContain('LEFT JOIN "LiteLLM_UpstreamKeyAccount"');
+		});
+
+		it("交叉维度超过上限时把余量并成一条 Other", async () => {
+			const accountKey = "subscription:account-1";
+			const rawRows: DailyActivityTestRow[] = [];
+			for (let index = 1; index <= 15; index += 1) {
+				rawRows.push({
+					date: "2026-11-17",
+					api_key: "key-one",
+					model: "model-" + String(index).padStart(2, "0"),
+					model_group: null,
+					custom_llm_provider: "openai",
+					mcp_namespaced_tool_name: null,
+					endpoint: "/v1/chat/completions",
+					prompt_tokens: 10,
+					completion_tokens: 4,
+					cache_read_input_tokens: 0,
+					cache_creation_input_tokens: 0,
+					spend: 1,
+					api_requests: 1,
+					successful_requests: 1,
+					failed_requests: 0,
+					user_id: "user-1",
+					upstream_account_key: accountKey,
+				});
+			}
+			const { db } = makeMockDailyActivityDb(new Map(), [], [], false, rawRows);
+			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
+			const res = await request(app).get(
+				`/user/daily/activity/aggregated?start_date=2026-11-17&end_date=2026-11-17&timezone=-480&timezone_name=Asia/Shanghai&view=upstream_accounts&entity=${accountKey}&cross=1`,
+			);
+
+			expect(res.status).toBe(200);
+			expect(res.body.cross.models).toHaveLength(12);
+			expect(res.body.cross.models[11]).toMatchObject({ key: "__other", label: "Other (4)", metrics: { spend: 4 } });
+			expect(res.body.cross.models[11].daily).toEqual([{ date: "2026-11-17", metrics: expect.objectContaining({ spend: 4 }) }]);
+		});
+
 		it("原始日志覆盖期之前用日汇总表补齐历史", async () => {
 			const dailyRow: DailyActivityTestRow = {
 				date: "2026-11-16",
