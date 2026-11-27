@@ -42,6 +42,7 @@
 7. 上游 JSON/SSE 经适配器钩子与协议 translator 回到入口协议；Codex 的 SSE 可能不带 `Content-Type`，桥接层以流式计划和入口流式请求共同判定，不能只依赖响应头。`ProviderRequestExecutor` 之外的重试、fallback、冷却、spend 仍由 Router/端点负责。
 8. Codex 凭据带 `use_siwc` 时，非 Codex 客户端使用嵌套 `siwc` token（`chatgpt.tokens.use.direct`），Codex 客户端固定外层 token；两层分别刷新并共用同一账号的进程内锁。
 9. 模型目录：Codex 先用静态快照（`src/data/subscription-models.json`）与内置图片模型，再用账号 token 调 `GET {base}/models?client_version=…` 补入上游刚发布的模型（10 分钟缓存，`catalog/codexCatalog.ts`）；拉取失败只回退静态快照。CommandCode / OpenCode Go 同样走上游 `/models`（`catalog/dynamicCatalog.ts`），其余来源仍只有静态快照。加新模型时先看这里：静态文件是某一时刻的快照，不该靠手改 JSON 追新模型。
+- OpenCode Go 的上游端点由模型条目自己声明：`recommended_api`（`chat-completions` / `messages` / `responses`）优先，`api` 表作为次级依据，名称前缀只在元信息尚未到达时兜底。只按名字猜家族会让上游新上架的免费模型（`hungerg-free`、`beam-free`、`iceman-contributor-free` 都没有已知前缀）被判成「不支持该模型」，整条部署随即冷却——这类 400 发生在预检，日志里只有冷却原因。判定集中在 `src/subscriptions/native/opencodeProtocol.ts`，目录与上游元信息解析共用它；声明 `systemone`、`interactions` 等非对话协议的条目（decision、embedding）仍然不承接。
 
 ## 上游模型元信息（持久弱缓存）
 
@@ -67,6 +68,7 @@
 - 账号身份优先取邮箱：OAuth 账号由登录流程写 `payload.email`，CommandCode 由额度里的 `whoami` 提供。OpenCode Go 只按 API key 识别订阅，`/usage` 没有身份字段，所以账号表的 Account 列允许登记展示邮箱（写 `payload.email`，清空即删除），账号表和额度卡片据此显示；这是展示线索，不发送给上游，也不猜测归属。
 - 并发刷新用进程内账号锁（按账号 ID 串行）；锁超时返回「订阅账号正在刷新，请稍后重试」，不要靠并发重试。
 - OpenCode Go 上游固定使用 `User-Agent: litellm-ts`，不透传下游 UA：OpenCode 的 Cloudflare 会对 `Python-urllib`、`python-requests` 等通用 HTTP 客户端返回 1010 Access denied，网关会把 403 当成账号级失败并冷却，表现为「额度还有但整个 Provider 没有可用部署」。客户端类型仍通过 `x-opencode-client` / `x-opencode-project` 保留。
+- OpenCode Go 还要求每次请求带 `x-opencode-session`：缺失时上游直接 400 `MissingSessionID`，不会返回内容。适配器用桥接层解析出的会话键生成该头，没有会话键时退回稳定设备 ID，因此同一个会话在账号间分流时仍保持亲和。
 - `No deployments available` 文案末尾会附上 `Most recent cooldown (<deployment>): HTTP <status>: <上游原文>`，并在日志 `error_information.cooldown_context` 保留完整冷却诊断；排查时先看这段原因，不要只按「模型不存在」处理。fallback trace 也复用同一份原因。
 - 不要把 token、API key 或完整上游请求体写进日志。
 
