@@ -5,7 +5,10 @@
 ## 结构
 
 - `accountStore.ts`：账号仓库，正文与有效性都在数据库（`LiteLLM_SubscriptionAccount`）；ID 为 `sha256(source + "\0" + key)` 前 16 位（沿用旧 `auth_index`，额度接口与书签不变）。首次启动时导入 `CLIPROXY_RUNTIME_ROOT/auths` 与 `.trash` 的旧 JSON，完成后不再扫描或写回账号文件（永久删除时例外，见下）。
-- `scheduler.ts`：会话亲和 + priority 分层 + 平滑加权轮询；权重 0 暂停调度，账号列表来自 `accountStore`。
+- `scheduler.ts`：会话亲和 + priority 分层 + 平滑加权轮询（或按别名传入的 `least-recently-used`）；权重 0 暂停调度，账号列表来自 `accountStore`。
+  别名层声明的目标分配规则经请求上下文传到 `bridge.ts`，再作为 `select` 的最后一个参数进入调度：
+  `least-recently-used` 选最久没有被用过的账号，`balanced` 沿用平滑加权轮询。这样同一个免费模型
+  既能在多个目标之间分摊，也能在目标后面的多个账号之间分摊，不会出现「目标换了、账号仍固定在第一个」。
   冷却按失败归属分两级：408/429/5xx 记在「账号 + 上游模型」上（同账号其他模型不受影响），
   401/402/403 与额度耗尽记在账号上（换模型也不会好，整账号避开）；额度耗尽冷却默认 30 分钟，
   上游错误里带重置时间时按重置时间冷却（上限 24 小时）。
