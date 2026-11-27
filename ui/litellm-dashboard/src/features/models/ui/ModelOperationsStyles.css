@@ -142,6 +142,12 @@
 .model-alias-final .ui-hero-icon {
 	color: #94a3b8;
 }
+/* 分配规则是「怎么分」而不是「失败了去哪」：用蓝灰底与序号 chip、No recursion 区分开。 */
+.model-alias-allocation-chip {
+	border-color: #dbeafe;
+	background: #eff6ff;
+	color: #1d4ed8;
+}
 .model-alias-schedule-summary {
 	font-size: 12px;
 	line-height: 16px;
@@ -217,6 +223,41 @@
 	font-size: 12px;
 	line-height: 16px;
 	color: #9ca3af;
+}
+.model-alias-allocation {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+}
+.model-alias-allocation__text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.model-alias-allocation__label {
+	font: 500 13px/18px var(--ui-font-sans);
+	color: #374151;
+}
+.model-alias-allocation__description {
+	font: 400 12px/17px var(--ui-font-sans);
+	color: var(--ui-text-muted);
+}
+.model-alias-allocation > .ui-select {
+	flex: none;
+	width: 220px;
+	margin-top: 1px;
+}
+@media (max-width: 520px) {
+	.model-alias-allocation {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 8px;
+	}
+	.model-alias-allocation > .ui-select {
+		width: 100%;
+	}
 }
 .model-alias-editor-footer {
 	display: flex;

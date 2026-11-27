@@ -17,13 +17,26 @@ import { modelRecord, type ModelCatalog } from "../support/ModelModels";
 import { objectAlias, resolveAliasPath } from "../logic/AliasResolutionLogic";
 import { aliasDraft, aliasDraftError, aliasDraftTargets, mergeAliasDraft, type ModelAliasDraft } from "../logic/ModelAliasDraftLogic";
 import {
+	getModelGroupAliasAllocation,
 	getModelGroupAliasRecurse,
 	validateModelGroupAliases,
 	type ModelGroupAliases,
+	type ModelGroupAliasAllocation,
 	type ModelGroupAliasValue,
 } from "../logic/ModelGroupAliasLogic";
 import notification from "../../notifications/logic/NotificationManager";
 const props = defineProps<{ catalog: ModelCatalog }>();
+/** 列表里只展示非默认分配规则，避免每一行都挂一个「Ordered」标签。 */
+const allocationLabels: Record<ModelGroupAliasAllocation, string> = {
+	ordered: "Ordered",
+	balanced: "Balanced",
+	"least-recently-used": "Least recently used",
+};
+const allocationHints: Record<ModelGroupAliasAllocation, string> = {
+	ordered: "The first target serves every session.",
+	balanced: "New sessions take turns across targets; each session keeps its target.",
+	"least-recently-used": "New sessions go to the target that has served least recently.",
+};
 interface Draft extends ModelAliasDraft {
 	originalName: string | null;
 	originalValue?: ModelGroupAliasValue;
@@ -207,7 +220,8 @@ onBeforeUnmount(() => {
 				<h3>Model Group Aliases</h3>
 				<p>
 					An alias dispatches to its first target; the remaining targets are tried only when the one above fails. Optional daily
-					time windows replace the first target while they are active.
+					time windows replace the first target while they are active. Balanced or least-recently-used allocation spreads new
+					sessions across the targets while keeping each session on one of them.
 				</p>
 			</div>
 			<div class="model-inline">
@@ -296,7 +310,14 @@ onBeforeUnmount(() => {
 										></template
 									>
 								</div>
-								<div v-if="aliasTargets(value).length > 1 || !getModelGroupAliasRecurse(value)" class="model-alias-then">
+								<div
+									v-if="
+										aliasTargets(value).length > 1 ||
+										!getModelGroupAliasRecurse(value) ||
+										getModelGroupAliasAllocation(value) !== 'ordered'
+									"
+									class="model-alias-then"
+								>
 									<template v-if="aliasTargets(value).length > 1">
 										<span class="model-alias-then-label">then</span>
 										<span
@@ -310,6 +331,14 @@ onBeforeUnmount(() => {
 											>
 										</span>
 									</template>
+									<UiTooltip
+										v-if="getModelGroupAliasAllocation(value) !== 'ordered'"
+										:title="allocationHints[getModelGroupAliasAllocation(value)]"
+									>
+										<span class="model-alias-final model-alias-allocation-chip">{{
+											allocationLabels[getModelGroupAliasAllocation(value)]
+										}}</span>
+									</UiTooltip>
 									<UiTooltip
 										v-if="!getModelGroupAliasRecurse(value)"
 										title="A failed target stops here: its own fallback chain is not used."

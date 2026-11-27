@@ -11,6 +11,8 @@ import UiSortableList from "../../platform/ui/UiSortableList.vue";
 import UiSwitchRow from "../../platform/ui/UiSwitchRow.vue";
 import type { UiSelectOption } from "../../platform/ui/UiTypes";
 import type { ModelAliasDraft } from "../logic/ModelAliasDraftLogic";
+import type { ModelGroupAliasAllocation } from "../logic/ModelGroupAliasLogic";
+import { isModelGroupAliasAllocation } from "../logic/ModelGroupAliasLogic";
 /**
  * 别名表单：新建别名与「把模型转成别名」共用同一份字段与顺序语义。
  *
@@ -26,6 +28,23 @@ const props = withDefaults(
 	{ disabled: false, nameLabel: "Alias name" },
 );
 const emit = defineEmits<{ "update:draft": [draft: ModelAliasDraft] }>();
+/**
+ * 分配规则只影响「谁来服务」，不改变候选顺序：选中的目标排到首位，
+ * 其余目标仍是它失败后的同级候选。默认项保持历史行为。
+ */
+const allocationOptions: UiSelectOption[] = [
+	{ value: "ordered", label: "Ordered (first target)" },
+	{ value: "balanced", label: "Balanced per session" },
+	{ value: "least-recently-used", label: "Least recently used" },
+];
+function setAllocation(value: unknown) {
+	if (isModelGroupAliasAllocation(value)) patch({ allocation: value });
+}
+const allocationDescriptions: Record<ModelGroupAliasAllocation, string> = {
+	ordered: "The first target serves every session; the rest take over only after a failure.",
+	balanced: "New sessions take turns across targets; a session keeps the target it started on.",
+	"least-recently-used": "New sessions go to the target that has served least recently, so load spreads evenly.",
+};
 function patch(changes: Partial<ModelAliasDraft>) {
 	emit("update:draft", { ...props.draft, ...changes });
 }
@@ -108,6 +127,23 @@ function options(exclude?: string) {
 					description="Off keeps these targets as the final answer, so an unavailable model cannot drift to a different provider."
 					@update:model-value="patch({ recurse: $event })"
 				/>
+				<div class="model-alias-allocation">
+					<div class="model-alias-allocation__text">
+						<span class="model-alias-allocation__label">Target allocation</span>
+						<span class="model-alias-allocation__description">{{
+							draft.targets.length < 2
+								? "Add a second target to spread sessions across them."
+								: allocationDescriptions[draft.allocation]
+						}}</span>
+					</div>
+					<UiSelect
+						:model-value="draft.allocation"
+						:options="allocationOptions"
+						:disabled="disabled || draft.targets.length < 2"
+						aria-label="Target allocation"
+						@update:model-value="setAllocation"
+					/>
+				</div>
 			</template>
 		</UiSectionCard>
 		<UiSectionCard
