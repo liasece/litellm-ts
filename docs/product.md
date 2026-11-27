@@ -28,6 +28,7 @@
 | 客户端只配一个入口           | 在 Claude Code、Codex、DSH 里连同一个网关，用同一套虚拟密钥                                             | 多协议入口（Chat / Anthropic Messages / Responses / Gemini / 图像 / 音频 / embeddings）与虚拟密钥、团队、用户、组织                                 |
 | 费用能算清                   | 「把价格改对，注意搜索获取真正的价格」「注意峰谷价」（2026-11-01）                                      | 每模型价格、峰谷价、折扣与保证金经 `/config/cost_discount_config`、`/config/cost_margin_config` 与 `/cost/estimate` 参与落账，费用报表在 Usage 页面 |
 | 上游账号花费要能算           | 「Usage 增加上游 Account 统计的维度」（2026-11-20）                                                     | Usage 的 Upstream Account Activity 把花费按订阅账号 / Credential 归组；用实际发出的 key 指纹关联，同一账号换 token 不会拆成多行                     |
+| 展开一个实体要看得懂去向     | 「在这些维度的使用情况中，要包含所有其他维度下的当前维度筛选的柱状图」（2026-11-27）                  | Usage 的模型/Key/上游账号展开区按日给出该实体在其它维度上的花费与 Token 堆叠图（如某账号每天分别由哪些模型、Key、Endpoint 产生）；`cross=1` 与明细同源，各段之和等于该实体当天总量 |
 | 模型用量按实际执行算         | 「所有的模型使用量、速度统计时，都应该使用实际请求的上游的模型」（2026-11-23）                          | Usage / Cost / Speed 的模型维度按最终发往上游的模型归组，alias、fallback、Model Override 都不再把请求别名算进上游模型；请求名仍保留在模型组维度     |
 | 订阅套餐要被治理             | 「增加允许**多个相同供应商的账号**」「需要显示买几个什么档位的账号」（2026-11-08）                      | 七家订阅 Provider 的账号池、额度窗口、调度与状态告警                                                                                                |
 | 峰值期换便宜模型             | 「Deepseek 谷价时用 Deepseek，峰价时用 Minimax…这个功能应该做在 Model Group Alias 中」（2026-10-24）    | Model Group Alias 的每日时段路由，见[专题](model-group-alias.md)                                                                                    |
