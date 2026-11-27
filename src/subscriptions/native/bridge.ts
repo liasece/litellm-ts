@@ -16,6 +16,8 @@ import type { ProviderRequest } from "../../types/provider";
 import type { ProviderRequestExecutionOptions, ProviderRequestExecutionResult } from "../../router/ProviderRequestExecutionTypes";
 import { executeProviderRequest, isClientAbortError } from "../../router/ProviderRequestExecutor";
 import { recordUpstreamIdentity } from "../../router/UpstreamExchange";
+import { currentRequestAliasAllocation } from "../../router/RequestRoutingContext";
+import type { ModelGroupAliasAllocation } from "../../shared/ModelGroupAlias";
 import { hashUpstreamKey } from "../../shared/UpstreamKeyHash";
 import type { SubscriptionAccountStore } from "./accountStore";
 import { disableInvalidAccount, isTerminalRefreshFailure } from "./auth/refreshFailure";
@@ -442,6 +444,9 @@ export class SubscriptionBridge {
 		}
 		const stream = request.stream === true || body["stream"] === true;
 		const sessionKey = resolveSessionKey(request.headers, body);
+		// 别名层选完目标后，把同一套分配规则带到账号层：一个目标后面往往还有多个账号，
+		// 只在目标层轮转、账号层仍固定用第一个账号，免费模型照样会撞限流。
+		const allocation = currentRequestAliasAllocation();
 		const context: SubscriptionRequestContext = {
 			source: target.source,
 			operation: target.operation,
@@ -489,7 +494,7 @@ export class SubscriptionBridge {
 		for (;;) {
 			let selection: SubscriptionAccountSelection;
 			try {
-				selection = await this._selectAccount(target.source, sessionKey, excluded, upstreamModel);
+				selection = await this._selectAccount(target.source, sessionKey, excluded, upstreamModel, allocation);
 			} catch (error) {
 				// 账号池已走完：保留最后一次真实上游错误，让调用方看到「余额不足」这类原因，
 				// 而不是合成一个「都在冷却中」的 429。
@@ -647,13 +652,20 @@ export class SubscriptionBridge {
 	 * @param sessionKey - 会话键
 	 * @param exclude - 本次请求已经失败过的账号
 	 * @param model - 上游模型名
+	 * @param allocation - 别名层传入的目标分配规则；缺省时保持既有轮询行为
 	 */
-	private async _selectAccount(source: SubscriptionSource, sessionKey: string, exclude?: ReadonlySet<string>, model?: string) {
+	private async _selectAccount(
+		source: SubscriptionSource,
+		sessionKey: string,
+		exclude?: ReadonlySet<string>,
+		model?: string,
+		allocation?: ModelGroupAliasAllocation,
+	) {
 		const accounts = await this._accounts.list(source);
 		if (accounts.length === 0) {
 			throw ApiError.unavailable(`没有可用的 ${source} 订阅账号`);
 		}
-		return this._scheduler.select(source, sessionKey, accounts, exclude, model);
+		return this._scheduler.select(source, sessionKey, accounts, exclude, model, allocation);
 	}
 
 	private async _buildPlan(

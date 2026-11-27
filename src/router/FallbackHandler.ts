@@ -11,9 +11,18 @@
  */
 
 import type { ModelGroupResolution, ModelGroupResolutionHop } from "./ModelResolutionTrace";
+import { SessionAffinityAliasAllocator } from "./AliasTargetAllocation";
+import type { AliasTargetAllocator } from "./AliasTargetAllocation";
+import { currentRequestRoutingContext, noteRequestAliasAllocation } from "./RequestRoutingContext";
 
-import { getModelGroupAliasRecurse, selectModelGroupAliasTargets, validateModelGroupAliases } from "../shared/ModelGroupAlias";
-import type { ModelGroupAliases } from "../shared/ModelGroupAlias";
+import {
+	DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
+	getModelGroupAliasAllocation,
+	getModelGroupAliasRecurse,
+	selectModelGroupAliasTargets,
+	validateModelGroupAliases,
+} from "../shared/ModelGroupAlias";
+import type { ModelGroupAliases, ModelGroupAliasSelection } from "../shared/ModelGroupAlias";
 import { normalizeFallbackEntry } from "../shared/FallbackEntry";
 import type { FallbackEntriesSource, NormalizedFallbackEntry } from "../shared/FallbackEntry";
 
@@ -59,6 +68,8 @@ export class FallbackHandler {
 	private _planCache: Map<string, FallbackPlanEntry[]> = new Map();
 	private _chainCacheMinute = -1;
 
+	// 前 6 个位置参数沿用既有调用点（第 6 个是请求快照时间），新增分配器不重排它们。
+	// eslint-disable-next-line max-params
 	constructor(
 		/** PY 风格：fallbacks 是 List[Dict]，first-match-wins 合并 */
 		fallbacks?: FallbackEntriesSource,
@@ -68,6 +79,11 @@ export class FallbackHandler {
 		modelOverrides?: Record<string, string>,
 		/** Keep model selection consistent throughout one request snapshot. */
 		private readonly _referenceTime?: Date,
+		/**
+		 * 跨请求复用的目标分配器。每个请求快照都会新建 FallbackHandler，
+		 * 亲和与轮转状态必须由调用方传进来，否则每个请求都会从「第一个目标」重新开始。
+		 */
+		private readonly _allocator: AliasTargetAllocator = new SessionAffinityAliasAllocator(),
 	) {
 		this._fallbacks = this._mergeFallbacks(fallbacks);
 		const aliases = modelGroupAlias ?? {};
@@ -357,7 +373,70 @@ export class FallbackHandler {
 		aliases: ModelGroupAliases,
 		at: Date,
 	): { target: string; scheduled: boolean; targets: string[] } | undefined {
-		return Object.prototype.hasOwnProperty.call(aliases, model) ? selectModelGroupAliasTargets(aliases[model], at) : undefined;
+		if (!Object.prototype.hasOwnProperty.call(aliases, model)) {
+			return undefined;
+		}
+		// 模型级 override 是「强制换组」，不参与多目标分配；同一名字被 override 覆盖时
+		// 以 override 为准（`aliases` 里的值），否则会出现「按分配规则选目标」和「强制目标」两套答案。
+		if (
+			Object.prototype.hasOwnProperty.call(this._modelOverrides, model) ||
+			!Object.prototype.hasOwnProperty.call(this._modelGroupAlias, model)
+		) {
+			return selectModelGroupAliasTargets(aliases[model], at);
+		}
+		return this._selectConfiguredAliasTarget(model, at);
+	}
+
+	/**
+	 * 解析配置里的别名，并在请求作用域内按别名声明的分配规则选主目标。
+	 *
+	 * 选择结果会写进请求上下文：同一次请求里解析、计划展开、fallback 展开可能多次查询
+	 * 同一个别名，只有复用同一个决定，计划顺序和实际尝试的模型才一致。
+	 * 没有请求作用域（健康检查、模型列表、后台任务）时保持配置顺序。
+	 * @param alias - 别名
+	 * @param at - 请求快照固定的时间
+	 */
+	private _selectConfiguredAliasTarget(alias: string, at: Date): ModelGroupAliasSelection | undefined {
+		const value = this._modelGroupAlias[alias];
+		const selection = selectModelGroupAliasTargets(value, at);
+		if (selection === undefined) {
+			return undefined;
+		}
+		if (Object.prototype.hasOwnProperty.call(this._modelOverrides, alias)) {
+			return selection;
+		}
+		const strategy = getModelGroupAliasAllocation(value);
+		if (strategy === DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION) {
+			return selection;
+		}
+		const context = currentRequestRoutingContext();
+		if (context === undefined) {
+			return selection;
+		}
+		// 先登记策略再处理时段：即使本次由时段窗口决定目标，账号层仍可按同一策略分摊。
+		noteRequestAliasAllocation(strategy);
+		// 时段目标由时间决定，换目标只会改变「谁先失败后接手」，没有分摊意义。
+		if (selection.scheduled || selection.targets.length < 2) {
+			return selection;
+		}
+		const chosen = context.aliasTargets.get(alias) ?? this._allocator.choose(alias, selection.targets, strategy, context.sessionKey);
+		if (chosen === undefined || !selection.targets.includes(chosen)) {
+			return selection;
+		}
+		context.aliasTargets.set(alias, chosen);
+		return { ...selection, target: chosen, targets: [chosen, ...selection.targets.filter((target) => target !== chosen)] };
+	}
+
+	/**
+	 * 目标失败、请求换到候选时清掉本会话的别名亲和。
+	 * 否则下一个请求仍会被钉回刚失败的目标，分配规则只在「换过目标」的会话上失效。
+	 */
+	forgetSessionAliasAffinity(): void {
+		const context = currentRequestRoutingContext();
+		if (context === undefined || !context.sessionKey) {
+			return;
+		}
+		this._allocator.forgetSession(context.sessionKey);
 	}
 
 	/**
@@ -455,7 +534,7 @@ export class FallbackHandler {
 		}
 		if (aliasNode !== undefined) {
 			const value = this._modelGroupAlias[aliasNode];
-			const selection = selectModelGroupAliasTargets(value, at);
+			const selection = this._selectConfiguredAliasTarget(aliasNode, at);
 			const recurse = getModelGroupAliasRecurse(value);
 			const targets = selection?.targets ?? [];
 			for (let index = 0; index < targets.length; index++) {

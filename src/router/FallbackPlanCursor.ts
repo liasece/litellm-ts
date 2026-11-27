@@ -50,6 +50,8 @@ export function nextPlannedFallback(ctx: RouterExecContext, req: ExecutionReques
 		if (skip?.has(entry.resolvedModel)) {
 			continue;
 		}
+		// 换候选说明原目标不可用：本会话的别名亲和要作废，否则下一个请求仍会被钉回它。
+		ctx.fallbackHandler.forgetSessionAliasAffinity();
 		return { entry: entry, cursor: cursor + 1 };
 	}
 	return null;

@@ -168,3 +168,28 @@ it("markSuccess 清掉该模型的冷却，其他模型冷却保持原样", () =
 	expect(scheduler.select("opencode-go", "", [only], undefined, "model-a").account.id).toBe("only");
 	expect(() => scheduler.select("opencode-go", "", [only], undefined, "model-b")).toThrow(ApiError);
 });
+
+it("least-recently-used 轮流使用账号，而不是按权重反复选中同一个", () => {
+	const scheduler = new SubscriptionAccountScheduler();
+	const heavy = account("heavy", { weight: 10 });
+	const light = account("light", { weight: 1 });
+	const third = account("third", { weight: 1 });
+	// 加权轮询会一直落在 heavy；LRU 从没被用过的账号按候选顺序依次取。
+	const picked: string[] = [];
+	for (let index = 0; index < 3; index += 1) {
+		picked.push(scheduler.select("codex", "", [heavy, light, third], undefined, undefined, "least-recently-used").account.id);
+	}
+	expect(picked).toEqual(["heavy", "light", "third"]);
+});
+
+it("least-recently-used 仍保留会话亲和", () => {
+	const scheduler = new SubscriptionAccountScheduler();
+	const first = account("first");
+	const second = account("second");
+	expect(scheduler.select("codex", "session-1", [first, second], undefined, undefined, "least-recently-used").account.id).toBe("first");
+	// 其他会话占用 second 后，同一会话仍应回到 first。
+	expect(scheduler.select("codex", "session-2", [first, second], undefined, undefined, "least-recently-used").account.id).toBe("second");
+	const again = scheduler.select("codex", "session-1", [first, second], undefined, undefined, "least-recently-used");
+	expect(again.account.id).toBe("first");
+	expect(again.affinity).toBe(true);
+});

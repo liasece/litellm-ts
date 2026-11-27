@@ -7,6 +7,7 @@
  */
 
 import { ApiError } from "../../core/api/ApiError";
+import type { ModelGroupAliasAllocation } from "../../shared/ModelGroupAlias";
 import type { SubscriptionAccount, SubscriptionSource } from "./types";
 
 /** 调度器选项。 */
@@ -80,6 +81,9 @@ export class SubscriptionAccountScheduler {
 	private readonly _maxAffinityEntries: number;
 	private readonly _affinity = new Map<string, AffinityEntry>();
 	private readonly _weighted = new Map<SubscriptionSource, WeightedState>();
+	/** 账号 → 最近一次被选中的序号（`least-recently-used`）。 */
+	private readonly _lastSelectedAt = new Map<string, number>();
+	private _selectionSequence = 0;
 	private readonly _cooldown = new Map<string, { until: number; reason: string }>();
 	private readonly _loadAccounts?: (source: SubscriptionSource) => Promise<readonly SubscriptionAccount[]>;
 	/**
@@ -109,6 +113,7 @@ export class SubscriptionAccountScheduler {
 	 * @param sessionKey - 会话键；空串关闭亲和
 	 * @param exclude - 本次请求已失败、需要排除的账号 ID
 	 * @param model - 上游模型名；提供后只受该模型的冷却窗口影响，见 markFailure 的粒度说明
+	 * @param allocation - 别名层声明的目标分配规则；`least-recently-used` 改按最久未用选号
 	 * @throws {ApiError} 调度器未配置加载器或没有可用账号时抛出
 	 */
 	async pick(
@@ -116,12 +121,13 @@ export class SubscriptionAccountScheduler {
 		sessionKey: string,
 		exclude?: ReadonlySet<string>,
 		model?: string,
+		allocation?: ModelGroupAliasAllocation,
 	): Promise<SubscriptionAccountSelection> {
 		if (!this._loadAccounts) {
 			throw ApiError.unavailable("调度器未配置账号加载器");
 		}
 		const candidates = await this._loadAccounts(source);
-		return this.select(source, sessionKey, candidates, exclude, model);
+		return this.select(source, sessionKey, candidates, exclude, model, allocation);
 	}
 
 	/**
@@ -131,6 +137,7 @@ export class SubscriptionAccountScheduler {
 	 * @param candidates - 候选账号
 	 * @param exclude - 排除账号
 	 * @param model - 上游模型名；提供后额外考虑该模型自己的冷却窗口
+	 * @param allocation - 别名层声明的目标分配规则；只影响层内选择，不改变优先级与冷却
 	 * @throws {ApiError} 候选为空时抛出
 	 */
 	select(
@@ -139,6 +146,7 @@ export class SubscriptionAccountScheduler {
 		candidates: readonly SubscriptionAccount[],
 		exclude?: ReadonlySet<string>,
 		model?: string,
+		allocation?: ModelGroupAliasAllocation,
 	): SubscriptionAccountSelection {
 		const now = Date.now();
 		// 账号级冷却（凭证失效、额度耗尽）与模型级冷却（该模型被上游限流/5xx）取较大者：
@@ -199,11 +207,15 @@ export class SubscriptionAccountScheduler {
 			if (entry && entry.expiresAt > now) {
 				const matched = pool.find((account) => account.id === entry.accountId);
 				if (matched) {
+					this._noteSelection(source, matched.id);
 					return { account: matched, affinity: true, ...(quotaFallback ? { quotaFallback: true } : {}) };
 				}
 			}
 		}
-		const account = this._weightedPick(source, pool);
+		// `least-recently-used` 与别名层的同名规则保持一致：选最久没被用过的账号，
+		// 而不是按权重轮询；`balanced` 沿用默认的平滑加权轮询，两者当前实现相同。
+		const account = allocation === "least-recently-used" ? this._leastRecentlyUsed(source, pool) : this._weightedPick(source, pool);
+		this._noteSelection(source, account.id);
 		if (sessionKey && this._affinityTtlMs > 0) {
 			this._remember(source, sessionKey, account.id);
 		}
@@ -326,6 +338,7 @@ export class SubscriptionAccountScheduler {
 		this._weighted.clear();
 		this._cooldown.clear();
 		this._lastFailureAt.clear();
+		this._lastSelectedAt.clear();
 	}
 
 	/**
@@ -366,6 +379,34 @@ export class SubscriptionAccountScheduler {
 	 */
 	private _modelCooldownKey(source: SubscriptionSource, accountId: string, model: string): string {
 		return `${source}\0${accountId}\0${model}`;
+	}
+
+	/**
+	 * 记录一次真实选号，供 `least-recently-used` 判断谁最久没有被用过。
+	 * @param source - 来源
+	 * @param accountId - 账号 ID
+	 */
+	private _noteSelection(source: SubscriptionSource, accountId: string): void {
+		this._selectionSequence += 1;
+		this._lastSelectedAt.set(this._cooldownKey(source, accountId), this._selectionSequence);
+	}
+
+	/**
+	 * 取最久没有被选中的账号；从未使用过的排在已使用的前面。
+	 * @param source - 来源
+	 * @param accounts - 候选（已按优先级、冷却与失败惩罚筛过）
+	 */
+	private _leastRecentlyUsed(source: SubscriptionSource, accounts: readonly SubscriptionAccount[]): SubscriptionAccount {
+		let selected = accounts[0]!;
+		let oldest = Number.POSITIVE_INFINITY;
+		for (const account of accounts) {
+			const used = this._lastSelectedAt.get(this._cooldownKey(source, account.id)) ?? 0;
+			if (used < oldest) {
+				oldest = used;
+				selected = account;
+			}
+		}
+		return selected;
 	}
 
 	private _remember(source: SubscriptionSource, sessionKey: string, accountId: string): void {

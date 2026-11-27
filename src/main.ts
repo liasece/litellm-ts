@@ -70,6 +70,7 @@ import { privacyMaskingMiddleware } from "./privacy/PrivacyMiddleware";
 import { abortOrphanedActiveRequests, reapExpiredActiveRequests } from "./spend/ActiveRequestRecovery";
 import { registerCliProxyManagementRoutes } from "./cliproxy/CliProxyEndpoints";
 import { registerSubscriptionSpecialRoutes } from "./subscriptions/native/SubscriptionSpecialEndpoints";
+import { resolveSessionKey } from "./subscriptions/native/session";
 import { registerProviderQuotaRoutes } from "./proxy/ProviderQuotaEndpoints";
 import { registerSpendLogStreamWebSocket } from "./spend/logStreamWebSocket";
 import { authRepositoryCache, logAuthCacheConfiguration } from "./auth/AuthRepositoryCache";
@@ -85,6 +86,27 @@ const REQUEST_BODY_LIMIT = "200mb";
 
 /** 在途请求租约巡检周期（毫秒）：与 ACTIVE_REQUEST_LEASE_MS 的 1/3 同量级。 */
 const ACTIVE_REQUEST_REAPER_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * 从入站请求解析会话键，供别名目标分配与下游订阅账号亲和共用。
+ *
+ * 两处必须用同一份会话定义：如果别名层按会话 A 分摊、账号层按会话 B 亲和，
+ * 同一会话会被拆到不同上游，提示缓存失效，观感上就是「随机换模型」。
+ * 这里只做 Express 头部的形态转换，判定规则仍在 `resolveSessionKey` 一份。
+ * @param req - 入站请求
+ */
+function requestSessionKey(req: express.Request): string {
+	const headers: Record<string, string> = {};
+	for (const [name, value] of Object.entries(req.headers)) {
+		if (typeof value === "string") {
+			headers[name] = value;
+		} else if (Array.isArray(value) && value[0] !== undefined) {
+			headers[name] = value[0];
+		}
+	}
+	const body = req.body;
+	return resolveSessionKey(headers, body !== null && typeof body === "object" && !Array.isArray(body) ? body : {});
+}
 
 /**
  * LiteLLM TS Gateway 服务器
@@ -331,7 +353,10 @@ export class LiteLLMServer {
 		proxyRouter.use(privacyMaskingMiddleware({ router: container.router, db: container.db.db }));
 		proxyRouter.use(container.runtimeConfigService.middleware(container.router));
 		proxyRouter.use((req, _res, next) =>
-			container.router.runWithRequestRoutingParams({ metadata: req.body?.metadata, stream: req.body?.stream }, next),
+			container.router.runWithRequestRoutingParams(
+				{ metadata: req.body?.metadata, stream: req.body?.stream, sessionKey: requestSessionKey(req) },
+				next,
+			),
 		);
 		proxyRouter.use(sseKeepaliveMiddleware(container.router));
 
@@ -436,7 +461,10 @@ export class LiteLLMServer {
 		stubRouter.use(privacyMaskingMiddleware({ router: container.router, db: container.db.db }));
 		stubRouter.use(container.runtimeConfigService.middleware(container.router));
 		stubRouter.use((req, _res, next) =>
-			container.router.runWithRequestRoutingParams({ metadata: req.body?.metadata, stream: req.body?.stream }, next),
+			container.router.runWithRequestRoutingParams(
+				{ metadata: req.body?.metadata, stream: req.body?.stream, sessionKey: requestSessionKey(req) },
+				next,
+			),
 		);
 		stubRouter.use(sseKeepaliveMiddleware(container.router));
 

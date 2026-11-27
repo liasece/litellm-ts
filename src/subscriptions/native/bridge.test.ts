@@ -12,6 +12,7 @@ import { SubscriptionBridge } from "./bridge";
 import type { SubscriptionProviderLookup } from "./bridge";
 import { QuotaAvailability } from "./quota/QuotaAvailability";
 import { SubscriptionAccountScheduler } from "./scheduler";
+import { noteRequestAliasAllocation, runWithRequestRoutingContext } from "../../router/RequestRoutingContext";
 import type { SubscriptionAccount, SubscriptionProviderAdapter, SubscriptionSource } from "./types";
 
 /** 一次被记录的上游调用。 */
@@ -318,5 +319,28 @@ describe("订阅桥的账号切换", () => {
 		} finally {
 			fetchStub.restore();
 		}
+	});
+});
+
+describe("别名分配规则透传到账号层", () => {
+	it("least-recently-used 让桥按最久未用选号，而不是权重轮询", async () => {
+		// 权重故意与候选顺序相反：默认轮询必选 light，LRU 必选 heavy。
+		const heavy = account("commandcode-a.json", 1);
+		const light = account("commandcode-b.json", 10);
+		const { bridge, scheduler } = harness([heavy, light]);
+		const fetchStub = stubFetch([{ status: 200, body: { id: "resp-ok", output: [] } }]);
+		try {
+			await runWithRequestRoutingContext("session-1", async () => {
+				noteRequestAliasAllocation("least-recently-used");
+				await bridge.execute(REQUEST);
+			});
+		} finally {
+			fetchStub.restore();
+		}
+		// 桥若用了 LRU，heavy 已被用过，下一次应选 light；若忽略提示走了加权轮询，
+		// light 已被用过，下一次 LRU 会选 heavy。两种结果正好相反。
+		expect(
+			scheduler.select("commandcode", "another-session", [heavy, light], undefined, undefined, "least-recently-used").account.id,
+		).toBe(light.id);
 	});
 });
