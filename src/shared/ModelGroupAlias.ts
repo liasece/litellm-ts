@@ -4,7 +4,8 @@
  * alias 值有三种写法：
  *   - `string`    —— 单一目标；
  *   - `string[]`  —— 有序目标：首项是主目标，其余是失败后按顺序尝试的同级候选；
- *   - 对象        —— `targets`（同上）、`recurse`（目标失败后是否继续目标自身的 fallback），
+ *   - 对象        —— `targets`（同上）、`recurse`（目标失败后是否继续目标自身的 fallback）、
+ *                    `allocation`（多个等价目标之间如何分配请求，见 {@link ModelGroupAliasAllocation}），
  *                    以及 `hidden` / `timezone` / `schedule`（按每日时段切换主目标）。
  *
  * `model` 是对象形态的历史字段，等价于只有一项的 `targets`；新写入统一用 `targets`，
@@ -21,6 +22,27 @@ export interface ModelGroupAliasWindow {
 	model: string;
 }
 
+/**
+ * 多个等价目标之间的分配规则。
+ *
+ * 历史语义（也是默认值 `ordered`）永远是「首项服务，其余只在前一项失败后接手」。
+ * 当同一个能力有多个等价上游时（常见于免费模型），可以把「谁来服务」从「配置顺序」
+ * 改成按会话均匀分配，从而把请求摊到多条上游/多个账号上，避免单点限流：
+ *   - `ordered`              —— 首项（或时段命中的目标）固定服务，其余是失败候选；
+ *   - `balanced`             —— 新会话按顺序轮流分配到各目标，同一会话保持同一目标；
+ *   - `least-recently-used`  —— 新会话分配给最久没有被用过的目标，同一会话保持同一目标。
+ *
+ * 两种分配规则都先看会话亲和：同一会话在亲和有效期内固定落在上次的目标上，
+ * 否则并发会话会各自跳到不同上游，提示缓存与上下文连续性都会丢失。
+ */
+export type ModelGroupAliasAllocation = "ordered" | "balanced" | "least-recently-used";
+
+/** 未显式声明时的分配规则：保持历史行为。 */
+export const DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION: ModelGroupAliasAllocation = "ordered";
+
+/** 所有合法的分配规则，供配置校验与界面下拉共用。 */
+export const MODEL_GROUP_ALIAS_ALLOCATIONS: readonly ModelGroupAliasAllocation[] = ["ordered", "balanced", "least-recently-used"];
+
 /** Object form of a model group alias. */
 export interface ModelGroupAliasConfig {
 	/** Legacy single default target; mutually exclusive with `targets`. */
@@ -29,6 +51,8 @@ export interface ModelGroupAliasConfig {
 	targets?: string[];
 	/** Whether a failed target may continue along its own fallback entry; defaults to true. */
 	recurse?: boolean;
+	/** How sessions pick among equivalent targets; defaults to `ordered`. */
+	allocation?: ModelGroupAliasAllocation;
 	/** Whether the alias should be hidden from model listings. */
 	hidden?: boolean;
 	/** IANA time zone; required for a nonempty schedule. */
@@ -161,6 +185,26 @@ export function getModelGroupAliasRecurse(value: ModelGroupAliasValue | undefine
 	return value.recurse !== false;
 }
 
+/**
+ * 判断值是否是合法的分配规则。
+ * 只接收入口配置，运行期读到的脏值仍由 {@link getModelGroupAliasAllocation} 兜底。
+ * @param value - 待判定值
+ */
+export function isModelGroupAliasAllocation(value: unknown): value is ModelGroupAliasAllocation {
+	return typeof value === "string" && (MODEL_GROUP_ALIAS_ALLOCATIONS as readonly string[]).includes(value);
+}
+
+/**
+ * 该 alias 声明的目标分配规则；旧写法与缺省都回到历史行为 `ordered`。
+ * @param value - alias 值
+ */
+export function getModelGroupAliasAllocation(value: ModelGroupAliasValue | undefined): ModelGroupAliasAllocation {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION;
+	}
+	return isModelGroupAliasAllocation(value.allocation) ? value.allocation : DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -196,6 +240,9 @@ function validateValue(name: string, value: unknown): void {
 	}
 	if (value.recurse !== undefined && typeof value.recurse !== "boolean") {
 		throw new Error(`${label} recurse must be a boolean`);
+	}
+	if (value.allocation !== undefined && !isModelGroupAliasAllocation(value.allocation)) {
+		throw new Error(`${label} allocation must be one of ${MODEL_GROUP_ALIAS_ALLOCATIONS.join(", ")}`);
 	}
 	if (value.hidden !== undefined && typeof value.hidden !== "boolean") {
 		throw new Error(`${label} hidden must be a boolean`);

@@ -352,6 +352,8 @@ function getNextStreamingFallback(router: LiteLLMRouter, current: string, origin
 	if (plan) {
 		for (const entry of plan) {
 			if (!visited.includes(entry.resolvedModel)) {
+				// 目标不可用才换候选：本会话的别名亲和随之作废，下一次请求重新参与分配。
+				router.forgetSessionAliasAffinity?.();
 				return entry;
 			}
 		}
@@ -368,11 +370,13 @@ function getNextStreamingFallback(router: LiteLLMRouter, current: string, origin
 		router.getNextFallbackWithTrace?.(model, index) ?? fallbackResult(router.getNextFallback(model, index));
 	const own = resolve(current, 0);
 	if (own && !visited.includes(own.resolvedModel)) {
+		router.forgetSessionAliasAffinity?.();
 		return own;
 	}
 	for (let index = 0; index < limit; index++) {
 		const fallback = resolve(original, index);
 		if (fallback && !visited.includes(fallback.resolvedModel)) {
+			router.forgetSessionAliasAffinity?.();
 			return fallback;
 		}
 	}

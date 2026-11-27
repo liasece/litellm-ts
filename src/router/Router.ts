@@ -29,6 +29,8 @@ import { CooldownManager } from "./CooldownManager";
 import { TPMRPMLimiter } from "./TPMRPMLimiter";
 import { FallbackHandler } from "./FallbackHandler";
 import type { FallbackPlanEntry } from "./FallbackHandler";
+import { SessionAffinityAliasAllocator } from "./AliasTargetAllocation";
+import { currentRequestSessionKey, runWithRequestRoutingContext } from "./RequestRoutingContext";
 import type { FallbackEntries } from "../shared/FallbackEntry";
 import { RedisCooldownBackend } from "./RedisCooldownBackend";
 import { extractProviderHeaders } from "./RouterResponseHeaders";
@@ -226,6 +228,11 @@ export class Router {
 	private readonly _cooldownManager: CooldownManager;
 	private readonly _tpmRpmLimiter: TPMRPMLimiter;
 	private readonly _fallbackHandler: FallbackHandler;
+	/**
+	 * 别名目标分配状态（会话亲和 + 轮转/LRU 游标）。请求快照每次都会新建
+	 * FallbackHandler，所以状态挂在 Router 上，由所有快照共享。
+	 */
+	private readonly _aliasTargetAllocator = new SessionAffinityAliasAllocator();
 	private readonly _providerRegistry: ProviderRegistry;
 	private _routeFn: RouteFn;
 	private _routingStrategyArgs: { ttft_percentile?: number } | undefined;
@@ -320,6 +327,8 @@ export class Router {
 			this._contextWindowFallbacks,
 			this._contentPolicyFallbacks,
 			buildModelGroupOverrides(config.model_list),
+			undefined,
+			this._aliasTargetAllocator,
 		);
 
 		this._routeFn = this._selectStrategy(config.routing_strategy);
@@ -746,6 +755,7 @@ export class Router {
 				contentPolicyFallbacks,
 				buildModelGroupOverrides(deployments),
 				new Date(),
+				this._aliasTargetAllocator,
 			),
 			routeFn: this._selectStrategy(routingStrategy),
 			cooldownTimeMs: (cooldownSeconds !== null && cooldownSeconds > 0 ? cooldownSeconds : 5) * 1000,
@@ -924,12 +934,23 @@ export class Router {
 
 	/**
 	 * Keep client routing metadata isolated through native adapters and fallback calls.
+	 *
+	 * `sessionKey` 不是发往上游的参数：它只用于本次请求的别名目标分配与会话亲和，
+	 * 进入作用域前要从路由参数里摘掉，避免被 provider 当成普通字段转发。
 	 * @template T
 	 * @param params
 	 * @param callback
 	 */
 	runWithRequestRoutingParams<T>(params: Record<string, unknown>, callback: () => T): T {
-		return this._requestRoutingParams.run(structuredClone(params), callback);
+		const routing = { ...params };
+		const sessionKey = typeof routing["sessionKey"] === "string" ? (routing["sessionKey"] as string) : "";
+		delete routing["sessionKey"];
+		return this._requestRoutingParams.run(structuredClone(routing), () => runWithRequestRoutingContext(sessionKey, callback));
+	}
+
+	/** 目标失败换到候选后清掉本会话的别名亲和，下一次请求重新参与分配。 */
+	forgetSessionAliasAffinity(): void {
+		this._aliasTargetAllocator.forgetSession(currentRequestSessionKey());
 	}
 
 	/**

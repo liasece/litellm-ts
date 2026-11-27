@@ -102,6 +102,8 @@ export interface FallbackRouterFacade {
 	getNextFallbackWithTrace?(model: string, fallbackDepth: number): ModelGroupResolution | null;
 	/** 展开整棵 fallback 树后的候选顺序；缺省时退回链式接口（旧调用方/测试替身）。 */
 	getFallbackPlan?(model: string, limit: number): FallbackPlanEntry[];
+	/** 换候选时作废本会话的别名目标亲和（实现方缺省时忽略）。 */
+	forgetSessionAliasAffinity?(): void;
 	/** 单 deployment 调用成功登记（清冷却 + 失败计数清零） */
 	recordDeploymentSuccess(deployment: Deployment): void;
 	/** 单 deployment 调用失败登记（buildCooldownDecision 判定后按决策冷却） */
@@ -303,6 +305,8 @@ export async function executeWithFallbackChain<T>(
 				const entry = plan[planCursor]!;
 				planCursor += 1;
 				if (!attemptedGroups.has(entry.resolvedModel)) {
+					// 换候选说明原目标不可用：作废本会话的别名亲和，下一次请求重新参与分配。
+					router.forgetSessionAliasAffinity?.();
 					return entry;
 				}
 			}
@@ -312,11 +316,16 @@ export async function executeWithFallbackChain<T>(
 			return null;
 		}
 		const fallbackResolution = router.getNextFallbackWithTrace?.(currentModel, 0);
-		const plainFallback: string | null = fallbackResolution ? null : router.getNextFallback(currentModel, 0);
-		return (
-			fallbackResolution ??
-			(plainFallback === null ? null : { inputModel: plainFallback, resolvedModel: plainFallback, resolutionPath: [plainFallback] })
-		);
+		if (fallbackResolution) {
+			router.forgetSessionAliasAffinity?.();
+			return fallbackResolution;
+		}
+		const plainFallback: string | null = router.getNextFallback(currentModel, 0);
+		if (plainFallback === null) {
+			return null;
+		}
+		router.forgetSessionAliasAffinity?.();
+		return { inputModel: plainFallback, resolvedModel: plainFallback, resolutionPath: [plainFallback] };
 	};
 
 	/**
