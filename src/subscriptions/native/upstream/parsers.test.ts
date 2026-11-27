@@ -53,6 +53,23 @@ describe("上游模型元信息解析器", () => {
 		});
 	});
 
+	it("OpenCode：条目声明的 recommended_api 解析成线协议", () => {
+		const metadata = opencodeUpstreamAdapter.parse([
+			{ id: "hungerg-free", recommended_api: "chat-completions", api: { "chat-completions": {} } },
+			{ id: "claude-haiku-5-5", recommended_api: "messages", api: { messages: {} } },
+			{ id: "gpt-6-luna", recommended_api: "responses", api: { responses: {} } },
+			{ id: "jev-1.14", recommended_api: "systemone", api: { systemone: {} } },
+			{ id: "legacy-model", api: { "chat-completions": {}, messages: {} } },
+		]);
+		expect(metadata.get("hungerg-free")?.protocol).toBe("chat");
+		expect(metadata.get("claude-haiku-5-5")?.protocol).toBe("messages");
+		expect(metadata.get("gpt-6-luna")?.protocol).toBe("responses");
+		// systemone 不是对话协议：不标协议，请求侧据此拒绝承接。
+		expect(metadata.get("jev-1.14")?.protocol).toBeUndefined();
+		// 没有 recommended_api 时按 api 表取值，多协议按 responses → messages → chat 优先。
+		expect(metadata.get("legacy-model")?.protocol).toBe("messages");
+	});
+
 	it("CommandCode：只有 context_length，输出上限与价格保持缺省", () => {
 		const metadata = commandcodeUpstreamAdapter
 			.parse([{ id: "gpt-6-luna", name: "GPT-6 Luna", context_length: 400_000, supported_endpoints: ["responses"] }])

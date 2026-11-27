@@ -16,6 +16,8 @@ import type {
 	SubscriptionUpstreamContext,
 	SubscriptionWireProtocol,
 } from "../types";
+import type { UpstreamModelMetaRecord } from "../upstream/types";
+import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "../upstream/runtime";
 import { createOpenCodeProvider, OPENCODE_SOURCE, OPENCODE_USER_AGENT } from "./opencode";
 import { flattenToolName, unwrapCustomToolInput } from "./opencodeResponses";
 
@@ -238,14 +240,68 @@ describe("OpenCode Go 路由与支持范围", () => {
 	});
 
 	it("未知家族不承接且路由报 400", async () => {
-		expect(adapter.supports("chat", "claude-haiku-5-5")).toBe(false);
-		const error = await captureApiError(() => adapter.route(requestContext({ model: "claude-haiku-5-5" })));
+		expect(adapter.supports("chat", "mystery-1")).toBe(false);
+		const error = await captureApiError(() => adapter.route(requestContext({ model: "mystery-1" })));
 		expect(error.statusCode).toBe(400);
-		expect(error.message).toContain("claude-haiku-5-5");
+		expect(error.message).toContain("mystery-1");
 	});
 
 	it.each(NON_CONVERSATION_OPERATIONS)("不承接操作 %s", (operation) => {
 		expect(adapter.supports(operation, "glm-5.3")).toBe(false);
+	});
+});
+
+/** 构造一条成功状态的元信息记录。 */
+function metaRecord(modelId: string, raw: unknown): UpstreamModelMetaRecord {
+	return {
+		source: "opencode-go",
+		modelId: modelId,
+		status: "ok",
+		raw: raw,
+		fetchedAt: new Date(0),
+		expiresAt: new Date(0),
+	};
+}
+
+/** 注册只含给定条目的元信息桩；与真实服务一样按需返回记录。 */
+function registerDeclaredProtocols(entries: Record<string, unknown>): void {
+	registerUpstreamModelInfoService({
+		get: () => undefined,
+		record: (source, modelId) => (source === OPENCODE_SOURCE && modelId in entries ? metaRecord(modelId, entries[modelId]) : undefined),
+		metadata: () => undefined,
+	});
+}
+
+describe("上游声明协议优先于名称前缀", () => {
+	const adapter = createOpenCodeProvider({ accounts: fakeStore([fakeAccount()]) });
+
+	afterEach(() => {
+		resetUpstreamModelInfoService();
+	});
+
+	it("没有已知前缀的 free 模型按条目声明的 chat 承接", () => {
+		registerDeclaredProtocols({ "hungerg-free": { id: "hungerg-free", recommended_api: "chat-completions" } });
+		const context = requestContext({ model: "hungerg-free" });
+		expect(adapter.supports("chat", context.model)).toBe(true);
+		expect(adapter.route(context)).toBe("chat");
+		expect(adapter.supports("messages", context.model)).toBe(true);
+	});
+
+	it("opencode-go/ 前缀不影响按声明路由", () => {
+		registerDeclaredProtocols({ "claude-haiku-5-5": { id: "claude-haiku-5-5", recommended_api: "messages" } });
+		const context = requestContext({ model: "opencode-go/claude-haiku-5-5" });
+		expect(adapter.route(context)).toBe("messages");
+		expect(adapter.resolveModel?.(context.model)).toBe("claude-haiku-5-5");
+	});
+
+	it("没有 recommended_api 时读 api 表", () => {
+		registerDeclaredProtocols({ "beam-free": { id: "beam-free", api: { "chat-completions": {} } } });
+		expect(adapter.route(requestContext({ model: "beam-free" }))).toBe("chat");
+	});
+
+	it("声明了非对话协议的条目不被家族前缀兜底救活", () => {
+		registerDeclaredProtocols({ "gpt-6-luna-decision": { id: "gpt-6-luna-decision", recommended_api: "systemone" } });
+		expect(adapter.supports("chat", "gpt-6-luna-decision")).toBe(false);
 	});
 });
 

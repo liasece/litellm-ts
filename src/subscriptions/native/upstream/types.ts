@@ -7,7 +7,7 @@
  * `undefined`——「上游没说不等于上游说没有」。
  */
 
-import type { SubscriptionAccount, SubscriptionSource } from "../types";
+import type { SubscriptionAccount, SubscriptionSource, SubscriptionWireProtocol } from "../types";
 
 /** 归一化后的上游模型元信息；每个字段都可缺省。 */
 export interface UpstreamModelMetadata {
@@ -47,6 +47,14 @@ export interface UpstreamModelMetadata {
 	readonly canonicalId?: string;
 	/** 上游发布日期（ISO 日期字符串）。 */
 	readonly releaseDate?: string;
+	/**
+	 * 上游声明的对话线协议。
+	 *
+	 * 只有明确声明 `recommended_api` / `api` 的来源才填；请求侧据此选择
+	 * chat-completions / messages / responses 端点，避免按模型名猜家族时把上游
+	 * 新模型判成不支持。
+	 */
+	readonly protocol?: SubscriptionWireProtocol;
 }
 
 /** 来源级状态行使用的模型 ID：不指向具体模型。 */

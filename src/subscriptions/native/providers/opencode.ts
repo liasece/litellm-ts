@@ -12,8 +12,10 @@ import { ApiError } from "../../../core/api/ApiError";
 import { createApiKeyAuth } from "../auth/apiKey";
 import { catalogForSource, refreshDynamicCatalog } from "../catalog/catalog";
 import { OPENCODE_API_BASE } from "../catalog/dynamicCatalog";
+import { openCodeRouteByFamily, openCodeWireProtocol } from "../opencodeProtocol";
 import { quotaForAccount } from "../quota/quota";
 import { headerValue, sanitizeHeaderValue, sessionKeyValue, stableDeviceId } from "../session";
+import { getUpstreamModelInfoService } from "../upstream/runtime";
 import { normalizeToolNames } from "../toolNames";
 import type {
 	SubscriptionAccount,
@@ -62,26 +64,6 @@ const ROUTE_ENDPOINTS: Readonly<Record<OpenCodeRoute, string>> = {
 	messages: "/messages",
 	responses: "/responses",
 };
-
-/**
- * 模型家族前缀 → 上游路由。
- *
- * 与插件内置路由表一致；匹配时取最长前缀，未命中任何家族的模型没有确定
- * 路由，适配器拒绝承接。
- */
-const FAMILY_ROUTES: ReadonlyArray<readonly [string, OpenCodeRoute]> = [
-	["muse-spark", "responses"],
-	["deepseek", "chat"],
-	["minimax", "messages"],
-	["longcat", "chat"],
-	["grok", "responses"],
-	["gpt", "responses"],
-	["kimi", "chat"],
-	["qwen", "messages"],
-	["glm", "chat"],
-	["mimo", "chat"],
-	["hy", "chat"],
-];
 
 /**
  * 创建 OpenCode Go 适配器。
@@ -292,21 +274,25 @@ function bareModelId(model: string): string {
 }
 
 /**
- * 按模型家族选择上游路由。
- * @param model - 模型 ID
- * @returns 路由；未知家族返回 undefined
+ * 选择模型的上游路由。
+ *
+ * 上游 `/models` 的条目自带 `recommended_api` / `api`，跟着上游目录更新；有元信息
+ * 时以它为准，没有可承接协议就判定为不支持——不能拿家族前缀给 decision/embedding
+ * 这类条目硬套一个对话端点。只有元信息还没拉到时（冷启动、目录刷新失败、测试）
+ * 才按家族前缀兜底，避免只凭名字猜把上游新上架的模型（如 `hungerg-free`）判成
+ * 不支持，让整条部署冷却。
+ * @param model - 模型 ID（可带 `opencode-go/` 前缀）
+ * @returns 路由；判定不了时返回 undefined
  */
 function routeOfModel(model: string): OpenCodeRoute | undefined {
-	const name = bareModelId(model).toLowerCase();
-	let matched: OpenCodeRoute | undefined;
-	let matchedLength = 0;
-	for (const [prefix, protocol] of FAMILY_ROUTES) {
-		if (name.startsWith(prefix) && prefix.length > matchedLength) {
-			matched = protocol;
-			matchedLength = prefix.length;
-		}
+	const bare = bareModelId(model);
+	const record = getUpstreamModelInfoService()?.record(OPENCODE_SOURCE, bare);
+	if (record !== undefined) {
+		const declared = record.metadata?.protocol ?? openCodeWireProtocol(record.raw);
+		return declared === "chat" || declared === "messages" || declared === "responses" ? declared : undefined;
 	}
-	return matched;
+	const family = openCodeRouteByFamily(bare);
+	return family === "chat" || family === "messages" || family === "responses" ? family : undefined;
 }
 
 /**

@@ -9,6 +9,7 @@
  */
 
 import { OPENCODE_API_BASE } from "../catalog/dynamicCatalog";
+import { openCodeWireProtocol } from "../opencodeProtocol";
 import type { SubscriptionAccount } from "../types";
 import { asNumber, asRecord, asText, asTextArray, compactMetadata, extractEntries, firstDefined, perMillionToPerToken } from "./normalize";
 import { fetchUpstreamJson } from "./http";
@@ -66,6 +67,8 @@ function parseEntry(entry: unknown): { id: string; metadata: UpstreamModelMetada
 		outputModalities: outputModalities,
 		reasoningLevels: asTextArray(reasoning?.["effort"]),
 		family: asText(record["family"]),
+		// 条目自带的 recommended_api / api 比模型名前缀可靠，请求侧按它选端点。
+		protocol: openCodeWireProtocol(record),
 		canonicalId: asText(record["canonical_id"]),
 		releaseDate: asText(record["release_date"]),
 	});

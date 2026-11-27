@@ -150,6 +150,25 @@ describe("OpenCode Go 动态目录", () => {
 		});
 	});
 
+	it("条目自带的 recommended_api / api 优先于名称前缀", async () => {
+		const { fetchImpl } = mockFetch(200, {
+			data: [
+				{ id: "hungerg-free", recommended_api: "chat-completions", api: { "chat-completions": {} } },
+				{ id: "claude-haiku-5-5", recommended_api: "messages", api: { messages: {} } },
+				{ id: "no-prefix-but-responses", recommended_api: "responses", api: { responses: {} } },
+				// 声明只在 api 表里：没有推荐项时仍能判定。
+				{ id: "only-api-declared", api: { "chat-completions": {} } },
+				// 非对话协议不标协议。
+				{ id: "jev-1.14", recommended_api: "systemone", api: { systemone: {} } },
+				// 两者都没有时退回名称前缀。
+				{ id: "glm-6" },
+			],
+		});
+
+		const models = await fetchOpenCodeCatalog("oc-key", fetchImpl);
+		expect(models.map((model) => model.protocol)).toEqual(["chat", "messages", "responses", "chat", undefined, "chat"]);
+	});
+
 	it("没有 key 或上游失败时回退内置列表", async () => {
 		const builtin = builtinCatalogForSource("opencode-go");
 		const noKey = mockFetch(200, { data: [] });
