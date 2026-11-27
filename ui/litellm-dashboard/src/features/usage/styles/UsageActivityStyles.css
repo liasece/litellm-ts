@@ -143,6 +143,26 @@
 	margin-top: 12px;
 }
 
+/* 展开区的交叉按日图：每个维度一张花费、一张 Token，窄屏单列、宽屏两列。 */
+.usage-cross-charts {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
+	margin-top: 16px;
+}
+
+@media (min-width: 1024px) {
+	.usage-cross-charts {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+.usage-cross-empty {
+	margin-top: 16px;
+	color: #6b7280;
+	font-size: 13px;
+}
+
 .usage-model-time-charts {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
