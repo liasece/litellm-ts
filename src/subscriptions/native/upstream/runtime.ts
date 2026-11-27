@@ -8,18 +8,32 @@
  */
 
 import type { SubscriptionSource } from "../types";
-import type { UpstreamModelInfoService } from "./service";
-import type { UpstreamModelMetadata } from "./types";
+import type { UpstreamModelMetadata, UpstreamModelMetaRecord } from "./types";
 import type { UpstreamModelRef } from "./lookup";
 
+/**
+ * 进程级入口需要的最小服务面。
+ *
+ * 只声明被别处用到的三个读取方法：容器注册真实服务，测试可以注册同形状的桩，
+ * 不必构造带仓库与定时器的完整服务。
+ */
+export interface UpstreamModelInfoLookup {
+	/** 读取缓存记录（含状态与原始条目）。 */
+	get(source: SubscriptionSource, modelId: string): UpstreamModelMetaRecord | undefined;
+	/** 读取成功记录。 */
+	record(source: SubscriptionSource, modelId: string): UpstreamModelMetaRecord | undefined;
+	/** 读取归一化元信息。 */
+	metadata(source: SubscriptionSource, modelId: string): UpstreamModelMetadata | undefined;
+}
+
 /** 当前进程注册的服务实例。 */
-let activeService: UpstreamModelInfoService | undefined;
+let activeService: UpstreamModelInfoLookup | undefined;
 
 /**
  * 注册服务实例；容器初始化时调用。
  * @param service - 服务实例
  */
-export function registerUpstreamModelInfoService(service: UpstreamModelInfoService): void {
+export function registerUpstreamModelInfoService(service: UpstreamModelInfoLookup): void {
 	activeService = service;
 }
 
@@ -29,7 +43,7 @@ export function resetUpstreamModelInfoService(): void {
 }
 
 /** 取当前服务实例；未注册时 undefined。 */
-export function getUpstreamModelInfoService(): UpstreamModelInfoService | undefined {
+export function getUpstreamModelInfoService(): UpstreamModelInfoLookup | undefined {
 	return activeService;
 }
 
