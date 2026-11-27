@@ -1,6 +1,13 @@
 import { objectAlias } from "./AliasResolutionLogic";
 import { modelString, type DisplayProxyModel, type ProxyModel } from "../support/ModelModels";
-import type { ModelGroupAliases, ModelGroupAliasValue, ModelGroupAliasWindow } from "./ModelGroupAliasLogic";
+import {
+	DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
+	getModelGroupAliasAllocation,
+	type ModelGroupAliases,
+	type ModelGroupAliasAllocation,
+	type ModelGroupAliasValue,
+	type ModelGroupAliasWindow,
+} from "./ModelGroupAliasLogic";
 
 /**
  * 编辑中的别名。
@@ -14,6 +21,8 @@ export interface ModelAliasDraft {
 	targets: string[];
 	/** 目标失败后是否继续目标自身的 fallback。 */
 	recurse: boolean;
+	/** 多个等价目标之间的分配规则；`ordered` 是历史行为。 */
+	allocation: ModelGroupAliasAllocation;
 	timezone: string;
 	schedule: ModelGroupAliasWindow[];
 }
@@ -37,6 +46,7 @@ export function aliasDraft(name: string, value?: ModelGroupAliasValue): ModelAli
 		name,
 		targets: aliasDraftTargets(value),
 		recurse: config?.recurse !== false,
+		allocation: getModelGroupAliasAllocation(value),
 		timezone: config?.timezone ?? DEFAULT_ALIAS_TIMEZONE,
 		schedule: config?.schedule?.map((window) => ({ ...window })) ?? [],
 	};
@@ -45,7 +55,7 @@ export function aliasDraft(name: string, value?: ModelGroupAliasValue): ModelAli
 /**
  * 把草稿折回存储形态。
  *
- * 单项目标且未关闭递归、没有时段时仍写字符串，保持既有配置的可读形态；
+ * 单项目标且未关闭递归、使用默认分配规则、没有时段时仍写字符串，保持既有配置的可读形态；
  * 其余情况写对象，因为旧形态既表达不了多个同级目标，也表达不了 recurse。
  * 原条目上的其它字段（hidden 等）原样保留。
  * @param draft - 编辑结果
@@ -58,8 +68,10 @@ export function aliasValueFromDraft(draft: ModelAliasDraft, original?: ModelGrou
 	delete rest["targets"];
 	delete rest["schedule"];
 	delete rest["timezone"];
+	delete rest["allocation"];
 	if (draft.recurse) delete rest["recurse"];
 	else rest["recurse"] = false;
+	if (draft.allocation !== DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION) rest["allocation"] = draft.allocation;
 	if (draft.schedule.length) {
 		return {
 			...rest,
@@ -85,6 +97,7 @@ export function conversionAliasDraft(model: DisplayProxyModel): ModelAliasDraft 
 		name: model.model_name,
 		targets: [target],
 		recurse: true,
+		allocation: DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
 		timezone: DEFAULT_ALIAS_TIMEZONE,
 		schedule: [],
 	};

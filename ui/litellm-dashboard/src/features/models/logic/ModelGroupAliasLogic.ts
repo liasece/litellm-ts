@@ -14,6 +14,18 @@ export interface ModelGroupAliasWindow {
 	model: string;
 }
 
+/**
+ * 多个等价目标之间的分配规则。
+ * 默认 `ordered` 是历史行为：首项服务，其余只在前一项失败后接手。
+ */
+export type ModelGroupAliasAllocation = "ordered" | "balanced" | "least-recently-used";
+
+/** 未显式声明时的分配规则：保持历史行为。 */
+export const DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION: ModelGroupAliasAllocation = "ordered";
+
+/** 所有合法的分配规则，供配置校验与界面下拉共用。 */
+export const MODEL_GROUP_ALIAS_ALLOCATIONS: readonly ModelGroupAliasAllocation[] = ["ordered", "balanced", "least-recently-used"];
+
 /** Object form of a model group alias. */
 export interface ModelGroupAliasConfig {
 	/** Legacy single default target; mutually exclusive with `targets`. */
@@ -22,6 +34,8 @@ export interface ModelGroupAliasConfig {
 	targets?: string[];
 	/** Whether a failed target may continue along its own fallback entry; defaults to true. */
 	recurse?: boolean;
+	/** How sessions pick among equivalent targets; defaults to `ordered`. */
+	allocation?: ModelGroupAliasAllocation;
 	/** Whether the alias should be hidden from model listings. */
 	hidden?: boolean;
 	/** IANA time zone; required for a nonempty schedule. */
@@ -154,6 +168,25 @@ export function getModelGroupAliasRecurse(value: ModelGroupAliasValue | undefine
 	return value.recurse !== false;
 }
 
+/**
+ * 判断值是否是合法的分配规则。
+ * @param value - 待判定值
+ */
+export function isModelGroupAliasAllocation(value: unknown): value is ModelGroupAliasAllocation {
+	return typeof value === "string" && (MODEL_GROUP_ALIAS_ALLOCATIONS as readonly string[]).includes(value);
+}
+
+/**
+ * 该 alias 声明的目标分配规则；旧写法与缺省都回到历史行为 `ordered`。
+ * @param value - alias 值
+ */
+export function getModelGroupAliasAllocation(value: ModelGroupAliasValue | undefined): ModelGroupAliasAllocation {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION;
+	}
+	return isModelGroupAliasAllocation(value.allocation) ? value.allocation : DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -189,6 +222,9 @@ function validateValue(name: string, value: unknown): void {
 	}
 	if (value.recurse !== undefined && typeof value.recurse !== "boolean") {
 		throw new Error(`${label} recurse must be a boolean`);
+	}
+	if (value.allocation !== undefined && !isModelGroupAliasAllocation(value.allocation)) {
+		throw new Error(`${label} allocation must be one of ${MODEL_GROUP_ALIAS_ALLOCATIONS.join(", ")}`);
 	}
 	if (value.hidden !== undefined && typeof value.hidden !== "boolean") {
 		throw new Error(`${label} hidden must be a boolean`);

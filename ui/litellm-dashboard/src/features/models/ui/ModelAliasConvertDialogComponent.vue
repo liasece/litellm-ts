@@ -14,7 +14,7 @@ import {
 	modelGroupDeploymentIds,
 	type ModelAliasDraft,
 } from "../logic/ModelAliasDraftLogic";
-import { validateModelGroupAliases, type ModelGroupAliases } from "../logic/ModelGroupAliasLogic";
+import { DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION, validateModelGroupAliases, type ModelGroupAliases } from "../logic/ModelGroupAliasLogic";
 import { modelOptions, modelRecord, modelString, type DisplayProxyModel } from "../support/ModelModels";
 import notification from "../../notifications/logic/NotificationManager";
 /**
@@ -25,7 +25,14 @@ import notification from "../../notifications/logic/NotificationManager";
  */
 const props = defineProps<{ open: boolean; model: DisplayProxyModel | null }>();
 const emit = defineEmits<{ close: []; converted: [aliases: ModelGroupAliases] }>();
-const draft = ref<ModelAliasDraft>({ name: "", targets: [""], recurse: true, timezone: "Asia/Shanghai", schedule: [] }),
+const draft = ref<ModelAliasDraft>({
+		name: "",
+		targets: [""],
+		recurse: true,
+		allocation: DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
+		timezone: "Asia/Shanghai",
+		schedule: [],
+	}),
 	aliases = ref<ModelGroupAliases>({}),
 	modelNames = ref<string[]>([]),
 	deployments = ref<string[]>([]),
