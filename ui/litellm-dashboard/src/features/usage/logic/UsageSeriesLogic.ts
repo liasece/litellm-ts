@@ -239,6 +239,8 @@ function buildSeries(entities: EntityDaily[], dates: string[]): ActivitySeries {
 }
 
 function detailLabel(item: UsageDetailItem, teams: UsageTeam[], keys: boolean, accounts: boolean): string {
+	// 后端并项（交叉图的 Other）自带展示名，优先于各维度自己的取名规则。
+	if (item.label) return item.label;
 	if (accounts) return String((item.metadata ?? {})["label"] ?? (item.key || "Unknown Account"));
 	if (!keys) return item.key || "Unknown Item";
 	const metadata = (item.metadata ?? {}) as { key_alias?: string | null; key_name?: string | null; team_id?: string | null };
@@ -262,13 +264,36 @@ function detailLabel(item: UsageDetailItem, teams: UsageTeam[], keys: boolean, a
  */
 export function activitySeries(detail: UsageDetailResponse | null, teams: UsageTeam[], keys: boolean, accounts = false): ActivitySeries {
 	if (!detail || detail.items.length === 0) return emptySeries();
-	const entities: EntityDaily[] = detail.items.map((item) => ({
+	const dates = [...detail.results.map((row) => row.date), ...detail.items.flatMap((item) => item.daily.map((day) => day.date))];
+	return activitySeriesFromItems(detail.items, dates, teams, keys, accounts);
+}
+
+/**
+ * 把一组带日序列的维度实体转成堆叠图；detail 与交叉拆分共用这条路径。
+ *
+ * 交叉拆分里每个维度本来就是同一实体（当前展开项）的分组，所以这里的 `items` 就是
+ * 该维度下的实体列表，日期同样来自这批实体的日序列。
+ * @param items - 维度实体，必须覆盖该维度的全部实体
+ * @param dates - 用于铺平图表的日期；可重复，内部会去重排序
+ * @param teams - 团队别名，用于 Key 展示
+ * @param keys - 该维度是否为 API Key
+ * @param accounts - 该维度是否为上游账号
+ */
+export function activitySeriesFromItems(
+	items: readonly UsageDetailItem[],
+	dates: readonly string[],
+	teams: UsageTeam[],
+	keys: boolean,
+	accounts = false,
+): ActivitySeries {
+	if (items.length === 0) return emptySeries();
+	const entities: EntityDaily[] = items.map((item) => ({
 		key: item.key,
 		rawLabel: detailLabel(item, teams, keys, accounts),
 		daily: new Map(item.daily.map((day) => [day.date, day.metrics])),
 	}));
-	const dates = [...detail.results.map((row) => row.date), ...detail.items.flatMap((item) => item.daily.map((day) => day.date))];
-	return buildSeries(entities, dates);
+	const allDates = [...dates, ...items.flatMap((item) => item.daily.map((day) => day.date))];
+	return buildSeries(entities, allDates);
 }
 
 /**

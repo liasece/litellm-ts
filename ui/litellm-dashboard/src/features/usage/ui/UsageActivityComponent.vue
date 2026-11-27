@@ -6,7 +6,7 @@ import UsageActivitySection from "./UsageActivitySectionComponent.vue";
 import UsageActivityTrends from "./UsageActivityTrendsComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
-import type { ModelActivityData } from "../support/UsageModels";
+import type { ModelActivityData, UsageQuery } from "../support/UsageModels";
 import type { ActivitySeries } from "../logic/UsageSeriesLogic";
 type ActivityEntityKind = "model" | "key" | "agent" | "account";
 const props = withDefaults(
@@ -22,6 +22,10 @@ const props = withDefaults(
 		series?: ActivitySeries | null;
 		/** 所选范围内每一天，趋势图据此补齐无数据的日子。 */
 		dates?: string[];
+		/** 当前日期范围与主体；展开区据此取该实体在其它维度上的每日拆分。 */
+		query?: UsageQuery | null;
+		/** 是否可看上游账号维度；与后端 isUsageAdmin 同口径。 */
+		allowAccounts?: boolean;
 	}>(),
 	{
 		hidePromptCachingMetrics: false,
@@ -31,6 +35,8 @@ const props = withDefaults(
 		loadingMore: false,
 		series: null,
 		dates: () => [],
+		query: null,
+		allowAccounts: false,
 	},
 );
 const emit = defineEmits<{ loadMore: [] }>();
@@ -115,6 +121,10 @@ function toggle(name: string) {
 						:metrics="modelMetrics[name]"
 						:hide-prompt-caching-metrics="hidePromptCachingMetrics"
 						:dates="dates"
+						:kind="entityKind"
+						:entity="name"
+						:query="query"
+						:allow-accounts="allowAccounts"
 					/>
 				</div>
 			</section>

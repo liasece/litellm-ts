@@ -22,6 +22,8 @@ const props = defineProps<{
 	/** 明细还在路上时先撑住卡片，避免先闪一句「范围内没有用量」。 */
 	loading?: boolean;
 	isDateChanging?: boolean;
+	/** 图表高度；展开区的交叉图一屏要放好几张，比页面顶部的趋势图矮一档。 */
+	height?: number;
 }>();
 const money = useMoneyFormatter();
 const NOUNS = { model: "Model", key: "Key", mcp: "MCP Server", endpoint: "Endpoint", agent: "Agent", account: "Account" } as const;
@@ -88,7 +90,7 @@ function day(row: ChartRow): string {
 				kind="bar"
 				stack
 				:legend="false"
-				:height="260"
+				:height="height ?? 260"
 				:y-axis-width="chart === 'tokens' ? 72 : 76"
 				:format="format"
 			>

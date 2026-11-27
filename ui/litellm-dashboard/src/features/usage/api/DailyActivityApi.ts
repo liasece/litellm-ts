@@ -5,6 +5,7 @@ import type {
 	DailyActivityResponse,
 	UsageApi,
 	UsageDetailResponse,
+	UsageDetailScope,
 	UsageDetailView,
 	UsageInsightsApi,
 	UsageQuery,
@@ -80,7 +81,14 @@ const report = z
 	})
 	.passthrough();
 const dayMetrics = z.object({ date: z.string(), metrics }).passthrough();
-const dimensionItem = z.object({ key: z.string(), metrics, metadata: z.record(z.string(), z.unknown()).optional() }).passthrough();
+const dimensionItem = z
+	.object({
+		key: z.string(),
+		metrics,
+		metadata: z.record(z.string(), z.unknown()).optional(),
+		label: z.string().optional(),
+	})
+	.passthrough();
 const detailItem = dimensionItem
 	.extend({
 		daily: z.array(dayMetrics).default([]),
@@ -122,6 +130,16 @@ const detail = z
 		results: z.array(dayMetrics),
 		items: z.array(detailItem),
 		metadata: usageMetadata.extend({ total_count: z.number().int().nonnegative().default(0) }).passthrough(),
+		// 交叉拆分缺省不出现；各维度也只在被请求且行内存在该维度时才出现。
+		cross: z
+			.object({
+				models: z.array(detailItem).optional(),
+				api_keys: z.array(detailItem).optional(),
+				endpoints: z.array(detailItem).optional(),
+				upstream_accounts: z.array(detailItem).optional(),
+			})
+			.passthrough()
+			.optional(),
 	})
 	.passthrough();
 export function parseDailyActivity(value: unknown): DailyActivityResponse {
@@ -136,7 +154,13 @@ export function parseDailyActivityDetail(value: unknown): UsageDetailResponse {
 export function localDate(date: Date): string {
 	return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
-export function dailyActivityPath(query: UsageQuery, page?: number, view?: UsageDetailView | "summary", pageSize = 1000): string {
+export function dailyActivityPath(
+	query: UsageQuery,
+	page?: number,
+	view?: UsageDetailView | "summary",
+	pageSize = 1000,
+	scope?: UsageDetailScope,
+): string {
 	const endpoint = query.entity === "global" ? "user" : query.entity;
 	const params = new URLSearchParams({ start_date: localDate(query.from), end_date: localDate(query.to) });
 	if (page !== undefined) {
@@ -144,6 +168,11 @@ export function dailyActivityPath(query: UsageQuery, page?: number, view?: Usage
 		params.set("page", String(page));
 	}
 	if (view) params.set("view", view);
+	// 实体与交叉拆分只对 detail 有意义：entity 把明细收敛到一行，cross 让后端补其它维度的每日分组。
+	if (scope) {
+		params.set("entity", scope.entity);
+		if (scope.cross) params.set("cross", "1");
+	}
 	params.set("timezone", String(new Date().getTimezoneOffset()));
 	// 偏移量只能固定一个瞬间；历史日期跨夏令时切换时，IANA 名称才能按当地日历分桶。
 	const timezoneName = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -182,6 +211,7 @@ export const dailyActivityApi: UsageApi & UsageInsightsApi = {
 	page: (query, page, signal) => get(dailyActivityPath(query, page), signal, parseDailyActivity),
 	aggregated: (query, signal) => get(dailyActivityPath(query), signal, parseDailyActivity),
 	summary: (query, signal) => get(dailyActivityPath(query, undefined, "summary"), signal, parseDailyActivitySummary),
-	detail: (query, view, page, signal) => get(dailyActivityPath(query, page, view, DETAIL_PAGE_SIZE), signal, parseDailyActivityDetail),
+	detail: (query, view, page, signal, scope) =>
+		get(dailyActivityPath(query, page, view, DETAIL_PAGE_SIZE, scope), signal, parseDailyActivityDetail),
 	full: (query, signal) => get(dailyActivityPath(query), signal, parseDailyActivity),
 };

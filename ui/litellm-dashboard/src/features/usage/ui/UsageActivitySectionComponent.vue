@@ -4,13 +4,24 @@ import UiCard from "../../platform/ui/UiCard.vue";
 import UsageChart from "./charts/UsageChartComponent.vue";
 import UsageLegend from "./charts/UsageLegendComponent.vue";
 import UsageKeyModel from "./UsageKeyModelComponent.vue";
+import UsageCrossCharts from "./UsageCrossChartsComponent.vue";
+import type { UsageCrossEntityKind } from "../logic/UsageCrossLogic";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
 import { tokenChartFields, usageTokenBreakdown } from "../logic/UsageTokenLogic";
-import type { ModelActivityData, DailyData } from "../support/UsageModels";
+import type { ModelActivityData, DailyData, UsageQuery } from "../support/UsageModels";
 import { isNoDataRow, padUsageRows } from "../logic/UsageEmptyDaysLogic";
 import type { ChartRow } from "../logic/UsageChartLogic";
-const props = defineProps<{ metrics: ModelActivityData; hidePromptCachingMetrics?: boolean; dates?: string[] }>();
+const props = defineProps<{
+	metrics: ModelActivityData;
+	hidePromptCachingMetrics?: boolean;
+	dates?: string[];
+	/** 展开区交叉图要的上下文：实体种类、主键、日期范围与主体。 */
+	kind?: UsageCrossEntityKind;
+	entity?: string;
+	query?: UsageQuery | null;
+	allowAccounts?: boolean;
+}>();
 const money = useMoneyFormatter(),
 	number = (n: number) => formatNumberWithCommas(n, 0, false);
 const keyLabels = computed(() => {
@@ -108,36 +119,31 @@ const charts = computed(() => [
 		</div>
 		<div class="usage-model-key-charts">
 			<template v-if="keys.length">
-				<UiCard v-for="kind in ['spend', 'tokens']" :key="kind" appearance="tremor"
-					><h2>Top Virtual Keys by {{ kind === "spend" ? "Spend" : "Tokens" }}</h2>
+				<UiCard v-for="metric in ['spend', 'tokens']" :key="metric" appearance="tremor"
+					><h2>Top Virtual Keys by {{ metric === "spend" ? "Spend" : "Tokens" }}</h2>
 					<div class="usage-model-key-bars">
 						<UsageChart
-							:data="kind === 'spend' ? bySpend : byTokens"
+							:data="metric === 'spend' ? bySpend : byTokens"
 							index="key"
-							:categories="[kind]"
-							:colors="[kind === 'spend' ? 'cyan' : 'indigo']"
+							:categories="[metric]"
+							:colors="[metric === 'spend' ? 'cyan' : 'indigo']"
 							horizontal
 							:height="keys.length * 36 + 30"
 							:y-axis-width="160"
-							:format="kind === 'spend' ? (v) => money(v, 2) : number"
+							:format="metric === 'spend' ? (v) => money(v, 2) : number"
 						/></div
 				></UiCard>
 			</template>
-			<UiCard class="usage-model-spend-card" appearance="tremor"
-				><header>
-					<h2>Spend per day</h2>
-					<UsageLegend :categories="['metrics.spend']" :colors="['green']" />
-				</header>
-				<UsageChart
-					:data="dailyRows"
-					index="date"
-					:categories="['metrics.spend']"
-					:colors="['green']"
-					:height="150"
-					:y-axis-width="72"
-					:format="(v) => money(v, 2)"
-			/></UiCard>
 		</div>
+		<!-- 展开区的按日拆分：原先只有一张单序列的 Spend per day，看不出花费落在哪些模型/Key/Endpoint 上。 -->
+		<UsageCrossCharts
+			v-if="kind && entity && query"
+			:kind="kind"
+			:entity="entity"
+			:query="query"
+			:allow-accounts="allowAccounts ?? false"
+			:dates="dates"
+		/>
 		<UsageKeyModel :models="metrics.top_models" />
 		<div class="usage-model-time-charts">
 			<UiCard v-for="chart in charts" :key="chart.title" appearance="tremor"

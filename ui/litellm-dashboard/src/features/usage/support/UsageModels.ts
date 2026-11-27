@@ -75,12 +75,17 @@ export interface UsageDimensionItem {
 	key: string;
 	metrics: SpendMetrics;
 	metadata?: Record<string, unknown>;
+	/** 后端给出的展示名；只有并项（交叉图里的 Other）会带，缺省时按维度规则从 key/metadata 取。 */
+	label?: string;
 }
 export interface UsageDetailItem extends UsageDimensionItem {
 	daily: UsageDayMetrics[];
 	top_api_keys?: UsageDimensionItem[];
 	top_models?: UsageDimensionItem[];
 }
+/** 交叉拆分能走的方向；后端只返回其中一部分（排除当前视图与无权限的账号维度）。 */
+export type UsageCrossDimension = "models" | "api_keys" | "endpoints" | "upstream_accounts";
+export type UsageCrossBreakdown = Partial<Record<UsageCrossDimension, UsageDetailItem[]>>;
 export interface UsageSummaryResponse {
 	view: "summary";
 	results: UsageDayMetrics[];
@@ -92,6 +97,8 @@ export interface UsageDetailResponse {
 	results: UsageDayMetrics[];
 	items: UsageDetailItem[];
 	metadata: UsageMetadata & { total_count: number };
+	/** 请求带 cross 时，同一实体在其它维度上的每日分组。 */
+	cross?: UsageCrossBreakdown;
 }
 export interface TopApiKeyData {
 	api_key: string;
@@ -156,9 +163,20 @@ export interface UsageApi {
 	page(query: UsageQuery, page: number, signal?: AbortSignal): Promise<DailyActivityResponse>;
 	aggregated(query: UsageQuery, signal?: AbortSignal): Promise<DailyActivityResponse>;
 }
+/** detail 的额外范围：按实体收敛到一行，并顺带要求其它维度的交叉拆分。 */
+export interface UsageDetailScope {
+	entity: string;
+	cross?: boolean;
+}
 export interface UsageInsightsApi {
 	summary(query: UsageQuery, signal?: AbortSignal): Promise<UsageSummaryResponse>;
-	detail(query: UsageQuery, view: UsageDetailView, page: number, signal?: AbortSignal): Promise<UsageDetailResponse>;
+	detail(
+		query: UsageQuery,
+		view: UsageDetailView,
+		page: number,
+		signal?: AbortSignal,
+		scope?: UsageDetailScope,
+	): Promise<UsageDetailResponse>;
 	full(query: UsageQuery, signal?: AbortSignal): Promise<DailyActivityResponse>;
 }
 export interface ModelRanking {

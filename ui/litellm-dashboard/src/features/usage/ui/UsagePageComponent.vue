@@ -67,12 +67,18 @@ const sectionTitles = {
 	quota: "Upstream Account Quota",
 } as const;
 const effectiveUser = computed(() => (admin.value ? selectedUser.value : (auth.state.session?.user_id ?? null)));
-function currentQuery(): UsageQuery | null {
+/**
+ * 当前页面的查询：Global 视图下的全局用量，普通用户收敛到自己的 user_id。
+ *
+ * 做成 computed 是因为展开区的交叉图也要用它当请求上下文，而异步 handler 里可以直接读
+ * `query.value`，两处不会各算一份导致日期或主体不一致。
+ */
+const query = computed<UsageQuery | null>(() => {
 	const from = date.value.from,
 		to = date.value.to;
 	if (!from || !to || !auth.state.session) return null;
 	return { entity: "global", from, to, selected: effectiveUser.value ? [effectiveUser.value] : [] };
-}
+});
 const detailView = computed<UsageDetailView | null>(() => {
 	if (view.value !== "global") return null;
 	if (section.value === "models") return "models";
@@ -85,24 +91,24 @@ const detailView = computed<UsageDetailView | null>(() => {
 });
 async function loadActiveDetail() {
 	if (section.value === "accounts" && !accountAdmin.value) return;
-	const query = currentQuery(),
-		active = detailView.value;
-	if (!query || !active || !overview.state.summary || overview.state.detailLoading[active] || overview.state.details[active]) return;
+	const active = detailView.value,
+		range = query.value;
+	if (!range || !active || !overview.state.summary || overview.state.detailLoading[active] || overview.state.details[active]) return;
 	// 图与折叠列表共用同一份明细；detail 按花费排序，只取第一页会让免费但用量大的模型
 	// 从趋势图里整段消失，所以这里一次把该维度的分页取齐。
-	await overview.loadCompleteDetail(query, active);
+	await overview.loadCompleteDetail(range, active);
 }
 watch(
 	() => [date.value.from?.getTime(), date.value.to?.getTime(), effectiveUser.value, auth.state.session, view.value],
 	async () => {
 		exportData.value = null;
-		const query = currentQuery();
-		if (!query || view.value !== "global") {
+		const range = query.value;
+		if (!range || view.value !== "global") {
 			overview.reset();
 			dateChanging.value = false;
 			return;
 		}
-		await overview.loadSummary(query);
+		await overview.loadSummary(range);
 		if (!overview.state.loading) dateChanging.value = false;
 		// 日期变化时当前分区的 detail 已被 summary 重置，只有仍停在明细分区才需要补拉第一页。
 		await loadActiveDetail();
@@ -184,17 +190,17 @@ function detailLoadingMore(active: UsageDetailView): boolean {
 	return Boolean(overview.state.detailLoading[active]);
 }
 async function loadMore(active: UsageDetailView) {
-	const query = currentQuery(),
-		detail = overview.state.details[active];
-	if (!query || !detail?.metadata.has_more) return;
-	await overview.loadDetail(query, active, detail.metadata.page + 1, true);
+	const detail = overview.state.details[active],
+		range = query.value;
+	if (!range || !detail?.metadata.has_more) return;
+	await overview.loadDetail(range, active, detail.metadata.page + 1, true);
 }
 async function openExport() {
-	const query = currentQuery();
-	if (!query) return;
+	const range = query.value;
+	if (!range) return;
 	exportLoading.value = true;
 	try {
-		const data = await overview.loadFull(query);
+		const data = await overview.loadFull(range);
 		if (data) {
 			exportData.value = data;
 			exportOpen.value = true;
@@ -365,6 +371,8 @@ function icon(value: unknown) {
 								:loading-more="detailLoadingMore('models')"
 								:series="modelSeries"
 								:dates="dayRange"
+								:query="query"
+								:allow-accounts="accountAdmin"
 								@load-more="loadMore('models')"
 							/>
 							<UsageActivity
@@ -376,6 +384,8 @@ function icon(value: unknown) {
 								:loading-more="detailLoadingMore('api_keys')"
 								:series="keySeries"
 								:dates="dayRange"
+								:query="query"
+								:allow-accounts="accountAdmin"
 								@load-more="loadMore('api_keys')"
 							/>
 							<UsageEndpoint
@@ -394,6 +404,8 @@ function icon(value: unknown) {
 								:loading-more="detailLoadingMore('upstream_accounts')"
 								:series="accountSeries"
 								:dates="dayRange"
+								:query="query"
+								:allow-accounts="accountAdmin"
 								@load-more="loadMore('upstream_accounts')"
 							/>
 						</div>
