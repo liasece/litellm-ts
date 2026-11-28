@@ -20,8 +20,6 @@ export interface SubscriptionAccountSchedulerOptions {
 	readonly loadAccounts?: (source: SubscriptionSource) => Promise<readonly SubscriptionAccount[]>;
 	/** 额度闸门：返回当前因额度用尽不可用的账号 ID；见 quota/QuotaAvailability。 */
 	readonly blocking?: (source: SubscriptionSource, now: number) => ReadonlySet<string>;
-	/** 失败惩罚窗口（毫秒）：窗口内失败过的账号排到队尾。 */
-	readonly failurePenaltyMs?: number;
 	/** 账号状态变化回调；用于把冷却与最近失败时间落盘。 */
 	readonly onStateChange?: (source: SubscriptionSource, accountId: string) => void;
 }
@@ -46,8 +44,6 @@ export interface SubscriptionAccountSchedulerState {
 	readonly lastFailureAt?: number;
 }
 
-/** 默认失败惩罚窗口：5 分钟内失败过的账号排到队尾。 */
-const DEFAULT_FAILURE_PENALTY_MS = 5 * 60 * 1000;
 /** 额度耗尽冷却上限（毫秒）：周额度可能几天后才重置，这里只做兜底，精确时间由额度闸门负责。 */
 const MAX_EXHAUSTED_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
@@ -87,15 +83,15 @@ export class SubscriptionAccountScheduler {
 	private readonly _cooldown = new Map<string, { until: number; reason: string }>();
 	private readonly _loadAccounts?: (source: SubscriptionSource) => Promise<readonly SubscriptionAccount[]>;
 	/**
-	 * 最近一次失败时间，用于「优先用最久没失败的账号」。
+	 * 最近一次失败时间，用于「无错误优先、其次最远错误优先」的分组。
 	 *
-	 * 只记账号级时间戳，不区分失败原因：调度要判断的是「这个账号刚出过问题」，
+	 * 只记账号级时间戳，不区分失败原因：调度要判断的是「这个账号是否刚出过问题」，
 	 * 而不是这次失败属于凭证、限流还是额度。成功不清除时间戳——清除会让刚被证明
-	 * 可用的账号立刻回到队首，把其他账号饿死；惩罚窗口到期后自然恢复平等。
+	 * 可用的账号立刻回到「从未失败」组，把其他账号饿死；它只在所有账号都有失败
+	 * 记录时才靠失败时间先后排序。
 	 */
 	private readonly _lastFailureAt = new Map<string, number>();
 	private readonly _blocking?: (source: SubscriptionSource, now: number) => ReadonlySet<string>;
-	private readonly _failurePenaltyMs: number;
 	private readonly _onStateChange?: (source: SubscriptionSource, accountId: string) => void;
 
 	constructor(options: SubscriptionAccountSchedulerOptions = {}) {
@@ -103,7 +99,6 @@ export class SubscriptionAccountScheduler {
 		this._maxAffinityEntries = options.maxAffinityEntries ?? 10_000;
 		this._loadAccounts = options.loadAccounts;
 		this._blocking = options.blocking;
-		this._failurePenaltyMs = options.failurePenaltyMs ?? DEFAULT_FAILURE_PENALTY_MS;
 		this._onStateChange = options.onStateChange;
 	}
 
@@ -194,14 +189,13 @@ export class SubscriptionAccountScheduler {
 		// 先按 priority 分层，只在最小数值的层内选择；高层账号作为故障后备。
 		const priority = Math.min(...usable.map((account) => account.priority ?? 0));
 		const tier = usable.filter((account) => (account.priority ?? 0) === priority);
-		// 选号顺序：刚失败过的账号排到队尾，队内按加权轮询分散；队尾只剩它们时才启用，
-		// 并且队内也按「失败时间从远到近」排，最近失败的账号最后才试。
-		const penalized = (account: SubscriptionAccount): boolean => {
-			const at = this._lastFailureAt.get(this._cooldownKey(source, account.id));
-			return at !== undefined && now - at < this._failurePenaltyMs;
-		};
-		const fresh = tier.filter((account) => !penalized(account));
-		const pool = fresh.length > 0 ? fresh : this._oldestFailureGroup(source, tier);
+		// 选号池按错误史严格分组，而不是把「失败过」当成一个会过期的临时标签：
+		// 上游 429 说明这个账号的配额刚刚被消耗，把它和从未失败的账号放进同一个池子，
+		// 加权轮询就会照权重再次选到它，生产上表现为请求在账号间来回撞同一个限流账号。
+		// 所以从未失败的账号整体优先；全员都失败过时，才按失败时间从远到近挑，
+		// 保证最近失败的那个一定排最后。同组内再按亲和与权重分散，避免压死单个账号。
+		const neverFailed = tier.filter((account) => !this._lastFailureAt.has(this._cooldownKey(source, account.id)));
+		const pool = neverFailed.length > 0 ? neverFailed : this._oldestFailureGroup(source, tier);
 		if (sessionKey && this._affinityTtlMs > 0) {
 			const entry = this._affinity.get(this._key(source, sessionKey));
 			if (entry && entry.expiresAt > now) {
@@ -223,7 +217,10 @@ export class SubscriptionAccountScheduler {
 	}
 
 	/**
-	 * 取出失败时间最远的一组账号（从未失败过的记为 0，天然排最前）。
+	 * 取出失败时间最远的一组账号。
+	 *
+	 * 只有整层账号都有失败记录时才会走到这里；`?? 0` 只是防御性兜底，
+	 * 正常路径不会用它把未失败的账号混进这个组。
 	 * @param source - 账号来源
 	 * @param accounts - 候选
 	 */
@@ -394,7 +391,7 @@ export class SubscriptionAccountScheduler {
 	/**
 	 * 取最久没有被选中的账号；从未使用过的排在已使用的前面。
 	 * @param source - 来源
-	 * @param accounts - 候选（已按优先级、冷却与失败惩罚筛过）
+	 * @param accounts - 候选（已按优先级、冷却与错误史分组筛过）
 	 */
 	private _leastRecentlyUsed(source: SubscriptionSource, accounts: readonly SubscriptionAccount[]): SubscriptionAccount {
 		let selected = accounts[0]!;
