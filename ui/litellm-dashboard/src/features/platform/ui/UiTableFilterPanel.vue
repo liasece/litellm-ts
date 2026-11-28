@@ -180,7 +180,12 @@ onBeforeUnmount(() => {
 
 <template>
 	<form ref="root" class="ui-filter-panel" role="group" :aria-label="label + ' filters'" tabindex="-1" @submit.prevent="commit">
-		<div v-for="field in fields" :key="field.key" class="ui-filter-field">
+		<div
+			v-for="field in fields"
+			:key="field.key"
+			class="ui-filter-field"
+			:class="{ 'ui-filter-field--options': field.control.kind !== 'text' }"
+		>
 			<span class="ui-filter-field__label">{{ field.label }}</span>
 			<template v-if="field.control.kind === 'text'">
 				<input
