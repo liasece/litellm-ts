@@ -46,6 +46,17 @@ export const logEntrySchema = z
 		mcp_tool_call_spend: number,
 	})
 	.passthrough();
+/** 详情接口的最终上游账号；形状不合法时详情正文仍然可用，由读取方降级忽略。 */
+export const upstreamAccountSchema = z
+	.object({
+		kind: z.enum(["subscription", "credential"]),
+		id: z.string(),
+		label: z.string(),
+		provider: z.string(),
+		trashed: z.boolean(),
+		deleted: z.boolean(),
+	})
+	.passthrough();
 export const logsPageSchema = z
 	.object({
 		data: z.array(logEntrySchema),

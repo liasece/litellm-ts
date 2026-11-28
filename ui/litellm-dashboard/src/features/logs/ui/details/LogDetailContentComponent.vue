@@ -18,6 +18,7 @@ import LogDetailsCopyComponent from "./LogDetailsCopyComponent.vue";
 import LogDetailsTruncatedComponent from "./LogDetailsTruncatedComponent.vue";
 import LogDetailsInfoComponent from "./LogDetailsInfoComponent.vue";
 import LogDetailsRoutingComponent from "./LogDetailsRoutingComponent.vue";
+import LogDetailsUpstreamAccountComponent from "./LogDetailsUpstreamAccountComponent.vue";
 import LogDetailsRequestResponseComponent from "./LogDetailsRequestResponseComponent.vue";
 import LogDetailsUpstreamErrorsComponent from "./LogDetailsUpstreamErrorsComponent.vue";
 import LogDetailsVectorStoreComponent from "./LogDetailsVectorStoreComponent.vue";
@@ -85,6 +86,10 @@ function jump() {
 				</div>
 				<div><span>Model ID</span><LogDetailsTruncatedComponent :value="log.model_id" /></div>
 				<div v-if="log.model"><span>Upstream</span><UpstreamModelFacts :model="log.model" compact /></div>
+				<div v-if="log.upstream_account">
+					<span>Upstream Account</span
+					><LogDetailsUpstreamAccountComponent :account="log.upstream_account" :deployment-provider="log.custom_llm_provider" />
+				</div>
 				<div><span>API Base</span><LogDetailsTruncatedComponent :value="log.api_base" :max-width="300" /></div>
 				<div v-if="log.requester_ip_address">
 					<span>IP Address</span><span>{{ log.requester_ip_address }}</span>
