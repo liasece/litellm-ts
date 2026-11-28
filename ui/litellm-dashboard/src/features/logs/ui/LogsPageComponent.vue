@@ -23,6 +23,7 @@ import LogsToolbarComponent from "./LogsToolbarComponent.vue";
 import LogsPaginationComponent from "./LogsPaginationComponent.vue";
 import LogsTableComponent from "./LogsTableComponent.vue";
 import LogsProviderWarningsComponent from "./LogsProviderWarningsComponent.vue";
+import LogsInProgressBadgeComponent from "./LogsInProgressBadgeComponent.vue";
 import LogsSettingsDialogComponent from "./LogsSettingsDialogComponent.vue";
 import KeyDetailDrawerComponent from "../../virtual-keys/ui/KeyDetailDrawerComponent.vue";
 import { keyInfo } from "../../virtual-keys/api/VirtualKeysApi";
@@ -341,7 +342,11 @@ watch(
 		>
 			<div :hidden="list.state.activeTab !== 'request logs'">
 				<div class="logs-heading">
-					<h1>Request Logs</h1>
+					<div class="logs-heading-title">
+						<h1>Request Logs</h1>
+						<!-- 首次加载完成前不显示，避免把「还不知道」画成 0；之后每次刷新沿用最近一次结果。 -->
+						<LogsInProgressBadgeComponent v-if="!list.state.loading" :count="list.inProgressCount.value" />
+					</div>
 					<UiButton title="Spend Logs Settings" aria-label="Spend Logs Settings" @click="settings.show"
 						><template #icon><UiIcon name="SettingOutlined" /></template
 					></UiButton>

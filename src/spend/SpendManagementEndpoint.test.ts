@@ -900,6 +900,8 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 
 				expect(res.status).toBe(200);
 				expect(res.body.total).toBe(2);
+				// 页头用这个数字说明当前视图里还有多少请求在处理；它和 total 来自同一次 count。
+				expect(res.body.active_total).toBe(1);
 				expect(res.body.data).toHaveLength(2);
 				expect(res.body.data[0]).toMatchObject({ request_id: "req-1", status: "success" });
 				expect(res.body.data[1]).toMatchObject({
@@ -907,6 +909,15 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 					status: "in_progress",
 					session_total_count: 1,
 				});
+			});
+
+			it("include_active 缺省时响应不带 active_total", async () => {
+				const { db } = makeMockDb({ data: [SAMPLE_UI_ROW], count: [{ count: 1 }] });
+				const app = makeAppWithAuth(db, PROXY_ADMIN_AUTH);
+				const res = await request(app).get("/spend/logs/ui?start_date=2025-02-01 00:00:00&end_date=2025-02-15 23:59:59");
+
+				expect(res.status).toBe(200);
+				expect(res.body.active_total).toBeUndefined();
 			});
 
 			it("include_active=true 时同一个 request_id 不会因为结算竞态在一页里出现两次", async () => {

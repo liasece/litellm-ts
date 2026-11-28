@@ -59,6 +59,8 @@ export interface LogsPage {
 	page_size: number;
 	total_pages: number;
 	session_total_count?: number;
+	/** 当前过滤条件下仍在处理的请求数；列表把它单独展示在页头。 */
+	active_total?: number;
 }
 export interface SessionLogsPage extends LogsPage {
 	snapshot?: string | null;
