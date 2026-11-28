@@ -68,6 +68,20 @@ describe("Spend reservation 估算优化", () => {
 			expect(chosen).toBe(exact);
 		});
 
+		it("没有带上限的预算主体时按字节上界预留，不做精确分词", () => {
+			const measure = jest.spyOn(SpendTracker, "measureReservationPrompt");
+			const upperBound = estimateRouterSpendReservationUpperBound(router, "primary", BODY);
+			measure.mockClear();
+			const chosen = chooseReservationAmount(router, "primary", BODY, {
+				budgeted: false,
+				headroom: null,
+				exhaustedScope: null,
+			});
+			expect(chosen).toBe(upperBound);
+			expect(measure).toHaveBeenCalledTimes(1);
+			expect(measure.mock.calls[0]?.[1]).toEqual({ skipTokenization: true });
+		});
+
 		it("余量远高于上界时跳过精确分词，直接按字节上界预留", () => {
 			const measure = jest.spyOn(SpendTracker, "measureReservationPrompt");
 			const upperBound = estimateRouterSpendReservationUpperBound(router, "primary", BODY);

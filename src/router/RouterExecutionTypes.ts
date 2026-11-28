@@ -147,6 +147,11 @@ export interface ExecutionHelpers {
 	getCandidate: GetCandidateFn;
 	/** 估算 messages 的 input tokens 数 */
 	estimateInputTokens: EstimateInputTokensFn;
+	/**
+	 * 估算 input token 的字节上界（可选）；提供时超窗检查先比字节，只有字节超限才做分词。
+	 * 缺省时保持旧行为，直接精确估算。
+	 */
+	estimateInputTokenUpperBound?: EstimateInputTokensFn;
 	/** 走 fetch 实际执行请求 */
 	executeRequest: ExecuteRequestFn;
 	/** deployment pattern match（hydrateFromBackend 过滤 candidate 用） */

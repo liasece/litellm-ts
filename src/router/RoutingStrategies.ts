@@ -227,7 +227,9 @@ export function usageBasedRouting(deployments: Deployment[], ctx: RoutingContext
 		const usage = ctx.tpmRpmLimiter.getUsage(deploymentKey(dep));
 
 		// PY: input_tokens + item_tpm > _deployment_tpm (strict >)
-		const projectedTpm = usage.tpm + (ctx.estimatedInputTokens ?? 0);
+		// 没配 tpm 上限时不要读 estimatedInputTokens：它是惰性分词，读一次就要为整个请求
+		// 编码一遍消息，而这里的结果根本不会参与判定。
+		const projectedTpm = tpmLimit === undefined ? usage.tpm : usage.tpm + (ctx.estimatedInputTokens ?? 0);
 		if (tpmLimit !== undefined && projectedTpm > tpmLimit) {
 			continue;
 		}
@@ -287,7 +289,7 @@ export function costBasedRouting(deployments: Deployment[], ctx: RoutingContext)
 
 		// PY: projected TPM check: item_tpm + input_tokens > _deployment_tpm (strict >)
 		// PY: item_rpm + 1 > _deployment_rpm (strict > with 1-slot buffer)
-		const projectedTpm = usage.tpm + (ctx.estimatedInputTokens ?? 0);
+		const projectedTpm = tpmLimit === undefined ? usage.tpm : usage.tpm + (ctx.estimatedInputTokens ?? 0);
 		if (tpmLimit !== undefined && projectedTpm > tpmLimit) {
 			continue;
 		}
@@ -377,7 +379,7 @@ export function usageBasedRoutingV2(deployments: Deployment[], ctx: RoutingConte
 		const usage = ctx.tpmRpmLimiter.getUsage(deploymentKey(dep));
 
 		// Hard limit check: projected TPM
-		const projectedTpm = usage.tpm + (ctx.estimatedInputTokens ?? 0);
+		const projectedTpm = tpmLimit === undefined ? usage.tpm : usage.tpm + (ctx.estimatedInputTokens ?? 0);
 		if (tpmLimit !== undefined && projectedTpm > tpmLimit) {
 			continue;
 		}
@@ -433,7 +435,8 @@ export function usageBasedRoutingV2(deployments: Deployment[], ctx: RoutingConte
 		for (const dep of shuffled) {
 			const tpmLimit = _getTpm(dep);
 			const rpmLimit = _getRpm(dep);
-			if (ctx.tpmRpmLimiter.tryReserveSync(deploymentKey(dep), tpmLimit, rpmLimit, ctx.estimatedInputTokens ?? 0)) {
+			const estimatedInputTokens = tpmLimit === undefined ? 0 : (ctx.estimatedInputTokens ?? 0);
+			if (ctx.tpmRpmLimiter.tryReserveSync(deploymentKey(dep), tpmLimit, rpmLimit, estimatedInputTokens)) {
 				return dep;
 			}
 		}
@@ -470,7 +473,7 @@ export function latencyBasedRouting(deployments: Deployment[], ctx: RoutingConte
 		const tpmLimit = _getTpm(dep);
 		const rpmLimit = _getRpm(dep);
 		const usage = ctx.tpmRpmLimiter.getUsage(deploymentKey(dep));
-		const projectedTpm = usage.tpm + (ctx.estimatedInputTokens ?? 0);
+		const projectedTpm = tpmLimit === undefined ? usage.tpm : usage.tpm + (ctx.estimatedInputTokens ?? 0);
 		if (tpmLimit !== undefined && projectedTpm > tpmLimit) {
 			return false;
 		}

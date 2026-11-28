@@ -1,5 +1,5 @@
 import { RouterRateLimitErrorBasic } from "./RouterErrors";
-import { countInputTokens } from "../core/utils/inputTokens";
+import { countInputTokens, countInputTokenUpperBound } from "../core/utils/inputTokens";
 import { filterDeploymentsByTags, stripRoutingMetadata } from "./TagRouting";
 /**
  * LiteLLM Router — 主类。
@@ -812,6 +812,33 @@ export class Router {
 		return countInputTokens(messages, optionalParams["tools"]);
 	}
 
+	/**
+	 * 把路由上下文里的输入 token 估算改成按需计算，并且只算一次。
+	 *
+	 * 只有按 TPM 判定的路由策略会读这个值，而且只在 deployment 配了 tpm 上限时才用得上。
+	 * 生产上多数 deployment 没有 tpm/rpm 限制，若在选路前无条件分词，等于让每个请求都为
+	 * 一次用不到的计算付出整包编码的时间，直接顶在事件循环上。这里保留调用方原来的读取
+	 * 方式（普通属性读取），只在真正读到时才编码，同一请求内不重复计算。
+	 * @param ctx - 待补齐的路由上下文
+	 * @param messages - 本次请求的消息列表
+	 * @param optionalParams - 可能携带 tools 的请求参数
+	 */
+	private _attachLazyInputTokens(ctx: RoutingContext, messages: Message[], optionalParams: Record<string, unknown>): void {
+		let computed = false;
+		let value: number | undefined;
+		Object.defineProperty(ctx, "estimatedInputTokens", {
+			configurable: true,
+			enumerable: true,
+			get: (): number | undefined => {
+				if (!computed) {
+					computed = true;
+					value = this._estimateInputTokens(messages, optionalParams);
+				}
+				return value;
+			},
+		});
+	}
+
 	private _buildRoutingContext(deployments: Deployment[], estimatedInputTokens?: number): RoutingContext {
 		return {
 			deployments: deployments,
@@ -965,8 +992,10 @@ export class Router {
 		if (deployments.length === 0) {
 			return null;
 		}
-		const estimatedInputTokens = messages ? this._estimateInputTokens(messages, optionalParams) : undefined;
-		const ctx = this._buildRoutingContext(deployments, estimatedInputTokens);
+		const ctx = this._buildRoutingContext(deployments);
+		if (messages !== undefined) {
+			this._attachLazyInputTokens(ctx, messages, optionalParams);
+		}
 		ctx.isStream = routingParams["stream"] === true;
 		const selected = this._runtimeState().routeFn(deployments, ctx);
 		if (!selected) {
@@ -1206,6 +1235,7 @@ export class Router {
 			{
 				getCandidate: (m, msgs) => this.getAvailableDeployment(m, msgs, optionalParams),
 				estimateInputTokens: (msgs) => this._estimateInputTokens(msgs, optionalParams),
+				estimateInputTokenUpperBound: (msgs) => countInputTokenUpperBound(msgs, optionalParams["tools"]),
 				executeRequest: (prov, dep, msgs, params, signal) => this._executeRequest(prov, dep, msgs, params, signal),
 				matchDeploymentPattern: (dep, m) => this._matchDeploymentPattern(dep, m),
 				getHealthyDeployments: (m) => this._getHealthyDeploymentsForGroup(m),
