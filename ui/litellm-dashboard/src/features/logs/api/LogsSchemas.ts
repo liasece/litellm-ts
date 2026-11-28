@@ -54,6 +54,8 @@ export const logsPageSchema = z
 		page_size: z.number().int().positive(),
 		total_pages: z.number().int().nonnegative(),
 		session_total_count: z.number().int().nonnegative().optional(),
+		// 进行中请求数；旧服务端或未请求在途行时缺省，页面按 0 显示。
+		active_total: z.number().int().nonnegative().optional(),
 	})
 	.passthrough();
 export function parseLogEntry(payload: unknown): LogEntry {

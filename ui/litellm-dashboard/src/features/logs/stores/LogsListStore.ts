@@ -77,6 +77,9 @@ export function createLogsListStore(options: LogsListOptions) {
 	const scheduler = createRefreshScheduler(() => refresh(false), state.liveTailIntervalMs);
 	const liveActive = computed(() => state.liveTailEnabled && state.currentPage === 1 && state.activeTab === "request logs");
 	const pageCount = computed(() => Math.max(1, page.value.total_pages));
+	// 服务端在同一次 count 里给出进行中条数；旧服务端没有这个字段时退回 0，
+	// 避免整页因为一个可选字段缺失而无法渲染。
+	const inProgressCount = computed(() => page.value.active_total ?? 0);
 	const range = computed(() => ({
 		start: page.value.total > 0 ? (state.currentPage - 1) * state.pageSize + 1 : 0,
 		end: Math.min(state.currentPage * state.pageSize, page.value.total),
@@ -369,6 +372,7 @@ export function createLogsListStore(options: LogsListOptions) {
 		page,
 		range,
 		pageCount,
+		inProgressCount,
 		liveActive,
 		start,
 		refresh,

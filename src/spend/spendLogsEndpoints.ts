@@ -17,7 +17,7 @@
  *   - 主查询显式列投影，排除 messages / response / proxy_server_request 重 JSON 列。
  *   - 列表先按索引取当前页的行键，再按主键回表算重投影：metadata 剥载荷等表达式
  *     不会对整个时间窗逐行执行（见 selectMixedUiPageRowKeys / hydrateUiPageRows）。
- *   - UI 路径 enrichment session_total_count；v2 路径不 enrichment。
+ *   - UI 路径 enrichment session_total_count，并在 include_active=true 时附带 active_total；v2 路径不 enrichment。
  *   - DB 异常抛 5xx，不返回空分页伪装成功。
  */
 
@@ -97,7 +97,7 @@ const SPEND_LOG_DETAIL_BATCH_SIZE = 100;
 
 /**
  * /spend/logs/ui 响应包络 — 对齐 Python `ui_view_spend_logs` 返回。
- * UI 模式额外注入 `session_total_count`；v2 模式不注入。
+ * UI 模式额外注入 `session_total_count` 与 `active_total`；v2 模式不注入。
  */
 interface UiSpendLogsPage {
 	data: Record<string, unknown>[];
@@ -105,6 +105,14 @@ interface UiSpendLogsPage {
 	page: number;
 	page_size: number;
 	total_pages: number;
+	/**
+	 * 当前查询条件下仍在处理的请求数（`include_active=true` 时出现）。
+	 *
+	 * 它和 `total` 来自同一次 count 查询，因此列表页头可以直接用这个数字说明
+	 * 「进行中」有多少条，不必由前端从当前页里数。既然跟随过滤与时间范围，
+	 * 有干扰筛选时它会随之为 0，含义始终是「这个视图里现在处理中的请求」。
+	 */
+	active_total?: number;
 	snapshot?: string;
 	next_cursor?: string;
 }
@@ -470,6 +478,8 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 			page: page,
 			page_size: pageSize,
 			total_pages: totalPages,
+			// 只有请求了在途行的 UI 才有这个字段；v2 与旧调用方拿到的是和以前一样的包络。
+			...(activeWhereClause === undefined ? {} : { active_total: activeTotal }),
 		};
 		return response;
 	};

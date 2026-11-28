@@ -7,10 +7,22 @@
 }
 .logs-heading {
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	justify-content: space-between;
 	gap: 12px;
 	margin-bottom: 16px;
+}
+/* 标题与计数共享左侧区域；窄到 320px 时让计数换到标题下一行，设置按钮仍留在右上角。 */
+.logs-heading-title {
+	display: flex;
+	flex: 1 1 auto;
+	min-width: 0;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+.logs-heading > .ui-button {
+	flex: none;
 }
 .logs-heading h1 {
 	margin: 0;
@@ -18,6 +30,81 @@
 	line-height: 28px;
 	font-weight: 600;
 	color: #000;
+}
+/*
+ * 进行中请求计数：数字用更大的字重和等宽数字，标签用同色系小字，读者先看到数量再读到含义。
+ * 有在途请求时整枚变成琥珀色，与列表里 In Progress 状态标签同一套颜色；
+ * 为 0 时保持中性灰，避免一个「工作中」的强调色在空闲时也抢注意力。
+ */
+.logs-in-progress {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 10px 3px 8px;
+	border: 1px solid #e5e7eb;
+	border-radius: 999px;
+	background: #f3f4f6;
+	color: #4b5563;
+	font-size: 13px;
+	line-height: 18px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+.logs-in-progress--active {
+	border-color: #fcd34d;
+	background: #fffbeb;
+	color: #92400e;
+}
+.logs-in-progress__dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #9ca3af;
+}
+.logs-in-progress--active .logs-in-progress__dot {
+	position: relative;
+	background: #d97706;
+}
+/*
+ * 呼吸动效放在伪元素的光环上，实心圆点本身保持恒定不透明度：
+ * 圆点承载「有请求在处理」这个事实，不能跟着动画一起淡出。
+ */
+.logs-in-progress--active .logs-in-progress__dot::after {
+	content: "";
+	position: absolute;
+	inset: -2px;
+	border-radius: 50%;
+	background: rgb(217 119 6 / 0.24);
+}
+.logs-in-progress__value {
+	font-size: 14px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+.logs-in-progress__label {
+	font-size: 12px;
+	line-height: 16px;
+}
+/* 全局重置把动画压到 1ms，光环要显式取回时长与循环；要求减少动效时保留静态光晕。 */
+@media (prefers-reduced-motion: no-preference) {
+	.logs-in-progress--active .logs-in-progress__dot::after {
+		animation: logs-in-progress-pulse 1.8s ease-out infinite !important;
+		animation-duration: 1.8s !important;
+		animation-iteration-count: infinite !important;
+	}
+	@keyframes logs-in-progress-pulse {
+		0% {
+			transform: scale(0.7);
+			opacity: 0.9;
+		}
+		70%,
+		100% {
+			transform: scale(1.7);
+			opacity: 0;
+		}
+	}
 }
 .logs-card {
 	box-sizing: border-box;
