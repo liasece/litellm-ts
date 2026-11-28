@@ -295,6 +295,11 @@ export function chooseReservationAmount(
 	requestBody: Record<string, unknown>,
 	guard?: BudgetGuardDecision,
 ): number {
+	if (guard !== undefined && guard.budgeted === false) {
+		// 没有带上限的预算主体时，预留金额不参与任何余额判定；按字节上界计算即可，
+		// 不要为了一个用不到的数字把整包请求体编码一遍。
+		return estimateRouterSpendReservationUpperBound(router, model, requestBody);
+	}
 	if (guard === undefined || guard.headroom === null) {
 		return estimateRouterSpendReservation(router, model, requestBody);
 	}

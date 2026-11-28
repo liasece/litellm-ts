@@ -146,7 +146,14 @@ export async function executeWithFallback(
 	const { model, messages, optionalParams, fallbackDepth, fallbackModels, previousError, modelResolutionTrace } = req;
 	const effectiveFallbackModels: string[] = fallbackModels.length > 0 ? fallbackModels : [model];
 
-	const { getCandidate, estimateInputTokens, executeRequest, matchDeploymentPattern, getHealthyDeployments } = helpers;
+	const {
+		getCandidate,
+		estimateInputTokens,
+		estimateInputTokenUpperBound,
+		executeRequest,
+		matchDeploymentPattern,
+		getHealthyDeployments,
+	} = helpers;
 
 	if (fallbackDepth >= ctx.maxFallbacks) {
 		throw previousError ?? new Error(`Max fallback depth (${ctx.maxFallbacks}) reached for model "${model}"`);
@@ -274,12 +281,19 @@ export async function executeWithFallback(
 		if (!ctx.optionalPreCallChecks || ctx.optionalPreCallChecks["deployment_affinity"] !== false) {
 			const maxInputTokens = deployment.model_info?.max_input_tokens;
 			if (maxInputTokens !== undefined) {
-				const estimatedTokens = estimateInputTokens(messages);
-				if (estimatedTokens > maxInputTokens) {
-					logger.warn(`Context window exceeded on ${deployment.model_name}: estimated ${estimatedTokens} > ${maxInputTokens}`);
-					throw new ContextWindowExceededError(
-						`Context window exceeded on ${deployment.model_name}: estimated ${estimatedTokens} > ${maxInputTokens}`,
-					);
+				// 先用字节上界判断：token 数不会超过 UTF-8 字节数，字节都没超上限就无需分词。
+				// 长上下文请求动辄数百 KB，每个候选都整包 cl100k 编码会把事件循环顶住。
+				const upperBound = estimateInputTokenUpperBound?.(messages) ?? Number.POSITIVE_INFINITY;
+				if (upperBound > maxInputTokens) {
+					const estimatedTokens = estimateInputTokens(messages);
+					if (estimatedTokens > maxInputTokens) {
+						logger.warn(
+							`Context window exceeded on ${deployment.model_name}: estimated ${estimatedTokens} > ${maxInputTokens}`,
+						);
+						throw new ContextWindowExceededError(
+							`Context window exceeded on ${deployment.model_name}: estimated ${estimatedTokens} > ${maxInputTokens}`,
+						);
+					}
 				}
 			}
 		}

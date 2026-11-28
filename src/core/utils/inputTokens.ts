@@ -42,3 +42,20 @@ export function countInputTokens(messages: unknown[], tools?: unknown): number {
 	}
 	return count;
 }
+
+/**
+ * 输入 token 的字节上界：messages 与 tools 的 JSON UTF-8 字节数。
+ *
+ * token 数不会超过字节数（每个 token 至少占一个字节），所以当这个值不超过模型的输入
+ * 上限时，可以不做 cl100k 分词就判定「不会超窗」。图片等二进制字段会被算进字节数却
+ * 不计入 token 数，因此它只是保守上界，不会放松原有的超窗限制。
+ * @param messages
+ * @param tools
+ */
+export function countInputTokenUpperBound(messages: unknown[], tools?: unknown): number {
+	let bytes = Buffer.byteLength(JSON.stringify(messages), "utf8");
+	if (tools !== undefined) {
+		bytes += Buffer.byteLength(JSON.stringify(tools), "utf8");
+	}
+	return bytes;
+}
