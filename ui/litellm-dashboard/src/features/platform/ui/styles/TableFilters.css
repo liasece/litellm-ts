@@ -132,12 +132,19 @@
 	z-index: 1150;
 }
 
+/*
+ * 面板自身不滚动：日志 Status 列一块面板里同时有状态枚举、错误码候选和错误文本三个字段，
+ * 旧上限 min(70vh, 520px) 让整张卡片出现滚动条，底部的 Clear/Apply 也一起被滚出视野。
+ * 上层高度放宽到 min(80vh, 640px)；再放不下时只压缩带候选列表的字段，
+ * 由列表内部滚动，外层卡片和操作区保持可见。
+ */
 .ui-filter-panel {
-	display: grid;
+	display: flex;
+	flex-direction: column;
 	gap: 12px;
 	width: 288px;
-	max-height: min(70vh, 520px);
-	overflow-y: auto;
+	max-height: min(80vh, 640px);
+	overflow: hidden;
 	padding: 12px;
 	border: 1px solid #e5e7eb;
 	border-radius: 10px;
@@ -150,12 +157,21 @@
 }
 
 .ui-filter-field {
-	display: grid;
+	display: flex;
+	flex: none;
+	flex-direction: column;
 	gap: 6px;
 	min-width: 0;
+	min-height: 0;
+}
+
+/* 只有候选项列表可以收缩；标签、输入框和匹配方式按钮保持原高度。 */
+.ui-filter-field--options {
+	flex: 0 1 auto;
 }
 
 .ui-filter-field__label {
+	flex: none;
 	color: #475569;
 	font-size: 12px;
 	font-weight: 600;
@@ -163,6 +179,7 @@
 }
 
 .ui-filter-field__input {
+	flex: none;
 	box-sizing: border-box;
 	width: 100%;
 	height: 32px;
@@ -187,11 +204,12 @@
 
 .ui-filter-match {
 	display: inline-flex;
+	flex: none;
+	align-self: flex-start;
 	gap: 4px;
 	padding: 2px;
 	border-radius: 6px;
 	background: #f1f5f9;
-	justify-self: start;
 }
 
 .ui-filter-match button {
@@ -215,7 +233,9 @@
 
 .ui-filter-options {
 	display: grid;
+	flex: 0 1 auto;
 	gap: 1px;
+	min-height: 0;
 	max-height: 176px;
 	overflow-y: auto;
 	padding: 2px;
@@ -294,6 +314,7 @@
 
 .ui-filter-panel__actions {
 	display: flex;
+	flex: none;
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
@@ -428,7 +449,7 @@
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: 4px;
-		justify-self: stretch;
+		align-self: stretch;
 	}
 	.ui-filter-match button {
 		min-height: 40px;
