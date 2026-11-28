@@ -1,5 +1,5 @@
 import type { LogEntry } from "../support/LogsModels";
-import { assertLogDetailEntry } from "../data/LogDetailsPayloadData";
+import { assertLogDetailEntry, parseLogUpstreamAccount } from "../data/LogDetailsPayloadData";
 export type LogDetailsPayload = Record<string, unknown> | null;
 export const LOG_DETAILS_POLL_INTERVAL_MS = 2000;
 export function isLogEntryInProgress(row: LogEntry | null | undefined): boolean {
@@ -19,10 +19,14 @@ export function mergeLogDetails(row: LogEntry | null, payload: LogDetailsPayload
 	if (!row) return null;
 	const active = isDetailInProgress(row, payload);
 	const extras = active && payload ? payload : {};
+	// 账号归因在结算后才由详情接口返回，属于已结算负载；它不像正文那样只用于在途合并，
+	// 因此单独带上，避免已结算详情打开后账号行被丢掉。
+	const upstreamAccount = parseLogUpstreamAccount(payload?.upstream_account);
 	const result = {
 		...row,
 		...extras,
 		request_id: row.request_id,
+		...(upstreamAccount === undefined ? {} : { upstream_account: upstreamAccount }),
 		messages: payload?.messages || row.messages,
 		response: payload?.response || row.response,
 		proxy_server_request: payload?.proxy_server_request || row.proxy_server_request,

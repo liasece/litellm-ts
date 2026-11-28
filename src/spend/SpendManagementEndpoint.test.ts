@@ -1133,6 +1133,91 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				expect(res.body).toEqual(detailRow);
 			});
 
+			it("/spend/logs/ui/:request_id 为管理员解析最终实际使用的订阅账号", async () => {
+				const { db } = makeMockDb({
+					responses: [
+						[{ messages: [], response: {}, proxy_server_request: {} }],
+						[
+							{
+								request_id: "req-account",
+								account_kind: "subscription",
+								account_id: "account-1",
+								provider: "codex",
+							},
+						],
+						[
+							{
+								id: "account-1",
+								accountKey: "codex-owner.json",
+								provider: "codex",
+								email: "owner@example.com",
+								label: null,
+								trashedAt: null,
+							},
+						],
+					],
+				});
+				const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get("/spend/logs/ui/req-account");
+
+				expect(res.status).toBe(200);
+				expect(res.body.upstream_account).toEqual({
+					kind: "subscription",
+					id: "account-1",
+					label: "codex/owner@example.com",
+					provider: "codex",
+					trashed: false,
+					deleted: false,
+				});
+			});
+
+			it("/spend/logs/ui/batch 用同一归因结果补上最终上游账号", async () => {
+				const { db } = makeMockDb({
+					responses: [
+						[
+							{
+								request_id: "req-credential",
+								messages: [{ role: "user", content: "hello" }],
+								response: {},
+								proxy_server_request: {},
+							},
+						],
+						[
+							{
+								request_id: "req-credential",
+								account_kind: "credential",
+								account_id: "minimax-production",
+								provider: "minimax",
+							},
+						],
+						[{ name: "minimax-production", provider: "minimax" }],
+					],
+				});
+				const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH))
+					.post("/spend/logs/ui/batch")
+					.send({ requests: [{ request_id: "req-credential", start_date: "2025-02-01 00:00:00" }] });
+
+				expect(res.status).toBe(200);
+				expect(res.body.data[0].upstream_account).toEqual({
+					kind: "credential",
+					id: "minimax-production",
+					label: "minimax-production",
+					provider: "minimax",
+					trashed: false,
+					deleted: false,
+				});
+			});
+
+			it("非管理员的详情不返回上游账号，也不查询账号关联", async () => {
+				const detailRow = { messages: [], response: {}, proxy_server_request: {} };
+				const { db, calls } = makeMockDb({ responses: [[{ request_id: "req-1" }], [], [detailRow]] });
+
+				const res = await request(makeAppWithAuth(db, INTERNAL_USER_AUTH)).get("/spend/logs/ui/req-1");
+
+				expect(res.status).toBe(200);
+				expect(res.body).not.toHaveProperty("upstream_account");
+				expect(calls.some((call) => call.projection.includes("account_kind"))).toBe(false);
+			});
+
 			it("/spend/logs/ui/batch 按 compact 形状组装块引用，避免批量补缺重复展开同一份消息", async () => {
 				const messages = Array.from({ length: 5 }, (_, index) => ({
 					role: index % 2 === 0 ? "user" : "assistant",

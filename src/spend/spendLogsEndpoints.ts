@@ -52,6 +52,7 @@ import {
 import { createModuleLogger } from "../core/utils/logger";
 import { getRequestResponsePayloadFromColdStorage } from "./SpendLogColdStorage";
 import { buildUiSpendLogDetail } from "./UiLogDetail";
+import { resolveFinalUpstreamAccounts } from "./UpstreamAccountMetadata";
 import {
 	SESSION_TIMELINE_IMAGE_PATH,
 	decodeSessionTimelineImage,
@@ -646,13 +647,17 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 					});
 		const databaseByRequestId = new Map(databaseRows.map((row) => [row.request_id, row] as const));
 
+		const rows = requests.map((detailRequest) => ({
+			...(hydratedColdStorageByRequestId.get(detailRequest.request_id) ?? databaseByRequestId.get(detailRequest.request_id) ?? {}),
+			request_id: detailRequest.request_id,
+		}));
 		return {
-			data: requests.map((detailRequest) => ({
-				...(hydratedColdStorageByRequestId.get(detailRequest.request_id) ??
-					databaseByRequestId.get(detailRequest.request_id) ??
-					{}),
-				request_id: detailRequest.request_id,
-			})),
+			data: await attachUpstreamAccounts(
+				db,
+				req.auth,
+				rows.map((row) => String(row["request_id"] ?? "")),
+				rows,
+			),
 		};
 	});
 
@@ -675,13 +680,18 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 		// 在非 compact 下会把同一段对话展开三份（messages / proxy_server_request / 上游请求），
 		// 大请求实测从 177KB 涨到 466KB(gzip)；dashboard 一直显式传 compact=true，默认值只影响
 		// 手工排查。需要完整展开时传 compact=false。
-		return await buildUiSpendLogDetail(
+		const payload = await buildUiSpendLogDetail(
 			db,
 			requestId,
 			parseOptionalDetailDate(req.query.start_date),
 			parseOptionalDetailDate(req.query.end_date),
 			{ compactAliases: req.query.compact !== "false" },
 		);
+		if (payload === null) {
+			return null;
+		}
+		const [withAccount] = await attachUpstreamAccounts(db, req.auth, [requestId], [payload]);
+		return withAccount;
 	});
 
 	// ========== /spend/calculate ==========
@@ -725,6 +735,36 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 			prompt_tokens: promptTokens,
 			completion_tokens: completionTokens,
 		};
+	});
+}
+
+/**
+ * 给日志详情行补上最终实际使用的上游账号。
+ *
+ * 账号归因只对管理员开放：订阅账号邮箱与 Credential 名属于运营商的基础设施信息，
+ * 与 Usage 的账号维度保持同一道边界（`isSpendAdminView`）。非管理员的详情原样返回，
+ * 既不返回账号，也不返回上游 key 指纹。归因失败只丢这一项附加信息，不影响正文。
+ * @param db - 数据库实例
+ * @param auth - 调用方认证信息
+ * @param requestIds - 需要归因的请求 ID（详情行本身不一定带 request_id）
+ * @param rows - 详情行
+ */
+async function attachUpstreamAccounts(
+	db: NodePgDatabase<typeof schema>,
+	auth: UserAPIKeyAuth | undefined,
+	requestIds: readonly string[],
+	rows: readonly Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+	if (!isSpendAdminView(auth)) {
+		return rows.slice();
+	}
+	const accounts = await resolveFinalUpstreamAccounts(db, requestIds);
+	if (accounts.size === 0) {
+		return rows.slice();
+	}
+	return rows.map((row, index) => {
+		const account = accounts.get(requestIds[index] ?? "");
+		return account === undefined ? row : { ...row, upstream_account: account };
 	});
 }
 

@@ -21,7 +21,7 @@ import type { ServiceConfig } from "../core/config";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
 import { createModuleLogger } from "../core/utils/logger";
 import type { DrizzleDb } from "../core/db/Database";
-import { subscriptionAccountDisplayName } from "../subscriptions/accountEmail";
+import { loadUpstreamAccountIdentities, upstreamAccountIdentityKey } from "../spend/UpstreamAccountMetadata";
 import {
 	localDateForTimestamp,
 	nextCalendarDay,
@@ -29,7 +29,6 @@ import {
 	type DailyActivityTimezone,
 } from "../spend/DailyActivityTimezone";
 import { configRepositoryFor } from "../repositories/ConfigRepository";
-import { credentialRepositoryFor } from "../repositories/CredentialRepository";
 import {
 	webUiSupportRepositoryFor,
 	type DailyActivityAuthScope,
@@ -1153,8 +1152,9 @@ function parseUpstreamAccountKey(key: string): {
 /**
  * 用当前账号表与 Credential 表补全展示 label。
  *
- * 只取 email / account_key / provider 这些窄列；订阅 payload 里有 token，绝不能整段
- * 读到 Usage 进程内存。账号或 Credential 已删除时仍保留分组，label 降级并标记。
+ * 账号身份读取与日志详情共用 `loadUpstreamAccountIdentities`：两个页面必须用同一套
+ * label 规则，否则同一个订阅账号会在 Usage 与详情抽屉里显示成不同名字。这里只负责
+ * 把分组内观测到的 provider 集合与 key 指纹拼回 Usage 的行形状。
  * @param db - 数据库连接
  * @param grouped - 按账号键聚合的 key 指纹与 provider
  */
@@ -1162,91 +1162,41 @@ async function loadDailyActivityAccountMetadata(
 	db: DrizzleDb,
 	grouped: ReadonlyMap<string, { readonly keyHashes: ReadonlySet<string>; readonly providers: ReadonlySet<string> }>,
 ): Promise<ReadonlyMap<string, DailyActivityAccountMetadata>> {
-	const subscriptionIds = new Set<string>();
-	const credentialNames = new Set<string>();
-	for (const key of grouped.keys()) {
-		const parsed = parseUpstreamAccountKey(key);
-		if (parsed.kind === "subscription") {
-			subscriptionIds.add(parsed.id);
-		} else if (parsed.kind === "credential") {
-			credentialNames.add(parsed.id);
-		}
-	}
-
-	const subscriptions = new Map<
-		string,
-		{
-			readonly email: string | null;
-			readonly label: string | null;
-			readonly accountKey: string;
-			readonly provider: string;
-			readonly trashed: boolean;
-		}
-	>();
-	const credentials = new Map<string, { readonly provider: string | null }>();
-	let lookupFailed = false;
-	try {
-		if (subscriptionIds.size > 0) {
-			const rows = await webUiSupportRepositoryFor(db).listSubscriptionAccountMetadata([...subscriptionIds]);
-			for (const row of rows) {
-				subscriptions.set(row.id, {
-					email: row.email,
-					label: row.label,
-					accountKey: row.accountKey,
-					provider: row.provider,
-					trashed: row.trashedAt !== null,
-				});
+	const entries = [...grouped.entries()];
+	const lookup = await loadUpstreamAccountIdentities(
+		db,
+		entries.flatMap(([key, item]) => {
+			const parsed = parseUpstreamAccountKey(key);
+			if (parsed.kind !== "subscription" && parsed.kind !== "credential") {
+				return [];
 			}
-		}
-		if (credentialNames.size > 0) {
-			const rows = await credentialRepositoryFor(db).listIdentityMetadata([...credentialNames]);
-			for (const row of rows) {
-				credentials.set(row.name, { provider: row.provider });
-			}
-		}
-	} catch (error) {
-		// 账号维度的 label 解析失败不应让整个 Usage 页面不可用；键与花费仍可展示。
-		// 此时无法判断账号是否已删除，不能把查询失败误报成 Deleted。
-		lookupFailed = true;
-		logger.warn("Daily Activity upstream account metadata 查询失败，使用 ID 降级", {
-			error: error instanceof Error ? error.message : String(error),
-		});
-	}
+			const providers = [...item.providers].filter((provider) => provider.length > 0).sort();
+			return [{ kind: parsed.kind, id: parsed.id, providerFallback: providers[0] ?? "" }];
+		}),
+	);
 
 	const result = new Map<string, DailyActivityAccountMetadata>();
-	for (const [key, item] of grouped) {
+	for (const [key, item] of entries) {
 		const parsed = parseUpstreamAccountKey(key);
 		const providers = [...item.providers].filter((provider) => provider.length > 0).sort();
-		const firstProvider = providers[0] ?? "";
 		const keyHashes = [...item.keyHashes].sort();
 		const sampleKeyHash = keyHashes[0] ?? null;
 		let kind: DailyActivityAccountMetadata["kind"] = "unattributed";
 		let accountId = "";
 		let label = "Not recorded";
-		let provider = firstProvider;
+		let provider = providers[0] ?? "";
 		let trashed = false;
 		let deleted = false;
-		if (parsed.kind === "subscription") {
-			const account = subscriptions.get(parsed.id);
-			kind = "subscription";
-			accountId = parsed.id;
-			provider = account?.provider ?? firstProvider;
-			label = subscriptionAccountDisplayName({
-				email: account?.email,
-				label: account?.label,
-				accountKey: account?.accountKey,
-				provider: provider,
-				id: parsed.id,
-			});
-			trashed = account?.trashed ?? false;
-			deleted = account === undefined && !lookupFailed;
-		} else if (parsed.kind === "credential") {
-			const credential = credentials.get(parsed.id);
-			kind = "credential";
-			accountId = parsed.id;
-			provider = credential?.provider ?? firstProvider;
-			label = parsed.id;
-			deleted = credential === undefined && !lookupFailed;
+		if (parsed.kind === "subscription" || parsed.kind === "credential") {
+			const identity = lookup.identities.get(upstreamAccountIdentityKey(parsed.kind, parsed.id));
+			if (identity !== undefined) {
+				kind = identity.kind;
+				accountId = identity.id;
+				label = identity.label;
+				provider = identity.provider;
+				trashed = identity.trashed;
+				deleted = identity.deleted;
+			}
 		} else if (parsed.kind === "key") {
 			kind = "unassociated";
 			accountId = parsed.id;

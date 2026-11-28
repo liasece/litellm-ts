@@ -4,6 +4,21 @@ export interface SessionGroupRef {
 	type: SessionGroupType;
 	id: string;
 }
+/** 详情接口解析出的最终实际使用的上游账号；只有管理员详情会带上。 */
+export interface LogUpstreamAccount {
+	/** 订阅账号或 LLM Credential。 */
+	kind: "subscription" | "credential";
+	/** 订阅账号 ID 或不可变的 Credential 名。 */
+	id: string;
+	/** 可直接展示的账号名；订阅账号带 Provider 前缀。 */
+	label: string;
+	/** 账号所属 Provider（订阅 source 或部署 provider）。 */
+	provider: string;
+	/** 订阅账号已进入回收站。 */
+	trashed: boolean;
+	/** 账号表里已不存在。 */
+	deleted: boolean;
+}
 export interface LogEntry {
 	request_id: string;
 	api_key?: string | null;
@@ -12,6 +27,8 @@ export interface LogEntry {
 	model?: string | null;
 	/** 实际写入上游请求正文的模型名；列表与详情都用它表达 Executed。 */
 	upstream_model?: string | null;
+	/** 详情接口按 key 指纹解析出的最终上游账号；列表行不带。 */
+	upstream_account?: LogUpstreamAccount | null;
 	model_id?: string | null;
 	api_base?: string | null;
 	call_type?: string | null;

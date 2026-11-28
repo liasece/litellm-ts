@@ -20,6 +20,7 @@ import type { DrizzleDb } from "../core/db/Database";
 import { createModuleLogger } from "../core/utils/logger";
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
 import { liteLLM_SpendLogs } from "../db/schema/spendLogs";
+import { LiteLLM_UpstreamKeyAccount } from "../db/schema/upstreamKeyAccount";
 import { normalizeSessionUuid } from "../spend/sessionIdentity";
 import type { SessionPosition } from "../spend/sessionPosition";
 import { spendLogStatusSql } from "../spend/spendLogStatus";
@@ -675,6 +676,38 @@ export class SpendReportingRepository extends BaseRepository {
 			.where(eq(liteLLM_SpendLogs.request_id, requestId))
 			.limit(1);
 		return rows.at(0);
+	}
+
+	/**
+	 * 读取若干请求最终实际使用的上游账号引用。
+	 *
+	 * 关联只存在于 `LiteLLM_UpstreamKeyAccount`：日志行上只有 key 指纹，hash 本身是内部
+	 * 观测键，不进入详情响应。这里直接 join 回账行，让详情页一次拿到 request_id → 账号，
+	 * 不必先把 hash 下发给前端。在途请求没有已结算行，因此不会出现在结果里。
+	 * @param requestIds - 需要归因的请求 ID
+	 * @returns 每个命中关联的请求一行；账号在关联表里不存在时该请求缺省
+	 */
+	async listUpstreamAccountRefs(requestIds: readonly string[]): Promise<
+		Array<{
+			readonly request_id: string;
+			readonly account_kind: string;
+			readonly account_id: string;
+			readonly provider: string;
+		}>
+	> {
+		if (requestIds.length === 0) {
+			return [];
+		}
+		return await this._db
+			.select({
+				request_id: liteLLM_SpendLogs.request_id,
+				account_kind: LiteLLM_UpstreamKeyAccount.account_kind,
+				account_id: LiteLLM_UpstreamKeyAccount.account_id,
+				provider: LiteLLM_UpstreamKeyAccount.provider,
+			})
+			.from(liteLLM_SpendLogs)
+			.innerJoin(LiteLLM_UpstreamKeyAccount, eq(LiteLLM_UpstreamKeyAccount.key_hash, liteLLM_SpendLogs.upstream_key_hash))
+			.where(inArray(liteLLM_SpendLogs.request_id, [...requestIds]));
 	}
 
 	/**
