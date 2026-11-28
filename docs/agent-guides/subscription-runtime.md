@@ -12,9 +12,9 @@
   冷却按失败归属分两级：408/429/5xx 记在「账号 + 上游模型」上（同账号其他模型不受影响），
   401/402/403 与额度耗尽记在账号上（换模型也不会好，整账号避开）；额度耗尽冷却默认 30 分钟，
   上游错误里带重置时间时按重置时间冷却（上限 24 小时）。
-  选号顺序：失败惩罚窗口（默认 5 分钟）内失败过的账号排到队尾，窗口外的账号在同一 priority
-  层内加权轮询；全部账号都在窗口内时，按「失败时间从远到近」挑，最近失败的账号最后才试。
-  会话亲和只在当前候选组内生效——把会话钉在刚失败过的账号上正是要避免的行为。
+  选号顺序：从未失败过的账号优先；所有账号都失败过时，按「失败时间从远到近」挑，
+  最近失败的账号最后才试。同组内再按 priority、会话亲和与加权轮询分散，不会把流量压死在一个账号上。
+  会话亲和只在当前候选池内生效——把会话钉在刚失败过的账号上正是要避免的行为。
 - `quota/QuotaAvailability.ts`：额度闸门。额度确定用尽（窗口剩余 0 且有未来重置时间）的账号
   不参与调度，直到重置时间；`SubscriptionRuntimeManager` 每 5 分钟串行刷新各账号额度快照，
   失败不动已有状态；全部账号被挡住时兜底放行一个并告警，避免额度接口抖动打挂整个模型。
@@ -42,6 +42,7 @@
 7. 上游 JSON/SSE 经适配器钩子与协议 translator 回到入口协议；Codex 的 SSE 可能不带 `Content-Type`，桥接层以流式计划和入口流式请求共同判定，不能只依赖响应头。`ProviderRequestExecutor` 之外的重试、fallback、冷却、spend 仍由 Router/端点负责。
 8. Codex 凭据带 `use_siwc` 时，非 Codex 客户端使用嵌套 `siwc` token（`chatgpt.tokens.use.direct`），Codex 客户端固定外层 token；两层分别刷新并共用同一账号的进程内锁。
 9. 模型目录：Codex 先用静态快照（`src/data/subscription-models.json`）与内置图片模型，再用账号 token 调 `GET {base}/models?client_version=…` 补入上游刚发布的模型（10 分钟缓存，`catalog/codexCatalog.ts`）；拉取失败只回退静态快照。CommandCode / OpenCode Go 同样走上游 `/models`（`catalog/dynamicCatalog.ts`），其余来源仍只有静态快照。加新模型时先看这里：静态文件是某一时刻的快照，不该靠手改 JSON 追新模型。
+
 - OpenCode Go 的上游端点由模型条目自己声明：`recommended_api`（`chat-completions` / `messages` / `responses`）优先，`api` 表作为次级依据，名称前缀只在元信息尚未到达时兜底。只按名字猜家族会让上游新上架的免费模型（`hungerg-free`、`beam-free`、`iceman-contributor-free` 都没有已知前缀）被判成「不支持该模型」，整条部署随即冷却——这类 400 发生在预检，日志里只有冷却原因。判定集中在 `src/subscriptions/native/opencodeProtocol.ts`，目录与上游元信息解析共用它；声明 `systemone`、`interactions` 等非对话协议的条目（decision、embedding）仍然不承接。
 
 ## 上游模型元信息（持久弱缓存）
