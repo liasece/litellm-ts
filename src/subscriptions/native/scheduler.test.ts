@@ -36,7 +36,7 @@ it("weight 0 的账号不参与调度", () => {
 	expect(() => scheduler.select("codex", "", [zero])).toThrow(ApiError);
 });
 
-it("失败账号在冷却窗口内被跳过，冷却结束后惩罚窗口内仍排到队尾", () => {
+it("冷却结束后刚失败过的账号仍排在从未失败的账号之后，直到对方也有失败记录", () => {
 	jest.useFakeTimers();
 	try {
 		jest.setSystemTime(new Date("2026-11-19T00:00:00Z"));
@@ -47,17 +47,36 @@ it("失败账号在冷却窗口内被跳过，冷却结束后惩罚窗口内仍�
 		for (let index = 0; index < 5; index += 1) {
 			expect(scheduler.select("codex", "", [first, second]).account.id).toBe("second");
 		}
-		// 冷却清掉了，但刚失败过的账号在惩罚窗口内仍然排在队尾：否则一次瞬时失败后
-		// 立刻把流量还给它，就会回到「每个请求都先撞同一个账号」的老问题。
+		// 冷却清掉、时间过去一天后仍不把流量还给失败过的账号：错误史不随时间过期，
+		// 否则一次瞬时失败之后又会回到「每个请求都先撞同一个账号」的老问题。
 		scheduler.markSuccess("codex", "first");
+		jest.setSystemTime(new Date(Date.now() + 24 * 60 * 60 * 1000));
 		expect(scheduler.select("codex", "", [first, second]).account.id).toBe("second");
-		jest.setSystemTime(new Date(Date.now() + 5 * 60 * 1000 + 1000));
-		// 惩罚窗口过后两个账号平等，加权轮询会重新轮到 first。
-		const picked = new Set<string>();
-		for (let index = 0; index < 4; index += 1) {
-			picked.add(scheduler.select("codex", "", [first, second]).account.id);
+		// 等 second 也失败过，整层都进入失败组，才按失败时间从远到近轮到 first。
+		scheduler.markFailure("codex", "second", 429, 0);
+		expect(scheduler.select("codex", "", [first, second]).account.id).toBe("first");
+	} finally {
+		jest.useRealTimers();
+	}
+});
+
+it("从未失败过的账号优先于有失败记录的账号，高权重也抢不回流量", () => {
+	jest.useFakeTimers();
+	try {
+		jest.setSystemTime(new Date("2026-11-19T00:00:00Z"));
+		const scheduler = new SubscriptionAccountScheduler();
+		const failed = account("failed", { weight: 100 });
+		const clean = account("clean", { weight: 1 });
+		scheduler.markFailure("codex", "failed", 429, 0);
+		for (let index = 0; index < 20; index += 1) {
+			expect(scheduler.select("codex", "", [failed, clean]).account.id).toBe("clean");
 		}
-		expect(picked.has("first")).toBe(true);
+		// 旧实现里的 5 分钟惩罚窗口到期后，失败账号会凭高权重立刻抢回流量；
+		// 现在分组只看有没有失败记录，权重只在同组内分摊。
+		jest.setSystemTime(new Date(Date.now() + 60 * 60 * 1000));
+		for (let index = 0; index < 20; index += 1) {
+			expect(scheduler.select("codex", "", [failed, clean]).account.id).toBe("clean");
+		}
 	} finally {
 		jest.useRealTimers();
 	}
@@ -68,8 +87,9 @@ it("从未失败过的账号优先于最近失败的账号", () => {
 	const first = account("first");
 	const second = account("second");
 	const fresh = account("fresh");
-	scheduler.markFailure("codex", "first", 429, 1);
-	scheduler.markFailure("codex", "second", 429, 1);
+	// retryAfter 0 只记失败时间、不设冷却：这里验证的是分组，不是冷却过滤。
+	scheduler.markFailure("codex", "first", 429, 0);
+	scheduler.markFailure("codex", "second", 429, 0);
 	for (let index = 0; index < 5; index += 1) {
 		expect(scheduler.select("codex", "", [first, second, fresh]).account.id).toBe("fresh");
 	}
@@ -93,6 +113,47 @@ it("全部账号都刚失败过时，失败时间最远的先试", () => {
 		// 再失败一次 first 就把它推到队尾，下一次轮到第二远的 second。
 		scheduler.markFailure("codex", "first", 429, 1);
 		expect(scheduler.select("codex", "", accounts).account.id).toBe("second");
+	} finally {
+		jest.useRealTimers();
+	}
+});
+
+it("两个账号都失败过时选失败时间更远的，权重再高也不能插队", () => {
+	jest.useFakeTimers();
+	try {
+		jest.setSystemTime(new Date("2026-11-19T00:00:00Z"));
+		const scheduler = new SubscriptionAccountScheduler();
+		const oldFailure = account("old-failure", { weight: 1 });
+		const recentFailure = account("recent-failure", { weight: 100 });
+		scheduler.markFailure("codex", "old-failure", 429, 0);
+		jest.setSystemTime(new Date(Date.now() + 60_000));
+		scheduler.markFailure("codex", "recent-failure", 429, 0);
+		// 两个失败都在旧实现的 5 分钟惩罚窗口之外：旧实现会把它们当成平等的候选，
+		// 由 100 比 1 的权重选中最近失败的账号；现在必须选失败时间更远的那个。
+		jest.setSystemTime(new Date(Date.now() + 10 * 60 * 1000));
+		for (let index = 0; index < 10; index += 1) {
+			expect(scheduler.select("codex", "", [oldFailure, recentFailure]).account.id).toBe("old-failure");
+		}
+	} finally {
+		jest.useRealTimers();
+	}
+});
+
+it("失败时间相同的组内仍按权重分散，不会把流量压死在一个账号上", () => {
+	jest.useFakeTimers();
+	try {
+		jest.setSystemTime(new Date("2026-11-19T00:00:00Z"));
+		const scheduler = new SubscriptionAccountScheduler();
+		const first = account("first");
+		const second = account("second");
+		scheduler.markFailure("codex", "first", 429, 0);
+		scheduler.markFailure("codex", "second", 429, 0);
+		const picked: string[] = [];
+		for (let index = 0; index < 6; index += 1) {
+			picked.push(scheduler.select("codex", "", [first, second]).account.id);
+		}
+		expect(picked.filter((id) => id === "first")).toHaveLength(3);
+		expect(picked.filter((id) => id === "second")).toHaveLength(3);
 	} finally {
 		jest.useRealTimers();
 	}
