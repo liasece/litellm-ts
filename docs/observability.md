@@ -105,6 +105,7 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 | `litellm_llm_proxy_overhead_seconds` | histogram | `model` | 上游首块到客户端首内容；本地前言早于上游时不记录（差值为负无意义） |
 | `litellm_llm_stream_duration_seconds` | histogram | `model` | 首字到响应结束 |
 | `litellm_llm_upstream_attempts_total` | counter | `provider` `outcome` | 上游尝试与重试次数 |
+| `litellm_llm_output_limit_clamped_total` | counter | `provider` | 请求声明的输出上限超过上游上限、被限缩到上限的次数；逐次细节见桥接层的 warn 日志 |
 | `litellm_llm_tokens_total` | counter | `model` `kind` | `kind` 为 `prompt` / `completion`，记账成功时累加 |
 
 ### 数据库

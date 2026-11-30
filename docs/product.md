@@ -29,6 +29,7 @@
 | 费用能算清                   | 「把价格改对，注意搜索获取真正的价格」「注意峰谷价」（2026-11-01）                                      | 每模型价格、峰谷价、折扣与保证金经 `/config/cost_discount_config`、`/config/cost_margin_config` 与 `/cost/estimate` 参与落账，费用报表在 Usage 页面 |
 | 上游账号花费要能算           | 「Usage 增加上游 Account 统计的维度」（2026-11-20）                                                     | Usage 的 Upstream Account Activity 把花费按订阅账号 / Credential 归组；用实际发出的 key 指纹关联，同一账号换 token 不会拆成多行                     |
 | 展开一个实体要看得懂去向     | 「在这些维度的使用情况中，要包含所有其他维度下的当前维度筛选的柱状图」（2026-11-27）                  | Usage 的模型/Key/上游账号展开区按日给出该实体在其它维度上的花费与 Token 堆叠图（如某账号每天分别由哪些模型、Key、Endpoint 产生）；`cross=1` 与明细同源，各段之和等于该实体当天总量 |
+| 免费用量也要看得见           | 「Spend Over Time by Key 图表中，免费模型应该也能显示出来，只不过花费为 0，而不是 No key usage in the selected range 等提示」（2026-11-29）| Usage 的花费趋势图把 `$0` 当读数而不是缺席：免费模型留在图例里，悬浮明细按天写 `$0.00`，当天没有请求才留空；整段区间都没记到花费时图注写 No spend was recorded in this range，不再声称范围内没有用量 |
 | 模型用量按实际执行算         | 「所有的模型使用量、速度统计时，都应该使用实际请求的上游的模型」（2026-11-23）                          | Usage / Cost / Speed 的模型维度按最终发往上游的模型归组，alias、fallback、Model Override 都不再把请求别名算进上游模型；请求名仍保留在模型组维度     |
 | 订阅套餐要被治理             | 「增加允许**多个相同供应商的账号**」「需要显示买几个什么档位的账号」（2026-11-08）                      | 七家订阅 Provider 的账号池、额度窗口、调度与状态告警                                                                                                |
 | 峰值期换便宜模型             | 「Deepseek 谷价时用 Deepseek，峰价时用 Minimax…这个功能应该做在 Model Group Alias 中」（2026-10-24）    | Model Group Alias 的每日时段路由，见[专题](model-group-alias.md)                                                                                    |
@@ -37,6 +38,7 @@
 | 换模型不能换出预期           | 「防止意料之外的模型 Fallback……禁止递归，防止在目标模型失败时 fallback 到不便宜的模型上」（2026-11-17） | fallback 与 alias 都支持有序目标 + `recurse` 开关，见[候选树专题](fallback-routing.md)                                                              |
 | 免费模型不要撞单账号限流     | 「为了避免上游限流，我们可能需要平衡地去分配到可用的上游或者上游账号」（2026-11-26）                    | Model Group Alias 的目标分配规则（`balanced` / `least-recently-used`）按会话分摊，并把同一规则带到订阅账号调度，见[候选树专题](fallback-routing.md) |
 | 出问题要看得到当时发生了什么 | 按 session 看时间线、按请求看上下游差异、按模型看 TPS                                                   | Logs（列表 + 详情 + session 时间线）、Speed 页、`/metrics` 三端点                                                                                   |
+| 客户端要的输出别让上游拒掉   | 「当请求的 max_output_tokens 超出上游上限，自动限缩」（2026-11-29）                                     | 桥接层按上游缓存里的上限改写请求值再发上游，客户端拿到正常响应而不是 400；改写留一根 warn 与 `litellm_llm_output_limit_clamped_total` 计数，调用方原始请求值与费用记录不被改写 |
 
 ## 设计理念与取舍
 

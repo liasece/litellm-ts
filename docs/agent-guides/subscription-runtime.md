@@ -38,7 +38,7 @@
    账号级失败换下一个账号重试（最多 3 个账号、仅 chat/messages/responses/compact/alpha.search）：
    401/402/403/408/429/5xx 按状态码判定，另外 400 错误体命中「余额/额度耗尽」文案时也按账号级处理——
    CommandCode 用 400 invalid_request_error 表达余额不足，若当成请求错误会让整个订阅判失败、跳过同 Provider 的其他账号。
-6. 适配器 `build()` 成功后，桥接层把实际发送的 credential 哈希与最新账号 ID 写入请求作用域。Usage 的账号归因只认这组事实；token 刷新后账号 ID 可能变化，不能沿用调用方最初选中的快照。
+6. 适配器 `build()` 成功后，桥接层把实际发送的 credential 哈希与最新账号 ID 写入请求作用域。Usage 的账号归因只认这组事实；token 刷新后账号 ID 可能变化，不能沿用调用方最初选中的快照。这组事实同时写进在途行的 `upstream_account_kind/id/provider`（`ActiveRequestJournal`），所以请求还没结算时，账号卡片上的「In progress · N」入口就已经能按账号统计它属于谁，点开的侧边窗口里能看到具体几行；换账号重试会改写这三列，按钮与窗口随后跟着换。
 7. 上游 JSON/SSE 经适配器钩子与协议 translator 回到入口协议；Codex 的 SSE 可能不带 `Content-Type`，桥接层以流式计划和入口流式请求共同判定，不能只依赖响应头。`ProviderRequestExecutor` 之外的重试、fallback、冷却、spend 仍由 Router/端点负责。
 8. Codex 凭据带 `use_siwc` 时，非 Codex 客户端使用嵌套 `siwc` token（`chatgpt.tokens.use.direct`），Codex 客户端固定外层 token；两层分别刷新并共用同一账号的进程内锁。
 9. 模型目录：Codex 先用静态快照（`src/data/subscription-models.json`）与内置图片模型，再用账号 token 调 `GET {base}/models?client_version=…` 补入上游刚发布的模型（10 分钟缓存，`catalog/codexCatalog.ts`）；拉取失败只回退静态快照。CommandCode / OpenCode Go 同样走上游 `/models`（`catalog/dynamicCatalog.ts`），其余来源仍只有静态快照。加新模型时先看这里：静态文件是某一时刻的快照，不该靠手改 JSON 追新模型。
@@ -55,7 +55,7 @@
 - 读取永不等待上游：`get()` 先返回内存/库里的旧值，过期后在后台刷新（single-flight，同一来源并发只打一次）。目录新鲜时查不到的模型不触发回源，且同一来源 30 秒内最多回源一次——否则每次代理请求都会因为「本地没有这个模型」放大成一次上游调用。成功拉取会同时把来源状态行写回数据库，重启后据此判断是否真的需要重新拉取。启动预热 `upstream_model_info` 异步执行，不阻塞监听。
 - 合并优先级：部署 `model_info` 配置 > 内置价目表 > 上游。上游只填空缺（`null`/`undefined`），已配置的值（含 `0` 与 `false`）不被覆盖；`applyUpstreamFills` 返回被填的字段名，供界面标注「来自上游」。模型编辑表单把留空的上下文/单价按「未配置」处理（写 `null` 删除键），历史上的 `0` 单价在计费侧同样视为未配置，否则上游价永远进不来。
 - 费用：`RouterSpendInfo` 在部署配置没有正价时用上游目录价（价目表只有按族名模糊匹配的启发式，与上游实际计费口径不一致时不采用；上游也没有价格才回退价目表）。因此带价目表的上游（当前只有 OpenCode Go；Codex、CommandCode、Kimi 的目录只给上下文与能力）不要在模型设置里写单价：设置值与目录价是两处维护，上游调价后必然漂移。同样的道理，部署的 `model_info` 里也不保留单价副本——它和 `litellm_params` 同属「配置」，会压过上游价。单价是历史事实——上游调价、部署改价、价目表更新都不该改写旧账——所以请求发生时把「实际使用的 per-token 单价 + 每字段来源 + 当时的上游目录价与抓取时间」冻结进 `metadata.cost_breakdown.price_snapshot`；Logs 与日志详情只读这份快照，不按当前配置推断。
-- 请求校验：`limits.ts` 在桥接层检查 `max_output_tokens`/`max_completion_tokens`/`max_tokens`/`maxOutputTokens`，超过缓存里的上游上限直接 400，并在文案里给出上限与来源；没有缓存时一律放行。
+- 请求校验：`limits.ts` 在桥接层检查 `max_output_tokens`/`max_completion_tokens`/`max_tokens`/`maxOutputTokens` 与 Gemini 的 `generationConfig.maxOutputTokens`，超过缓存里的上游上限就把请求值改写到上限再发上游，并留一条 warn 与 `litellm_llm_output_limit_clamped_total` 计数；没有缓存时一律原样放行。改写发生在协议转换之前，入站字段名与上游字段名的差异由转换器负责。只有 `max_tokens` 被压过时，`thinking.budget_tokens` 才会跟着压到上限以下（否则 Messages 上游会因为「预算不小于 max_tokens」再回一次 400）；客户端原始请求体不改写，日志与费用仍按调用方声明的值记录。这次改写同时记一条 `output_limit:clamped` 能力标记，Logs 的 Feature 列与详情能看到压了哪些字段。
 - 界面：`/v2/model/info` 的 `upstream_model_info`（与 `model_info` 平级，不污染 73 键契约）与 `GET /model/upstream_info?model=` 提供按模型组名取数的入口。上游图标是**来源标记**而不是资料入口：只有当前显示的值确实由上游补位（该字段在 `filled_fields` 里）时才出现——模型列表/卡片的限额与价格列、编辑表单里留空的字段、详情与浮层里的事实块；模型名、fallback、虚拟密钥、用量与速度表等取值与上游无关的位置不再挂图标。费用位置另用请求时冻结的 `price_snapshot` 判断：只有本次单价真的来自上游才显示图标，气泡只列四个计费单价与来源，不混入上下文长度；日志详情直接铺开冻结单价，历史行没有快照时一律不显示来源标记。
 
 ## 账号与持久化
@@ -71,6 +71,7 @@
 - OpenCode Go 上游固定使用 `User-Agent: litellm-ts`，不透传下游 UA：OpenCode 的 Cloudflare 会对 `Python-urllib`、`python-requests` 等通用 HTTP 客户端返回 1010 Access denied，网关会把 403 当成账号级失败并冷却，表现为「额度还有但整个 Provider 没有可用部署」。客户端类型仍通过 `x-opencode-client` / `x-opencode-project` 保留。
 - OpenCode Go 还要求每次请求带 `x-opencode-session`：缺失时上游直接 400 `MissingSessionID`，不会返回内容。适配器用桥接层解析出的会话键生成该头，没有会话键时退回稳定设备 ID，因此同一个会话在账号间分流时仍保持亲和。
 - `No deployments available` 文案末尾会附上 `Most recent cooldown (<deployment>): HTTP <status>: <上游原文>`，并在日志 `error_information.cooldown_context` 保留完整冷却诊断；排查时先看这段原因，不要只按「模型不存在」处理。fallback trace 也复用同一份原因。
+- 账号的「当前状态」由 `SubscriptionRuntimeManager` 汇总成 `GET /subscriptions/accounts` 的 `health`，只有三个来源：额度闸门（`QuotaAvailability.state`，落盘可恢复）、调度器冷却（`SubscriptionAccountScheduler.cooldown`，取账号级与模型级里最晚结束的一条）、桥接层最近错误（`SubscriptionBridge.lastError`，成功一次即清）。三者都是进程内事实，重启后从零观察；卡片和账号表都用同一套 `AccountHealthLogic` 判断优先级（禁号 → 额度耗尽 → 冷却 → 最近失败），新增状态时改这里，不要在组件里另起一套文案。
 - 不要把 token、API key 或完整上游请求体写进日志。
 
 ## 排查

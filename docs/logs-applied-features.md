@@ -1,6 +1,6 @@
 # 日志的 Feature 列与能力标记
 
-Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能力处理过」：脱敏替换、fallback、强制改投、alias 展开、推理档位注入、tag 过滤。它读 `SpendLogs.metadata.applied_features`，由网关在请求过程中记录，前端只做图标映射。
+Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能力处理过」：脱敏替换、fallback、强制改投、alias 展开、推理档位注入、输出上限限缩、tag 过滤。它读 `SpendLogs.metadata.applied_features`，由网关在请求过程中记录，前端只做图标映射。
 
 ## 数据契约
 
@@ -30,6 +30,7 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 | `alias:scheduled` | alias 按每日时段选中目标（峰谷价路由） | 同上 |
 | `reasoning_effort:forced` | 强制覆盖调用方的推理档位 | `src/router/ReasoningEffortOverride.ts` |
 | `reasoning_effort:default` | 调用方没有指定档位时补默认值 | 同上 |
+| `output_limit:clamped` | 请求声明的输出上限超过上游上限，发往上游的值被压到上限 | `src/subscriptions/native/bridge.ts` |
 | `tag_routing` | 按 `metadata.tags` 过滤候选 deployment | `src/router/TagRouting.ts` |
 
 ## 采集方式
@@ -52,7 +53,7 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 ## 前端呈现
 
 - 列定义：`ui/litellm-dashboard/src/features/logs/support/LogsColumnModels.ts`（Model 之后，常驻 180px）。
-- 映射与排序：`LogsAppliedFeaturesLogic.ts`——隐私 → fallback → override → alias → 推理档位 → tag，同族同色系。
+- 映射与排序：`LogsAppliedFeaturesLogic.ts`——隐私 → fallback → override → alias → 推理档位 → 输出上限限缩 → tag，同族同色系。
 - 单元格：`LogsFeatureCellComponent.vue`，图标格内换行，`count > 1` 显示次数徽标，悬停给「名称 + 说明 + 具体取值」。
 - 历史行（没有 `applied_features` 键）在展示层补标记，口径与后端一致：先按同期的 `routing_trace` 归并出 `fallback` / `fallback:context_window` / `fallback:content_policy`，没有轨迹的老行才退回 `fallback_models`，给一个通用 fallback。键存在但为 `null` 表示确实没有能力生效，按无标记处理。
 
