@@ -12,8 +12,21 @@ import { SubscriptionBridge } from "./bridge";
 import type { SubscriptionProviderLookup } from "./bridge";
 import { QuotaAvailability } from "./quota/QuotaAvailability";
 import { SubscriptionAccountScheduler } from "./scheduler";
+import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "./upstream/runtime";
+import type { UpstreamModelInfoService } from "./upstream/service";
 import { noteRequestAliasAllocation, runWithRequestRoutingContext } from "../../router/RequestRoutingContext";
+import { runWithAppliedFeatures, snapshotAppliedFeatures } from "../../router/AppliedFeatures";
+import { logger } from "../../core/utils/logger";
 import type { SubscriptionAccount, SubscriptionProviderAdapter, SubscriptionSource } from "./types";
+
+/** 注册只提供 metadata() 的上游元信息服务；record() 不参与本文件的判定。 */
+function stubUpstreamMeta(source: SubscriptionSource, modelId: string, metadata: Record<string, unknown>): void {
+	const service = {
+		metadata: (candidateSource: SubscriptionSource, candidateModel: string) =>
+			candidateSource === source && candidateModel === modelId ? metadata : undefined,
+	};
+	registerUpstreamModelInfoService(service as unknown as UpstreamModelInfoService);
+}
 
 /** 一次被记录的上游调用。 */
 interface RecordedCall {
@@ -317,6 +330,84 @@ describe("订阅桥的账号切换", () => {
 			expect(fetchStub.calls).toHaveLength(1);
 			expect(result.response.status).toBe(400);
 		} finally {
+			fetchStub.restore();
+		}
+	});
+});
+
+describe("请求输出上限超过上游上限", () => {
+	afterEach(() => {
+		resetUpstreamModelInfoService();
+	});
+
+	it("按上游上限限缩后照常请求，而不是回 400", async () => {
+		// 生产形态：客户端按上下文一半填 max_tokens=384000，而上游上限是 131072。
+		// 改写要发生在协议转换之前，上游收到的才是它支持的值。
+		stubUpstreamMeta("commandcode", "deepseek/deepseek-v4.1-flash", { maxOutputTokens: 131_072 });
+		const { bridge } = harness([account("commandcode-a.json")]);
+		const body = { ...REQUEST.body, max_tokens: 384_000 };
+		const fetchStub = stubFetch([{ status: 200, body: { id: "resp-ok", output: [] } }]);
+		try {
+			const result = await bridge.execute({ ...REQUEST, body });
+			expect(result.response.status).toBe(200);
+			expect((fetchStub.calls[0]!.body as Record<string, unknown>)["max_tokens"]).toBe(131_072);
+			// 客户端原始请求体不被改写：日志与费用仍按调用方声明的值记录。
+			expect(body["max_tokens"]).toBe(384_000);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("没有上游上限时不改请求体", async () => {
+		const { bridge } = harness([account("commandcode-a.json")]);
+		const body = { ...REQUEST.body, max_tokens: 384_000 };
+		const fetchStub = stubFetch([{ status: 200, body: { id: "resp-ok", output: [] } }]);
+		try {
+			await bridge.execute({ ...REQUEST, body });
+			expect((fetchStub.calls[0]!.body as Record<string, unknown>)["max_tokens"]).toBe(384_000);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("把限缩记进日志的 Feature 标记", async () => {
+		stubUpstreamMeta("commandcode", "deepseek/deepseek-v4.1-flash", { maxOutputTokens: 131_072 });
+		const { bridge } = harness([account("commandcode-a.json")]);
+		const fetchStub = stubFetch([{ status: 200, body: { id: "resp-ok", output: [] } }]);
+		try {
+			// 能力账本由 HTTP 中间件按请求建立；这里用同一入口模拟一次请求作用域。
+			const features = await runWithAppliedFeatures(async () => {
+				await bridge.execute({ ...REQUEST, body: { ...REQUEST.body, max_tokens: 384_000 } });
+				return snapshotAppliedFeatures();
+			});
+			expect(features).toEqual([{ id: "output_limit:clamped", detail: "max_tokens: 384000 → 131072" }]);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("同一改写一分钟内只记一条 warn", async () => {
+		// 客户端把值写死在代码里时，每次请求都会触发同一条限缩；日志按改写形态去重，
+		// 次数交给计数指标。
+		stubUpstreamMeta("commandcode", "deepseek/deepseek-v3", { maxOutputTokens: 65_536 });
+		const { bridge } = harness([account("commandcode-a.json")]);
+		const warn = jest.spyOn(logger, "warn").mockImplementation(() => logger);
+		const fetchStub = stubFetch([{ status: 200, body: { id: "resp-ok", output: [] } }]);
+		const request = {
+			...REQUEST,
+			model: "deepseek/deepseek-v3",
+			body: { ...REQUEST.body, model: "deepseek/deepseek-v3", max_tokens: 384_000 },
+		};
+		try {
+			await bridge.execute(request);
+			await bridge.execute(request);
+			expect(warn).toHaveBeenCalledTimes(1);
+			// winston 的 warn 重载在类型层只声明了一个参数，元数据要从实际调用里取。
+			const call = warn.mock.calls[0] as unknown as [string, Record<string, unknown>];
+			expect(String(call[0])).toContain("限缩");
+			expect(call[1]).toMatchObject({ model: "deepseek/deepseek-v3", limit: 65_536 });
+		} finally {
+			warn.mockRestore();
 			fetchStub.restore();
 		}
 	});

@@ -1,14 +1,14 @@
 /**
- * 上游信息合并与请求侧上限校验的测试。
+ * 上游信息合并与请求侧上限限缩的测试。
  *
  * 合并规则只有一条容易出错：上游只补空缺，配置/价目表已有值时不覆盖。请求侧规则
- * 同样只有一条：缓存里有上限且请求超限才拒绝，缓存缺失一律放行。
+ * 同样只有一条：缓存里有上限且请求超限时把请求值压到上限，缓存缺失一律原样放行。
  */
 
 import { buildEnrichedModelInfo } from "../../../proxy/modelGroupBuilder";
 import { extractDeploymentCustomCost } from "../../../router/RouterSpendInfo";
 import { applyUpstreamFills, buildUpstreamPayload } from "../../../proxy/upstreamModelOverlay";
-import { assertWithinUpstreamOutputLimit, requestedMaxOutputTokens } from "./limits";
+import { clampUpstreamOutputLimit } from "./limits";
 import type { UpstreamModelMetaRecord } from "./types";
 import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "./runtime";
 import type { UpstreamModelInfoService } from "./service";
@@ -95,29 +95,77 @@ describe("buildUpstreamPayload", () => {
 	});
 });
 
-describe("请求侧输出上限校验", () => {
+describe("请求侧输出上限限缩", () => {
 	afterEach(() => {
 		resetUpstreamModelInfoService();
 	});
 
-	it("识别各协议的输出上限字段", () => {
-		expect(requestedMaxOutputTokens({ max_output_tokens: 1024 })).toBe(1024);
-		expect(requestedMaxOutputTokens({ max_tokens: 2048 })).toBe(2048);
-		expect(requestedMaxOutputTokens({ max_completion_tokens: 4096 })).toBe(4096);
-		expect(requestedMaxOutputTokens({ generationConfig: { maxOutputTokens: 8192 } })).toBe(8192);
-		expect(requestedMaxOutputTokens({})).toBeUndefined();
-	});
-
-	it("超过缓存中的上游上限时抛出可读的 400", () => {
+	it("超过缓存中的上游上限时把请求值改写为上限", () => {
 		stubService("opencode-go", "glm-5.3", { maxOutputTokens: 131_072 });
-		expect(() => assertWithinUpstreamOutputLimit("opencode-go", "glm-5.3", { max_output_tokens: 384_000 })).toThrow(/131072/);
-		expect(() => assertWithinUpstreamOutputLimit("opencode-go", "glm-5.3", { max_output_tokens: 131_072 })).not.toThrow();
+		const body = { model: "glm-5.3", messages: [], max_output_tokens: 384_000 };
+		const clamped = clampUpstreamOutputLimit("opencode-go", "glm-5.3", body);
+		expect(clamped!.limit).toBe(131_072);
+		expect(clamped!.body["max_output_tokens"]).toBe(131_072);
+		expect(clamped!.rewrites).toEqual([{ path: "max_output_tokens", before: 384_000, after: 131_072 }]);
+		// 入参保持原样：调用方可能还要按它记录客户端原始请求。
+		expect(body["max_output_tokens"]).toBe(384_000);
+
+		expect(clampUpstreamOutputLimit("opencode-go", "glm-5.3", { max_output_tokens: 131_072 })).toBeUndefined();
 	});
 
-	it("缓存里没有上限时放行", () => {
+	it("四个入口协议的字段都会被改写", () => {
+		stubService("opencode-go", "glm-5.3", { maxOutputTokens: 131_072 });
+		expect(clampUpstreamOutputLimit("opencode-go", "glm-5.3", { max_tokens: 384_000 })!.body["max_tokens"]).toBe(131_072);
+		expect(clampUpstreamOutputLimit("opencode-go", "glm-5.3", { max_completion_tokens: 384_000 })!.body["max_completion_tokens"]).toBe(
+			131_072,
+		);
+		expect(clampUpstreamOutputLimit("opencode-go", "glm-5.3", { maxOutputTokens: 384_000 })!.body["maxOutputTokens"]).toBe(131_072);
+		const gemini = clampUpstreamOutputLimit("opencode-go", "glm-5.3", {
+			generationConfig: { maxOutputTokens: 384_000, temperature: 0.2 },
+		});
+		expect(gemini!.body["generationConfig"]).toEqual({ maxOutputTokens: 131_072, temperature: 0.2 });
+		expect(gemini!.rewrites).toEqual([{ path: "generationConfig.maxOutputTokens", before: 384_000, after: 131_072 }]);
+	});
+
+	it("缓存里没有上限时原样放行", () => {
 		stubService("opencode-go", "glm-5.3", {});
-		expect(() => assertWithinUpstreamOutputLimit("opencode-go", "glm-5.3", { max_output_tokens: 384_000 })).not.toThrow();
-		expect(() => assertWithinUpstreamOutputLimit("codex", "gpt-6.2-sol", { max_output_tokens: 384_000 })).not.toThrow();
+		expect(clampUpstreamOutputLimit("opencode-go", "glm-5.3", { max_output_tokens: 384_000 })).toBeUndefined();
+		expect(clampUpstreamOutputLimit("codex", "gpt-6.2-sol", { max_output_tokens: 384_000 })).toBeUndefined();
+	});
+
+	it("思考预算跟着压到改写后的 max_tokens 以下", () => {
+		// Messages 协议要求 budget_tokens 小于 max_tokens；只压 max_tokens 会把请求
+		// 从「超输出上限」换成「预算大于上限」，上游照样 400。
+		stubService("claude", "claude-opus-4-5", { maxOutputTokens: 64_000 });
+		const clamped = clampUpstreamOutputLimit("claude", "claude-opus-4-5", {
+			max_tokens: 128_000,
+			thinking: { type: "enabled", budget_tokens: 100_000 },
+		});
+		expect(clamped!.body["max_tokens"]).toBe(64_000);
+		expect(clamped!.body["thinking"]).toEqual({ type: "enabled", budget_tokens: 62_976 });
+		expect(clamped!.rewrites).toEqual([
+			{ path: "max_tokens", before: 128_000, after: 64_000 },
+			{ path: "thinking.budget_tokens", before: 100_000, after: 62_976 },
+		]);
+		// 预算本来就在上限之内时不动思考块。
+		const untouched = clampUpstreamOutputLimit("claude", "claude-opus-4-5", {
+			max_tokens: 128_000,
+			thinking: { type: "enabled", budget_tokens: 32_000 },
+		});
+		expect(untouched!.body["thinking"]).toEqual({ type: "enabled", budget_tokens: 32_000 });
+		expect(untouched!.rewrites).toHaveLength(1);
+
+		// 上限连最小预算（1024）都放不下时，开启思考本身就没有合法形态。
+		stubService("claude", "claude-tiny", { maxOutputTokens: 1024 });
+		const disabled = clampUpstreamOutputLimit("claude", "claude-tiny", {
+			max_tokens: 4096,
+			thinking: { type: "enabled", budget_tokens: 2048 },
+		});
+		expect(disabled!.body["thinking"]).toEqual({ type: "disabled" });
+		expect(disabled!.rewrites).toEqual([
+			{ path: "max_tokens", before: 4096, after: 1024 },
+			{ path: "thinking.budget_tokens", before: 2048, after: "disabled" },
+		]);
 	});
 });
 

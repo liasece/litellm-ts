@@ -112,6 +112,11 @@ export const llmUpstreamAttempts = metricsRegistry.register(
 	new Counter("litellm_llm_upstream_attempts_total", "上游尝试次数", ["provider", "outcome"]),
 );
 
+/** 请求声明的输出上限超过上游上限、被限缩到上限的次数。 */
+export const llmOutputLimitClampedTotal = metricsRegistry.register(
+	new Counter("litellm_llm_output_limit_clamped_total", "输出上限超过上游上限而被限缩的次数", ["provider"]),
+);
+
 /** 上游拒绝思考回显后关闭 thinking 重试的次数。 */
 export const llmThinkingReplayDowngradesTotal = metricsRegistry.register(
 	new Counter("litellm_llm_thinking_replay_downgrades_total", "思考回显被拒后关闭思考重试的次数", ["provider", "route"]),

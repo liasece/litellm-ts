@@ -169,7 +169,9 @@ export type AppliedFeatureId =
 	/** 调用方未选档位时补 override_reasoning_effort */
 	| "reasoning_effort:default"
 	/** 按 metadata.tags 过滤候选 deployment */
-	| "tag_routing";
+	| "tag_routing"
+	/** 请求声明的输出上限超过上游上限，发往上游的值被压到上限 */
+	| "output_limit:clamped";
 
 /** 写入 `metadata.applied_features` 的一条记录。 */
 export interface AppliedFeatureRecord {
