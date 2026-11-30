@@ -17,6 +17,7 @@ import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { BaseRepository } from "../core/db/BaseRepository";
 import type { DrizzleDb } from "../core/db/Database";
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
+import type { UpstreamAccountRef } from "../router/UpstreamKeyIdentity";
 import type { CallType } from "../types/spend";
 import { singletonFor } from "./internal/registry";
 
@@ -77,6 +78,12 @@ export interface ActiveRequestUpstreamUpdate {
 	readonly proxyServerRequestPatch?: Record<string, unknown>;
 	/** 要合并进 `metadata` 的路由片段。 */
 	readonly metadataPatch?: Record<string, unknown>;
+	/**
+	 * 本次实际使用的上游账号；换号重试时按最后一次真正发出的请求覆盖。
+	 * 缺省表示这次补写没有新的账号事实（inline key、观察事件没带身份），此时保留行上
+	 * 已有归因而不是清空：行在结算时删除，短暂停留在上一账号上比空白更容易理解。
+	 */
+	readonly upstreamAccount?: UpstreamAccountRef;
 	/** 本次补写时间。 */
 	readonly updatedAt: Date;
 }
@@ -195,6 +202,12 @@ export class ActiveRequestRepository extends BaseRepository {
 		if (update.metadataPatch !== undefined && Object.keys(update.metadataPatch).length > 0) {
 			values["metadata"] =
 				sql`COALESCE(${liteLLM_ActiveRequests.metadata}, '{}'::jsonb) || ${JSON.stringify(update.metadataPatch)}::jsonb`;
+		}
+		if (update.upstreamAccount !== undefined) {
+			// 三列同写同清：只更新 kind 不更新 id 会留下半截归因，读取方无法判断它属于谁。
+			values["upstream_account_kind"] = update.upstreamAccount.kind;
+			values["upstream_account_id"] = update.upstreamAccount.id;
+			values["upstream_account_provider"] = update.upstreamAccount.provider;
 		}
 		if (Object.keys(values).length === 1) {
 			return false;

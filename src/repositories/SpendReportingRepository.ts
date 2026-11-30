@@ -443,6 +443,33 @@ export class SpendReportingRepository extends BaseRepository {
 	}
 
 	/**
+	 * 取当前在途请求的列表投影快照。
+	 *
+	 * 供「按账号看在途请求」这类实时视图使用：一次取回全部进行中的行，按开始时间倒序，
+	 * 由调用方按上游账号分组。行里额外带账号三列（`upstream_account_*`），读不到的请求
+	 * 三列为空，调用方不要为它们编造归属。
+	 *
+	 * 与分页列表的差别只有两点：不带 `session_total_count` 这类聚合（一条在途请求对应
+	 * 一个会话时才有意义），也不做两表归并。它只读在途表，因此行数由当前并发决定。
+	 * @param activeWhereClause - 已鉴权的可见性条件与租约条件
+	 * @param limit - 最多返回行数
+	 * @returns 当前在途行（未规范化，含账号三列）
+	 */
+	async listActiveUiRows(activeWhereClause: SQL, limit: number): Promise<Array<Record<string, unknown>>> {
+		return (await this._db
+			.select({
+				...this._uiActiveRequestSelection(),
+				upstream_account_kind: liteLLM_ActiveRequests.upstream_account_kind,
+				upstream_account_id: liteLLM_ActiveRequests.upstream_account_id,
+				upstream_account_provider: liteLLM_ActiveRequests.upstream_account_provider,
+			})
+			.from(liteLLM_ActiveRequests)
+			.where(activeWhereClause)
+			.orderBy(sql`${liteLLM_ActiveRequests.startTime} DESC`)
+			.limit(limit)) as unknown as Array<Record<string, unknown>>;
+	}
+
+	/**
 	 * 非 startTime 排序时，进行中请求固定置顶：取出该段的请求 ID。
 	 * @param activeWhereClause - 进行中请求的过滤条件
 	 * @param sortDirection - 接口的排序方向（用于同 startTime 的稳定兜底）

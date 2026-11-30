@@ -350,6 +350,37 @@ const SAMPLE_UI_ROW = {
 	request_duration_ms: 1000,
 };
 
+/** /spend/logs/ui/active 测试用数据 — 在途行带账号三列，spend/token 仍是占位值。 */
+const SAMPLE_ACTIVE_ROW = {
+	request_id: "req-active-1",
+	call_type: "completion",
+	api_key: "sk-test",
+	spend: 0,
+	total_tokens: 0,
+	prompt_tokens: 0,
+	completion_tokens: 0,
+	startTime: new Date("2025-02-10T00:00:00Z"),
+	endTime: new Date("2025-02-10T00:00:05Z"),
+	model: "codex/gpt-5.1",
+	model_id: "deployment-codex",
+	model_group: "codex",
+	custom_llm_provider: "codex",
+	api_base: "https://chatgpt.com/backend-api/codex",
+	user: "user-1",
+	metadata: {},
+	request_tags: [],
+	team_id: null,
+	organization_id: null,
+	end_user: null,
+	requester_ip_address: null,
+	session_id: "session-A",
+	status: "in_progress",
+	request_duration_ms: 5000,
+	upstream_account_kind: "subscription",
+	upstream_account_id: "account-1",
+	upstream_account_provider: "codex",
+};
+
 function makeAppWithAuth(db: unknown, auth?: UserAPIKeyAuth): express.Express {
 	const app = express();
 	app.use(express.json());
@@ -1694,6 +1725,86 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				const data = body.data as Array<Record<string, unknown>>;
 				expect(data[0]?.session_total_count).toBe(1);
 			});
+		});
+	});
+
+	describe("/spend/logs/ui/active — 账号卡片的在途请求快照", () => {
+		it("管理员拿到账号归因，行里不再带原始账号三列", async () => {
+			const { db } = makeMockDb({
+				responses: [
+					[SAMPLE_ACTIVE_ROW],
+					[
+						{
+							id: "account-1",
+							accountKey: "codex-1",
+							provider: "codex",
+							email: "owner@example.com",
+							label: null,
+							trashedAt: null,
+						},
+					],
+				],
+			});
+			const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get("/spend/logs/ui/active");
+			expect(res.status).toBe(200);
+			const body = res.body as { data: Array<Record<string, unknown>>; total: number };
+			expect(body.total).toBe(1);
+			expect(body.data[0]).toMatchObject({
+				request_id: "req-active-1",
+				status: "in_progress",
+				upstream_account: {
+					kind: "subscription",
+					id: "account-1",
+					label: "codex/owner@example.com",
+					provider: "codex",
+					trashed: false,
+					deleted: false,
+				},
+			});
+			expect(body.data[0]).not.toHaveProperty("upstream_account_kind");
+			expect(body.data[0]).not.toHaveProperty("upstream_account_id");
+		});
+
+		it("非管理员拿不到账号归因，也看不到原始三列", async () => {
+			const { db } = makeMockDb({ responses: [[SAMPLE_ACTIVE_ROW]] });
+			const res = await request(makeAppWithAuth(db, INTERNAL_USER_AUTH)).get("/spend/logs/ui/active");
+			expect(res.status).toBe(200);
+			const body = res.body as { data: Array<Record<string, unknown>> };
+			expect(body.data[0]?.request_id).toBe("req-active-1");
+			expect(body.data[0]).not.toHaveProperty("upstream_account");
+			expect(body.data[0]).not.toHaveProperty("upstream_account_kind");
+		});
+
+		it("没有账号事实的在途行不附账号，也不去猜归属", async () => {
+			const { db } = makeMockDb({
+				responses: [
+					[
+						{
+							...SAMPLE_ACTIVE_ROW,
+							upstream_account_kind: null,
+							upstream_account_id: null,
+							upstream_account_provider: null,
+						},
+					],
+				],
+			});
+			const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get("/spend/logs/ui/active");
+			expect(res.status).toBe(200);
+			const body = res.body as { data: Array<Record<string, unknown>> };
+			expect(body.data[0]?.request_id).toBe("req-active-1");
+			expect(body.data[0]).not.toHaveProperty("upstream_account");
+		});
+
+		it("只读在途表、按 startTime 倒序取快照，不被详情路由当成 request_id", async () => {
+			const { db, calls } = makeMockDb({ responses: [[SAMPLE_ACTIVE_ROW]] });
+			const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get("/spend/logs/ui/active");
+			expect(res.status).toBe(200);
+			expect(Array.isArray((res.body as { data?: unknown }).data)).toBe(true);
+			// 租约与状态条件保证已结算行不会出现在快照里。
+			expect(calls[0]?.whereSql).toContain("expires_at");
+			expect(calls[0]?.whereSql).toContain("in_progress");
+			expect(calls[0]?.orderSql).toContain("startTime");
+			expect(calls[0]?.limitN).toBe(500);
 		});
 	});
 
