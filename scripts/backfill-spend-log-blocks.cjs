@@ -3,14 +3,20 @@
 /**
  * SpendLog 历史行内容寻址回填（旁路脚本）。
  *
- * 目的：把 2026-11-09 06:31 之前写入的整段内联请求体，改写成与运行时代码完全相同的
- * 引用形态（`_litellm_ref_*` / `"$messages"`），块写入 `LiteLLM_SpendLogBlocks`。
+ * 目的：把整段内联的对话正文改写成与运行时代码完全相同的引用形态
+ * （`_litellm_ref_*` / `"$messages"`），块写入 `LiteLLM_SpendLogBlocks`。
+ *
+ * 两种模式：
+ * - 默认：回填 `messages` 与 `proxy_server_request`（2026-11-09 06:31 之前写入的行）。
+ * - `--response-tools`：只回填 `response.tools`（Responses API 回显的工具定义，
+ *   与请求侧同一份内容指向同一个块）。
  *
  * 运行方式：在生产容器内用独立进程执行，**不复用服务进程**：
  *
  *     docker cp scripts/backfill-spend-log-blocks.cjs litellm-prod:/app/backfill.cjs
  *     docker exec litellm-prod node /app/backfill.cjs --from ... --to ...        # 试算，不写
  *     docker exec litellm-prod node /app/backfill.cjs --from ... --to ... --write
+ *     docker exec litellm-prod node /app/backfill.cjs --response-tools --write
  *
  * 为什么不重新实现编码：块 id 是内容哈希，脚本必须与运行时逐字节一致地规范化 JSON，
  * 否则同一内容会存成两份块。这里直接 require 镜像里编译好的 `dist/spend/SpendLogBlocks.js`。
@@ -19,7 +25,8 @@
  * - 独立进程、独立连接（`application_name=spendlog-backfill`），不经过 HTTP 与主进程；
  * - 小批量（默认 50 行）+ 批间睡眠（默认 200ms），批内单个短事务；
  * - 每批事务设置 `lock_timeout` / `statement_timeout`，避免长时间持锁；
- * - 只读改写 `startTime` 早于 cutover 的行，不与在线写入争抢同一批元组；
+ * - 默认只改 `startTime` 早于 cutover 的行；`--response-tools` 与在线写入改的是同一列，
+ *   靠 `startTime` 窗口避开正在结算的行（结算行在请求结束后才写，时间窗内已结束）；
  * - 每批写入前做「编码 → 还原 → 与原值比对」自检，不通过的行跳过而不是写坏。
  */
 
@@ -47,8 +54,13 @@ function loadBlockModule() {
 
 const blocks = loadBlockModule();
 
+/** 回填模式：整行正文，还是只处理 `response.tools`。 */
+const MODE_MESSAGES = "messages";
+const MODE_RESPONSE_TOOLS = "response-tools";
+
 function parseArgs(argv) {
 	const options = {
+		mode: MODE_MESSAGES,
 		from: null,
 		to: null,
 		batch: 50,
@@ -77,6 +89,11 @@ function parseArgs(argv) {
 			options.limit = Number.parseInt(next(), 10);
 		} else if (arg === "--write") {
 			options.write = true;
+		} else if (arg === "--response-tools") {
+			options.mode = MODE_RESPONSE_TOOLS;
+			// 响应行每行带 34 KB 工具表，批量取太小会拖慢整体吞吐。
+			options.batch = 200;
+			options.sleepMs = 100;
 		} else if (arg === "--no-verify") {
 			options.verify = false;
 		} else if (arg === "--verify-rate") {
@@ -103,6 +120,14 @@ function sleep(ms) {
 
 /** 已经带引用键的行不能再次编码（编码器会剥离这些键），直接跳过。 */
 function isAlreadyEncoded(row) {
+	if (row.response !== undefined) {
+		const response = row.response;
+		if (response !== null && typeof response === "object" && !Array.isArray(response)) {
+			if (typeof response[blocks.SPEND_LOG_TOOLS_REF_KEY] === "string") {
+				return true;
+			}
+		}
+	}
 	const messages = row.messages;
 	if (messages !== null && typeof messages === "object" && !Array.isArray(messages)) {
 		if (Array.isArray(messages[blocks.SPEND_LOG_MESSAGE_REF_KEY])) {
@@ -120,13 +145,27 @@ function textLength(value) {
 }
 
 /** 找出本批里「编码后有变化」的行，并附上块清单。 */
-function planBatch(rows) {
+function planBatch(rows, mode) {
 	const plan = [];
 	let skippedEncoded = 0;
 	let skippedNoop = 0;
 	for (const row of rows) {
 		if (isAlreadyEncoded(row)) {
 			skippedEncoded += 1;
+			continue;
+		}
+		if (mode === MODE_RESPONSE_TOOLS) {
+			const encoding = blocks.encodeSpendLogResponse(row.response);
+			if (encoding.blocks.length === 0) {
+				skippedNoop += 1;
+				continue;
+			}
+			plan.push({
+				row,
+				encoding: { response: encoding.response, blocks: encoding.blocks },
+				before: row.response_bytes ?? 0,
+				after: textLength(encoding.response),
+			});
 			continue;
 		}
 		const encoding = blocks.collectSpendLogBlocks({
@@ -164,8 +203,19 @@ async function insertBlocks(client, blockList) {
 	return inserted;
 }
 
-async function updateRows(client, rows) {
+async function updateRows(client, rows, mode) {
 	const ids = rows.map((entry) => entry.row.request_id);
+	if (mode === MODE_RESPONSE_TOOLS) {
+		const payloads = rows.map((entry) => JSON.stringify(entry.encoding.response));
+		await client.query(
+			`UPDATE "LiteLLM_SpendLogs" AS target
+			 SET response = source.response::jsonb
+			 FROM UNNEST($1::text[], $2::text[]) AS source(request_id, response)
+			 WHERE target.request_id = source.request_id`,
+			[ids, payloads],
+		);
+		return;
+	}
 	const messages = rows.map((entry) => JSON.stringify(entry.encoding.messages));
 	const payloads = rows.map((entry) => JSON.stringify(entry.encoding.proxyServerRequest));
 	await client.query(
@@ -179,12 +229,15 @@ async function updateRows(client, rows) {
 }
 
 /** 编码 → 还原 → 与原始值比对；返回不匹配的行（这些行不写）。 */
-async function verifyBatch(client, plan, knownBlocks) {
+async function verifyBatch(client, plan, knownBlocks, mode) {
 	const mismatched = [];
 	const referencedByRow = new Map();
 	const missing = new Set();
 	for (const entry of plan) {
-		const referenced = blocks.collectReferencedBlockIds(entry.encoding.messages, entry.encoding.proxyServerRequest);
+		const referenced =
+			mode === MODE_RESPONSE_TOOLS
+				? blocks.collectReferencedBlockIds(undefined, undefined, entry.encoding.response)
+				: blocks.collectReferencedBlockIds(entry.encoding.messages, entry.encoding.proxyServerRequest);
 		referencedByRow.set(entry.row.request_id, referenced);
 		for (const blockId of referenced) {
 			if (!knownBlocks.has(blockId)) {
@@ -206,6 +259,16 @@ async function verifyBatch(client, plan, knownBlocks) {
 		}
 	}
 	for (const entry of plan) {
+		if (mode === MODE_RESPONSE_TOOLS) {
+			const restored = blocks.restoreSpendLogPayload({ response: entry.encoding.response }, (blockId) => lookup.get(blockId));
+			const ok =
+				restored.missingBlockIds.length === 0 &&
+				blocks.canonicalJson(restored.response) === blocks.canonicalJson(entry.row.response);
+			if (!ok) {
+				mismatched.push(entry.row.request_id);
+			}
+			continue;
+		}
 		const encodedRow = {
 			messages: entry.encoding.messages,
 			proxy_server_request: entry.encoding.proxyServerRequest,
@@ -222,6 +285,33 @@ async function verifyBatch(client, plan, knownBlocks) {
 	return mismatched;
 }
 
+/** 两种模式各自的分批扫描语句：`--response-tools` 只取带原始工具数组的行。 */
+function scanSql(mode) {
+	if (mode === MODE_RESPONSE_TOOLS) {
+		return `SELECT request_id, "startTime" AS started_at, response,
+		               octet_length(response::text) AS response_bytes
+		         FROM "LiteLLM_SpendLogs"
+		        WHERE ("startTime", request_id) > ($1::timestamptz, $2::text)
+		          AND ($3::timestamptz IS NULL OR "startTime" < $3::timestamptz)
+		          AND jsonb_typeof(response->'tools') = 'array'
+		          AND jsonb_array_length(response->'tools') > 0
+		          AND pg_column_size(response) < 33554432
+		        ORDER BY "startTime", request_id
+		        LIMIT $4`;
+	}
+	return `SELECT request_id, "startTime" AS started_at, messages, proxy_server_request,
+	               octet_length(messages::text) AS messages_bytes,
+	               octet_length(proxy_server_request::text) AS psr_bytes
+	          FROM "LiteLLM_SpendLogs"
+	         WHERE ("startTime", request_id) > ($1::timestamptz, $2::text)
+	           AND ($3::timestamptz IS NULL OR "startTime" < $3::timestamptz)
+	           -- 超大的单行（压缩后 >32MB）跳过：JSON.parse 会撑爆进程，且这类行占比极小。
+	           AND pg_column_size(messages) < 33554432
+	           AND pg_column_size(proxy_server_request) < 33554432
+	         ORDER BY "startTime", request_id
+	         LIMIT $4`;
+}
+
 async function main() {
 	const options = parseArgs(process.argv.slice(2));
 	if (!process.env.DATABASE_URL) {
@@ -232,6 +322,10 @@ async function main() {
 		max: 2,
 		application_name: "spendlog-backfill",
 		statement_timeout: 300_000,
+		// 分批扫描按 ("startTime", request_id) 走索引并按同一顺序取页；计划器会把
+		// `jsonb_typeof(response->'tools')` 的选择率估成几十行，于是退化成整表并行扫描，
+		// 每批重扫 19 GB。这里禁掉这两类扫描，强制按时间索引顺序推进。
+		options: "-c enable_seqscan=off -c enable_bitmapscan=off",
 	});
 	const stats = {
 		batches: 0,
@@ -262,20 +356,7 @@ async function main() {
 		const batchStartedAt = Date.now();
 		const fromTime = cursorTime;
 		const fromId = cursorId;
-		const scanned = await pool.query(
-			`SELECT request_id, "startTime" AS started_at, messages, proxy_server_request,
-			        octet_length(messages::text) AS messages_bytes,
-			        octet_length(proxy_server_request::text) AS psr_bytes
-			 FROM "LiteLLM_SpendLogs"
-			 WHERE ("startTime", request_id) > ($1::timestamptz, $2::text)
-			   AND ($3::timestamptz IS NULL OR "startTime" < $3::timestamptz)
-			   -- 超大的单行（压缩后 >32MB）跳过：JSON.parse 会撑爆进程，且这类行占比极小。
-			   AND pg_column_size(messages) < 33554432
-			   AND pg_column_size(proxy_server_request) < 33554432
-			 ORDER BY "startTime", request_id
-			 LIMIT $4`,
-			[cursorTime.toISOString(), cursorId, options.to, options.batch],
-		);
+		const scanned = await pool.query(scanSql(options.mode), [cursorTime.toISOString(), cursorId, options.to, options.batch]);
 		if (scanned.rows.length === 0) {
 			break;
 		}
@@ -286,7 +367,7 @@ async function main() {
 		stats.scanned += scanned.rows.length;
 
 		const encodeStartedAt = Date.now();
-		const { plan, skippedEncoded, skippedNoop } = planBatch(scanned.rows);
+		const { plan, skippedEncoded, skippedNoop } = planBatch(scanned.rows, options.mode);
 		timing.encode += Date.now() - encodeStartedAt;
 		attempt = 0;
 		stats.skippedEncoded += skippedEncoded;
@@ -308,7 +389,7 @@ async function main() {
 				stats.blocks += await insertBlocks(client, [...allBlocks.values()]);
 				const verifyThisBatch = options.verify && stats.batches % options.verifyRate === 0;
 				if (verifyThisBatch) {
-					const mismatched = new Set(await verifyBatch(client, plan, allBlocks));
+					const mismatched = new Set(await verifyBatch(client, plan, allBlocks, options.mode));
 					if (mismatched.size > 0) {
 						stats.skippedUnverified += mismatched.size;
 						for (const entry of plan) {
@@ -320,7 +401,7 @@ async function main() {
 				}
 				const writable = plan.filter((entry) => !entry.skip);
 				if (options.write && writable.length > 0) {
-					await updateRows(client, writable);
+					await updateRows(client, writable, options.mode);
 					for (const entry of writable) {
 						stats.beforeBytes += entry.before;
 						stats.afterBytes += entry.after;
@@ -374,7 +455,7 @@ async function main() {
 
 	const savedRatio = stats.beforeBytes > 0 ? (100 - (100 * stats.afterBytes) / stats.beforeBytes).toFixed(1) : "0.0";
 	console.log(
-		`[backfill] 结束 mode=${options.write ? "write" : "dry-run"} 扫描=${stats.scanned} 改写=${stats.written} ` +
+		`[backfill] 结束 mode=${options.mode} ${options.write ? "write" : "dry-run"} 扫描=${stats.scanned} 改写=${stats.written} ` +
 			`跳过(已编码)=${stats.skippedEncoded} 跳过(无需处理)=${stats.skippedNoop} 跳过(校验失败)=${stats.skippedUnverified} ` +
 			`块=${stats.blocks} 体积 ${(stats.beforeBytes / 1048576).toFixed(1)}MB -> ${(stats.afterBytes / 1048576).toFixed(1)}MB (省 ${savedRatio}%)`,
 	);

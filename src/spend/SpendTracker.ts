@@ -1869,7 +1869,11 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 	// 内容寻址去重：把消息数组换成块引用，正文只落一份块表。
 	// 关闭开关时保持优化前的整段 JSONB 存储，两种编码可以逐行混存。
 	const blockEncoding = (await shouldDeduplicateSpendLogBlocks())
-		? collectSpendLogBlocks({ messages: logEntry.messages ?? {}, proxyServerRequest: sanitizedProxyServerRequest })
+		? collectSpendLogBlocks({
+				messages: logEntry.messages ?? {},
+				proxyServerRequest: sanitizedProxyServerRequest,
+				response: logEntry.response,
+			})
 		: null;
 	const storedProxyServerRequest = (blockEncoding?.proxyServerRequest ?? sanitizedProxyServerRequest) as Record<string, unknown>;
 	// 写前判存：跨轮次重发的历史消息块绝大多数已存在，先过滤掉，只把真正新增的块送进事务。
@@ -1976,7 +1980,7 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		// 表头过滤用的冗余列：与 metadata 同源，读取侧据此避免为过滤解压整份 metadata。
 		key_alias: filterColumnText(persistedMetadata["user_api_key_alias"]),
 		error_code: filterColumnText(errorInfo?.["error_code"]),
-		response: logEntry.response ?? {},
+		response: blockEncoding === null ? (logEntry.response ?? {}) : (blockEncoding.response ?? {}),
 		messages: blockEncoding?.messages ?? logEntry.messages ?? {},
 
 		session_id: logEntry.session_id ?? randomUUID(),
