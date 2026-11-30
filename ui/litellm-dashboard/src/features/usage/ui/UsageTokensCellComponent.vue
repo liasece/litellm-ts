@@ -14,7 +14,7 @@ const tokens = computed(() => usageTokenBreakdown(props.metrics)),
 	]),
 	summary = computed(
 		() =>
-			`Cache read ${number(tokens.value.cacheRead)}, input ${number(tokens.value.input)}, output ${number(tokens.value.output)}; ${tokens.value.hitRate}% cache hit`,
+			`Cache read ${number(tokens.value.cacheRead)}, input ${number(tokens.value.input)}, output ${number(tokens.value.output)}; ${tokens.value.hitRate}% of tokens read from cache`,
 	),
 	hitTone = computed(() => (tokens.value.hitRate >= 50 ? "is-high" : tokens.value.hitRate > 0 ? "is-mid" : "is-low"));
 </script>
@@ -41,7 +41,7 @@ const tokens = computed(() => usageTokenBreakdown(props.metrics)),
 				<p class="usage-tokens-tooltip-total">
 					<span>Total</span><b>{{ number(tokens.total) }}</b>
 				</p>
-				<p class="usage-tokens-tooltip-rate">{{ tokens.hitRate }}% cache hit rate</p>
+				<p class="usage-tokens-tooltip-rate">{{ tokens.hitRate }}% cache hit (cache read ÷ all tokens)</p>
 			</div>
 		</template>
 	</UiTooltip>

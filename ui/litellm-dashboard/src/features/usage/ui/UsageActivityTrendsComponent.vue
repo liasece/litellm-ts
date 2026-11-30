@@ -21,15 +21,15 @@ function day(row: ChartRow): string {
 	return String(row.date ?? "");
 }
 /**
- * 命中率图只画有 prompt tokens 的实体；它们全都没有缓存读取时，一条 0% 的平线不比一句结论
+ * 命中率图只画有 token 的实体；它们全都没有缓存读取时，一条 0% 的平线不比一句结论
  * 更有信息量，还会把纵轴压成 0–4% 这种读不出刻度的区间。
  */
 const hasCacheReads = computed(() => props.series.hitRate.slices.some((slice) => slice.cacheRead > 0));
 const rateChartRows = computed(() => padUsageRows(props.series.hitRate.rows, props.dates ?? []));
 const rateHint = computed(() =>
 	props.series.hitRate.slices.length
-		? "Cache never hit in this range: every prompt token was billed as uncached input."
-		: `No prompt tokens recorded for any ${nounLower.value} in the selected range.`,
+		? "Cache never hit in this range: every token was billed as uncached input."
+		: `No tokens recorded for any ${nounLower.value} in the selected range.`,
 );
 function rateRows(row: ChartRow) {
 	return activityRateTooltipRows(props.series.hitRate, row);
@@ -47,11 +47,15 @@ function rateRows(row: ChartRow) {
 			<div class="usage-trends-head">
 				<h2>Cache Hit Rate Over Time by {{ noun }}</h2>
 				<p class="usage-trends-hint">
-					Daily cache-read share of prompt tokens, one color per {{ nounLower }}; days without requests are marked No data.
+					Daily cache-read share of all tokens (input + output), one color per {{ nounLower }}; days without requests are marked
+					No data.
 				</p>
 			</div>
 			<div v-if="hasCacheReads" class="usage-trends-legend">
-				<span v-for="slice in series.hitRate.slices" :key="slice.label" :title="slice.label + ' · ' + slice.rate + '% cache hit'"
+				<span
+					v-for="slice in series.hitRate.slices"
+					:key="slice.label"
+					:title="slice.label + ' · ' + slice.rate + '% of tokens read from cache'"
 					><i :style="{ backgroundColor: slice.color }" />{{ slice.label }}<b>{{ slice.rate }}%</b></span
 				>
 			</div>

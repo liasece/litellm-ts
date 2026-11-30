@@ -70,7 +70,7 @@ const tokenLines = computed(() => [
 					</div>
 					<div class="usage-token-rate">
 						<UiTooltip
-							title="Cache reads divided by all input tokens. Cache writes are not counted as hits, and they stay part of input."
+							title="Cache reads divided by all tokens (input + output), the same base as the shares below. Cache writes count as input, so they lower the rate instead of raising it."
 							><span class="usage-token-rate-value">{{ tokens.hitRate }}%</span></UiTooltip
 						>
 						<span class="usage-token-rate-label">cache hit rate</span>
@@ -96,7 +96,7 @@ const tokenLines = computed(() => [
 					/>
 				</div>
 				<p v-if="tokens.cacheWrite > 0" class="usage-token-note">
-					Cache write {{ number(tokens.cacheWrite) }} tokens (included in input, excluded from the hit rate).
+					Cache write {{ number(tokens.cacheWrite) }} tokens (counted in input, never as a hit).
 				</p>
 			</section>
 			<div class="usage-metrics-grid">

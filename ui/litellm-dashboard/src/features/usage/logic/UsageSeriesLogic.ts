@@ -36,9 +36,10 @@ export interface ActivitySeriesChart {
 export interface ActivityRateSlice {
 	label: string;
 	color: string;
-	/** 区间内命中缓存的 prompt tokens 与全部 prompt tokens，命中率由两者相除得到。 */
+	/** 区间内缓存读取的 token 与全部 token，命中率由两者相除得到。 */
 	cacheRead: number;
-	prompt: number;
+	/** 区间内全部 token（输入 + 输出），即命中率的分母。 */
+	tokens: number;
 	rate: number;
 }
 
@@ -72,9 +73,8 @@ interface EntityTotal {
 	daily: Map<string, SpendMetrics>;
 	tokens: number;
 	spend: number;
-	/** 命中率图按缓存读取量排序，也需要区间内的两项原始 token 数。 */
+	/** 命中率图按缓存读取量排序；分母是上面的 tokens。 */
 	cacheRead: number;
-	prompt: number;
 }
 
 function emptyChart(): ActivitySeriesChart {
@@ -105,26 +105,42 @@ function rankedBy(entities: EntityTotal[], value: (entity: EntityTotal) => numbe
 	return [...entities].sort((left, right) => value(right) - value(left) || left.key.localeCompare(right.key));
 }
 
-/** 一张图的取数指标；每张图只列该指标大于 0 的实体，避免图例里出现与这张图无关的名字。 */
+/** 一张图的取数指标。 */
 type SeriesMetric = "tokens" | "spend";
 
-function promptOf(metrics: SpendMetrics | undefined): number {
-	return Math.max(metrics?.prompt_tokens ?? 0, 0);
+/**
+ * 一张图收哪些实体。
+ *
+ * 花费图收全部有用量的实体，花费为 0 的也收：免费模型、以及价格还没落账的请求，都会让实体
+ * 带着真实用量却记成 $0。把它们按“花费不大于 0”剔掉，卡片就会理所当然地喊“范围内没有用量”，
+ * 而旁边的 Token 图明明画着同一批实体；$0 在这里是一个读数，不是缺席。
+ *
+ * Token 图仍然只收有 Token 的实体：没有 Token 就没有可画的柱段，多一个名字只会把图例拉长。
+ */
+function chartEntities(ranked: EntityTotal[], metric: SeriesMetric): EntityTotal[] {
+	return metric === "spend" ? ranked : ranked.filter((entity) => entity.tokens > 0);
+}
+
+function tokensOf(metrics: SpendMetrics | undefined): number {
+	// 后端保证 total = prompt + completion；旧数据或半截响应缺少 total 时按两项之和兜底，
+	// 否则命中率会因为分母为 0 被当成“没有数据”。
+	if (!metrics) return 0;
+	return Math.max(metrics.total_tokens || metrics.prompt_tokens + metrics.completion_tokens, 0);
 }
 
 function cacheReadOf(metrics: SpendMetrics | undefined): number {
-	// prompt 里已经含缓存读取的部分，读取量不可能超过它；越界数据按上限计，命中率才不会超过 100%。
-	return Math.min(Math.max(metrics?.cache_read_input_tokens ?? 0, 0), promptOf(metrics));
+	// 缓存读取不可能超过全部 token；越界数据按上限计，命中率才不会超过 100%。
+	return Math.min(Math.max(metrics?.cache_read_input_tokens ?? 0, 0), tokensOf(metrics));
 }
 
 /**
- * 命中率图的实体榜单：只有真正有 prompt tokens 的实体才画。
+ * 命中率图的实体榜单：只有真正有 token 的实体才画。
  *
  * 按缓存读取量排序，读得越多越靠前；读取量相同按 key 排序，保证同一份数据每次渲染顺序一致。
  */
 function rateRanking(entities: EntityTotal[]): EntityTotal[] {
 	return rankedBy(
-		entities.filter((entity) => entity.prompt > 0),
+		entities.filter((entity) => entity.tokens > 0),
 		(entity) => entity.cacheRead,
 	);
 }
@@ -164,7 +180,7 @@ function buildRateChart(
 		const row: ChartRow = { date };
 		for (const entity of ranked) {
 			const metrics = entity.daily.get(date);
-			row[labels.get(entity.key)!] = metrics && promptOf(metrics) > 0 ? cacheHitRate(cacheReadOf(metrics), promptOf(metrics)) : null;
+			row[labels.get(entity.key)!] = metrics && tokensOf(metrics) > 0 ? cacheHitRate(cacheReadOf(metrics), tokensOf(metrics)) : null;
 		}
 		return row;
 	});
@@ -172,8 +188,8 @@ function buildRateChart(
 		label: labels.get(entity.key)!,
 		color: colors.get(entity.key)!,
 		cacheRead: entity.cacheRead,
-		prompt: entity.prompt,
-		rate: cacheHitRate(entity.cacheRead, entity.prompt),
+		tokens: entity.tokens,
+		rate: cacheHitRate(entity.cacheRead, entity.tokens),
 	}));
 	return { rows, categories: slices.map((slice) => slice.label), colors: slices.map((slice) => slice.color), slices };
 }
@@ -183,6 +199,8 @@ function buildRateChart(
  *
  * 两个榜单各按自己的指标排序，并集只用来分配颜色：先给 Token 榜的实体排色，再给只在
  * 花费榜出现的实体顺延。每张图的图例与柱段顺序都取自本榜，图内不再合并任何余量。
+ * 花费榜与 Token 榜收的实体不完全相同（见 `chartEntities`）：免费实体在花费榜上也是
+ * 一条 $0 的系列，因为“有用量、没花钱”正是这张图要回答的问题之一。
  */
 function buildSeries(entities: EntityDaily[], dates: string[]): ActivitySeries {
 	const totals: EntityTotal[] = entities
@@ -190,13 +208,12 @@ function buildSeries(entities: EntityDaily[], dates: string[]): ActivitySeries {
 			key: entity.key,
 			rawLabel: entity.rawLabel,
 			daily: entity.daily,
-			tokens: [...entity.daily.values()].reduce((sum, day) => sum + day.total_tokens, 0),
+			tokens: [...entity.daily.values()].reduce((sum, day) => sum + tokensOf(day), 0),
 			spend: [...entity.daily.values()].reduce((sum, day) => sum + day.spend, 0),
 			cacheRead: [...entity.daily.values()].reduce((sum, day) => sum + cacheReadOf(day), 0),
-			prompt: [...entity.daily.values()].reduce((sum, day) => sum + promptOf(day), 0),
 		}))
-		// 命中率还需要“有 prompt 但没有缓存读取”的实体：它们的 0% 本身就是结论。
-		.filter((entity) => entity.tokens > 0 || entity.spend > 0 || entity.prompt > 0);
+		// 命中率还需要“有 token 但没有缓存读取”的实体：它们的 0% 本身就是结论。
+		.filter((entity) => entity.tokens > 0 || entity.spend > 0);
 	if (totals.length === 0) return emptySeries();
 	const tokenRanked = rankedBy(totals, (entity) => entity.tokens),
 		spendRanked = rankedBy(totals, (entity) => entity.spend),
@@ -213,12 +230,14 @@ function buildSeries(entities: EntityDaily[], dates: string[]): ActivitySeries {
 
 	const orderedDates = [...new Set(dates)].sort((left, right) => left.localeCompare(right));
 	const buildChart = (ranked: EntityTotal[], metric: SeriesMetric): ActivitySeriesChart => {
-		const selected = ranked.filter((entity) => (metric === "tokens" ? entity.tokens : entity.spend) > 0);
+		const selected = chartEntities(ranked, metric);
 		const rows = orderedDates.map((date) => {
 			const row: ChartRow = { date };
 			for (const entity of selected) {
 				const metrics = entity.daily.get(date);
-				row[labels.get(entity.key)!] = metric === "tokens" ? (metrics?.total_tokens ?? 0) : (metrics?.spend ?? 0);
+				// 没有用量的日子留空而不是记 0：柱高两者都一样，但悬浮明细要靠它区分
+				// “这天没有请求”和“这天有请求、只是记成 $0”。
+				row[labels.get(entity.key)!] = metrics ? (metric === "tokens" ? (metrics.total_tokens ?? 0) : metrics.spend) : null;
 			}
 			return row;
 		});
@@ -349,12 +368,8 @@ export interface ActivityTooltipRow {
 }
 
 /**
- * 堆叠柱状图的悬浮明细：列出当天有数值的全部系列，按数值从大到小。
- * 直接复用默认 tooltip 会把整张图的系列全列一遍，鼠标停在空柱子上时尤其吵。
- */
-/**
  * 命中率图的悬浮明细：只列当天有数据（哪怕就是 0%）的实体，按命中率从高到低。
- * 与用量图不同，0% 是结论而不是“没有数据”，所以不能像 `activityTooltipRows` 那样过滤掉。
+ * 0% 是结论而不是“没有数据”，所以没有 token 的那天（留空）不列，其余（含 0%）都列。
  */
 export function activityRateTooltipRows(chart: ActivityRateChart, row: ChartRow): ActivityTooltipRow[] {
 	return chart.categories
@@ -363,9 +378,17 @@ export function activityRateTooltipRows(chart: ActivityRateChart, row: ChartRow)
 		.sort((left, right) => right.value - left.value);
 }
 
+/**
+ * 堆叠柱状图的悬浮明细：列出当天有记录的全部系列，按数值从大到小；0 也列。
+ *
+ * 直接复用默认 tooltip 会把整张图的系列全列一遍，鼠标停在空柱子上时尤其吵，所以只列这一天
+ * 真的有记录的系列：`buildSeries` 把没有用量的日子留空，这里就能把 $0 的免费用量和“当天没有
+ * 请求”分开，读者不会看到一个空提示，也不会看到一堆无关的 0。
+ */
 export function activityTooltipRows(chart: ActivitySeriesChart, row: ChartRow): ActivityTooltipRow[] {
 	return chart.categories
-		.map((label, index) => ({ label, color: chart.colors[index] ?? chart.colors[0] ?? "#9ca3af", value: Number(row[label] ?? 0) }))
-		.filter((entry) => Number.isFinite(entry.value) && entry.value > 0)
+		.map((label, index) => ({ label, color: chart.colors[index] ?? chart.colors[0] ?? "#9ca3af", raw: row[label] }))
+		.filter((entry) => entry.raw != null && Number.isFinite(Number(entry.raw)))
+		.map((entry) => ({ label: entry.label, color: entry.color, value: Number(entry.raw) }))
 		.sort((left, right) => right.value - left.value);
 }

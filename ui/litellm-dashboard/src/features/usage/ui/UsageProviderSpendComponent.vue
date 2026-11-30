@@ -32,7 +32,7 @@ const columns: readonly UiTableColumn[] = [
 		key: "tokens",
 		label: "Tokens",
 		width: 150,
-		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the cache hit rate.",
+		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
 	},
 ];
 function providerRow(row: UiTableRow): ProviderRanking {
