@@ -254,3 +254,37 @@ it("least-recently-used 仍保留会话亲和", () => {
 	expect(again.account.id).toBe("first");
 	expect(again.affinity).toBe(true);
 });
+
+it("cooldown 取账号级与各模型级里最晚结束的一条，并带上状态码与模型", () => {
+	jest.useFakeTimers();
+	try {
+		jest.setSystemTime(new Date("2026-11-29T00:00:00Z"));
+		const scheduler = new SubscriptionAccountScheduler();
+		scheduler.markFailure("codex", "acc", 500, 5_000, "model-fast");
+		scheduler.markFailure("codex", "acc", 429, 120_000, "model-slow");
+		const cooldown = scheduler.cooldown("codex", "acc");
+		expect(cooldown?.status).toBe(429);
+		expect(cooldown?.model).toBe("model-slow");
+		expect(cooldown?.reason).toBe("HTTP 429");
+		// 账号级冷却（凭证失效）没有模型，原因里带状态码，供卡片提示语使用。
+		scheduler.markFailure("codex", "credential", 401);
+		const credential = scheduler.cooldown("codex", "credential");
+		expect(credential?.status).toBe(401);
+		expect(credential?.model).toBeUndefined();
+		// 冷却到期后不再报告，避免卡片一直写着「限流中」。
+		jest.setSystemTime(new Date("2026-11-29T00:10:00Z"));
+		expect(scheduler.cooldown("codex", "acc")).toBeUndefined();
+		expect(scheduler.cooldown("codex", "credential")).toBeUndefined();
+	} finally {
+		jest.useRealTimers();
+	}
+});
+
+it("cooldown 不会把前缀相同的另一个账号的冷却算进来", () => {
+	const scheduler = new SubscriptionAccountScheduler();
+	// 账号 ID 是摘要，短 ID 可能是长 ID 的前缀；按前缀匹配会把别人的冷却显示到自己身上。
+	scheduler.markFailure("codex", "abc", 429, 60_000, "model-a");
+	scheduler.markFailure("codex", "abcdef", 429, 60_000, "model-b");
+	expect(scheduler.cooldown("codex", "abc")?.model).toBe("model-a");
+	expect(scheduler.cooldown("codex", "abcd")?.model).toBeUndefined();
+});
