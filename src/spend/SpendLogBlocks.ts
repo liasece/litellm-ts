@@ -137,6 +137,10 @@ export interface SpendLogBlockEncoding {
 	 */
 	readonly proxyServerRequest: unknown;
 	/**
+	 * 改写后的 `response` 列值（`tools` 变成整块引用）。
+	 */
+	readonly response: unknown;
+	/**
 	 *
 	 */
 	readonly blocks: readonly SpendLogBlockRecord[];
@@ -491,6 +495,37 @@ function encodeProxyServerRequest(
 			body: encodeRequestBody(upstreamRequest["body"], collector, columnIds, minMessageCount),
 		};
 	}
+	const upstreamResponse = encoded["upstream_response"];
+	if (isRecord(upstreamResponse) && "body" in upstreamResponse) {
+		encoded["upstream_response"] = {
+			...upstreamResponse,
+			body: encodeResponseColumn(upstreamResponse["body"], collector),
+		};
+	}
+	return encoded;
+}
+
+/**
+ * 编码一个响应体：把回显的 `tools` 数组换成整块引用。
+ *
+ * Responses API 会把请求里的工具定义原样放回响应对象，于是同一份 34 KB 的工具表在
+ * 请求侧块之外又按行各存一份；线上 23 万行只有 52 个不同值，整体去重后不到 7 MB。
+ * 响应里没有需要保留内联的分类投影，因此只处理 `tools`，其余键原样保留。
+ * @param response - 响应对象（`SpendLogs.response` 或 `proxy_server_request.upstream_response.body`）
+ * @param collector - 块收集器
+ */
+function encodeResponseColumn(response: unknown, collector: SpendLogBlockCollector): unknown {
+	if (!isRecord(response)) {
+		return response;
+	}
+	// 响应体来自上游，同样可能被塞进引用键；先剥掉再按本模块的规则重写。
+	const encoded: Record<string, unknown> = stripRefKeys(response);
+	const tools = encoded["tools"];
+	if (!Array.isArray(tools) || tools.length === 0) {
+		return encoded;
+	}
+	delete encoded["tools"];
+	encoded[SPEND_LOG_TOOLS_REF_KEY] = encodeWholeArray(tools, collector);
 	return encoded;
 }
 
@@ -498,13 +533,14 @@ function encodeProxyServerRequest(
  * 编码一条 SpendLog：返回改写后的列值与需要落库的块。
  *
  * 非数组值（图像 prompt 的裸字符串、历史对象、`{}`）保持内联，读取成本可忽略。
- * @param input - 原始 `messages` 列值与 `proxy_server_request`
+ * @param input - 原始 `messages` 列值、`proxy_server_request` 与 `response`
  * @param options - `minMessageCount`：触发引用的最少消息条数，默认 4
  */
 export function collectSpendLogBlocks(
 	input: {
 		readonly messages: unknown;
 		readonly proxyServerRequest: unknown;
+		readonly response?: unknown;
 	},
 	options: { readonly minMessageCount?: number } = {},
 ): SpendLogBlockEncoding {
@@ -516,7 +552,35 @@ export function collectSpendLogBlocks(
 		readMessagesColumnRefs(messages),
 		options.minMessageCount ?? MIN_REFERENCED_MESSAGE_COUNT,
 	);
-	return { messages: messages, proxyServerRequest: proxyServerRequest, blocks: collector.list() };
+	const response = encodeResponseColumn(input.response, collector);
+	return { messages: messages, proxyServerRequest: proxyServerRequest, response: response, blocks: collector.list() };
+}
+
+/**
+ * 只编码 `response` 列，供历史数据回填使用。
+ *
+ * 回填不能借用 {@link collectSpendLogBlocks} 的整行入口：那个入口会把 `messages`
+ * 与 `proxy_server_request` 一起重写，对已经是引用形态的历史行会把引用键剥成空对象。
+ * 这里只读 `response`，返回的块也只有 `response.tools` 对应的那一条。
+ *
+ * 已经带引用键的对象原样返回，因此回填脚本中断后重跑不会把已编码的行洗掉；写入路径
+ * 仍走 {@link collectSpendLogBlocks}，保留「剥掉上游伪造引用键」的防护。
+ * @param response - 原始 `response` 列值
+ */
+export function encodeSpendLogResponse(response: unknown): {
+	readonly response: unknown;
+	readonly blocks: readonly SpendLogBlockRecord[];
+} {
+	if (
+		isRecord(response) &&
+		typeof response[SPEND_LOG_TOOLS_REF_KEY] === "string" &&
+		BLOCK_ID_PATTERN.test(response[SPEND_LOG_TOOLS_REF_KEY] as string) &&
+		!("tools" in response)
+	) {
+		return { response: response, blocks: [] };
+	}
+	const collector = new SpendLogBlockCollector();
+	return { response: encodeResponseColumn(response, collector), blocks: collector.list() };
 }
 
 /**
@@ -560,30 +624,34 @@ export function encodeActiveRequestPayload(proxyServerRequest: unknown): {
  * 收集一行里所有被引用的块 id（去重）。
  * @param messages - `SpendLogs.messages` 列值
  * @param proxyServerRequest - `proxy_server_request` 列值
+ * @param response - `response` 列值（`tools` 可能是引用）
  */
-export function collectReferencedBlockIds(messages: unknown, proxyServerRequest: unknown): string[] {
+export function collectReferencedBlockIds(messages: unknown, proxyServerRequest: unknown, response?: unknown): string[] {
 	const ids = new Set<string>();
 	for (const id of readMessagesColumnRefs(messages) ?? []) {
 		ids.add(id);
 	}
+	const containers: unknown[] = [];
 	if (isRecord(proxyServerRequest)) {
-		for (const container of [
-			proxyServerRequest["body"],
-			(proxyServerRequest["upstream_request"] as Record<string, unknown> | undefined)?.["body"],
-		]) {
-			if (!isRecord(container)) {
-				continue;
+		const upstreamRequest = proxyServerRequest["upstream_request"] as Record<string, unknown> | undefined;
+		const upstreamResponse = proxyServerRequest["upstream_response"] as Record<string, unknown> | undefined;
+		containers.push(proxyServerRequest["body"], upstreamRequest?.["body"], upstreamResponse?.["body"]);
+	}
+	// 响应列自身就是承载 `tools` 引用的容器；与 `proxy_server_request` 里的容器同构。
+	containers.push(response);
+	for (const container of containers) {
+		if (!isRecord(container)) {
+			continue;
+		}
+		for (const key of [SPEND_LOG_MESSAGE_REF_KEY, SPEND_LOG_INPUT_REF_KEY]) {
+			for (const id of readRefIdList(container[key]) ?? []) {
+				ids.add(id);
 			}
-			for (const key of [SPEND_LOG_MESSAGE_REF_KEY, SPEND_LOG_INPUT_REF_KEY]) {
-				for (const id of readRefIdList(container[key]) ?? []) {
-					ids.add(id);
-				}
-			}
-			for (const key of [SPEND_LOG_TOOLS_REF_KEY, SPEND_LOG_SYSTEM_REF_KEY]) {
-				const blockId = container[key];
-				if (typeof blockId === "string" && BLOCK_ID_PATTERN.test(blockId)) {
-					ids.add(blockId);
-				}
+		}
+		for (const key of [SPEND_LOG_TOOLS_REF_KEY, SPEND_LOG_SYSTEM_REF_KEY]) {
+			const blockId = container[key];
+			if (typeof blockId === "string" && BLOCK_ID_PATTERN.test(blockId)) {
+				ids.add(blockId);
 			}
 		}
 	}
@@ -801,7 +869,38 @@ function restoreRequestBody(
 }
 
 /**
- * 还原一行 SpendLog 的 `messages` 与 `proxy_server_request`。
+ * 还原响应体：把 `_litellm_ref_tools` 换回 `tools`。
+ *
+ * 请求与响应共用同一个引用键，因为块 id 由内容决定：响应回显的工具表与请求侧内容
+ * 相同时会指向同一块，不需要额外的别名标记。
+ * @param response - 已编码的响应对象
+ * @param lookup - 块内容查询
+ * @param missingIds - 收集缺块 id
+ */
+function restoreResponseColumn(response: unknown, lookup: SpendLogBlockLookup, missingIds: string[]): unknown {
+	if (!isRecord(response)) {
+		return response;
+	}
+	const restored: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(response)) {
+		if (key === SPEND_LOG_TOOLS_COUNT_KEY || key === SPEND_LOG_TOOLS_FIRST_KEY) {
+			continue;
+		}
+		if (key === SPEND_LOG_TOOLS_REF_KEY) {
+			if (typeof value !== "string" || !BLOCK_ID_PATTERN.test(value)) {
+				restored["tools"] = value;
+				continue;
+			}
+			restored["tools"] = resolveWholeArrayRef(value, lookup, missingIds);
+			continue;
+		}
+		restored[key] = value;
+	}
+	return restored;
+}
+
+/**
+ * 还原一行 SpendLog 的 `messages`、`proxy_server_request` 与 `response`。
  *
  * 不是引用包装的值原样返回，因此历史行与关闭去重后写入的行都不受影响。
  * @param row - 列值
@@ -809,10 +908,10 @@ function restoreRequestBody(
  * @param options - `compactAliases`：body/upstream 中与列根相同的 `"$messages"` 保留为标记
  */
 export function restoreSpendLogPayload(
-	row: { readonly messages?: unknown; readonly proxy_server_request?: unknown },
+	row: { readonly messages?: unknown; readonly proxy_server_request?: unknown; readonly response?: unknown },
 	lookup: SpendLogBlockLookup,
 	options: { readonly compactAliases?: boolean } = {},
-): { messages: unknown; proxyServerRequest: unknown; missingBlockIds: string[] } {
+): { messages: unknown; proxyServerRequest: unknown; response: unknown; missingBlockIds: string[] } {
 	const missingBlockIds: string[] = [];
 	const columnRefs = readMessagesColumnRefs(row.messages);
 	const messages = columnRefs === null ? row.messages : resolveRefIdList(columnRefs, lookup, missingBlockIds);
@@ -830,9 +929,17 @@ export function restoreSpendLogPayload(
 				body: restoreRequestBody(upstreamRequest["body"], lookup, missingBlockIds, columnRefs, options.compactAliases === true),
 			};
 		}
+		const upstreamResponse = restored["upstream_response"];
+		if (isRecord(upstreamResponse) && "body" in upstreamResponse) {
+			restored["upstream_response"] = {
+				...upstreamResponse,
+				body: restoreResponseColumn(upstreamResponse["body"], lookup, missingBlockIds),
+			};
+		}
 		proxyServerRequest = redactSpendLogProxySecrets(restored);
 	}
-	return { messages: messages, proxyServerRequest: proxyServerRequest, missingBlockIds: missingBlockIds };
+	const response = restoreResponseColumn(row.response, lookup, missingBlockIds);
+	return { messages: messages, proxyServerRequest: proxyServerRequest, response: response, missingBlockIds: missingBlockIds };
 }
 
 /** 块载荷缓存默认字节上限：128 MiB，覆盖一个 50–60 MB 大会话的常用尾部块。 */
@@ -1125,12 +1232,10 @@ export async function writeSpendLogBlocks(executor: SpendLogBlockExecutor, block
  * @param rows - 需要组装的列值
  * @param options - `compactAliases`：保留与列根相同的 `"$messages"` 标记
  */
-export async function hydrateSpendLogRows<T extends { readonly messages?: unknown; readonly proxy_server_request?: unknown }>(
-	executor: SpendLogBlockExecutor,
-	rows: readonly T[],
-	options: { readonly compactAliases?: boolean } = {},
-): Promise<T[]> {
-	const idsByRow = rows.map((row) => collectReferencedBlockIds(row.messages, row.proxy_server_request));
+export async function hydrateSpendLogRows<
+	T extends { readonly messages?: unknown; readonly proxy_server_request?: unknown; readonly response?: unknown },
+>(executor: SpendLogBlockExecutor, rows: readonly T[], options: { readonly compactAliases?: boolean } = {}): Promise<T[]> {
+	const idsByRow = rows.map((row) => collectReferencedBlockIds(row.messages, row.proxy_server_request, row.response));
 	const allIds = idsByRow.flat();
 	if (allIds.length === 0) {
 		return rows.map((row) => redactSpendLogRowSecrets(row));
@@ -1142,9 +1247,14 @@ export async function hydrateSpendLogRows<T extends { readonly messages?: unknow
 		if (idsByRow[index]!.length === 0) {
 			return redactSpendLogRowSecrets(row);
 		}
-		const { messages, proxyServerRequest, missingBlockIds } = restoreSpendLogPayload(row, lookup, options);
+		const { messages, proxyServerRequest, response, missingBlockIds } = restoreSpendLogPayload(row, lookup, options);
 		missingIds.push(...missingBlockIds);
-		return redactSpendLogRowSecrets({ ...row, messages: messages, proxy_server_request: proxyServerRequest });
+		// 列表行不带 `response` 列；不往没有这一列的投影里塞 `undefined`，避免改变轻量行的形状。
+		const hydratedRow =
+			"response" in row
+				? { ...row, messages: messages, proxy_server_request: proxyServerRequest, response: response }
+				: { ...row, messages: messages, proxy_server_request: proxyServerRequest };
+		return redactSpendLogRowSecrets(hydratedRow);
 	});
 	if (missingIds.length > 0) {
 		logger.warn("SpendLog 引用块缺失，已用占位对象补齐", {
@@ -1162,11 +1272,9 @@ export async function hydrateSpendLogRows<T extends { readonly messages?: unknow
  * @param row - 需要组装的列值
  * @param options - `compactAliases`：保留与列根相同的 `"$messages"` 标记
  */
-export async function hydrateSpendLogRow<T extends { readonly messages?: unknown; readonly proxy_server_request?: unknown }>(
-	executor: SpendLogBlockExecutor,
-	row: T,
-	options: { readonly compactAliases?: boolean } = {},
-): Promise<T> {
+export async function hydrateSpendLogRow<
+	T extends { readonly messages?: unknown; readonly proxy_server_request?: unknown; readonly response?: unknown },
+>(executor: SpendLogBlockExecutor, row: T, options: { readonly compactAliases?: boolean } = {}): Promise<T> {
 	const [hydrated] = await hydrateSpendLogRows(executor, [row], options);
 	return hydrated ?? row;
 }

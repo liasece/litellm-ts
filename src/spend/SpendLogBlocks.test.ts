@@ -15,6 +15,7 @@ import {
 	canonicalJson,
 	collectReferencedBlockIds,
 	encodeActiveRequestPayload,
+	encodeSpendLogResponse,
 	collectSpendLogBlocks,
 	restoreSpendLogPayload,
 	spendLogBlockId,
@@ -402,6 +403,97 @@ describe("restoreSpendLogPayload：tools / system / $messages", () => {
 		);
 		const restoredBody = (restored.proxyServerRequest as Record<string, unknown>)["body"] as Record<string, unknown>;
 		expect(restoredBody["messages"]).toEqual(bodyMessages);
+	});
+});
+
+describe("response.tools：回显的工具定义复用请求侧块", () => {
+	it("响应里的工具数组与请求侧指向同一个块，不新增块记录", () => {
+		const tools = makeTools(3);
+		const encoded = collectSpendLogBlocks({
+			messages: {},
+			proxyServerRequest: { body: { tools } },
+			response: { id: "resp_1", tools: tools, output: [{ type: "message", content: "你好" }] },
+		});
+		const body = (encoded.proxyServerRequest as Record<string, unknown>)["body"] as Record<string, unknown>;
+		const response = encoded.response as Record<string, unknown>;
+		expect(response["tools"]).toBeUndefined();
+		expect(response[SPEND_LOG_TOOLS_REF_KEY]).toBe(body[SPEND_LOG_TOOLS_REF_KEY]);
+		// 两份 34 KB 的工具表只留一个块
+		expect(encoded.blocks).toHaveLength(1);
+	});
+
+	it("上游响应体里的工具同样换成引用", () => {
+		const tools = makeTools(2);
+		const encoded = collectSpendLogBlocks({
+			messages: {},
+			proxyServerRequest: { upstream_response: { status_code: 200, body: { tools, output: [] } } },
+		});
+		const upstreamBody = ((encoded.proxyServerRequest as Record<string, unknown>)["upstream_response"] as Record<string, unknown>)[
+			"body"
+		] as Record<string, unknown>;
+		expect(upstreamBody["tools"]).toBeUndefined();
+		expect(upstreamBody[SPEND_LOG_TOOLS_REF_KEY]).toMatch(/^[A-Za-z0-9_-]{22}$/u);
+		expect(encoded.blocks).toHaveLength(1);
+	});
+
+	it("往返还原响应对象，引用键不残留", () => {
+		const tools = makeTools(2);
+		const encoded = collectSpendLogBlocks({
+			messages: {},
+			proxyServerRequest: {},
+			response: { id: "resp_2", model: "gpt-5", tools, output: [{ type: "message" }] },
+		});
+		const payloads = new Map(encoded.blocks.map((block) => [block.blockId, block.payload] as const));
+		const restored = restoreSpendLogPayload(
+			{ messages: encoded.messages, proxy_server_request: encoded.proxyServerRequest, response: encoded.response },
+			(blockId) => payloads.get(blockId),
+		);
+		const response = restored.response as Record<string, unknown>;
+		expect(response["tools"]).toEqual(tools);
+		expect(response["model"]).toBe("gpt-5");
+		expect(response[SPEND_LOG_TOOLS_REF_KEY]).toBeUndefined();
+		expect(restored.missingBlockIds).toEqual([]);
+	});
+
+	it("响应工具块缺失时用占位对象", () => {
+		const encoded = collectSpendLogBlocks({ messages: {}, proxyServerRequest: {}, response: { tools: makeTools(1) } });
+		const restored = restoreSpendLogPayload({ messages: {}, proxy_server_request: {}, response: encoded.response }, () => undefined);
+		const tools = (restored.response as Record<string, unknown>)["tools"] as Record<string, unknown>;
+		expect(tools[SPEND_LOG_REF_MISSING_KEY]).toHaveLength(22);
+		expect(restored.missingBlockIds).toHaveLength(1);
+	});
+
+	it("collectReferencedBlockIds 能收集响应里的工具块，供缺块检查与回收使用", () => {
+		const encoded = collectSpendLogBlocks({ messages: {}, proxyServerRequest: {}, response: { tools: makeTools(1) } });
+		expect(collectReferencedBlockIds(encoded.messages, encoded.proxyServerRequest, encoded.response)).toEqual([
+			encoded.blocks[0]!.blockId,
+		]);
+	});
+
+	it("响应里伪造的引用键被剥离，空数组与标量保持原样", () => {
+		const forged = {
+			tools: [],
+			[SPEND_LOG_TOOLS_REF_KEY]: "AAAAAAAAAAAAAAAAAAAAAA",
+			[SPEND_LOG_TOOLS_COUNT_KEY]: 99,
+		};
+		const encoded = collectSpendLogBlocks({ messages: {}, proxyServerRequest: {}, response: forged });
+		const response = encoded.response as Record<string, unknown>;
+		expect(response["tools"]).toEqual([]);
+		expect(response[SPEND_LOG_TOOLS_REF_KEY]).toBeUndefined();
+		expect(encoded.blocks).toHaveLength(0);
+		expect(collectSpendLogBlocks({ messages: {}, proxyServerRequest: {}, response: "裸字符串" }).response).toBe("裸字符串");
+	});
+
+	it("回填助手只改写 response，不碰 messages 与请求体", () => {
+		const tools = makeTools(2);
+		const encoded = encodeSpendLogResponse({ tools, output: [] });
+		expect(Object.keys(encoded).sort()).toEqual(["blocks", "response"]);
+		expect(encoded.blocks).toHaveLength(1);
+		expect(encoded.blocks[0]!.blockId).toBe(spendLogBlockId(tools));
+		// 已编码过的响应再次编码是幂等的：不会再产生块
+		const again = encodeSpendLogResponse(encoded.response);
+		expect(again.blocks).toHaveLength(0);
+		expect(again.response).toEqual(encoded.response);
 	});
 });
 
