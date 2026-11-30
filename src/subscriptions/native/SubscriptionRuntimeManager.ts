@@ -45,6 +45,7 @@ import {
 	type ManagedCommandCodeAccount,
 } from "./managedAccounts";
 import type {
+	CliProxyAccountHealth,
 	CliProxyAccountQuota,
 	CliProxyAccountSummary,
 	CliProxyOAuthProvider,
@@ -724,7 +725,41 @@ export class SubscriptionRuntimeManager {
 			last_error: account.lastError ?? null,
 			refresh_failures: account.refreshFailures ?? 0,
 			rate_limit: this._bridge.rateLimit(account.id) ?? null,
+			health: this._accountHealth(account),
 			modified_at: account.updatedAt ?? new Date().toISOString(),
+		};
+	}
+
+	/**
+	 * 汇总账号当前的限速与错误事实。
+	 *
+	 * 三个来源各自回答一件事：额度闸门说「额度窗口用完了，等到什么时候」，调度器说
+	 * 「刚被上游拒绝，冷却到什么时候」，桥接层说「最近一次真实失败是什么」。它们都活在
+	 * 进程里，重启后只剩额度闸门能靠落盘状态恢复，其余从头观察——账号列表本来就是一
+	 * 个「现在」的视图，宁可空着也不回放旧事实。
+	 * @param account - 订阅账号
+	 */
+	private _accountHealth(account: SubscriptionAccount): CliProxyAccountHealth {
+		const now = Date.now();
+		const quota = this._quota.state(account.source, account.id, now);
+		const cooldown = this._scheduler.cooldown(account.source, account.id, now);
+		const error = this._bridge.lastError(account.id);
+		return {
+			exhausted_until: quota === undefined ? null : new Date(quota.exhaustedUntil).toISOString(),
+			exhausted_reason: quota?.reason ?? null,
+			cooldown_until: cooldown === undefined ? null : new Date(cooldown.until).toISOString(),
+			cooldown_reason: cooldown?.reason ?? null,
+			cooldown_status: cooldown?.status ?? null,
+			cooldown_model: cooldown?.model ?? null,
+			last_error:
+				error === undefined
+					? null
+					: {
+							at: new Date(error.at).toISOString(),
+							status: error.status,
+							detail: error.detail ?? null,
+							model: error.model ?? null,
+						},
 		};
 	}
 

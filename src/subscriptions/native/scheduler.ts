@@ -47,6 +47,23 @@ export interface SubscriptionAccountSchedulerState {
 /** 额度耗尽冷却上限（毫秒）：周额度可能几天后才重置，这里只做兜底，精确时间由额度闸门负责。 */
 const MAX_EXHAUSTED_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * 一个账号当前的冷却状态：账号级冷却与各模型级冷却里最晚结束的一条。
+ *
+ * 卡片要回答「这个账号现在为什么不能用、什么时候能用」，所以除了截止时间和展示用
+ * 原因，还带上上游状态码与被限流的模型；原因字符串本身是给日志看的，界面不解析它。
+ */
+export interface SubscriptionAccountCooldown {
+	/** 冷却截止时间（毫秒时间戳）。 */
+	readonly until: number;
+	/** 展示用原因，例如 `HTTP 429: rate limit exceeded`。 */
+	readonly reason: string;
+	/** 上游状态码；额度耗尽这类没有状态码的冷却为空。 */
+	readonly status?: number;
+	/** 模型级冷却对应的上游模型名；账号级冷却为空。 */
+	readonly model?: string;
+}
+
 /** 会话亲和记录。 */
 interface AffinityEntry {
 	readonly accountId: string;
@@ -80,7 +97,7 @@ export class SubscriptionAccountScheduler {
 	/** 账号 → 最近一次被选中的序号（`least-recently-used`）。 */
 	private readonly _lastSelectedAt = new Map<string, number>();
 	private _selectionSequence = 0;
-	private readonly _cooldown = new Map<string, { until: number; reason: string }>();
+	private readonly _cooldown = new Map<string, SubscriptionAccountCooldown>();
 	private readonly _loadAccounts?: (source: SubscriptionSource) => Promise<readonly SubscriptionAccount[]>;
 	/**
 	 * 最近一次失败时间，用于「无错误优先、其次最远错误优先」的分组。
@@ -271,13 +288,17 @@ export class SubscriptionAccountScheduler {
 		if (duration <= 0) {
 			return;
 		}
-		const key =
-			isAccountScopedFailure(status) || model === undefined
-				? this._cooldownKey(source, accountId)
-				: this._modelCooldownKey(source, accountId, model);
-		this._cooldown.set(key, {
-			until: Date.now() + Math.min(duration, 15 * 60 * 1000),
-			reason: detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`,
+		const until = Date.now() + Math.min(duration, 15 * 60 * 1000);
+		const reason = detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`;
+		if (isAccountScopedFailure(status) || model === undefined) {
+			this._cooldown.set(this._cooldownKey(source, accountId), { until: until, reason: reason, status: status });
+			return;
+		}
+		this._cooldown.set(this._modelCooldownKey(source, accountId, model), {
+			until: until,
+			reason: reason,
+			status: status,
+			model: model,
 		});
 	}
 
@@ -327,6 +348,33 @@ export class SubscriptionAccountScheduler {
 		if (model) {
 			this._cooldown.delete(this._modelCooldownKey(source, accountId, model));
 		}
+	}
+
+	/**
+	 * 读取账号当前的冷却状态。
+	 *
+	 * 账号级冷却与各模型级冷却都算「这个账号此刻不可用」，取最晚结束的一条；界面只需要
+	 * 一个「什么时候能再用」的答案，模型级细节放在 `model` 里供提示语使用。
+	 * @param source - 来源
+	 * @param accountId - 账号 ID
+	 * @param now - 当前时间
+	 */
+	cooldown(source: SubscriptionSource, accountId: string, now = Date.now()): SubscriptionAccountCooldown | undefined {
+		const prefix = this._cooldownKey(source, accountId);
+		let found: SubscriptionAccountCooldown | undefined;
+		for (const [key, entry] of this._cooldown) {
+			// 账号 ID 是十六进制摘要，短 ID 会是长 ID 的前缀；只认「完全相同」或「后面还有模型分隔符」。
+			if (key !== prefix && !key.startsWith(prefix + "\0")) {
+				continue;
+			}
+			if (entry.until <= now) {
+				continue;
+			}
+			if (found === undefined || entry.until > found.until) {
+				found = entry;
+			}
+		}
+		return found;
 	}
 
 	/** 清空全部调度状态（账号增删后由管理面调用）。 */

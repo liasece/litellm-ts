@@ -9,6 +9,59 @@ import { commandCodeAccountFilename } from "./managedAccounts";
 import type { SubscriptionProviderLookup } from "./bridge";
 import type { SubscriptionProviderAdapter } from "./types";
 
+/** 只满足执行桥需要的 CommandCode 适配器；build 返回一个可被 fetch 桩拦截的地址。 */
+function commandCodeAdapter(): SubscriptionProviderAdapter {
+	return {
+		source: "commandcode",
+		displayName: "CommandCode",
+		auth: {
+			source: "commandcode",
+			ensureCredential: async () => "test-key",
+			refresh: async () => undefined,
+		},
+		supports: () => true,
+		route: () => "chat",
+		build: async (context) => ({
+			url: "https://upstream.test/provider/v1/responses",
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: context.upstreamBody,
+			stream: false,
+			protocol: "chat",
+			model: context.model,
+		}),
+		catalog: async () => [],
+		quota: async () => ({ fetchedAt: new Date().toISOString(), windows: [], balances: {} }),
+	};
+}
+
+/**
+ * 用固定响应替换全局 fetch，返回恢复函数。
+ * @param responses - 依次返回的状态码与响应体；用尽后重复最后一项
+ */
+function stubUpstream(responses: readonly { status: number; body: unknown }[]): () => void {
+	const original = globalThis.fetch;
+	let index = 0;
+	globalThis.fetch = (async (): Promise<Response> => {
+		const current = responses[Math.min(index, responses.length - 1)]!;
+		index += 1;
+		return new Response(JSON.stringify(current.body), { status: current.status, headers: { "content-type": "application/json" } });
+	}) as unknown as typeof fetch;
+	return () => {
+		globalThis.fetch = original;
+	};
+}
+
+/** 一次 CommandCode responses 请求，字段与执行桥测试保持一致。 */
+const HEALTH_REQUEST = {
+	url: "litellm-subscription://commandcode/chat",
+	method: "POST" as const,
+	headers: {},
+	body: { model: "deepseek/deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] },
+	model: "deepseek/deepseek-v4.1-flash",
+	stream: false,
+};
+
 /** 只在内存里保存参数的管理面配置仓库，覆盖 purge 需要读取的设置与投影。 */
 function createRuntime(options: {
 	authDir: string;
@@ -164,6 +217,62 @@ describe("SubscriptionRuntimeManager account purge", () => {
 
 		const [after] = await accounts.list("commandcode");
 		expect(after?.email).toBe("370561786@qq.com");
+		runtime.shutdown();
+	});
+});
+
+describe("SubscriptionRuntimeManager account health", () => {
+	it("账号列表带上冷却与最近错误，成功一次后清空", async () => {
+		const adapter = commandCodeAdapter();
+		const { runtime } = createRuntime({
+			authDir: root,
+			providers: { get: (source) => (source === "commandcode" ? adapter : undefined), list: () => [adapter] },
+		});
+		await runtime.addCommandCodeAccount("cc-health-key", "Health");
+		const [fresh] = await runtime.listAccounts();
+		// 新账号没有任何当前问题：界面据此不渲染状态行。
+		expect(fresh?.health).toEqual({
+			exhausted_until: null,
+			exhausted_reason: null,
+			cooldown_until: null,
+			cooldown_reason: null,
+			cooldown_status: null,
+			cooldown_model: null,
+			last_error: null,
+		});
+
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-11-29T00:00:00Z"));
+			const restoreFailure = stubUpstream([{ status: 429, body: { error: { message: "rate limit exceeded for model" } } }]);
+			try {
+				// 只有一个账号时，429 之后没有别的账号可换，错误原样回给调用方；健康事实仍然记在账号上。
+				const failed = await runtime.bridge.execute(HEALTH_REQUEST);
+				expect(failed.response.status).toBe(429);
+			} finally {
+				restoreFailure();
+			}
+			const [limited] = await runtime.listAccounts();
+			expect(limited?.health.last_error?.status).toBe(429);
+			expect(limited?.health.last_error?.detail).toContain("rate limit exceeded");
+			expect(limited?.health.cooldown_status).toBe(429);
+			// 冷却截止时间是绝对时间，界面自己算倒计时。
+			expect(limited?.health.cooldown_until).toBe(new Date("2026-11-29T00:00:30Z").toISOString());
+
+			// 冷却结束后同一个账号成功一次：卡片上的「当前错误」必须消失。
+			jest.setSystemTime(new Date("2026-11-29T00:01:00Z"));
+			const restoreSuccess = stubUpstream([{ status: 200, body: { id: "resp-ok", output: [] } }]);
+			try {
+				await runtime.bridge.execute(HEALTH_REQUEST);
+			} finally {
+				restoreSuccess();
+			}
+			const [recovered] = await runtime.listAccounts();
+			expect(recovered?.health.last_error).toBeNull();
+			expect(recovered?.health.cooldown_until).toBeNull();
+		} finally {
+			jest.useRealTimers();
+		}
 		runtime.shutdown();
 	});
 });

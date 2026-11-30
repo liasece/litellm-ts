@@ -129,6 +129,46 @@ export interface CliProxyLogEntry {
 }
 
 /**
+ * 账号当前的一次上游失败：管理面用它回答「刚才为什么失败」。
+ *
+ * 只描述最近一次真实上游响应，成功一次就清掉——卡片上的「当前的错误」不该在账号
+ * 已经恢复正常后继续挂着。历史仍可在 Logs 里按账号查。
+ */
+export interface CliProxyAccountLastError {
+	/** 观察时间（ISO）。 */
+	readonly at: string;
+	/** 上游状态码。 */
+	readonly status: number;
+	/** 上游错误摘要；供应商没给正文时为空。 */
+	readonly detail: string | null;
+	/** 本次请求的上游模型名。 */
+	readonly model: string | null;
+}
+
+/**
+ * 账号当前的运行状态：额度耗尽、调度冷却与最近一次错误。
+ *
+ * 三个截止时间都是绝对时间，界面自己算倒计时；原因字段直接来自运行时，界面只展示
+ * 不解析，避免文案和调度逻辑各自维护一套判断。
+ */
+export interface CliProxyAccountHealth {
+	/** 额度窗口耗尽的截止时间（ISO）；额度可用时为空。 */
+	readonly exhausted_until: string | null;
+	/** 额度耗尽原因，例如 `额度窗口已用尽（周）`。 */
+	readonly exhausted_reason: string | null;
+	/** 调度冷却截止时间（ISO）；没有冷却时为空。 */
+	readonly cooldown_until: string | null;
+	/** 冷却原因，例如 `HTTP 429: rate limit exceeded`。 */
+	readonly cooldown_reason: string | null;
+	/** 冷却对应的上游状态码；额度耗尽这类冷却为空。 */
+	readonly cooldown_status: number | null;
+	/** 冷却对应的上游模型名；账号级冷却为空。 */
+	readonly cooldown_model: string | null;
+	/** 最近一次上游失败；成功后清空。 */
+	readonly last_error: CliProxyAccountLastError | null;
+}
+
+/**
  *
  */
 export interface CliProxyAccountSummary {
@@ -188,6 +228,10 @@ export interface CliProxyAccountSummary {
 	 *
 	 */
 	readonly rate_limit: SubscriptionRateLimitSnapshot | null;
+	/**
+	 * 当前的限速、额度耗尽与最近错误；见 {@link CliProxyAccountHealth}。
+	 */
+	readonly health: CliProxyAccountHealth;
 	/**
 	 *
 	 */
