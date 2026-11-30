@@ -1,4 +1,6 @@
 import { reactive } from "vue";
+import { logsApi } from "../../logs/api/LogsApi";
+import type { LogEntry } from "../../logs/support/LogsModels";
 import { cliProxyApi } from "../api/CliProxyApi";
 import type {
 	Account,
@@ -22,6 +24,11 @@ export function createCliProxyStore() {
 		editingCommandCodeKey: "",
 		logs: [] as CliProxyLogEntry[],
 		logCursor: 0,
+		/**
+		 * 当前仍在处理的请求（来自 `/spend/logs/ui/active`）；账号卡片按
+		 * `upstream_account.id` 把它们挂到各自账号下。
+		 */
+		activeRequests: [] as LogEntry[],
 		loading: true,
 		busy: null as string | null,
 		activeTab: "overview",
@@ -58,6 +65,20 @@ export function createCliProxyStore() {
 	const refreshCommandCodeAccounts = async () => {
 		const value = await cliProxyApi<{ data: CommandCodeAccount[] }>("/subscriptions/commandcode/accounts");
 		if (!disposed) state.commandCodeAccounts = value.data;
+	};
+	/**
+	 * 刷新在途请求快照。
+	 *
+	 * 失败只影响卡片下方的实时列表，所以这里自己吞掉错误：账号、额度与控制按钮照常可用，
+	 * 下一轮轮询会重试。刷新间隔跟页面轮询一致，不额外开定时器。
+	 */
+	const refreshActiveRequests = async () => {
+		try {
+			const rows = await logsApi.active();
+			if (!disposed) state.activeRequests = rows;
+		} catch {
+			/* 下一轮轮询重试，页面其他部分不受影响。 */
+		}
 	};
 	const refreshLogs = async () => {
 		if (logsFetchInFlight !== null && Date.now() - logsFetchInFlight < 10_000) return;
@@ -129,6 +150,7 @@ export function createCliProxyStore() {
 			state.commandCodeAccounts = managed.data;
 			state.logs = logs.entries;
 			state.logCursor = logs.cursor;
+			void refreshActiveRequests();
 			if (state.accounts.length && !quotaLoadedOnce) {
 				quotaLoadedOnce = true;
 				void refreshAllQuotas();
@@ -251,6 +273,7 @@ export function createCliProxyStore() {
 	const poll = async () => {
 		void refreshStatus().catch(() => undefined);
 		void refreshLogs().catch(() => undefined);
+		void refreshActiveRequests();
 		const session = state.oauthSession;
 		if (session?.state === "running") {
 			try {

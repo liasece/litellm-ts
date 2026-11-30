@@ -287,6 +287,86 @@
 	border: 1px solid #e2e8f0;
 	border-radius: 8px;
 }
+/*
+ * 在途请求入口：卡片底部一行按钮，上方一条细线把它和额度信息分开。没有在途请求时这一
+ * 行不渲染，所以卡片在空闲状态下和加这个功能之前一样高。
+ */
+/*
+ * 账号卡片的当前状态行：一句「限流 / 额度耗尽 / 刚失败」，颜色区分是否需要人工处理。
+ * 放在卡片正文最上方，和下面的配额进度条分开——状态会随时变，配额是分钟级快照。
+ */
+.cp-quota-health {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px;
+	margin: 0 0 12px;
+	padding: 6px 10px;
+	border-radius: 8px;
+	font-size: 12px;
+	line-height: 18px;
+}
+.cp-quota-health--warning {
+	background: #fffbeb;
+	color: #b45309;
+}
+.cp-quota-health--danger {
+	background: #fef2f2;
+	color: #b91c1c;
+}
+.cp-quota-health__dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+	flex: none;
+	align-self: center;
+}
+.cp-quota-health__label {
+	font-weight: 600;
+}
+.cp-quota-health__detail {
+	opacity: 0.85;
+}
+.cp-quota-actions {
+	margin-top: 12px;
+	padding-top: 10px;
+	border-top: 1px solid #e5e7eb;
+}
+/*
+ * 在途请求侧边窗口：标题 = Provider 标识 + 账号身份 + 当前条数，正文是日志列表的同一套
+ * 行。窗口里空间足够，表格用完整的列宽，不再像卡片里那样需要横向滚动。
+ */
+.cp-requests {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+.cp-requests__hint {
+	margin: 0;
+}
+.cp-requests-title {
+	display: inline-flex;
+	min-width: 0;
+	align-items: center;
+	gap: 8px;
+}
+.cp-requests-title__name {
+	overflow: hidden;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.cp-requests-title__count {
+	flex: none;
+	padding: 0 8px;
+	border-radius: 100px;
+	background: #fef3c7;
+	color: #b45309;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 20px;
+}
 .cp-config-fields-grid > .cp-quarter {
 	grid-column: span 2;
 }
@@ -378,6 +458,15 @@
 
 .cp-account-content > .ui-active-filters {
 	padding-top: 0;
+}
+
+/* 账号表的状态单元格：标签说明问题类别，后面跟倒计时或「几分钟前」。 */
+.cp-account-status {
+	display: flex;
+	flex-wrap: wrap;
+	min-width: 0;
+	align-items: baseline;
+	gap: 2px 6px;
 }
 
 /* 手机端触屏命中高度与额度卡标题：标题换行显示完整账号，不再只靠省略号。 */

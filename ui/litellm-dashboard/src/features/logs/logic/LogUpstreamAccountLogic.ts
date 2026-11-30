@@ -1,8 +1,8 @@
-import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
 import { getProviderBrand } from "../../providers/logic/ProviderBrands";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
 import { isSubscriptionProviderSlug, subscriptionAccountsHref } from "../../subscriptions/logic/SubscriptionProviderLogic";
 import type { LogUpstreamAccount } from "../support/LogsModels";
+import { currentUiBase } from "./LogNavigationLogic";
 
 /** 账号行左侧需要的品牌标识。 */
 export interface UpstreamAccountBrand {
@@ -45,6 +45,5 @@ export function upstreamAccountSettingsHref(account: LogUpstreamAccount, deploym
 	if (!isSubscriptionProviderSlug(slug)) {
 		return null;
 	}
-	const root = getServerRootPath().replace(/\/+$/, "");
-	return subscriptionAccountsHref((root === "/" ? "" : root) + "/ui", slug);
+	return subscriptionAccountsHref(currentUiBase(), slug);
 }

@@ -15,6 +15,36 @@ export interface RuntimeStatus {
 	operation: string | null;
 }
 
+/** 账号最近一次上游失败；成功一次后服务端就清空。 */
+export interface AccountLastError {
+	/** 观察时间（ISO）。 */
+	at: string;
+	/** 上游状态码。 */
+	status: number;
+	/** 上游错误摘要；供应商没给正文时为 null。 */
+	detail: string | null;
+	/** 本次请求的上游模型名。 */
+	model: string | null;
+}
+
+/** 账号当前的限速、额度耗尽与最近错误；三个截止时间都是绝对时间，界面自己算倒计时。 */
+export interface AccountHealth {
+	/** 额度窗口耗尽的截止时间（ISO）；额度可用时为 null。 */
+	exhausted_until: string | null;
+	/** 额度耗尽原因。 */
+	exhausted_reason: string | null;
+	/** 调度冷却截止时间（ISO）；没有冷却时为 null。 */
+	cooldown_until: string | null;
+	/** 冷却原因，例如 `HTTP 429: rate limit exceeded`。 */
+	cooldown_reason: string | null;
+	/** 冷却对应的上游状态码；额度耗尽这类冷却为 null。 */
+	cooldown_status: number | null;
+	/** 冷却对应的上游模型名；账号级冷却为 null。 */
+	cooldown_model: string | null;
+	/** 最近一次上游失败。 */
+	last_error: AccountLastError | null;
+}
+
 export interface Account {
 	auth_index: string;
 	/** 来源内账号键，仅用于托管账号匹配与兼容旧链接。 */
@@ -37,6 +67,8 @@ export interface Account {
 		retryAfterSeconds?: number;
 		headers: Record<string, string>;
 	} | null;
+	/** 当前的限速、额度耗尽与最近错误；卡片状态行与账号表都用它。 */
+	health: AccountHealth;
 	modified_at: string;
 }
 

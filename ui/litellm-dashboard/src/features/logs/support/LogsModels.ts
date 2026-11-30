@@ -27,7 +27,7 @@ export interface LogEntry {
 	model?: string | null;
 	/** 实际写入上游请求正文的模型名；列表与详情都用它表达 Executed。 */
 	upstream_model?: string | null;
-	/** 详情接口按 key 指纹解析出的最终上游账号；列表行不带。 */
+	/** 实际使用的上游账号：详情按 key 指纹解析，在途快照行由服务端直接带上；已结算列表行不带。 */
 	upstream_account?: LogUpstreamAccount | null;
 	model_id?: string | null;
 	api_base?: string | null;

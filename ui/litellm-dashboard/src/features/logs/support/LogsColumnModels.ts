@@ -33,3 +33,26 @@ const columns: readonly LogsColumn[] = [
 export function logsColumns(visible: readonly LogsOptionalColumnId[] = []): LogsColumn[] {
 	return columns.filter((column) => !column.optional || visible.includes(column.optional));
 }
+/**
+ * 在途请求列表（账号卡片的侧边窗口）的列集。
+ *
+ * 只保留在途期间有真值的列：费用、token、TPS、结束时间都要结算后才有意义，会话与 key
+ * 在「某个账号现在在跑什么」这个视角里也只是重复信息。侧边窗口比卡片宽，所以保留了
+ * 调用类型；需要完整报文时点行去 Logs 看详情。
+ */
+export function activeRequestColumns(compact = false): LogsColumn[] {
+	// 手机只留「在跑什么」和「跑了多久」：完整时间戳要 150px 才不被截成 “11/29/20…”，
+	// 塞进电话宽度会把模型名和时长一起牺牲，而开始时间在日志详情里本来就有。
+	if (compact) {
+		return [
+			{ id: "model", label: "Model", minWidth: 200 },
+			{ id: "request_duration_ms", label: "Duration (s)", minWidth: 112 },
+		];
+	}
+	return [
+		{ id: "startTime", label: "Time", minWidth: 92, fixedWidth: 92 },
+		{ id: "call_type", label: "Type", minWidth: 100 },
+		{ id: "model", label: "Model", minWidth: 200 },
+		{ id: "request_duration_ms", label: "Duration (s)", minWidth: 112 },
+	];
+}
