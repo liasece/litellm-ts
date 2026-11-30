@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, watch } from "vue";
-import { useRoute } from "vue-router";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
+import UiDrawer from "../../platform/ui/UiDrawer.vue";
 import ProviderLogoComponent from "../../providers/ui/ProviderLogoComponent.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
 import { createCliProxyStore } from "../../cliproxy/stores/CliProxyStore";
 import type { Account } from "../../cliproxy/support/CliProxyModels";
+import type { LogEntry } from "../../logs/support/LogsModels";
+import type { ActiveRequestsTarget } from "../../cliproxy/logic/ActiveRequestLogic";
+import { currentUiBase, requestLogHref } from "../../logs/logic/LogNavigationLogic";
 import SubscriptionKeys from "./SubscriptionKeysComponent.vue";
 import CliProxyAccounts from "../../cliproxy/ui/CliProxyAccountsComponent.vue";
 import CliProxyDialogs from "../../cliproxy/ui/CliProxyDialogsComponent.vue";
 import CliProxyQuotaCard from "../../cliproxy/ui/CliProxyQuotaCardComponent.vue";
+import CliProxyActiveRequestsDrawer from "../../cliproxy/ui/CliProxyActiveRequestsDrawerComponent.vue";
 import "../../cliproxy/ui/CliProxyStyles.css";
 import {
 	SUBSCRIPTION_PROVIDER_ACCOUNT_SOURCES,
@@ -22,6 +27,7 @@ import {
 } from "../logic/SubscriptionProviderLogic";
 
 const route = useRoute(),
+	router = useRouter(),
 	store = createCliProxyStore(),
 	state = store.state;
 /** OpenCode Go uses the encrypted saved-key form; CommandCode manages its own account list. */
@@ -55,8 +61,52 @@ const quotaRefreshing = (source: string): boolean =>
 function refreshQuota(source: string) {
 	void Promise.all(activeAccountsFor(source).map((account) => store.loadQuota(account)));
 }
+/**
+ * 在途请求的侧边窗口整页只有一个，卡片只负责告诉页面「哪个账号被点开了」。
+ * 窗口里的行点开后跳到日志页的详情抽屉：窗口和卡片都放不下完整报文。
+ */
+const requestsTarget = ref<ActiveRequestsTarget | null>(null);
+function openRequest(log: LogEntry) {
+	requestsTarget.value = null;
+	void router.push(requestLogHref(log.request_id, currentUiBase()));
+}
 const sectionId = (slug: string) => "subscription-provider-" + slug;
 const bodyId = (slug: string) => "subscription-provider-body-" + slug;
+const accountsId = (slug: string) => "subscription-provider-accounts-" + slug;
+/**
+ * 添加账号的表单放进侧边窗口：Provider 头部只留一个 Add account 按钮，
+ * 页面默认状态不再被登录按钮、说明文字和密钥输入框占满。
+ */
+const addTarget = ref<(typeof providers)[number] | null>(null);
+function openAdd(provider: (typeof providers)[number]) {
+	addTarget.value = provider;
+}
+function closeAdd() {
+	addTarget.value = null;
+}
+/**
+ * 账号表默认折叠：一个 Provider 可能有十几个账号，展开后是整张表，
+ * 默认收起后页面主体只剩额度卡片。展开状态按 Provider 记，不落盘。
+ */
+const expandedAccounts = reactive(new Set<string>());
+const showsAccounts = (slug: string) => expandedAccounts.has(slug);
+function toggleAccounts(slug: string) {
+	if (expandedAccounts.has(slug)) expandedAccounts.delete(slug);
+	else expandedAccounts.add(slug);
+}
+/**
+ * 新账号出现后自动关掉添加窗口：登录成功或密钥写好后，用户接下来要看的是新卡片。
+ * 数量减少（删号、回收）不算，避免在回收站里操作时窗口自己关掉。
+ */
+watch(
+	() => providers.map((provider) => accountsFor(provider.source).length),
+	(counts, previous) => {
+		const target = addTarget.value;
+		if (!target || !previous) return;
+		const index = providers.findIndex((provider) => provider.value === target.value);
+		if (index >= 0 && counts[index] > previous[index]) addTarget.value = null;
+	},
+);
 /**
  * 手机端把每个 Provider 板块折起来：头部保留名称、账号数与额度刷新入口，
  * 详情（账号表、额度卡、添加入口）展开后可操作。桌面端 CSS 不隐藏内容，
@@ -141,14 +191,19 @@ onBeforeUnmount(store.dispose);
 						/>
 						<div class="subscription-provider-title">
 							<h3>{{ provider.label }}</h3>
-							<span class="cp-secondary cp-xs">{{ accountSummary(provider.source) }}</span>
+							<span v-if="accountsFor(provider.source).length" class="cp-secondary cp-xs">{{
+								accountSummary(provider.source)
+							}}</span>
 						</div>
 					</div>
 					<div class="subscription-provider-actions">
+						<UiButton size="small" :aria-label="'Add ' + provider.label + ' account'" @click="openAdd(provider)"
+							>Add account</UiButton
+						>
 						<UiButton
+							v-if="activeAccountsFor(provider.source).length"
 							size="small"
 							:loading="quotaRefreshing(provider.source)"
-							:disabled="activeAccountsFor(provider.source).length === 0"
 							@click="refreshQuota(provider.source)"
 							>Refresh quota</UiButton
 						>
@@ -159,18 +214,32 @@ onBeforeUnmount(store.dispose);
 					class="subscription-provider-body"
 					:class="{ 'subscription-provider-body--collapsed': !isExpanded(provider.value) }"
 				>
-					<SubscriptionKeys
-						v-if="KEYED_PROVIDER_SLUGS.has(provider.value)"
-						:provider="provider.value"
-						@changed="store.refreshAccounts()"
-					/>
-					<CliProxyAccounts
-						:store="store"
-						:sources="[provider.source]"
-						:show-command-key-form="provider.value === 'commandcode'"
-						:show-provider-column="false"
-						:hide-table-when-empty="true"
-					/>
+					<div v-if="accountsFor(provider.source).length" class="subscription-provider-accounts">
+						<UiButton
+							size="small"
+							:aria-expanded="showsAccounts(provider.value)"
+							:aria-controls="accountsId(provider.value)"
+							@click="toggleAccounts(provider.value)"
+						>
+							<template #icon
+								><UiIcon :name="showsAccounts(provider.value) ? 'DownOutlined' : 'RightOutlined'" :size="12"
+							/></template>
+							Accounts ({{ accountsFor(provider.source).length }})
+						</UiButton>
+						<div
+							v-if="showsAccounts(provider.value)"
+							:id="accountsId(provider.value)"
+							class="subscription-provider-accounts-body"
+						>
+							<CliProxyAccounts
+								:store="store"
+								:sources="[provider.source]"
+								:show-add-forms="false"
+								:show-provider-column="false"
+								:hide-table-when-empty="true"
+							/>
+						</div>
+					</div>
 					<div v-if="activeAccountsFor(provider.source).length" class="subscription-provider-quota">
 						<div class="cp-quota-toolbar">
 							<div>
@@ -186,19 +255,43 @@ onBeforeUnmount(store.dispose);
 								:key="account.auth_index"
 								:account="account"
 								:quota-state="state.quotaStates[account.auth_index] ?? { status: 'idle' }"
+								:active-requests="state.activeRequests"
 								@refresh="store.loadQuota(account)"
+								@open-requests="requestsTarget = $event"
 							/>
 						</div>
 					</div>
-					<UiAlert
-						v-else-if="accountsFor(provider.source).length === 0"
-						class="cp-alert-with-description subscription-provider-empty"
-						title="No accounts for this subscription"
-						>Add an account with the controls above, then refresh its quota.</UiAlert
-					>
 				</div>
 			</section>
 		</div>
+		<UiDrawer
+			:open="addTarget !== null"
+			:title="addTarget ? 'Add ' + addTarget.label + ' account' : ''"
+			width="clamp(420px, 42vw, 640px)"
+			@close="closeAdd"
+		>
+			<template v-if="addTarget">
+				<SubscriptionKeys
+					v-if="KEYED_PROVIDER_SLUGS.has(addTarget.value)"
+					:provider="addTarget.value"
+					@changed="store.refreshAccounts()"
+				/>
+				<CliProxyAccounts
+					v-else
+					:store="store"
+					:sources="[addTarget.source]"
+					:show-table="false"
+					:show-command-key-form="addTarget.value === 'commandcode'"
+					:show-provider-column="false"
+				/>
+			</template>
+		</UiDrawer>
+		<CliProxyActiveRequestsDrawer
+			:target="requestsTarget"
+			:requests="state.activeRequests"
+			@close="requestsTarget = null"
+			@select="openRequest"
+		/>
 		<CliProxyDialogs :store="store" />
 	</div>
 </template>
@@ -232,7 +325,10 @@ onBeforeUnmount(store.dispose);
 }
 .subscription-provider-actions {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
 	flex: none;
 }
 .subscription-provider-toggle {
@@ -247,11 +343,14 @@ onBeforeUnmount(store.dispose);
 	line-height: 24px;
 	overflow-wrap: anywhere;
 }
-.subscription-provider-quota {
-	margin-top: 16px;
+.subscription-provider-accounts {
+	margin-bottom: 16px;
 }
-.subscription-provider-empty {
-	margin-top: 12px;
+.subscription-provider-accounts-body {
+	margin-top: 8px;
+}
+.subscription-provider-quota {
+	margin-top: 0;
 }
 @media (max-width: 640px) {
 	.subscriptions-page.cliproxy-page {
@@ -291,8 +390,8 @@ onBeforeUnmount(store.dispose);
 		min-height: 40px;
 		align-items: center;
 	}
-	.subscription-provider-quota {
-		margin-top: 12px;
+	.subscription-provider-accounts {
+		margin-bottom: 12px;
 	}
 }
 </style>

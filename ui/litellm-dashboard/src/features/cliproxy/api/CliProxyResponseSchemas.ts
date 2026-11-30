@@ -18,6 +18,20 @@ const runtimeStatus = z
 		operation: z.string().nullable(),
 	})
 	.passthrough();
+const accountLastError = z
+	.object({ at: z.string(), status: z.number(), detail: z.string().nullable(), model: z.string().nullable() })
+	.passthrough();
+const accountHealth = z
+	.object({
+		exhausted_until: z.string().nullable(),
+		exhausted_reason: z.string().nullable(),
+		cooldown_until: z.string().nullable(),
+		cooldown_reason: z.string().nullable(),
+		cooldown_status: z.number().nullable(),
+		cooldown_model: z.string().nullable(),
+		last_error: accountLastError.nullable(),
+	})
+	.passthrough();
 const account = z
 	.object({
 		auth_index: z.string(),
@@ -29,6 +43,7 @@ const account = z
 		label: z.string().nullable().optional(),
 		disabled: z.boolean(),
 		weight: z.number().nullable(),
+		health: accountHealth,
 		modified_at: z.string(),
 	})
 	.passthrough();

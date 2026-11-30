@@ -1,3 +1,4 @@
+import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
 import type { LogEntry } from "../support/LogsModels";
 
 /**
@@ -20,4 +21,26 @@ export function adjacentLog(sequences: readonly (readonly LogEntry[])[], current
 		if (target) return target;
 	}
 	return null;
+}
+
+/**
+ * 日志详情的深链：`?page=logs&log=<request_id>`。
+ *
+ * Logs 页从 URL 的 `log` 参数恢复详情抽屉（见 LogsUrlLogic / LogsPageComponent），所以
+ * 任何页面都能用一条链接把用户带到某次请求。日志页只有 legacy `?page=` 形式、没有独立
+ * 路径，这里按 uiBase 拼装，避免依赖路由命名。
+ * @param requestId - 要打开的请求 ID
+ * @param uiBase - dashboard 根路径，默认 `/ui`
+ */
+export function requestLogHref(requestId: string, uiBase = "/ui"): string {
+	const base = uiBase.replace(/\/+$/, "");
+	return base + "/?" + new URLSearchParams({ page: "logs", log: requestId }).toString();
+}
+
+/**
+ * 当前 dashboard 的 uiBase；页面直接用它拼 legacy 路由链接。
+ */
+export function currentUiBase(): string {
+	const root = getServerRootPath().replace(/\/+$/, "");
+	return (root === "/" ? "" : root) + "/ui";
 }

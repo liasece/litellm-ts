@@ -1,9 +1,11 @@
 import { requestJson } from "../../platform/api/HttpApiClient";
 import type { SessionGroupRef, SessionLogsOptions } from "../support/LogsModels";
-import { parseLogDetail, parseLogDetailsBatch, parseLogsPage, parseSessionLogsPage } from "./LogsSchemas";
+import { parseActiveLogs, parseLogDetail, parseLogDetailsBatch, parseLogsPage, parseSessionLogsPage } from "./LogsSchemas";
 
 export const logsApi = {
 	list: (params: URLSearchParams, signal?: AbortSignal) => requestJson("/spend/logs/ui?" + params.toString(), { signal }, parseLogsPage),
+	// 当前仍在处理的请求快照；账号卡片用它把在途请求挂到各自账号下（行里带 upstream_account）。
+	active: (signal?: AbortSignal) => requestJson("/spend/logs/ui/active", { signal }, parseActiveLogs),
 	// compact=true 让服务端只下发一份顶层 messages，其他副本留 "$messages" 标记；
 	// 前端在展示层还原（见 LogDetailsDisplayLogic.resolveCompactAliases）。
 	// start_date 可省略：开区间起点没有真实下界，不能拿前端兜底时间伪造一个。

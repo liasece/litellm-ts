@@ -3,6 +3,17 @@ import type { LogEntry, LogsPage, SessionLogsPage } from "../support/LogsModels"
 
 const text = z.string().nullable().optional();
 const number = z.number().finite().nullable().optional();
+/** 详情接口的最终上游账号；形状不合法时详情正文仍然可用，由读取方降级忽略。 */
+export const upstreamAccountSchema = z
+	.object({
+		kind: z.enum(["subscription", "credential"]),
+		id: z.string(),
+		label: z.string(),
+		provider: z.string(),
+		trashed: z.boolean(),
+		deleted: z.boolean(),
+	})
+	.passthrough();
 export const logEntrySchema = z
 	.object({
 		request_id: z.string(),
@@ -44,17 +55,8 @@ export const logEntrySchema = z
 		session_total_spend: number,
 		mcp_tool_call_count: number,
 		mcp_tool_call_spend: number,
-	})
-	.passthrough();
-/** 详情接口的最终上游账号；形状不合法时详情正文仍然可用，由读取方降级忽略。 */
-export const upstreamAccountSchema = z
-	.object({
-		kind: z.enum(["subscription", "credential"]),
-		id: z.string(),
-		label: z.string(),
-		provider: z.string(),
-		trashed: z.boolean(),
-		deleted: z.boolean(),
+		// 在途快照行带实际使用的上游账号；已结算列表行不带，详情有自己的解析。
+		upstream_account: upstreamAccountSchema.nullable().optional(),
 	})
 	.passthrough();
 export const logsPageSchema = z
@@ -80,6 +82,16 @@ export function parseSessionLogsPage(payload: unknown): SessionLogsPage | LogEnt
 	return logsPageSchema
 		.extend({ snapshot: z.string().nullable().optional(), next_cursor: z.string().nullable().optional() })
 		.parse(payload);
+}
+/** 在途快照的包络：卡片只要当前这一批行，没有分页语境。 */
+const activeLogsSchema = z
+	.object({
+		data: z.array(logEntrySchema),
+		total: z.number().int().nonnegative(),
+	})
+	.passthrough();
+export function parseActiveLogs(payload: unknown): LogEntry[] {
+	return activeLogsSchema.parse(payload).data;
 }
 export function parseLogDetail(payload: unknown): Record<string, unknown> | null {
 	return payload === null ? null : z.record(z.string(), z.unknown()).parse(payload);

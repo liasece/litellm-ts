@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityComponent.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import type { Account, AccountQuotaState } from "../support/CliProxyModels";
+import type { LogEntry } from "../../logs/support/LogsModels";
 import { accountIdentity } from "../logic/AccountIdentityLogic";
 import {
 	formatResetCountdown,
@@ -16,9 +18,25 @@ import {
 	roundedRemainingPercent,
 } from "../../platform/logic/QuotaDisplayLogic";
 import { useRelativeTimeClock } from "../../platform/stores/RelativeTimeClock";
-defineProps<{ account: Account; quotaState: AccountQuotaState }>();
-defineEmits<{ refresh: [] }>();
+import { activeRequestsForAccount, type ActiveRequestsTarget } from "../logic/ActiveRequestLogic";
+import { accountHealthBadge } from "../logic/AccountHealthLogic";
+const props = withDefaults(defineProps<{ account: Account; quotaState: AccountQuotaState; activeRequests?: readonly LogEntry[] }>(), {
+	activeRequests: () => [],
+});
+defineEmits<{ refresh: []; openRequests: [target: ActiveRequestsTarget] }>();
+/**
+ * 卡片只数本账号的在途请求，列表交给侧边窗口：归属规则在 ActiveRequestLogic 里，
+ * 窗口打开时用同一份快照过滤，两处不会各算一套。
+ */
+const inFlightRequests = computed(() => activeRequestsForAccount(props.activeRequests, props.account.auth_index));
+/** 卡片标题与在途请求窗口标题共用同一个显示名：邮箱优先，其次 label，最后 auth 文件名。 */
+const identity = computed(() => accountIdentity(props.account, props.quotaState.data?.email) ?? props.account.label ?? props.account.key);
 const now = useRelativeTimeClock();
+/**
+ * 当前限速/错误一行：有禁号、额度耗尽、冷却或刚失败时才有内容，正常情况下卡片不渲染它。
+ * 排序与文案在 AccountHealthLogic 里，卡片只负责摆位置。
+ */
+const healthBadge = computed(() => accountHealthBadge(props.account, now.value));
 const quotaColor = (remaining: number | null) => QUOTA_TONE_COLORS[remainingTone(remaining)];
 const date = (value: string | null) => (value ? new Date(value).toLocaleString() : undefined);
 const exhaustedClass = (remaining: number | null) => (isRemainingExhausted(remaining) ? "cp-quota-window-name--exhausted" : "");
@@ -39,21 +57,29 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 		class="cp-card cp-card-small cp-quota-card"
 		data-cliproxy-quota-card="true"
 		:data-provider="account.provider"
+		:data-account="account.auth_index"
 	>
 		<template #title
 			><div class="cp-quota-heading">
 				<div class="cp-inline cp-gap-8">
-					<ProviderIdentityComponent :provider="account.provider" /><strong
-						class="cp-ellipsis"
-						:title="accountIdentity(account, quotaState.data?.email) ?? account.label ?? account.key"
-						>{{ accountIdentity(account, quotaState.data?.email) ?? account.label ?? account.key }}</strong
-					>
+					<ProviderIdentityComponent :provider="account.provider" /><strong class="cp-ellipsis" :title="identity">{{
+						identity
+					}}</strong>
 				</div>
 			</div></template
 		>
 		<template #extra
 			><UiButton size="small" :loading="quotaState.status === 'loading'" @click="$emit('refresh')">Refresh</UiButton></template
 		>
+		<!--
+			账号当前的状态：被禁号、额度耗尽、调度冷却、刚失败过。没有问题时整行不渲染。
+			提示语里放上游原因与模型，卡片本身只留一行，避免把日志塞进配额卡片。
+		-->
+		<p v-if="healthBadge" class="cp-quota-health" :class="'cp-quota-health--' + healthBadge.tone" :title="healthBadge.hint">
+			<span class="cp-quota-health__dot" aria-hidden="true"></span>
+			<strong class="cp-quota-health__label">{{ healthBadge.label }}</strong>
+			<span class="cp-quota-health__detail">{{ healthBadge.detail }}</span>
+		</p>
 		<div v-if="quotaState.status === 'loading' && !quotaState.data" class="cp-quota-empty"><UiSpinner /></div>
 		<div v-else-if="quotaState.status === 'idle'" class="cp-quota-empty">
 			<span class="cp-secondary">Quota has not been queried yet.</span
@@ -129,6 +155,20 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 			<div>
 				<span class="cp-secondary cp-xs">Updated {{ date(quotaState.data.fetched_at) }}</span>
 			</div>
+		</div>
+		<!--
+			在途请求收进侧边窗口：卡片只留一个入口按钮，没有在途请求时整行不渲染，
+			页面不会因为每张卡片都拖一块表格而变长。
+		-->
+		<div v-if="inFlightRequests.length" class="cp-quota-actions">
+			<UiButton
+				size="small"
+				class="cp-quota-actions__inflight"
+				:aria-label="'Show the ' + inFlightRequests.length + ' requests in progress on this account'"
+				@click="$emit('openRequests', { account: account, identity: identity })"
+			>
+				In progress · {{ inFlightRequests.length }}
+			</UiButton>
 		</div>
 	</UiCard>
 </template>

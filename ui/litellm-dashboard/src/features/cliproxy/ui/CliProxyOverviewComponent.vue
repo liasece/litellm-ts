@@ -1,14 +1,29 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import { useRouter } from "vue-router";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import type { CliProxyStore } from "../stores/CliProxyStore";
+import type { ActiveRequestsTarget } from "../logic/ActiveRequestLogic";
+import type { LogEntry } from "../../logs/support/LogsModels";
+import { currentUiBase, requestLogHref } from "../../logs/logic/LogNavigationLogic";
 import CliProxyQuotaCard from "./CliProxyQuotaCardComponent.vue";
+import CliProxyActiveRequestsDrawer from "./CliProxyActiveRequestsDrawerComponent.vue";
 import CliProxyLogViewer from "./CliProxyLogViewerComponent.vue";
 const props = defineProps<{ store: CliProxyStore }>();
+const router = useRouter();
 const state = props.store.state;
+/**
+ * 在途请求的侧边窗口整页只有一个，卡片只负责告诉页面「哪个账号被点开了」；窗口里的行
+ * 跳到日志页详情抽屉，和 Subscriptions 页保持同一处落点。
+ */
+const requestsTarget = ref<ActiveRequestsTarget | null>(null);
+function openRequest(log: LogEntry) {
+	requestsTarget.value = null;
+	void router.push(requestLogHref(log.request_id, currentUiBase()));
+}
 const stateColor = computed(() =>
 	state.status?.state === "running"
 		? "green"
@@ -63,9 +78,17 @@ const quotaRefreshing = computed(() => state.accounts.some((account) => state.qu
 				:key="account.auth_index"
 				:account="account"
 				:quota-state="state.quotaStates[account.auth_index] ?? { status: 'idle' }"
+				:active-requests="state.activeRequests"
 				@refresh="store.loadQuota(account)"
+				@open-requests="requestsTarget = $event"
 			/>
 		</div>
+		<CliProxyActiveRequestsDrawer
+			:target="requestsTarget"
+			:requests="state.activeRequests"
+			@close="requestsTarget = null"
+			@select="openRequest"
+		/>
 		<CliProxyLogViewer
 			:entries="state.logs"
 			compact

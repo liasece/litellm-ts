@@ -19,6 +19,8 @@ import CliProxyConfirm from "./CliProxyConfirmComponent.vue";
 import CliProxyPasswordInput from "./CliProxyPasswordInputComponent.vue";
 import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityComponent.vue";
 import { accountIdentity } from "../logic/AccountIdentityLogic";
+import { accountHealthBadge } from "../logic/AccountHealthLogic";
+import { useRelativeTimeClock } from "../../platform/stores/RelativeTimeClock";
 const props = withDefaults(
 	defineProps<{
 		store: CliProxyStore;
@@ -28,11 +30,25 @@ const props = withDefaults(
 		showProviderColumn?: boolean;
 		/** 没有账号时不渲染空表：订阅页按 Provider 分板块，空板块只保留添加入口。 */
 		hideTableWhenEmpty?: boolean;
+		/** 添加账号的表单：订阅页把它放进侧边窗口，这里允许只渲染账号表。 */
+		showAddForms?: boolean;
+		/** 账号表：订阅页默认折叠，展开时才挂载表格。 */
+		showTable?: boolean;
 	}>(),
-	{ sources: undefined, showCommandKeyForm: undefined, showProviderColumn: true, hideTableWhenEmpty: false },
+	{
+		sources: undefined,
+		showCommandKeyForm: undefined,
+		showProviderColumn: true,
+		hideTableWhenEmpty: false,
+		showAddForms: true,
+		showTable: true,
+	},
 );
 const state = props.store.state;
+const now = useRelativeTimeClock();
 const identity = (account: Account) => accountIdentity(account, state.quotaStates[account.auth_index]?.data?.email);
+/** 账号当前状态与卡片共用一套判断，表格与卡片不会给出两种说法。 */
+const healthBadge = (account: Account) => accountHealthBadge(account, now.value);
 /**
  * 上游不返回账号身份的来源。
  *
@@ -140,7 +156,11 @@ function accountValue(account: Account, key: string): string | number {
 	if (key === "account") return identity(account) ?? "";
 	if (key === "enabled") return account.disabled ? "Disabled" : "Enabled";
 	if (key === "weight") return account.weight ?? 0;
-	if (key === "status") return account.status ?? account.last_error ?? "";
+	if (key === "status") {
+		const badge = healthBadge(account);
+		if (badge) return `${badge.label} ${badge.detail}`;
+		return account.rate_limit?.limited ? "Rate limited" : "";
+	}
 	if (key === "rate_limit") return account.rate_limit?.limited ? "Rate limited" : "";
 	return account.provider ?? "";
 }
@@ -183,12 +203,6 @@ function saveWeight(account: Account, event: FocusEvent) {
 	void props.store.updateAccount(account, { weight: raw === "" ? null : Number(raw) });
 }
 /** auth 文件里的 status 是自由文本（active / expired / ...），按含义着色，未知值用提示色。 */
-function statusColor(status: string): string {
-	const value = status.toLowerCase();
-	if (/(inactive|expired|revoked|invalid|fail|error|banned|suspended|disabled)/.test(value)) return "red";
-	if (/(active|valid|ready|enabled|healthy|ok)/.test(value)) return "green";
-	return "gold";
-}
 function edit(account: Account) {
 	const managed = managedAccount(account);
 	if (managed) props.store.editCommandCodeAccount(managed);
@@ -196,7 +210,12 @@ function edit(account: Account) {
 </script>
 <template>
 	<div class="cp-stack cp-gap-8 cp-account-content">
-		<UiCard v-if="oauthProviders.length" appearance="antd" size="small" title="Add OAuth account" class="cp-card cp-card-small"
+		<UiCard
+			v-if="showAddForms && oauthProviders.length"
+			appearance="antd"
+			size="small"
+			title="Add OAuth account"
+			class="cp-card cp-card-small"
 			><div class="cp-inline cp-wrap cp-gap-8">
 				<UiButton
 					v-for="provider in oauthProviders"
@@ -221,7 +240,12 @@ function edit(account: Account) {
 				session output.
 			</p></UiCard
 		>
-		<UiCard v-if="showsCommandCode && showCommandKeyForm !== false" appearance="antd" size="small" class="cp-card cp-card-small">
+		<UiCard
+			v-if="showAddForms && showsCommandCode && showCommandKeyForm !== false"
+			appearance="antd"
+			size="small"
+			class="cp-card cp-card-small"
+		>
 			<template #title>
 				<span class="cp-card-title-with-logo">
 					<ProviderLogoComponent
@@ -256,7 +280,7 @@ function edit(account: Account) {
 			</p></UiCard
 		>
 		<UiTable
-			v-if="tableVisible"
+			v-if="showTable && tableVisible"
 			:columns="columns"
 			:rows="sortedAccounts"
 			row-key="auth_index"
@@ -309,10 +333,15 @@ function edit(account: Account) {
 					</td>
 					<td
 						data-label="Status"
-						:class="{ 'ui-table__cell--empty': !account.status && !account.rate_limit?.limited }"
-						:title="account.last_error ?? rateLimitTitle(account)"
+						:class="{ 'ui-table__cell--empty': !healthBadge(account) && !account.rate_limit?.limited }"
+						:title="[healthBadge(account)?.hint, rateLimitTitle(account)].filter(Boolean).join('\n')"
 					>
-						<UiTag v-if="account.status" :color="statusColor(account.status)">{{ account.status }}</UiTag>
+						<div v-if="healthBadge(account)" class="cp-account-status">
+							<UiTag :color="account.disabled || healthBadge(account)?.tone === 'danger' ? 'red' : 'orange'">{{
+								healthBadge(account)?.label
+							}}</UiTag>
+							<span class="cp-secondary cp-xs">{{ healthBadge(account)?.detail }}</span>
+						</div>
 						<UiTag v-else-if="account.rate_limit?.limited" color="orange">rate limited</UiTag>
 						<span v-else>—</span>
 					</td>
