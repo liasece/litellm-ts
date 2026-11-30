@@ -94,6 +94,13 @@ const definitions: Record<string, AppliedFeatureDefinition> = {
 		description: "调用方没有指定档位时补上默认值",
 		priority: 51,
 	},
+	"output_limit:clamped": {
+		icon: "Scale",
+		tone: "params",
+		label: "Output limit clamped",
+		description: "请求声明的输出上限超过上游上限，发往上游的值被压到上限",
+		priority: 52,
+	},
 	tag_routing: {
 		icon: "Tags",
 		tone: "select",

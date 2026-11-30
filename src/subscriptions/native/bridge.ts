@@ -10,13 +10,15 @@
  */
 
 import { ApiError } from "../../core/api/ApiError";
-import { assertWithinUpstreamOutputLimit } from "./upstream/limits";
+import { clampUpstreamOutputLimit } from "./upstream/limits";
+import { llmOutputLimitClampedTotal } from "../../observability/MetricCatalog";
 import { logger } from "../../core/utils/logger";
 import type { ProviderRequest } from "../../types/provider";
 import type { ProviderRequestExecutionOptions, ProviderRequestExecutionResult } from "../../router/ProviderRequestExecutionTypes";
 import { executeProviderRequest, isClientAbortError } from "../../router/ProviderRequestExecutor";
 import { recordUpstreamIdentity } from "../../router/UpstreamExchange";
 import { currentRequestAliasAllocation } from "../../router/RequestRoutingContext";
+import { noteAppliedFeature } from "../../router/AppliedFeatures";
 import type { ModelGroupAliasAllocation } from "../../shared/ModelGroupAlias";
 import { hashUpstreamKey } from "../../shared/UpstreamKeyHash";
 import type { SubscriptionAccountStore } from "./accountStore";
@@ -392,6 +394,45 @@ function rateLimitSnapshot(status: number, headers: Headers): SubscriptionRateLi
 	};
 }
 
+/** 限缩日志的去重窗口（毫秒）。 */
+const OUTPUT_LIMIT_CLAMP_LOG_INTERVAL_MS = 60_000;
+
+/** 去重键 -> 上次记录时刻；只保留最近一批键，避免长期运行时无界增长。 */
+const outputLimitClampLogAt = new Map<string, number>();
+
+/**
+ * 判断这次限缩要不要写日志。
+ *
+ * 客户端把自己的上限写死在代码里时，同一个改写会跟着它的每一次请求出现；每次都写 warn
+ * 会把日志淹掉，而限缩次数已经由 `litellm_llm_output_limit_clamped_total` 计数，所以
+ * 这里按「来源 + 模型 + 改写形态」一分钟只记一条。
+ * @param key - 去重键
+ * @param nowMs - 当前时刻，供测试注入
+ */
+function shouldLogOutputLimitClamp(key: string, nowMs: number = Date.now()): boolean {
+	const last = outputLimitClampLogAt.get(key);
+	if (last !== undefined && nowMs - last < OUTPUT_LIMIT_CLAMP_LOG_INTERVAL_MS) {
+		return false;
+	}
+	if (outputLimitClampLogAt.size >= 256 && !outputLimitClampLogAt.has(key)) {
+		outputLimitClampLogAt.clear();
+	}
+	outputLimitClampLogAt.set(key, nowMs);
+	return true;
+}
+
+/** 一次上游失败的记录，供管理面展示「最近错误」；成功一次就清掉。 */
+export interface SubscriptionAccountLastError {
+	/** 观察时间（毫秒时间戳）。 */
+	readonly at: number;
+	/** 上游状态码。 */
+	readonly status: number;
+	/** 上游错误摘要。 */
+	readonly detail?: string;
+	/** 上游模型名。 */
+	readonly model?: string;
+}
+
 /**
  * 订阅执行桥。
  */
@@ -403,6 +444,7 @@ export class SubscriptionBridge {
 	private readonly _quota: QuotaAvailability | undefined;
 	private readonly _onStateChange: ((source: SubscriptionSource, accountId: string) => void) | undefined;
 	private readonly _rateLimits = new Map<string, SubscriptionRateLimitSnapshot>();
+	private readonly _lastErrors = new Map<string, SubscriptionAccountLastError>();
 
 	/**
 	 * 读取账号最近一次限流快照。
@@ -410,6 +452,38 @@ export class SubscriptionBridge {
 	 */
 	rateLimit(accountId: string): SubscriptionRateLimitSnapshot | undefined {
 		return this._rateLimits.get(accountId);
+	}
+
+	/**
+	 * 读取账号最近一次上游失败。
+	 *
+	 * 只在这次请求最终失败时留下记录，同一账号下一次拿到 2xx 就清空：卡片上的「当前
+	 * 错误」显示的是「这个账号现在还有问题吗」，而不是历史。冷却窗口结束时错误可能
+	 * 仍然留着，界面按时间显示「几分钟前」由用户自己判断。
+	 * @param accountId - 账号 ID
+	 */
+	lastError(accountId: string): SubscriptionAccountLastError | undefined {
+		return this._lastErrors.get(accountId);
+	}
+
+	/**
+	 * 记录或清除账号最近一次上游失败。
+	 * @param accountId - 账号 ID
+	 * @param status - 上游状态码
+	 * @param detail - 上游错误摘要
+	 * @param model - 上游模型名
+	 */
+	private _trackLastError(accountId: string, status: number, detail: string | undefined, model: string | undefined): void {
+		if (status < 400) {
+			this._lastErrors.delete(accountId);
+			return;
+		}
+		this._lastErrors.set(accountId, {
+			at: Date.now(),
+			status: status,
+			...(detail === undefined ? {} : { detail: detail }),
+			...(model === undefined ? {} : { model: model }),
+		});
 	}
 
 	constructor(dependencies: SubscriptionBridgeDependencies) {
@@ -447,12 +521,34 @@ export class SubscriptionBridge {
 		// 别名层选完目标后，把同一套分配规则带到账号层：一个目标后面往往还有多个账号，
 		// 只在目标层轮转、账号层仍固定用第一个账号，免费模型照样会撞限流。
 		const allocation = currentRequestAliasAllocation();
+		const upstreamModel = adapter.resolveModel?.(model) ?? model;
+		// 上游输出上限：缓存里有上限时把超限的请求值改写为上限。改写必须发生在协议转换
+		// 之前——入站字段叫 max_completion_tokens、max_tokens 还是 generationConfig 里
+		// 的 maxOutputTokens，转换器都会把改写后的值带到上游那一侧。
+		const clamped = clampUpstreamOutputLimit(target.source, upstreamModel, body);
+		if (clamped !== undefined) {
+			llmOutputLimitClampedTotal.inc({ provider: target.source });
+			// 这次改写是请求被处理的方式之一，要进 Logs 的 Feature 列：同一请求内
+			// 只留一条，具体压了哪些字段写在 detail 里。
+			const rewrites = clamped.rewrites.map((item) => `${item.path}: ${item.before} → ${item.after}`).join(", ");
+			noteAppliedFeature({ id: "output_limit:clamped", detail: rewrites });
+			// 客户端把值写死在代码里时，这条 warn 会跟着它的每一次请求出现；同一组
+			// 来源/模型/改写形态一分钟内只记一条，次数看计数指标。
+			if (shouldLogOutputLimitClamp(`${target.source}|${upstreamModel}|${rewrites}`)) {
+				logger.warn("请求输出上限超过上游上限，已按上游上限限缩", {
+					source: target.source,
+					model: upstreamModel,
+					limit: clamped.limit,
+					rewrites: rewrites,
+				});
+			}
+		}
 		const context: SubscriptionRequestContext = {
 			source: target.source,
 			operation: target.operation,
 			model: model,
 			inbound: target.inbound,
-			body: body,
+			body: clamped?.body ?? body,
 			headers: request.headers,
 			rawBody: rawBody,
 			stream: stream,
@@ -478,9 +574,6 @@ export class SubscriptionBridge {
 			context: context,
 			adapter: adapter,
 		};
-		const upstreamModel = adapter.resolveModel?.(model) ?? model;
-		// 上游输出上限：缓存里有且请求超限时直接给出可读的 400，不再把上游的笼统错误透出去。
-		assertWithinUpstreamOutputLimit(target.source, upstreamModel, body);
 		const accounts = await this._accounts.list(target.source);
 		const retryable = ACCOUNT_RETRY_OPERATIONS.has(target.operation) && accounts.length > 1;
 		const maxAttempts = retryable ? Math.min(3, accounts.length) : 1;
@@ -548,6 +641,10 @@ export class SubscriptionBridge {
 				this._rateLimits.set(selection.account.id, snapshot);
 			}
 			const status = dispatched.response.status;
+			// 错误摘要只解析一次：卡片要展示「最近错误」，调度器要拼冷却原因，两边用同一份文案，
+			// 也避免对同一段错误正文重复 JSON 序列化。
+			const failureDetail = status >= 400 ? describeUpstreamFailure(dispatched.body) : undefined;
+			this._trackLastError(selection.account.id, status, failureDetail, upstreamModel);
 			// 额度耗尽没有 Retry-After，按账号级状态单独冷却：会话亲和已经清掉，
 			// 但账号若不冷却，下一轮加权轮询仍可能选中它，同一会话会反复撞同一个空账号。
 			const exhausted = isCreditExhaustion(status, dispatched.body);
@@ -561,7 +658,7 @@ export class SubscriptionBridge {
 					this._onStateChange?.(target.source, selection.account.id);
 				}
 			} else if (exhausted) {
-				const reason = describeUpstreamFailure(dispatched.body) ?? "额度耗尽";
+				const reason = failureDetail ?? "额度耗尽";
 				// 上游错误里的重置时间比额度接口更贴近这次失败，拿得到就按它冷却；
 				// 拿不到时交给额度闸门的快照（有窗口重置时间）或默认 30 分钟。
 				const until = creditExhaustionResetAt(dispatched.body);
@@ -581,7 +678,7 @@ export class SubscriptionBridge {
 					status,
 					retryAfterMs(dispatched.response.headers),
 					upstreamModel,
-					describeUpstreamFailure(dispatched.body),
+					failureDetail,
 				);
 				this._scheduler.forget(target.source, sessionKey);
 			}

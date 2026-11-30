@@ -1,0 +1,22 @@
+import { appliedFeatureTooltip, appliedFeatures } from "./LogsAppliedFeaturesLogic";
+import type { LogEntry } from "../support/LogsModels";
+
+/**
+ * Feature 列的后端 id 与前端映射是两份代码：后端记了 id、前端没有映射时，这一列会静默
+ * 变空，页面上看不出「有能力的请求」与「没有能力的请求」的区别。
+ */
+describe("appliedFeatures", () => {
+	it("输出上限被限缩的行显示对应徽标与改写明细", () => {
+		const log: LogEntry = {
+			request_id: "req-clamped",
+			startTime: "2026-11-29T00:00:00.000Z",
+			metadata: {
+				applied_features: [{ id: "output_limit:clamped", detail: "max_tokens: 384000 → 131072" }],
+			},
+		};
+
+		const [badge] = appliedFeatures(log);
+		expect(badge?.label).toBe("Output limit clamped");
+		expect(appliedFeatureTooltip(badge!)).toContain("max_tokens: 384000 → 131072");
+	});
+});

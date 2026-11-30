@@ -112,6 +112,11 @@ export const llmUpstreamAttempts = metricsRegistry.register(
 	new Counter("litellm_llm_upstream_attempts_total", "上游尝试次数", ["provider", "outcome"]),
 );
 
+/** 请求声明的输出上限超过上游上限、被限缩到上限的次数。 */
+export const llmOutputLimitClampedTotal = metricsRegistry.register(
+	new Counter("litellm_llm_output_limit_clamped_total", "输出上限超过上游上限而被限缩的次数", ["provider"]),
+);
+
 /** Token 用量，按模型组与方向分类，用于计算输出吞吐。 */
 export const llmTokensTotal = metricsRegistry.register(
 	new Counter("litellm_llm_tokens_total", "Token 用量（按模型组与方向）", ["model", "kind"]),
