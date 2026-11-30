@@ -52,7 +52,7 @@ const columns = [
 	{
 		key: "total_tokens",
 		label: "Tokens",
-		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the cache hit rate.",
+		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
 	},
 	{ key: "spend", label: "Spend" },
 ];

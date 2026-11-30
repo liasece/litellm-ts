@@ -80,7 +80,8 @@ describe("交叉拆分的每日序列", () => {
 		expect(series.spend.categories).toEqual(["model-a", "model-b"]);
 		expect(series.spend.rows).toEqual([
 			{ date: "2026-11-17", "model-a": 1, "model-b": 0.5 },
-			{ date: "2026-11-18", "model-a": 2, "model-b": 0 },
+			// 当天没有请求就留空：柱高与 0 一样，但悬浮明细不会把没调的模型列成 $0.00。
+			{ date: "2026-11-18", "model-a": 2, "model-b": null },
 		]);
 		expect(series.tokens.categories).toEqual(["model-a", "model-b"]);
 		expect(series.tokens.rows[0]).toEqual({ date: "2026-11-17", "model-a": 40, "model-b": 10 });

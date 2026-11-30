@@ -13,7 +13,7 @@ export interface UsageTokenBreakdown {
 	cacheRead: number;
 	cacheWrite: number;
 	total: number;
-	/** Cache read divided by all prompt tokens, rounded to a whole percent. */
+	/** Cache read divided by all tokens (input + output), rounded to a whole percent. */
 	hitRate: number;
 	inputShare: number;
 	outputShare: number;
@@ -32,6 +32,9 @@ function share(value: number, total: number): number {
  * Splits the reported usage into the three parts shown across the Usage page:
  * uncached input, output and cache reads. The three parts add up to total tokens;
  * cache writes are reported separately because providers already count them in input.
+ *
+ * 命中率与三段占比共用 total 作分母：卡片上的 “cache hit rate” 和构成条里缓存段的宽度
+ * 因此是同一个数，读者不用在两个分母之间换算。
  */
 export function usageTokenBreakdown(metrics: TokenMetricFields): UsageTokenBreakdown {
 	const prompt = amount(metrics.prompt_tokens);
@@ -45,7 +48,7 @@ export function usageTokenBreakdown(metrics: TokenMetricFields): UsageTokenBreak
 		cacheRead,
 		cacheWrite: amount(metrics.cache_creation_input_tokens),
 		total,
-		hitRate: cacheHitRate(cacheRead, prompt),
+		hitRate: cacheHitRate(cacheRead, total),
 		inputShare: share(input, total),
 		outputShare: share(output, total),
 		cacheReadShare: share(cacheRead, total),

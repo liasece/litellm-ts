@@ -15,6 +15,9 @@ export function usageAxisScale(minimum: number, maximum: number, count = 5) {
 		min = Math.min(low, high),
 		max = Math.max(low, high);
 	if (min === max) {
+		// 整张图全是 0：只画 $0 一条基线。补出 0、1、2… 的量程会让“免费、花费为 0”的图
+		// 看起来像有数据范围，读者反而怀疑柱子丢了。
+		if (min === 0) return { min: 0, max: 1, step: 1, ticks: [0] };
 		const ticks = Array.from({ length: count }, (_, index) => index);
 		return { min: 0, max: count - 1, step: 1, ticks };
 	}

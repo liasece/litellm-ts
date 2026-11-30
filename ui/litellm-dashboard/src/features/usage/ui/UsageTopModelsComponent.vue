@@ -100,12 +100,9 @@ function modelLabel(key: string): string {
 					<p class="usage-failed">Failed: {{ Number(row.failed_requests).toLocaleString() }}</p>
 					<p>Tokens: {{ formatNumberWithCommas(Number(row.tokens), 0, false) }}</p>
 					<p>
-						Input Cache Hit:
+						Tokens From Cache:
 						{{
-							cacheHitRate(
-								Number(modelRow(row).metrics.cache_read_input_tokens),
-								Number(modelRow(row).metrics.prompt_tokens),
-							)
+							cacheHitRate(Number(modelRow(row).metrics.cache_read_input_tokens), Number(modelRow(row).metrics.total_tokens))
 						}}%
 					</p></template
 				>

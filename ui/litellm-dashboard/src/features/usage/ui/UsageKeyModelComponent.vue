@@ -26,7 +26,7 @@ const bySpend = computed(() => [...props.models].sort((a, b) => b.spend - a.spen
 			key: "tokens",
 			label: "Tokens",
 			width: 150,
-			tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the cache hit rate.",
+			tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
 		},
 	],
 	tableRows = computed<readonly UiTableRow[]>(() => bySpend.value as unknown as readonly UiTableRow[]);

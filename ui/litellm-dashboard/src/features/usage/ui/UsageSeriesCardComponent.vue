@@ -34,9 +34,20 @@ const nounLower = computed(() => LOWER[props.entityKind]);
 const current = computed<ActivitySeriesChart>(() => props.series[props.chart]);
 const rows = computed(() => padUsageRows(current.value.rows, props.dates ?? []));
 const title = computed(() => (props.chart === "tokens" ? `Tokens Over Time by ${noun.value}` : `Spend Over Time by ${noun.value}`));
-const hint = computed(() =>
-	props.chart === "tokens" ? `Daily total tokens, one color per ${nounLower.value}.` : `Daily spend, one color per ${nounLower.value}.`,
+/**
+ * 全区间花费都是 0：图例照列实体（免费模型、按 $0 记账的请求），但柱高只能是零，
+ * 图呈现一条 $0 基线。补一句说明，读者才不会把它当成图没画出来。
+ */
+const noSpend = computed(
+	() => props.chart === "spend" && current.value.slices.length > 0 && current.value.slices.every((slice) => slice.spend === 0),
 );
+const hint = computed(() => {
+	const base =
+		props.chart === "tokens"
+			? `Daily total tokens, one color per ${nounLower.value}.`
+			: `Daily spend, one color per ${nounLower.value}.`;
+	return noSpend.value ? `${base} No spend was recorded in this range.` : base;
+});
 /**
  * 十亿级 token 用 1.2B 这类紧凑写法，否则纵轴会被 11 位数字撑爆。
  * 刻度值来自浮点除法（可能是 999999999.9999999），阈值留半个单位再取整，避免

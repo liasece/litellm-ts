@@ -100,7 +100,7 @@ const entityColumns = computed<readonly UiTableColumn[]>(() => [
 		key: "tokens",
 		label: "Tokens",
 		width: 140,
-		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the cache hit rate.",
+		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
 	},
 ]);
 const entityRows = computed<readonly UiTableRow[]>(
@@ -115,7 +115,7 @@ const providerColumns: readonly UiTableColumn[] = [
 		key: "tokens",
 		label: "Tokens",
 		width: 140,
-		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the cache hit rate.",
+		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
 	},
 ];
 const providerRows = computed<readonly UiTableRow[]>(() => providers.value as unknown as readonly UiTableRow[]);
