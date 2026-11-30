@@ -15,7 +15,10 @@ import type { UpstreamIdentity } from "./UpstreamKeyIdentity";
  * 现在改为按请求作用域记录：传输层写入最近一次真实上游交换，日志层读取它。
  * 业务结果对象不再承载诊断状态，中间层怎么复制都不会影响观测。
  */
-/** 上游交换的只读观察者；在传输层记录后同步调用，异常不影响请求。 */
+/**
+ * 上游交换的只读观察者；在传输层记录后同步调用，入参已经合并本轮实际身份
+ * （`upstreamKeyHash` / `upstreamAccount`），异常不影响请求。
+ */
 export type UpstreamExchangeObserver = (context: UpstreamLogContext) => void;
 
 /**
@@ -175,7 +178,10 @@ export function recordUpstreamExchange(context: UpstreamLogContext): void {
 	if (channel === undefined) {
 		return;
 	}
-	channel.latest = applyIdentity(context, channel.identity);
+	// 交换与身份合并后同时作为「最近一次交换」和观察者的输入：观察者据此把账号写进在途
+	// 日志，不能再把身份留到读取时才合并，否则观察者永远看不到本轮账号。
+	const latest = applyIdentity(context, channel.identity);
+	channel.latest = latest;
 	const error = describeUpstreamError(context);
 	if (error !== undefined) {
 		// latest 只留最后一次交换，重试与 fallback 的中途错误会被覆盖；
@@ -198,7 +204,7 @@ export function recordUpstreamExchange(context: UpstreamLogContext): void {
 		return;
 	}
 	try {
-		observer(context);
+		observer(latest);
 	} catch {
 		// 观察者只做旁路记录，任何异常都不能影响真实上游调用与客户端响应。
 	}

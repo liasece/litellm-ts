@@ -1,6 +1,11 @@
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
 import { createModelResolutionTraceCollector } from "../router/ModelResolutionTrace";
-import { publishModelResolutionTrace, recordUpstreamExchange, runWithUpstreamExchangeScope } from "../router/UpstreamExchange";
+import {
+	publishModelResolutionTrace,
+	recordUpstreamExchange,
+	recordUpstreamIdentity,
+	runWithUpstreamExchangeScope,
+} from "../router/UpstreamExchange";
 import type { UpstreamLogContext } from "../types/upstreamLog";
 import { buildActiveRequestRoutingPatch, buildActiveRequestUpstreamPatch, createActiveRequestJournal } from "./ActiveRequestJournal";
 import { noteAppliedFeature, runWithAppliedFeatures, snapshotAppliedFeatures as snapshotForTest } from "../router/AppliedFeatures";
@@ -103,6 +108,54 @@ describe("Active request journal", () => {
 		});
 		expect(Object.keys(capture.updates[0] ?? {})).toEqual(expect.arrayContaining(["proxy_server_request", "updated_at"]));
 		expect(capture.updates[0]).toHaveProperty("metadata");
+	});
+
+	it("records the account that actually serves the in-flight request", async () => {
+		const capture = createUpdateCapture();
+		await runWithUpstreamExchangeScope(async () => {
+			const journal = createActiveRequestJournal(capture.db as never, "req-account", "public-model");
+			journal.observeUpstream();
+			recordUpstreamIdentity({
+				keyHash: "hash-1",
+				account: { kind: "subscription", id: "account-1", provider: "codex" },
+			});
+			recordUpstreamExchange(upstreamContext());
+			await journal.flush();
+		});
+
+		expect(capture.updates).toHaveLength(1);
+		expect(capture.updates[0]).toMatchObject({
+			upstream_account_kind: "subscription",
+			upstream_account_id: "account-1",
+			upstream_account_provider: "codex",
+		});
+	});
+
+	it("moves the in-flight attribution to the account used after a switch", async () => {
+		const capture = createUpdateCapture();
+		// 换号重试往往只有 credential 变了：URL、模型和状态码都相同，账号必须自己触发补写。
+		const exchange = upstreamContext({
+			response: { status_code: 200, headers: { "content-type": "application/json" }, body: { id: "cmpl-1" } },
+		});
+		await runWithUpstreamExchangeScope(async () => {
+			const journal = createActiveRequestJournal(capture.db as never, "req-switch", "public-model");
+			journal.observeUpstream();
+			recordUpstreamIdentity({
+				keyHash: "hash-1",
+				account: { kind: "subscription", id: "account-1", provider: "codex" },
+			});
+			recordUpstreamExchange(exchange);
+			await journal.flush();
+			recordUpstreamIdentity({
+				keyHash: "hash-2",
+				account: { kind: "subscription", id: "account-2", provider: "codex" },
+			});
+			recordUpstreamExchange(exchange);
+			await journal.flush();
+		});
+
+		expect(capture.updates).toHaveLength(2);
+		expect(capture.updates[1]).toMatchObject({ upstream_account_id: "account-2" });
 	});
 
 	it("shows the executed deployment model on the in-progress row instead of the requested alias", async () => {

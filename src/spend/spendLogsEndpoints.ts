@@ -19,6 +19,9 @@
  *     不会对整个时间窗逐行执行（见 selectMixedUiPageRowKeys / hydrateUiPageRows）。
  *   - UI 路径 enrichment session_total_count，并在 include_active=true 时附带 active_total；v2 路径不 enrichment。
  *   - DB 异常抛 5xx，不返回空分页伪装成功。
+ *
+ * `/spend/logs/ui/active` 是账号卡片用的在途快照：只读 `LiteLLM_ActiveRequests`，按开始
+ * 时间倒序返回当前仍在处理的请求，管理员额外带 `upstream_account`（订阅账号 / Credential）。
  */
 
 import type { Router } from "express";
@@ -52,7 +55,12 @@ import {
 import { createModuleLogger } from "../core/utils/logger";
 import { getRequestResponsePayloadFromColdStorage } from "./SpendLogColdStorage";
 import { buildUiSpendLogDetail } from "./UiLogDetail";
-import { resolveFinalUpstreamAccounts } from "./UpstreamAccountMetadata";
+import {
+	loadUpstreamAccountIdentities,
+	parseUpstreamAccountKind,
+	resolveFinalUpstreamAccounts,
+	upstreamAccountIdentityKey,
+} from "./UpstreamAccountMetadata";
 import {
 	SESSION_TIMELINE_IMAGE_PATH,
 	decodeSessionTimelineImage,
@@ -95,6 +103,15 @@ const SPEND_LOG_SORT_FIELDS = ["spend", "total_tokens", "startTime", "endTime", 
 type SpendLogSortField = (typeof SPEND_LOG_SORT_FIELDS)[number];
 
 const SPEND_LOG_DETAIL_BATCH_SIZE = 100;
+
+/**
+ * `/spend/logs/ui/active` 单次快照的行数上限。
+ *
+ * 这个接口服务于账号卡片下的在途列表，行数由当前并发决定而不是时间窗；上限只用于防止
+ * 异常堆积（例如租约没能回收）时把整表读进内存。生产上并发在几十量级，正常永远不会
+ * 触及这个上限。
+ */
+const UI_ACTIVE_SNAPSHOT_LIMIT = 500;
 
 /**
  * /spend/logs/ui 响应包络 — 对齐 Python `ui_view_spend_logs` 返回。
@@ -661,6 +678,25 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 		};
 	});
 
+	// ========== /spend/logs/ui/active ==========
+	// 账号卡片下方「请求中的请求」：一次返回当前仍在处理的请求行，前端按 `upstream_account`
+	// 分组挂到各个账号卡片下。它不进入列表分页，因为卡片要的是「此刻全部」，而不是某一页。
+	//
+	// 必须注册在 `/spend/logs/ui/:request_id` 之前：Express 按注册顺序匹配，字面量路径若被
+	// 后面的命名参数先吃掉，详情接口会把 "active" 当成 request_id 去查。
+	registerRoute(router, { method: "get", path: "/spend/logs/ui/active" }, async (req) => {
+		const repository = spendReportingRepositoryFor(db);
+		const activeWhereClause =
+			and(repository.activeRequestsWhereClause({}), resolveActiveRequestVisibilityClause(req.auth)) ?? sql`FALSE`;
+		const rows = await repository.listActiveUiRows(activeWhereClause, UI_ACTIVE_SNAPSHOT_LIMIT);
+		const data = await attachActiveRequestAccounts(
+			db,
+			req.auth,
+			rows.map((row) => normalizeUiSpendLogRow(row)),
+		);
+		return { data: data, total: data.length };
+	});
+
 	// ========== /spend/logs/ui/:request_id ==========
 	// 负载构造与 WebSocket 日志流共用（见 UiLogDetail.ts），保证一次性拉取与推送帧同形。
 
@@ -765,6 +801,52 @@ async function attachUpstreamAccounts(
 	return rows.map((row, index) => {
 		const account = accounts.get(requestIds[index] ?? "");
 		return account === undefined ? row : { ...row, upstream_account: account };
+	});
+}
+
+/**
+ * 给在途请求行补上「实际使用的上游账号」。
+ *
+ * 与详情不同，在途行的账号不是查关联表得到的：`LiteLLM_ActiveRequests` 在记录上游交换时
+ * 就把 `upstream_account_*` 三列写进去了，这里只把三列翻译成可展示的身份（label、是否已
+ * 进回收站或已删除），一次批量查询解决。
+ *
+ * 账号归因只对管理员开放，边界与日志详情、Usage 的账号维度一致（`isSpendAdminView`）：
+ * 订阅账号邮箱与 Credential 名属于运营商的基础设施信息。三列不完整（旧版本写入的行、
+ * inline key 没有账号）时按「没有账号」处理并去掉这三列，不拿 provider 猜一个归属。
+ * @param db - 数据库实例
+ * @param auth - 调用方认证信息
+ * @param rows - 已归一化的在途行，带 `upstream_account_*` 三列
+ * @returns 去掉原始三列并按需附上 `upstream_account` 的行
+ */
+async function attachActiveRequestAccounts(
+	db: NodePgDatabase<typeof schema>,
+	auth: UserAPIKeyAuth | undefined,
+	rows: readonly Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+	const admin = isSpendAdminView(auth);
+	const refs: Array<{ readonly kind: "subscription" | "credential"; readonly id: string; readonly provider: string }> = [];
+	const resolved = rows.map((row) => {
+		const { upstream_account_kind: rawKind, upstream_account_id: rawId, upstream_account_provider: rawProvider, ...rest } = row;
+		if (!admin) {
+			return { row: rest, key: undefined };
+		}
+		const kind = parseUpstreamAccountKind(rawKind);
+		const id = typeof rawId === "string" ? rawId : "";
+		if (kind === null || id.length === 0) {
+			return { row: rest, key: undefined };
+		}
+		const provider = typeof rawProvider === "string" ? rawProvider : "";
+		refs.push({ kind: kind, id: id, provider: provider });
+		return { row: rest, key: upstreamAccountIdentityKey(kind, id) };
+	});
+	if (refs.length === 0) {
+		return resolved.map((entry) => entry.row);
+	}
+	const lookup = await loadUpstreamAccountIdentities(db, refs);
+	return resolved.map((entry) => {
+		const account = entry.key === undefined ? undefined : lookup.identities.get(entry.key);
+		return account === undefined ? entry.row : { ...entry.row, upstream_account: account };
 	});
 }
 

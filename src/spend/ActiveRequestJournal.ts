@@ -7,6 +7,7 @@
  *
  * 这里把「已经确定、后续不会再变、又不是流式临时内容」的字段在确定的那一刻补写进在途行：
  * - 上游交换（provider、api_base、model_id、上游请求与响应）：传输层记录后同步触发；
+ * - 实际使用的上游账号：与上游交换同一次补写，供「按账号看在途请求」这类归集；
  * - 首个 chunk 时间：流式端点观测到第一个 chunk 时触发一次。
  *
  * 所有补写都是幂等的小 UPDATE，串行执行且不向请求路径抛错：补写失败只影响这块实时展示，
@@ -35,6 +36,7 @@ import type { ActiveRequestUpstreamUpdate } from "../repositories/ActiveRequestR
 import type { ModelResolutionTraceCollector } from "../router/ModelResolutionTrace";
 import { copyModelResolutionChain, copyRoutingTrace } from "../router/ModelResolutionTrace";
 import { mergeAppliedFeatures, snapshotAppliedFeatures } from "../router/AppliedFeatures";
+import type { UpstreamAccountRef } from "../router/UpstreamKeyIdentity";
 import type { AppliedFeatureRecord } from "../types/spend";
 import { getRecordedModelResolutionTrace, observeUpstreamExchange, type UpstreamExchangeObserver } from "../router/UpstreamExchange";
 import type { UpstreamLogContext } from "../types/upstreamLog";
@@ -175,6 +177,9 @@ export function buildActiveRequestUpstreamPatch(context: UpstreamLogContext): Re
 
 /**
  * 上游交换的路由签名：只在真正推进时补写，重试同一部署不重复写库。
+ *
+ * 账号身份也计入签名：换号重试常常只有 credential 变了，URL、模型、状态码和路由轨迹
+ * 完全一样；不把账号算进来，在途行会一直挂着上一轮失败账号的归因。
  * @param context - 传输层记录的上游交换
  * @param trace - 当前路由解析轨迹
  * @param family - The model family in the transformed request.
@@ -184,6 +189,7 @@ function upstreamSignature(
 	trace: ModelResolutionTraceCollector | undefined,
 	family: string | null | undefined,
 ): string {
+	const account = context.upstreamAccount;
 	return [
 		context.request.url,
 		context.spendInfo?.customLlmProvider,
@@ -191,6 +197,7 @@ function upstreamSignature(
 		context.spendInfo?.deploymentModel,
 		family,
 		context.response?.status_code ?? "",
+		account === undefined ? "" : account.kind + ":" + account.id,
 		trace?.fallbackDepth ?? 0,
 		trace?.routingTrace.length ?? 0,
 		trace?.entries.length ?? 0,
@@ -226,8 +233,14 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 			spendInfo?: ActiveRequestUpstreamUpdate["spendInfo"];
 			proxyServerRequestPatch?: Record<string, unknown>;
 			metadataPatch?: Record<string, unknown>;
+			upstreamAccount?: UpstreamAccountRef;
 			updatedAt: Date;
 		} = { updatedAt: new Date() };
+		if (context.upstreamAccount !== undefined) {
+			// 账号与上游交换一起落库：这是「在途期间哪条请求挂在哪个账号上」的唯一来源，
+			// 结算后才换成 SpendLogs 的关联表。
+			update.upstreamAccount = context.upstreamAccount;
+		}
 		if (spendInfo) {
 			// `model` 与最终 SpendLog 同义：部署选定后即为实际执行模型（含 fallback 归因），
 			// 请求时的公开名继续保留在 `model_group`。否则进行中的行只显示请求别名，

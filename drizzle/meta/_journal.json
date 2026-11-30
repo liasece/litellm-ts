@@ -217,6 +217,14 @@
       "tag": "0026_spend_log_upstream_model",
       "file": "0026_spend_log_upstream_model.sql",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1794790000014,
+      "tag": "0027_active_request_upstream_account",
+      "file": "0027_active_request_upstream_account.sql",
+      "breakpoints": true
     }
   ]
 }

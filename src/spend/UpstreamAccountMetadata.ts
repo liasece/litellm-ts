@@ -177,9 +177,11 @@ export async function loadUpstreamAccountIdentities(
 /**
  * 按 request_id 解析最终实际使用的上游账号（日志详情用）。
  *
- * 归因只来自已结算的 SpendLogs 行：在途请求还没写入 key 指纹与关联，返回空映射即表示
- * 「现在还没有可展示的账号」，调用方不要把它当成失败。任一查询异常都降级为附加信息
- * 缺失，详情正文仍照常返回。
+ * 归因来自已结算 SpendLogs 行的 key 指纹与 `LiteLLM_UpstreamKeyAccount` 关联；在途请求
+ * 不走这条路径，它由 `LiteLLM_ActiveRequests` 自己的上游账号三列直接表达（记录上游交换
+ * 时写入，见 `/spend/logs/ui/active`）。命中不到就返回空映射，表示「现在还没有可展示的
+ * 账号」，调用方不要把它当成失败；在途行没有账号事实时同样如此。任一查询异常都降级为
+ * 附加信息缺失，详情正文仍照常返回。
  * @param db - 数据库实例
  * @param requestIds - 需要归因的请求 ID
  * @returns 命中的 request_id → 账号身份
