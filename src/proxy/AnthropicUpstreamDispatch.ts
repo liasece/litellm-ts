@@ -81,6 +81,8 @@ export interface UpstreamAttempt {
 	readonly deploymentKey: string;
 	/** 剥离 provider 前缀后的上游 model 名（写入转发 body.model） */
 	readonly upstreamModel: string;
+	/** 本次尝试实际使用的 Provider；请求改写按它的能力标记决定是否生效。 */
+	readonly provider: ProviderConfig;
 }
 
 /**
@@ -165,6 +167,7 @@ export function buildUpstreamAttempt(
 		upstreamHeaders: providerReq.headers,
 		deployment: deployment,
 		deploymentKey: getDeploymentKey(deployment),
+		provider: provider,
 		upstreamModel:
 			hostedProvider(deployment.litellm_params) &&
 			providerReq.body &&

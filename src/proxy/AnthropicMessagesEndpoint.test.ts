@@ -8,6 +8,8 @@ import * as VisionCapability from "../capabilities/VisionCapability";
 import * as WebCapability from "../capabilities/WebCapability";
 import * as ImageGenerationCapability from "../capabilities/ImageGenerationCapability";
 import * as BuiltinCapabilityRunner from "../capabilities/BuiltinCapabilityRunner";
+import { DeepSeekProvider } from "../providers/DeepSeekProvider";
+import { llmThinkingReplayDowngradesTotal } from "../observability/MetricCatalog";
 
 const runtimeConfig = { generalSettings: {} };
 
@@ -1255,5 +1257,377 @@ describe("Anthropic private web tool call recovery", () => {
 		const recoveryBody = JSON.parse(String(((fetchSpy.mock.calls[1]?.[1] as RequestInit) || {}).body)) as Record<string, unknown>;
 		expect(JSON.stringify(recoveryBody["messages"])).toContain("网络搜索参数缺少 query");
 		expect(JSON.stringify(recoveryBody["messages"])).toContain('"is_error":true');
+	});
+	it("opencode-go 直连的请求体逐字不变", async () => {
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
+			new globalThis.Response(
+				JSON.stringify({
+					id: "msg-opencode",
+					type: "message",
+					role: "assistant",
+					model: "deepseek-v4.1-flash",
+					content: [{ type: "text", text: "ok" }],
+					stop_reason: "end_turn",
+					usage: { input_tokens: 1, output_tokens: 1 },
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			),
+		);
+		const app = buildApp();
+		const router = (app as unknown as { __router: { getAvailableDeployment: jest.Mock; getNextFallback: jest.Mock } }).__router;
+		const provider = {
+			transformAnthropicRequest: jest.fn().mockReturnValue({
+				url: "https://opencode.example/v1/messages",
+				method: "POST",
+				headers: { "x-api-key": "opencode-key" },
+				body: {},
+			}),
+		};
+		router.getAvailableDeployment.mockReturnValue({
+			deployment: {
+				model_name: "opencode-go-group",
+				litellm_params: { model: "opencode-go/deepseek-v4.1-flash", custom_llm_provider: "opencode-go" },
+				model_info: { id: "dep-opencode" },
+			},
+			provider: provider,
+		});
+		router.getNextFallback.mockReturnValue(null);
+
+		const messages = [
+			{ role: "user", content: "hi" },
+			{
+				role: "assistant",
+				content: [{ type: "tool_use", id: "tool-1", name: "lookup", input: { q: "x" } }],
+			},
+			{ role: "user", content: [{ type: "tool_result", tool_use_id: "tool-1", content: "ok" }] },
+		];
+
+		await request(app).post("/v1/messages").send({ model: "native-group", max_tokens: 100, messages: messages }).expect(200);
+
+		const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+		expect(String(init?.body)).toBe(JSON.stringify({ model: "deepseek-v4.1-flash", max_tokens: 100, messages: messages }));
+	});
+
+	it("DeepSeek 出口给历史工具调用补占位 thinking", async () => {
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
+			new globalThis.Response(
+				JSON.stringify({
+					id: "msg-deepseek",
+					type: "message",
+					role: "assistant",
+					model: "deepseek-v4-flash",
+					content: [{ type: "text", text: "ok" }],
+					stop_reason: "end_turn",
+					usage: { input_tokens: 1, output_tokens: 1 },
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			),
+		);
+		const app = buildApp();
+		const router = (app as unknown as { __router: { getAvailableDeployment: jest.Mock } }).__router;
+		router.getAvailableDeployment.mockReturnValue({
+			deployment: {
+				model_name: "deepseek-group",
+				litellm_params: { model: "deepseek/deepseek-v4-flash", api_key: "deepseek-key", custom_llm_provider: "deepseek" },
+				model_info: { id: "dep-deepseek" },
+			},
+			provider: new DeepSeekProvider("deepseek-key"),
+		});
+
+		await request(app)
+			.post("/v1/messages")
+			.send({
+				model: "native-group",
+				max_tokens: 100,
+				thinking: { type: "adaptive" },
+				messages: [
+					{ role: "user", content: "现在几点？" },
+					{
+						role: "assistant",
+						content: [{ type: "tool_use", id: "tool-1", name: "lookup", input: {} }],
+					},
+					{ role: "user", content: [{ type: "tool_result", tool_use_id: "tool-1", content: "18:30" }] },
+				],
+			})
+			.expect(200);
+
+		const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+		const upstreamBody = JSON.parse(String(init?.body)) as {
+			messages: Array<{ role: string; content: Array<Record<string, unknown>> }>;
+		};
+		const assistant = upstreamBody.messages[1]!;
+		expect(assistant.content[0]).toEqual({ type: "thinking", thinking: "", signature: "" });
+		expect(assistant.content[1]).toEqual({ type: "tool_use", id: "tool-1", name: "lookup", input: {} });
+	});
+
+	it("上游仍拒绝思考回显时关闭 thinking 重试一次并记录指标", async () => {
+		const before = llmThinkingReplayDowngradesTotal.value({ provider: "deepseek", route: "/v1/messages" });
+		const fetchSpy = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(
+				new globalThis.Response(
+					JSON.stringify({
+						error: {
+							message: "The `content[].thinking` in the thinking mode must be passed back to the API. (request_id: x)",
+						},
+					}),
+					{ status: 400, headers: { "content-type": "application/json" } },
+				),
+			)
+			.mockResolvedValueOnce(
+				new globalThis.Response(
+					JSON.stringify({
+						id: "msg-deepseek-retry",
+						type: "message",
+						role: "assistant",
+						model: "deepseek-v4-flash",
+						content: [{ type: "text", text: "ok" }],
+						stop_reason: "end_turn",
+						usage: { input_tokens: 1, output_tokens: 1 },
+					}),
+					{ status: 200, headers: { "content-type": "application/json" } },
+				),
+			);
+		const app = buildApp();
+		const router = (app as unknown as { __router: { getAvailableDeployment: jest.Mock } }).__router;
+		router.getAvailableDeployment.mockReturnValue({
+			deployment: {
+				model_name: "deepseek-group",
+				litellm_params: { model: "deepseek/deepseek-v4-flash", api_key: "deepseek-key", custom_llm_provider: "deepseek" },
+				model_info: { id: "dep-deepseek" },
+			},
+			provider: new DeepSeekProvider("deepseek-key"),
+		});
+
+		await request(app)
+			.post("/v1/messages")
+			.send({
+				model: "native-group",
+				max_tokens: 100,
+				thinking: { type: "adaptive" },
+				messages: [
+					{ role: "user", content: "现在几点？" },
+					{
+						role: "assistant",
+						content: [
+							{ type: "thinking", thinking: "真实思考", signature: "sig" },
+							{ type: "tool_use", id: "tool-1", name: "lookup", input: {} },
+						],
+					},
+					{ role: "user", content: [{ type: "tool_result", tool_use_id: "tool-1", content: "18:30" }] },
+				],
+			})
+			.expect(200);
+
+		expect(fetchSpy).toHaveBeenCalledTimes(2);
+		const retryInit = fetchSpy.mock.calls[1]?.[1] as RequestInit | undefined;
+		const retryBody = JSON.parse(String(retryInit?.body)) as {
+			thinking: Record<string, unknown>;
+			messages: Array<{ role: string; content: Array<Record<string, unknown>> }>;
+		};
+		expect(retryBody.thinking).toEqual({ type: "disabled" });
+		const assistant = retryBody.messages[1]!;
+		expect(assistant.content).toEqual([{ type: "tool_use", id: "tool-1", name: "lookup", input: {} }]);
+		expect(llmThinkingReplayDowngradesTotal.value({ provider: "deepseek", route: "/v1/messages" })).toBe(before + 1);
+	});
+
+	it("19 轮工具调用历史在强制回退 DeepSeek 后跑完", async () => {
+		const rounds = 19;
+		const messages: Array<Record<string, unknown>> = [{ role: "user", content: "连续查 19 次时间" }];
+		for (let index = 0; index < rounds; index += 1) {
+			const toolId = `tool-${index}`;
+			messages.push({
+				role: "assistant",
+				content: [{ type: "tool_use", id: toolId, name: "get_time", input: { round: index } }],
+			});
+			messages.push({
+				role: "user",
+				content: [{ type: "tool_result", tool_use_id: toolId, content: `18:${String(index).padStart(2, "0")}` }],
+			});
+		}
+
+		const primaryProvider = {
+			transformAnthropicRequest: jest.fn().mockReturnValue({
+				url: "https://opencode.example/v1/messages",
+				method: "POST",
+				headers: { "x-api-key": "opencode-key" },
+				body: {},
+			}),
+		};
+		const deepSeek = {
+			deployment: {
+				model_name: "deepseek-group",
+				litellm_params: { model: "deepseek/deepseek-v4-flash", api_key: "deepseek-key", custom_llm_provider: "deepseek" },
+				model_info: { id: "dep-deepseek" },
+			},
+			provider: new DeepSeekProvider("deepseek-key"),
+		};
+		const app = buildApp();
+		const router = (
+			app as unknown as {
+				__router: {
+					getAvailableDeployment: jest.Mock;
+					getNextFallback: jest.Mock;
+					hasModel: jest.Mock;
+				};
+			}
+		).__router;
+		router.getAvailableDeployment.mockImplementation((model: string) => {
+			if (model === "native-group") {
+				return {
+					deployment: {
+						model_name: "opencode-go-group",
+						litellm_params: { model: "opencode-go/deepseek-v4.1-flash", custom_llm_provider: "opencode-go" },
+						model_info: { id: "dep-opencode" },
+					},
+					provider: primaryProvider,
+				};
+			}
+			return model === "deepseek/deepseek-v4-flash" ? deepSeek : null;
+		});
+		router.getNextFallback.mockImplementation((model: string) => (model === "native-group" ? "deepseek/deepseek-v4-flash" : null));
+		router.hasModel.mockReturnValue(true);
+
+		let deepSeekRequestBody:
+			| {
+					messages: Array<{ role: string; content: Array<Record<string, unknown>> }>;
+			  }
+			| undefined;
+		const fetchMock = jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
+			if (fetchMock.mock.calls.length === 1) {
+				return new globalThis.Response(JSON.stringify({ error: { message: "primary unavailable" } }), {
+					status: 500,
+					headers: { "content-type": "application/json" },
+				});
+			}
+			deepSeekRequestBody = JSON.parse(String((init as RequestInit | undefined)?.body)) as typeof deepSeekRequestBody;
+			const missingThinking = deepSeekRequestBody!.messages.some(
+				(message) =>
+					message.role === "assistant" &&
+					Array.isArray(message.content) &&
+					message.content.some((block) => block["type"] === "tool_use") &&
+					!message.content.some((block) => block["type"] === "thinking" || block["type"] === "redacted_thinking"),
+			);
+			if (missingThinking) {
+				return new globalThis.Response(
+					JSON.stringify({
+						error: {
+							message: "The `content[].thinking` in the thinking mode must be passed back to the API. (request_id: x)",
+						},
+					}),
+					{ status: 400, headers: { "content-type": "application/json" } },
+				);
+			}
+			return sseResponse([
+				{
+					type: "message_start",
+					message: {
+						id: "upstream-id",
+						type: "message",
+						role: "assistant",
+						model: "deepseek-v4-flash",
+						content: [],
+						usage: { input_tokens: 10, output_tokens: 0 },
+					},
+				},
+				{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+				{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "done" } },
+				{ type: "content_block_stop", index: 0 },
+				{ type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+				{ type: "message_stop" },
+			]);
+		});
+
+		const response = await request(app)
+			.post("/v1/messages")
+			.send({
+				model: "native-group",
+				max_tokens: 100,
+				stream: true,
+				thinking: { type: "adaptive" },
+				tools: [{ name: "get_time", description: "查时间", input_schema: { type: "object", properties: {} } }],
+				messages: messages,
+			})
+			.expect(200);
+
+		expect(response.text).toContain("event: message_stop");
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		const assistantMessages = deepSeekRequestBody!.messages.filter((message) => message.role === "assistant");
+		expect(assistantMessages).toHaveLength(rounds);
+		for (const assistant of assistantMessages) {
+			expect(assistant.content[0]).toEqual({ type: "thinking", thinking: "", signature: "" });
+		}
+	});
+
+	it("流式请求在响应开始前收到 400 也能关闭 thinking 重试", async () => {
+		const fetchSpy = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(
+				new globalThis.Response(
+					JSON.stringify({
+						error: {
+							message: "The `content[].thinking` in the thinking mode must be passed back to the API. (request_id: x)",
+						},
+					}),
+					{ status: 400, headers: { "content-type": "application/json" } },
+				),
+			)
+			.mockResolvedValueOnce(
+				sseResponse([
+					{
+						type: "message_start",
+						message: {
+							id: "upstream-retry",
+							type: "message",
+							role: "assistant",
+							model: "deepseek-v4-flash",
+							content: [],
+							usage: { input_tokens: 1, output_tokens: 0 },
+						},
+					},
+					{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+					{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
+					{ type: "content_block_stop", index: 0 },
+					{ type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+					{ type: "message_stop" },
+				]),
+			);
+		const app = buildApp();
+		const router = (app as unknown as { __router: { getAvailableDeployment: jest.Mock } }).__router;
+		router.getAvailableDeployment.mockReturnValue({
+			deployment: {
+				model_name: "deepseek-group",
+				litellm_params: { model: "deepseek/deepseek-v4-flash", api_key: "deepseek-key", custom_llm_provider: "deepseek" },
+				model_info: { id: "dep-deepseek" },
+			},
+			provider: new DeepSeekProvider("deepseek-key"),
+		});
+
+		const response = await request(app)
+			.post("/v1/messages")
+			.send({
+				model: "native-group",
+				max_tokens: 100,
+				stream: true,
+				thinking: { type: "adaptive" },
+				messages: [
+					{ role: "user", content: "现在几点？" },
+					{
+						role: "assistant",
+						content: [
+							{ type: "thinking", thinking: "真实思考", signature: "sig" },
+							{ type: "tool_use", id: "tool-1", name: "lookup", input: {} },
+						],
+					},
+					{ role: "user", content: [{ type: "tool_result", tool_use_id: "tool-1", content: "18:30" }] },
+				],
+			})
+			.expect(200);
+
+		expect(response.text).toContain("event: message_stop");
+		expect(fetchSpy).toHaveBeenCalledTimes(2);
+		const retryInit = fetchSpy.mock.calls[1]?.[1] as RequestInit | undefined;
+		const retryBody = JSON.parse(String(retryInit?.body)) as { thinking: Record<string, unknown> };
+		expect(retryBody.thinking).toEqual({ type: "disabled" });
 	});
 });

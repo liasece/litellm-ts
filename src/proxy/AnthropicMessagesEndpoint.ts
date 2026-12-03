@@ -6,6 +6,9 @@ import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
 import { noteUpstreamFirstChunk } from "../observability/RequestTrace";
 import { projectDeepSeekClaudeCodePrefix } from "../providers/DeepSeekAnthropicCache";
 import { normalizeAnthropicThinking } from "../providers/AnthropicThinkingCompatibility";
+import { backfillAnthropicThinkingHistory } from "../providers/deepseekAnthropicHistory";
+import { buildThinkingDowngradedAnthropicBody, isThinkingReplayRejection } from "../router/DeepSeekReasoningReplay";
+import { llmThinkingReplayDowngradesTotal } from "../observability/MetricCatalog";
 import { startSseKeepalive } from "./SseKeepalive";
 import { AnthropicCapabilityStream, hasAnthropicContent } from "./AnthropicCapabilityStream";
 /**
@@ -199,6 +202,7 @@ function buildAnthropicUpstreamBody(
 	body: Record<string, unknown>,
 	upstreamModel: string,
 	deployment?: UpstreamAttempt["deployment"],
+	provider?: UpstreamAttempt["provider"],
 ): Record<string, unknown> {
 	const result: Record<string, unknown> = { ...body, model: upstreamModel };
 	for (const internalKey of [
@@ -216,13 +220,76 @@ function buildAnthropicUpstreamBody(
 	]) {
 		delete result[internalKey];
 	}
-	return normalizeAnthropicThinking(
+	const normalized = normalizeAnthropicThinking(
 		projectDeepSeekClaudeCodePrefix(
 			stripRoutingMetadata(deployment ? applyReasoningEffortOverride(result, deployment, "anthropic") : result),
 			upstreamModel,
 		),
 		upstreamModel,
 	);
+	// 能力标记挂在 Provider 上：只有要求思考回显的出口才改写，其余出口逐字返回 normalized。
+	return provider?.requiresThinkingHistoryEcho?.(upstreamModel) === true ? backfillAnthropicThinkingHistory(normalized) : normalized;
+}
+
+/**
+ * 本次尝试的 Provider 名，只用于日志与降级指标。
+ * @param deployment - 本次尝试的 deployment
+ */
+function resolveAttemptProviderName(deployment: UpstreamAttempt["deployment"]): string {
+	const custom = deployment.litellm_params.custom_llm_provider;
+	if (typeof custom === "string" && custom.length > 0) {
+		return custom;
+	}
+	const model = deployment.litellm_params.model;
+	if (typeof model === "string") {
+		const slash = model.indexOf("/");
+		if (slash > 0) {
+			return model.slice(0, slash);
+		}
+	}
+	return "unknown";
+}
+
+/**
+ * 执行一次上游尝试；命中“思考/推理必须回显”的 400 且响应尚未开始时，关闭思考重试一次。
+ *
+ * 重试发生在同一个 deployment 内，不能等 fallback 链先换供应商：失败的那次已经是
+ * DeepSeek 的最后一跳，换供应商就回不到 DeepSeek 了。关闭思考时同时剔除历史里的
+ * thinking/redacted_thinking，避免把其他供应商的签名继续发给 DeepSeek。
+ * @template T - 上游调用的返回值类型
+ * @param attempt - 本次上游尝试
+ * @param body - 已构造好的请求体
+ * @param execute - 用给定请求体执行上游调用
+ * @param context - 请求 id、路由 model 与入口名，用于日志和指标
+ */
+async function executeAnthropicAttemptWithThinkingDowngrade<T>(
+	attempt: UpstreamAttempt,
+	body: Record<string, unknown>,
+	execute: (body: Record<string, unknown>) => Promise<T>,
+	context: { readonly requestId: string | undefined; readonly model: string; readonly route: string },
+): Promise<T> {
+	try {
+		return await execute(body);
+	} catch (error) {
+		if (!(error instanceof ProviderUpstreamError) || error.status !== 400 || !isThinkingReplayRejection(error)) {
+			throw error;
+		}
+		const downgradedBody = buildThinkingDowngradedAnthropicBody(body);
+		if (downgradedBody === undefined) {
+			throw error;
+		}
+		const provider = resolveAttemptProviderName(attempt.deployment);
+		llmThinkingReplayDowngradesTotal.inc({ provider: provider, route: context.route });
+		logger.warn("上游拒绝思考回显，已关闭思考重试一次", {
+			requestId: context.requestId,
+			model: context.model,
+			upstreamModel: attempt.upstreamModel,
+			deployment: attempt.deployment.model_name,
+			provider: provider,
+			route: context.route,
+		});
+		return await execute(downgradedBody);
+	}
 }
 
 /**
@@ -878,54 +945,61 @@ export function registerAnthropicMessagesEndpoints(
 								requestApiKey,
 								requestAnthropicVersion,
 								async (attempt) => {
-									const upstreamHeaders = buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req);
-									const opened = await _openAnthropicStream(
-										{ ...attempt, upstreamHeaders: upstreamHeaders },
-										buildAnthropicUpstreamBody(body, attempt.upstreamModel, attempt.deployment),
-										webSearchAbortController.signal,
-										(context) => {
-											upstreamLogContext = context;
-										},
-									);
-									executedAttempt = attempt;
-									// capability agent loop 每轮的主模型调用改为真流式（对齐真正的流式分支）：边累积边
-									// checkpoint，使「进行中」时也能看到主模型的流式中间响应；流结束后 buildNativeStreamResponse
-									// 返回完整响应供 agent loop 决策（解析 tool_use 判断是否继续下一轮）。
-									const accumulator: NativeStreamAccumulator = {
-										content: new Map(),
-										toolInputJson: new Map(),
-										usage: {},
-									};
-									currentAccumulator = accumulator;
-									const forwardPublicContent = publicStream.beginAttempt();
-									for await (const sseChunk of opened) {
-										const payload = parseSsePayload(sseChunk);
-										if (payload?.["type"] === "error") {
-											const forwardedError = buildForwardedAnthropicStreamError(payload);
-											throw attachUpstreamLogContext(
-												new ProviderUpstreamError(502, forwardedError.message),
-												upstreamLogContext,
+									return executeAnthropicAttemptWithThinkingDowngrade(
+										attempt,
+										buildAnthropicUpstreamBody(body, attempt.upstreamModel, attempt.deployment, attempt.provider),
+										async (upstreamBody) => {
+											const upstreamHeaders = buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req);
+											const opened = await _openAnthropicStream(
+												{ ...attempt, upstreamHeaders: upstreamHeaders },
+												upstreamBody,
+												webSearchAbortController.signal,
+												(context) => {
+													upstreamLogContext = context;
+												},
 											);
-										}
-										if (payload) {
-											accumulateNativeStreamEvent(accumulator, payload);
-											forwardPublicContent(payload, accumulator.content, accumulator.usage);
-											streamingCheckpointScheduler?.onChunk();
-										}
-									}
-									const responseData = buildNativeStreamResponse(accumulator, attempt.upstreamModel);
-									if (!responseData) {
-										throw attachUpstreamLogContext(
-											new ProviderUpstreamError(502, "Provider 流式响应未产生有效内容"),
-											upstreamLogContext,
-										);
-									}
-									Object.defineProperty(responseData, "_spendInfo", {
-										value: buildDeploymentSpendInfo(attempt.deployment, attempt.upstreamUrl),
-										enumerable: false,
-										configurable: true,
-									});
-									return attachUpstreamLogContext(responseData, upstreamLogContext);
+											executedAttempt = attempt;
+											// capability agent loop 每轮的主模型调用改为真流式（对齐真正的流式分支）：边累积边
+											// checkpoint，使「进行中」时也能看到主模型的流式中间响应；流结束后 buildNativeStreamResponse
+											// 返回完整响应供 agent loop 决策（解析 tool_use 判断是否继续下一轮）。
+											const accumulator: NativeStreamAccumulator = {
+												content: new Map(),
+												toolInputJson: new Map(),
+												usage: {},
+											};
+											currentAccumulator = accumulator;
+											const forwardPublicContent = publicStream.beginAttempt();
+											for await (const sseChunk of opened) {
+												const payload = parseSsePayload(sseChunk);
+												if (payload?.["type"] === "error") {
+													const forwardedError = buildForwardedAnthropicStreamError(payload);
+													throw attachUpstreamLogContext(
+														new ProviderUpstreamError(502, forwardedError.message),
+														upstreamLogContext,
+													);
+												}
+												if (payload) {
+													accumulateNativeStreamEvent(accumulator, payload);
+													forwardPublicContent(payload, accumulator.content, accumulator.usage);
+													streamingCheckpointScheduler?.onChunk();
+												}
+											}
+											const responseData = buildNativeStreamResponse(accumulator, attempt.upstreamModel);
+											if (!responseData) {
+												throw attachUpstreamLogContext(
+													new ProviderUpstreamError(502, "Provider 流式响应未产生有效内容"),
+													upstreamLogContext,
+												);
+											}
+											Object.defineProperty(responseData, "_spendInfo", {
+												value: buildDeploymentSpendInfo(attempt.deployment, attempt.upstreamUrl),
+												enumerable: false,
+												configurable: true,
+											});
+											return attachUpstreamLogContext(responseData, upstreamLogContext);
+										},
+										{ requestId: spendRequestId, model: model, route: "/v1/messages" },
+									);
 								},
 								{ stats: streamFallbackStats, canReplay: () => publicStream.publishedCount === publishedBeforeTurn },
 							);
@@ -1030,21 +1104,25 @@ export function registerAnthropicMessagesEndpoints(
 						model,
 						requestApiKey,
 						requestAnthropicVersion,
-						(attempt) => {
-							const upstreamHeaders = buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req);
-							const opened = _openAnthropicStream(
-								{ ...attempt, upstreamHeaders: upstreamHeaders },
-								{
-									...buildAnthropicUpstreamBody(cleanBody, attempt.upstreamModel, attempt.deployment),
+						(attempt) =>
+							executeAnthropicAttemptWithThinkingDowngrade(
+								attempt,
+								buildAnthropicUpstreamBody(cleanBody, attempt.upstreamModel, attempt.deployment, attempt.provider),
+								async (upstreamBody) => {
+									const upstreamHeaders = buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req);
+									const opened = _openAnthropicStream(
+										{ ...attempt, upstreamHeaders: upstreamHeaders },
+										{ ...upstreamBody },
+										webSearchAbortController.signal,
+										(context) => {
+											upstreamLogContext = context;
+										},
+									);
+									executedAttempt = attempt;
+									return opened;
 								},
-								webSearchAbortController.signal,
-								(context) => {
-									upstreamLogContext = context;
-								},
-							);
-							executedAttempt = attempt;
-							return opened;
-						},
+								{ requestId: spendRequestId, model: model, route: "/v1/messages" },
+							),
 						{ stats: streamFallbackStats },
 					);
 				} catch (error) {
@@ -1265,54 +1343,75 @@ export function registerAnthropicMessagesEndpoints(
 						requestApiKey,
 						requestAnthropicVersion,
 						async (attempt) => {
-							const timeoutSec = attempt.deployment.litellm_params.timeout;
-							const upstreamRequest = {
-								url: attempt.upstreamUrl,
-								method: "POST" as const,
-								headers: {
-									...buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req),
-									"Content-Type": "application/json",
+							return executeAnthropicAttemptWithThinkingDowngrade(
+								attempt,
+								buildAnthropicUpstreamBody(body, attempt.upstreamModel, attempt.deployment, attempt.provider),
+								async (upstreamBody) => {
+									const timeoutSec = attempt.deployment.litellm_params.timeout;
+									const upstreamRequest = {
+										url: attempt.upstreamUrl,
+										method: "POST" as const,
+										headers: {
+											...buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req),
+											"Content-Type": "application/json",
+										},
+										body: upstreamBody,
+										model: attempt.upstreamModel,
+									};
+									applyPrivacyMaskingToUpstream(
+										upstreamRequest.body,
+										privacyScopeTargetOf(attempt.deployment),
+										"anthropic",
+									);
+									upstreamLogContext = createUpstreamLogContext(
+										upstreamRequest,
+										undefined,
+										undefined,
+										attempt.deployment,
+									);
+									const execution = await executeProviderRequest(upstreamRequest, {
+										readJson: false,
+										signal: webSearchAbortController.signal,
+										timeoutMs: timeoutSec !== undefined ? timeoutSec * 1000 : undefined,
+									});
+									const result = execution.response;
+									if (!result.ok) {
+										// 响应体已在 executeProviderRequest 内被读取，复用 execution.body 避免二次读流。
+										const errBody = describeUpstreamErrorBody(execution.body);
+										upstreamLogContext = createUpstreamLogContext(
+											upstreamRequest,
+											result,
+											{ raw: errBody },
+											attempt.deployment,
+										);
+										throw attachUpstreamLogContext(
+											new ProviderUpstreamError(
+												result.status,
+												`Provider 返回错误 (${result.status}): ${redactConfiguredSecrets(errBody, { ...attempt.deployment.litellm_params, ...attempt.upstreamHeaders }).slice(0, 200)}`,
+											),
+											upstreamLogContext,
+										);
+									}
+									executedNsAttempt = attempt;
+									const responseData = (await result.json()) as Record<string, unknown>;
+									// 非流式没有「首 token 写回下游」：completionStartTime 取响应完整可用的时刻，
+									// TTFT 因此等于端到端耗时（对齐 PY 非流式口径）。记录即补写在途行。
+									nsCompletionStartTime = markFirstContentFrame(req);
+									upstreamLogContext = createUpstreamLogContext(
+										upstreamRequest,
+										result,
+										responseData,
+										attempt.deployment,
+									);
+									Object.defineProperty(responseData, "_spendInfo", {
+										value: buildDeploymentSpendInfo(attempt.deployment, attempt.upstreamUrl),
+										enumerable: false,
+										configurable: true,
+									});
+									return attachUpstreamLogContext(responseData, upstreamLogContext);
 								},
-								body: buildAnthropicUpstreamBody(body, attempt.upstreamModel, attempt.deployment),
-								model: attempt.upstreamModel,
-							};
-							applyPrivacyMaskingToUpstream(upstreamRequest.body, privacyScopeTargetOf(attempt.deployment), "anthropic");
-							upstreamLogContext = createUpstreamLogContext(upstreamRequest, undefined, undefined, attempt.deployment);
-							const execution = await executeProviderRequest(upstreamRequest, {
-								readJson: false,
-								signal: webSearchAbortController.signal,
-								timeoutMs: timeoutSec !== undefined ? timeoutSec * 1000 : undefined,
-							});
-							const result = execution.response;
-							if (!result.ok) {
-								// 响应体已在 executeProviderRequest 内被读取，复用 execution.body 避免二次读流。
-								const errBody = describeUpstreamErrorBody(execution.body);
-								upstreamLogContext = createUpstreamLogContext(
-									upstreamRequest,
-									result,
-									{ raw: errBody },
-									attempt.deployment,
-								);
-								throw attachUpstreamLogContext(
-									new ProviderUpstreamError(
-										result.status,
-										`Provider 返回错误 (${result.status}): ${redactConfiguredSecrets(errBody, { ...attempt.deployment.litellm_params, ...attempt.upstreamHeaders }).slice(0, 200)}`,
-									),
-									upstreamLogContext,
-								);
-							}
-							executedNsAttempt = attempt;
-							const responseData = (await result.json()) as Record<string, unknown>;
-							// 非流式没有「首 token 写回下游」：completionStartTime 取响应完整可用的时刻，
-							// TTFT 因此等于端到端耗时（对齐 PY 非流式口径）。记录即补写在途行。
-							nsCompletionStartTime = markFirstContentFrame(req);
-							upstreamLogContext = createUpstreamLogContext(upstreamRequest, result, responseData, attempt.deployment);
-							Object.defineProperty(responseData, "_spendInfo", {
-								value: buildDeploymentSpendInfo(attempt.deployment, attempt.upstreamUrl),
-								enumerable: false,
-								configurable: true,
-							});
-							return attachUpstreamLogContext(responseData, upstreamLogContext);
+								{ requestId: spendRequestId, model: model, route: "/v1/messages" },
+							);
 						},
 						{ stats: nsFallbackStats },
 					);
@@ -1355,48 +1454,74 @@ export function registerAnthropicMessagesEndpoints(
 							requestApiKey,
 							requestAnthropicVersion,
 							async (attempt) => {
-								const timeoutSec = attempt.deployment.litellm_params.timeout;
-								const upstreamRequest = {
-									url: attempt.upstreamUrl,
-									method: "POST" as const,
-									headers: {
-										...buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req),
-										"Content-Type": "application/json",
-									},
-									body: {
-										...buildAnthropicUpstreamBody(cleanBody, attempt.upstreamModel, attempt.deployment),
+								return executeAnthropicAttemptWithThinkingDowngrade(
+									attempt,
+									{
+										...buildAnthropicUpstreamBody(
+											cleanBody,
+											attempt.upstreamModel,
+											attempt.deployment,
+											attempt.provider,
+										),
 										messages: [...originalMessages, ...continuation],
 									},
-									model: attempt.upstreamModel,
-								};
-								applyPrivacyMaskingToUpstream(upstreamRequest.body, privacyScopeTargetOf(attempt.deployment), "anthropic");
-								upstreamLogContext = createUpstreamLogContext(upstreamRequest, undefined, undefined, attempt.deployment);
-								const execution = await executeProviderRequest(upstreamRequest, {
-									readJson: false,
-									signal: webSearchAbortController.signal,
-									timeoutMs: timeoutSec !== undefined ? timeoutSec * 1000 : undefined,
-								});
-								const result = execution.response;
-								if (!result.ok) {
-									// 同上：execution.body 已持有上游错误正文。
-									const errBody = describeUpstreamErrorBody(execution.body);
-									upstreamLogContext = createUpstreamLogContext(
-										upstreamRequest,
-										result,
-										{ raw: errBody },
-										attempt.deployment,
-									);
-									throw attachUpstreamLogContext(
-										new ProviderUpstreamError(result.status, `Provider 返回错误 (${result.status})`),
-										upstreamLogContext,
-									);
-								}
-								executedNsAttempt = attempt;
-								const responseData = (await result.json()) as Record<string, unknown>;
-								// 同上：非流式以响应完整可用作为 TTFT 终点。
-								nsCompletionStartTime = markFirstContentFrame(req);
-								upstreamLogContext = createUpstreamLogContext(upstreamRequest, result, responseData, attempt.deployment);
-								return attachUpstreamLogContext(responseData, upstreamLogContext);
+									async (upstreamBody) => {
+										const timeoutSec = attempt.deployment.litellm_params.timeout;
+										const upstreamRequest = {
+											url: attempt.upstreamUrl,
+											method: "POST" as const,
+											headers: {
+												...buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req),
+												"Content-Type": "application/json",
+											},
+											body: upstreamBody,
+											model: attempt.upstreamModel,
+										};
+										applyPrivacyMaskingToUpstream(
+											upstreamRequest.body,
+											privacyScopeTargetOf(attempt.deployment),
+											"anthropic",
+										);
+										upstreamLogContext = createUpstreamLogContext(
+											upstreamRequest,
+											undefined,
+											undefined,
+											attempt.deployment,
+										);
+										const execution = await executeProviderRequest(upstreamRequest, {
+											readJson: false,
+											signal: webSearchAbortController.signal,
+											timeoutMs: timeoutSec !== undefined ? timeoutSec * 1000 : undefined,
+										});
+										const result = execution.response;
+										if (!result.ok) {
+											// 同上：execution.body 已持有上游错误正文。
+											const errBody = describeUpstreamErrorBody(execution.body);
+											upstreamLogContext = createUpstreamLogContext(
+												upstreamRequest,
+												result,
+												{ raw: errBody },
+												attempt.deployment,
+											);
+											throw attachUpstreamLogContext(
+												new ProviderUpstreamError(result.status, `Provider 返回错误 (${result.status})`),
+												upstreamLogContext,
+											);
+										}
+										executedNsAttempt = attempt;
+										const responseData = (await result.json()) as Record<string, unknown>;
+										// 同上：非流式以响应完整可用作为 TTFT 终点。
+										nsCompletionStartTime = markFirstContentFrame(req);
+										upstreamLogContext = createUpstreamLogContext(
+											upstreamRequest,
+											result,
+											responseData,
+											attempt.deployment,
+										);
+										return attachUpstreamLogContext(responseData, upstreamLogContext);
+									},
+									{ requestId: spendRequestId, model: model, route: "/v1/messages" },
+								);
 							},
 							{ stats: followUpStats },
 						);
@@ -1561,7 +1686,7 @@ export function registerAnthropicMessagesEndpoints(
 		};
 		// body.model 替换为剥离 provider 前缀后的上游 model 名，并应用
 		// deployment 级 reasoning/output_config override，与 /v1/messages 保持一致。
-		const upstreamCountBody = buildAnthropicUpstreamBody(preparedBody, attempt.upstreamModel, attempt.deployment);
+		const upstreamCountBody = buildAnthropicUpstreamBody(preparedBody, attempt.upstreamModel, attempt.deployment, attempt.provider);
 		if (isSubscriptionBridgeUrl(countUrl)) {
 			const execution = await executeProviderRequest({
 				url: countUrl,

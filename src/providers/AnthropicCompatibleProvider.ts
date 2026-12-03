@@ -12,6 +12,13 @@ import { OpenAICompatProvider } from "./OpenAICompatProvider";
  */
 export class AnthropicCompatibleProvider extends OpenAICompatProvider {
 	/**
+	 * 默认不要求历史工具调用回显思考块；需要该契约的厂商覆盖为 true。
+	 */
+	requiresThinkingHistoryEcho(): boolean {
+		return false;
+	}
+
+	/**
 	 * 构造原生 Anthropic Messages 请求。
 	 * @param model
 	 * @param optionalParams
