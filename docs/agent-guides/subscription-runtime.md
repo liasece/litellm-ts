@@ -31,7 +31,7 @@
 ## 请求链路
 
 1. 标准端点（`/v1/chat/completions`、`/v1/messages`、`/v1/responses`、图片）选择 deployment；Gemini 客户端通过 `/v1beta/models/<model>:generateContent` 或 `:streamGenerateContent` 进入同一桥接层，`GET /v1beta/models` 返回 Antigravity 目录；Gemini 请求也按 `acompletion` 记录 SpendLogs。
-2. `SubscriptionProvider` 生成 `litellm-subscription://` 请求，不携带内部 key。
+2. `SubscriptionProvider` 生成 `litellm-subscription://` 请求，不携带内部 key；同时剥掉 `litellm_params` 里的部署配置（连接字段、限流与成本、`tags`、`guardrails` 等），只让协议参数进入请求体，账号与连接由 bridge 解析。严格校验的订阅上游会拒绝未知字段，例如 OpenCode Go 对 `guardrails` 返回 400 `unsupported_parameter`。
 3. `ProviderRequestExecutor` 把请求交给已注册的运行时处理器。
 4. `SubscriptionBridge` 选账号，`auth.ensureCredential` 刷新后重读账号行，按 `route()` 选择上游协议；不同协议先转换。
 5. 适配器 `build()` 生成上游 URL/头/体；401/403 刷新凭据后重试一次。

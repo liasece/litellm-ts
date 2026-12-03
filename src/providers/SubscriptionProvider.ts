@@ -10,20 +10,51 @@ import {
 import { subscriptionBridgeUrl } from "../subscriptions/native/bridge";
 import { OpenAICompatProvider } from "./OpenAICompatProvider";
 
-/** 不应进入订阅请求体的 LiteLLM/Router 内部字段。 */
-const CONNECTION_KEYS = [
+/**
+ * 不进入上游请求体的部署配置字段。
+ *
+ * `deployment.litellm_params` 既装连接信息，也装限流、成本、路由标签和 Python proxy
+ * 自己的配置。订阅上游按协议校验参数，像 `guardrails` 这种 LiteLLM 专有字段会被拒绝
+ * （opencode-go 返回 `unsupported_parameter`），所以部署侧字段必须在这里挡住；真正的
+ * 协议参数（temperature、tools、thinking 等）和未知的新协议字段继续透传。
+ */
+const DEPLOYMENT_ONLY_KEYS = [
+	// 连接与凭据
 	"api_base",
 	"api_key",
+	"auth_token",
 	"custom_llm_provider",
 	"subscription_transport",
 	"litellm_credential_name",
 	"credential_name",
+	"extra_headers",
+	"extra_body",
+	// 限流、调度与重试
 	"rpm",
 	"tpm",
 	"timeout",
 	"stream_timeout",
+	"max_retries",
 	"num_retries",
+	"weight",
+	"cooldown_time",
+	"cooldown_allowed_fails",
+	"lowest_latency_buffer",
+	"health_check_timeout",
+	// 成本
+	"input_cost_per_token",
+	"output_cost_per_token",
+	"cache_read_input_token_cost",
+	"cache_creation_input_token_cost",
 	"custom_cost_per_token",
+	// 路由与 Python proxy 配置
+	"tags",
+	"guardrails",
+	"merge_reasoning_content_in_choices",
+	"use_in_pass_through",
+	"use_litellm_proxy",
+	"vector_store_ids",
+	// 本进程内部字段
 	"supported_endpoints",
 	"drop_params",
 	"__litellm_call_type",
@@ -62,7 +93,7 @@ export class SubscriptionProvider extends OpenAICompatProvider {
 	 */
 	private _cleanBody(body: Record<string, unknown>): Record<string, unknown> {
 		const result = { ...body };
-		for (const key of CONNECTION_KEYS) {
+		for (const key of DEPLOYMENT_ONLY_KEYS) {
 			delete result[key];
 		}
 		return result;
@@ -192,7 +223,7 @@ export class SubscriptionProvider extends OpenAICompatProvider {
 			image: images.map((image) => ({ media_type: image.mediaType, byte_length: image.data.byteLength })),
 		};
 		for (const [key, value] of Object.entries(optionalParams)) {
-			if (value === undefined || value === null || (CONNECTION_KEYS as readonly string[]).includes(key)) {
+			if (value === undefined || value === null || (DEPLOYMENT_ONLY_KEYS as readonly string[]).includes(key)) {
 				continue;
 			}
 			if (key === "mask" && typeof value === "object" && value !== null && "data" in value) {

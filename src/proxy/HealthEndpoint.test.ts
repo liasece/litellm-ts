@@ -13,6 +13,7 @@ import { registerController } from "../core/api/registerController";
 import { Database } from "../core/db/Database";
 import { HealthController, type ReadinessDatabase } from "./HealthEndpoint";
 import { DeploymentNotFoundError, type DeploymentProbeResult, type Router } from "../router/Router";
+import type { HealthCheckStore, LatestHealthCheck } from "../repositories/HealthCheckRepository";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 
 const mockPoolQuery = jest.fn();
@@ -41,10 +42,11 @@ function buildApp(
 	router?: Pick<Router, "getDeployments" | "probeDeployment"> & Partial<Pick<Router, "getDeploymentIdsForModel">>,
 	requireAuth = false,
 	database?: ReadinessDatabase,
+	healthChecks?: HealthCheckStore,
 ): express.Express {
 	const app = express();
 	app.use(express.json());
-	registerController(app, new HealthController(router as Router | undefined, database), {
+	registerController(app, new HealthController(router as Router | undefined, database, healthChecks), {
 		requireAuth: requireAuth
 			? (req, res, next) => {
 					if (req.header("authorization") !== "Bearer test") {
@@ -56,6 +58,21 @@ function buildApp(
 			: undefined,
 	});
 	return app;
+}
+
+/** 以 Map 模拟带持久化的检查状态存储；新控制器实例共享同一份即可模拟进程重启。 */
+class MemoryHealthCheckStore implements HealthCheckStore {
+	readonly records = new Map<string, LatestHealthCheck>();
+
+	async listLatest(): Promise<LatestHealthCheck[]> {
+		return [...this.records.values()];
+	}
+
+	async saveLatest(checks: readonly LatestHealthCheck[]): Promise<void> {
+		for (const check of checks) {
+			this.records.set(check.modelKey, check);
+		}
+	}
 }
 
 function probeResult(modelId: string, status: "healthy" | "unhealthy"): DeploymentProbeResult {
@@ -106,6 +123,58 @@ describe("Health 端点契约", () => {
 				status: "unhealthy",
 				error_message: "Provider returned HTTP 401",
 			});
+		});
+
+		it("检查结果写入持久化存储，新控制器实例（模拟重启）仍能读到", async () => {
+			const store = new MemoryHealthCheckStore();
+			const probeDeployment = jest.fn().mockResolvedValue(probeResult("deployment-1", "unhealthy"));
+			const first = buildApp({ getDeployments: jest.fn().mockReturnValue([]), probeDeployment }, false, undefined, store);
+			await request(first).get("/health?model_id=deployment-1").expect(200);
+			expect(store.records.get("deployment-1")).toMatchObject({ status: "unhealthy", errorMessage: "Provider returned HTTP 401" });
+
+			// 新进程只有数据库里的记录，没有上一实例的内存。
+			const restarted = buildApp(undefined, false, undefined, store);
+			const latest = await request(restarted).get("/health/latest").expect(200);
+			expect(latest.body.total_models).toBe(1);
+			expect(latest.body.latest_health_checks["deployment-1"]).toMatchObject({
+				model_name: "group",
+				status: "unhealthy",
+				error_message: "Provider returned HTTP 401",
+				checked_at: "2026-07-22T00:00:00.000Z",
+			});
+		});
+
+		it("持久化读取失败时回退到进程内存", async () => {
+			const store = new MemoryHealthCheckStore();
+			jest.spyOn(store, "listLatest").mockRejectedValue(new Error("db unavailable"));
+			const app = buildApp(
+				{
+					getDeployments: jest.fn().mockReturnValue([]),
+					probeDeployment: jest.fn().mockResolvedValue(probeResult("deployment-1", "healthy")),
+				},
+				false,
+				undefined,
+				store,
+			);
+			await request(app).get("/health?model_id=deployment-1").expect(200);
+			const latest = await request(app).get("/health/latest").expect(200);
+			expect(latest.body.latest_health_checks["deployment-1"].status).toBe("healthy");
+		});
+
+		it("持久化写入失败不影响 /health 的检查结果", async () => {
+			const store = new MemoryHealthCheckStore();
+			jest.spyOn(store, "saveLatest").mockRejectedValue(new Error("db unavailable"));
+			const app = buildApp(
+				{
+					getDeployments: jest.fn().mockReturnValue([]),
+					probeDeployment: jest.fn().mockResolvedValue(probeResult("deployment-1", "unhealthy")),
+				},
+				false,
+				undefined,
+				store,
+			);
+			const response = await request(app).get("/health?model_id=deployment-1").expect(200);
+			expect(response.body.unhealthy_count).toBe(1);
 		});
 
 		it("按逻辑模型或 alias 探测其解析到的全部 deployment 并记录聚合状态", async () => {

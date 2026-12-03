@@ -74,6 +74,7 @@ import { resolveSessionKey } from "./subscriptions/native/session";
 import { registerProviderQuotaRoutes } from "./proxy/ProviderQuotaEndpoints";
 import { registerSpendLogStreamWebSocket } from "./spend/logStreamWebSocket";
 import { authRepositoryCache, logAuthCacheConfiguration } from "./auth/AuthRepositoryCache";
+import { healthCheckRepositoryFor } from "./repositories/HealthCheckRepository";
 import { flushSpendSettlementQueue } from "./spend/SpendSettlementQueue";
 import { registerSubscriptionResponsesWebSocket } from "./subscriptions/native/SubscriptionResponsesWebSocket";
 import { registerSpendLogUpdatesWebSocket } from "./spend/logUpdatesWebSocket";
@@ -309,7 +310,9 @@ export class LiteLLMServer {
 			}
 			runtimeConfigMiddleware(req, res, next);
 		});
-		registerController(healthRouter, new HealthController(container.router, container.db), { requireAuth: container.authMiddleware });
+		registerController(healthRouter, new HealthController(container.router, container.db, healthCheckRepositoryFor(container.db.db)), {
+			requireAuth: container.authMiddleware,
+		});
 		app.use(healthRouter);
 		logger.info("健康检查路由已注册");
 	}

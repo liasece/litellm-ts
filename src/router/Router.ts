@@ -67,6 +67,7 @@ import {
 } from "./ModelResolutionTrace";
 import { RoutingStrategyName } from "../types/router";
 import { executeProviderRequest } from "./ProviderRequestExecutor";
+import { describeProbeException, describeProbeHttpFailure } from "./HealthProbeErrors";
 import { buildModelGroupOverrides } from "./ModelOverrides";
 import { applyReasoningEffortOverride } from "./ReasoningEffortOverride";
 import { attachUpstreamLogContext, createUpstreamLogContext } from "./UpstreamLogContext";
@@ -441,6 +442,7 @@ export class Router {
 			};
 		}
 
+		const redactionConfig: Record<string, unknown> = { ...deployment.litellm_params };
 		try {
 			const provider = this._providerRegistry.getProvider(
 				deployment.litellm_params.model,
@@ -466,6 +468,8 @@ export class Router {
 				...providerRequest,
 				headers: { ...providerRequest.headers, ...deployment.litellm_params.extra_headers },
 			};
+			// 错误体可能回显请求头里的凭据；脱敏配置必须在发请求前就包含最终 headers。
+			Object.assign(redactionConfig, requestWithHeaders.headers);
 			const configuredTimeout = deployment.litellm_params["health_check_timeout"] ?? deployment.litellm_params.timeout;
 			const timeoutSec = typeof configuredTimeout === "number" && configuredTimeout > 0 ? configuredTimeout : 10;
 			const execution = await executeProviderRequest(requestWithHeaders, { timeoutMs: timeoutSec * 1000, readJson: false });
@@ -476,7 +480,7 @@ export class Router {
 					status: "unhealthy",
 					checked_at: checkedAt,
 					latency_ms: execution.latencyMs,
-					error: `Provider returned HTTP ${execution.response.status}`,
+					error: describeProbeHttpFailure(execution.response.status, execution.body, redactionConfig),
 				};
 			}
 			return {
@@ -487,9 +491,7 @@ export class Router {
 				latency_ms: execution.latencyMs,
 			};
 		} catch (error) {
-			const errorName = error instanceof Error ? error.name : "Error";
-			const isTimeout = error instanceof Error && error.name === "TimeoutError";
-			const safeMessage = isTimeout ? "Health check timed out" : `Health check failed: ${errorName}`;
+			const safeMessage = describeProbeException(error, redactionConfig);
 			return {
 				model_id: modelId,
 				model_name: deployment.model_name,

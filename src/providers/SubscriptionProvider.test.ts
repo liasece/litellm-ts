@@ -27,6 +27,38 @@ describe("SubscriptionProvider", () => {
 		expect(request.body).not.toHaveProperty("custom_llm_provider");
 	});
 
+	it("strips LiteLLM deployment config that strict subscription upstreams reject", () => {
+		// 复现 opencode-go `beam-free` 的健康检查请求：litellm_params 里带 Python proxy
+		// 写的 guardrails 等部署字段，订阅上游会以 unsupported_parameter 拒绝。
+		const request = provider.transformRequest("beam-free", [{ role: "user", content: "health-check" }], {
+			stream: false,
+			temperature: 0.2,
+			max_tokens: 16,
+			guardrails: [],
+			merge_reasoning_content_in_choices: true,
+			use_in_pass_through: false,
+			use_litellm_proxy: true,
+			vector_store_ids: [],
+			tags: ["default"],
+			input_cost_per_token: 0,
+			output_cost_per_token: 0,
+			cache_read_input_token_cost: 0,
+			cache_creation_input_token_cost: 0,
+			weight: 1,
+			health_check_timeout: 10,
+			extra_headers: { "x-health": "yes" },
+			api_key: "must-not-appear-in-body",
+		});
+
+		expect(request.body).toEqual({
+			model: "beam-free",
+			messages: [{ role: "user", content: "health-check" }],
+			stream: false,
+			temperature: 0.2,
+			max_tokens: 16,
+		});
+	});
+
 	it("builds an Anthropic-native upstream attempt for the Messages endpoint", () => {
 		const request = provider.transformRequest("claude-sonnet-4-5", [], {
 			anthropic_version: "2023-06-01",
