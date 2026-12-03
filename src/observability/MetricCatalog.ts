@@ -117,6 +117,11 @@ export const llmOutputLimitClampedTotal = metricsRegistry.register(
 	new Counter("litellm_llm_output_limit_clamped_total", "输出上限超过上游上限而被限缩的次数", ["provider"]),
 );
 
+/** 上游拒绝思考回显后关闭 thinking 重试的次数。 */
+export const llmThinkingReplayDowngradesTotal = metricsRegistry.register(
+	new Counter("litellm_llm_thinking_replay_downgrades_total", "思考回显被拒后关闭思考重试的次数", ["provider", "route"]),
+);
+
 /** Token 用量，按模型组与方向分类，用于计算输出吞吐。 */
 export const llmTokensTotal = metricsRegistry.register(
 	new Counter("litellm_llm_tokens_total", "Token 用量（按模型组与方向）", ["model", "kind"]),

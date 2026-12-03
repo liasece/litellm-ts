@@ -27,6 +27,14 @@ export class DeepSeekProvider extends AnthropicCompatibleProvider {
 	}
 
 	/**
+	 * DeepSeek 的 Anthropic Messages 出口在 thinking 模式下要求历史里的工具调用回显
+	 * thinking 块，否则返回 400；具体补位规则见 deepseekAnthropicHistory.ts。
+	 */
+	override requiresThinkingHistoryEcho(): boolean {
+		return true;
+	}
+
+	/**
 	 * DeepSeek 的 OpenAI 兼容 Chat Completions 当前不接受 `developer` role。
 	 * 保持 OpenAI 请求协议与端点不变，只在该 provider 出口把等价指令角色降级为 `system`。
 	 * @param model

@@ -97,6 +97,15 @@ export interface ProviderConfig {
 	transformAnthropicRequest?(model: string, optionalParams: Record<string, unknown>): ProviderRequest | undefined;
 
 	/**
+	 * 该 Provider 的 Anthropic Messages 出口是否要求历史工具调用回显思考块。
+	 *
+	 * 返回 true 时，/v1/messages 会在缺少 thinking/redacted_thinking 的 assistant
+	 * 工具调用消息最前面补一个结构占位块；返回 false 或缺省时请求体保持原样。
+	 * @param model - 本次尝试的上游模型名
+	 */
+	requiresThinkingHistoryEcho?(model: string): boolean;
+
+	/**
 	 * 构造原生 OpenAI Responses 请求。
 	 *
 	 * 返回 undefined 表示当前具体模型不支持原生 Responses，Router 将在同一
