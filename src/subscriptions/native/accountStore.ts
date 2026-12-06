@@ -21,6 +21,15 @@ import {
 } from "./accountPersistence";
 import { isSubscriptionSource, type SubscriptionAccount, type SubscriptionSource } from "./types";
 
+/**
+ * 账号行缓存的存活时间。
+ *
+ * 取 30 秒而不是几秒：账号行带凭据正文，整表读一次要十几毫秒，摊到每个请求上就是
+ * 首字时间；而所有写路径（含凭据刷新的 `writeRaw` / `patchRaw`）都会立刻失效缓存，
+ * 所以这个 TTL 只决定「没有本进程写入时能省多少次读」，不影响正确性。
+ */
+const ROWS_CACHE_MS = 30_000;
+
 /** 仓库构造参数。 */
 export interface SubscriptionAccountStoreOptions {
 	/** 数据库持久化；生产装配必须传入。 */
@@ -159,6 +168,15 @@ export class SubscriptionAccountStore {
 	private readonly _authDir: string;
 	private readonly _persistence: SubscriptionAccountPersistence;
 	private readonly _locks = new Map<string, Promise<void>>();
+	/**
+	 * 账号行的短缓存。
+	 *
+	 * 账号表在稳态下几乎不变，但每次选号都要整表读一次；这行数据里有凭据正文（jsonb，
+	 * 单行几 KB），12 行读一次实测 10ms 上下，正好压在首个上游请求之前。缓存的是持久化行，
+	 * 每次调用仍然重新 `toAccount`，所以调用方拿到的对象互不共享。所有写路径结束后立刻
+	 * 失效，凭据刷新后不会继续用旧值。
+	 */
+	private readonly _rowsCache = new Map<string, { readonly at: number; readonly rows: readonly StoredSubscriptionAccount[] }>();
 
 	/**
 	 * @param options - 持久化与旧目录
@@ -185,7 +203,7 @@ export class SubscriptionAccountStore {
 	 * @param includeTrashed - 是否附带回收站账号
 	 */
 	async list(source?: SubscriptionSource, includeTrashed = false): Promise<SubscriptionAccount[]> {
-		const rows = await this._persistence.list(source);
+		const rows = await this._listRows(source);
 		const accounts = rows.filter((row) => includeTrashed || row.trashedAt === null).map(toAccount);
 		return accounts.sort((left, right) => left.key.localeCompare(right.key));
 	}
@@ -195,7 +213,7 @@ export class SubscriptionAccountStore {
 	 * @param source - 可选来源过滤
 	 */
 	async listTrashed(source?: SubscriptionSource): Promise<SubscriptionAccount[]> {
-		const rows = await this._persistence.list(source);
+		const rows = await this._listRows(source);
 		return rows
 			.filter((row) => row.trashedAt !== null)
 			.map(toAccount)
@@ -233,6 +251,31 @@ export class SubscriptionAccountStore {
 	}
 
 	/**
+	 * 读账号行；命中缓存时不查库。
+	 * @param source - 可选来源过滤
+	 */
+	private async _listRows(source?: SubscriptionSource): Promise<readonly StoredSubscriptionAccount[]> {
+		const key = source ?? "*";
+		const cached = this._rowsCache.get(key);
+		if (cached !== undefined && Date.now() - cached.at <= ROWS_CACHE_MS) {
+			return cached.rows;
+		}
+		const rows = await this._persistence.list(source);
+		this._rowsCache.set(key, { at: Date.now(), rows: rows });
+		return rows;
+	}
+
+	/**
+	 * 写路径结束后失效缓存。
+	 *
+	 * 所有改动都走这里，而不是在读取处做过期兜底：账号被禁用、回收、恢复或凭据刷新后，
+	 * 继续用缓存里的旧行会让调度把请求发到已经不可用的账号上。
+	 */
+	private _invalidateRowsCache(): void {
+		this._rowsCache.clear();
+	}
+
+	/**
 	 * 读取原始 auth JSON。
 	 * @param ref - 账号 ID 或账号键
 	 */
@@ -255,6 +298,7 @@ export class SubscriptionAccountStore {
 		const active = rows.find((row) => row.trashedAt === null);
 		if (active !== undefined) {
 			await this._persistence.update(active.id, { payload: raw });
+			this._invalidateRowsCache();
 			return;
 		}
 		const trashed = rows[0];
@@ -262,9 +306,11 @@ export class SubscriptionAccountStore {
 			// 已回收的账号再次被写入（例如重新登录同名账号）：只换正文，仍留在回收站，
 			// 是否恢复由管理面显式操作决定。
 			await this._persistence.update(trashed.id, { payload: raw });
+			this._invalidateRowsCache();
 			return;
 		}
 		await this._persistence.insert({ id: accountId(source, accountKey), source: source, key: accountKey, payload: raw });
+		this._invalidateRowsCache();
 	}
 
 	/**
@@ -286,6 +332,7 @@ export class SubscriptionAccountStore {
 				}
 			}
 			await this._persistence.update(row.id, { payload: raw });
+			this._invalidateRowsCache();
 			return raw;
 		});
 	}
@@ -329,6 +376,7 @@ export class SubscriptionAccountStore {
 			return;
 		}
 		await this._persistence.update(row.id, { trashedAt: new Date() });
+		this._invalidateRowsCache();
 	}
 
 	/**
@@ -345,6 +393,7 @@ export class SubscriptionAccountStore {
 			throw ApiError.conflict("同名订阅账号已存在，无法恢复");
 		}
 		await this._persistence.update(row.id, { trashedAt: null });
+		this._invalidateRowsCache();
 	}
 
 	/**
@@ -354,6 +403,7 @@ export class SubscriptionAccountStore {
 	async remove(ref: string): Promise<void> {
 		const row = await this._resolve(ref);
 		await this._persistence.remove(row.id);
+		this._invalidateRowsCache();
 	}
 
 	/**
@@ -544,6 +594,7 @@ export class SubscriptionAccountStore {
 			return "skipped";
 		}
 		await this._persistence.insert({ id: id, source: source, key: key, payload: raw, trashedAt: trashedAt });
+		this._invalidateRowsCache();
 		return trashedAt === null ? "imported" : "trashed";
 	}
 
@@ -575,7 +626,7 @@ export class SubscriptionAccountStore {
 		if (byId !== undefined) {
 			return byId;
 		}
-		const rows = (await this._persistence.list()).filter((row) => row.key === value);
+		const rows = (await this._listRows()).filter((row) => row.key === value);
 		return rows.find((row) => row.trashedAt === null) ?? rows[0];
 	}
 
@@ -588,7 +639,7 @@ export class SubscriptionAccountStore {
 		if (source !== undefined) {
 			return await this._persistence.findByKey(source, key);
 		}
-		return (await this._persistence.list()).filter((row) => row.key === key);
+		return (await this._listRows()).filter((row) => row.key === key);
 	}
 
 	/**

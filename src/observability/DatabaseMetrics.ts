@@ -13,6 +13,7 @@ import type { Pool, PoolClient } from "pg";
 import { performance } from "node:perf_hooks";
 import { createModuleLogger } from "../core/utils/logger";
 import { currentRequestTrace } from "./RequestTrace";
+import { normalizeSql, recordDbStatement } from "./DbTrace";
 import { dbPoolConnections, dbPoolWait, dbQueriesTotal, dbQueryDuration, dbSlowQueriesTotal, metricsRegistry } from "./MetricCatalog";
 
 const logger = createModuleLogger("Observability:Database");
@@ -98,13 +99,8 @@ export function classifySqlOperation(sql: string): string {
  * @param sql - SQL 文本
  */
 export function sqlFingerprint(sql: string): string {
-	const collapsed = sql
-		.replace(/'(?:[^']|'')*'/g, "?")
-		.replace(/\$\d+/g, "?")
-		.replace(/\b\d+(?:\.\d+)?\b/g, "?")
-		.replace(/\s+/g, " ")
-		.trim();
-	return collapsed.length <= MAX_FINGERPRINT_LENGTH ? collapsed : `${collapsed.slice(0, MAX_FINGERPRINT_LENGTH)}\u2026`;
+	// 归一化规则与调试开关共用一份，避免两处口径漂移。
+	return normalizeSql(sql, MAX_FINGERPRINT_LENGTH);
 }
 
 /**
@@ -122,6 +118,9 @@ function observeQuery(op: string, durationMs: number, ok: boolean, sql: string):
 		trace.dbQueries += 1;
 		if (!ok) {
 			trace.dbErrors += 1;
+		}
+		if (trace.dbTrace) {
+			recordDbStatement(trace, sql, durationMs);
 		}
 	}
 	dbQueryDuration.observe(durationMs / 1000, { op: op });

@@ -12,6 +12,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import { claimDbTraceBudget, type DbStatementRecord } from "./DbTrace";
 import { performance } from "node:perf_hooks";
 
 /** 时间轴标记点；同一标记只记录第一次，避免重试路径覆盖首次到达时间。 */
@@ -89,6 +90,14 @@ export interface RequestTraceState {
 	dbQueries: number;
 	/** 其中失败的次数 */
 	dbErrors: number;
+	/** 是否为该请求记录语句序列（调试开关，见 DbTrace） */
+	dbTrace: boolean;
+	/** 已记录的语句序列；未开启时保持为空数组 */
+	dbStatements: DbStatementRecord[];
+	/** 首个上游请求发出时的语句条数，用来把序列切成「前置」与「之后」两段 */
+	dbStatementsPreUpstream?: number;
+	/** 首个上游请求发出前完成的语句条数；未发起上游请求时为空 */
+	dbQueriesPreUpstream?: number;
 }
 
 /** 单次请求最多保留的上游尝试条数；重试风暴时只留最近几条。 */
@@ -121,6 +130,8 @@ export function createRequestTrace(method: string, route: string): RequestTraceS
 		chunksOut: 0,
 		dbQueries: 0,
 		dbErrors: 0,
+		dbTrace: claimDbTraceBudget(),
+		dbStatements: [],
 	};
 }
 
@@ -184,6 +195,11 @@ export function beginUpstreamAttempt(url: string): UpstreamAttemptRecord | undef
 	trace.attempts.push(attempt);
 	if (trace.attempts.length > MAX_ATTEMPTS) {
 		trace.attempts.splice(0, trace.attempts.length - MAX_ATTEMPTS);
+	}
+	// 首次上游请求就是「前置」与「之后」的分界线；只认第一次，重试不能改动它。
+	if (trace.dbQueriesPreUpstream === undefined) {
+		trace.dbQueriesPreUpstream = trace.dbQueries;
+		trace.dbStatementsPreUpstream = trace.dbStatements.length;
 	}
 	markTrace("upstream_start", attempt.startedAt);
 	return attempt;

@@ -18,6 +18,7 @@ import { RoutingStrategyName } from "../../types/router";
 import { configRepositoryFor, type ConfigRow } from "../../repositories/ConfigRepository";
 import { modelRepositoryFor, type ModelRow } from "../../repositories/ModelRepository";
 import { credentialRepositoryFor, type CredentialRow } from "../../repositories/CredentialRepository";
+import { setDbTraceOptions } from "../../observability/DbTrace";
 
 const logger = createModuleLogger("DatabaseRuntimeConfig");
 
@@ -47,6 +48,39 @@ function buildYamlRouterSettings(config: ServiceConfig): Record<string, unknown>
 		}
 	}
 	return settings;
+}
+
+/**
+ * 应用按请求记录 SQL 的调试开关。
+ *
+ * 开关放在 `general_settings.db_trace`，因为这个表已经由 runtime config 快照按请求读取并按
+ * revision 失效，读取它不产生额外查询，改配置对下一个请求立即生效，不需要重启容器或改部署脚本。
+ * 支持两种写法：`true` 表示按默认限额开启，对象形式可以带 `requests`（本次最多记录几条请求）、
+ * `statements`（单条请求最多留几条语句）与 `session`（换一个值就重置配额，用来再抓一批）。
+ * 写成 `false`、缺省或格式不认识一律视为关闭，
+ * 因为这是排障开关，默认必须是关的。
+ * @param generalSettings - `general_settings` 行
+ */
+function applyDbTraceSetting(generalSettings: unknown): void {
+	if (!isRecord(generalSettings)) {
+		setDbTraceOptions({ enabled: false });
+		return;
+	}
+	const raw = generalSettings["db_trace"];
+	if (raw === true) {
+		setDbTraceOptions({ enabled: true });
+		return;
+	}
+	if (isRecord(raw)) {
+		setDbTraceOptions({
+			enabled: raw["enabled"] === true,
+			maxRequests: typeof raw["requests"] === "number" ? raw["requests"] : undefined,
+			maxStatements: typeof raw["statements"] === "number" ? raw["statements"] : undefined,
+			session: typeof raw["session"] === "string" ? raw["session"] : undefined,
+		});
+		return;
+	}
+	setDbTraceOptions({ enabled: false });
 }
 
 /** 数据库是唯一动态真源的请求级 Router 配置加载器。 */
@@ -85,6 +119,7 @@ export class DatabaseRuntimeConfigService {
 		const configByName = new Map(configRows.map((row) => [row.param_name, row.param_value]));
 		const dbGeneralSettings = configByName.get("general_settings");
 		const dbRouterSettings = configByName.get("router_settings");
+		applyDbTraceSetting(dbGeneralSettings);
 		const effectiveSettings: Record<string, unknown> = structuredClone(this._yamlRouterSettings);
 
 		if (isRecord(dbGeneralSettings) && isRecord(dbGeneralSettings["model_group_alias"])) {

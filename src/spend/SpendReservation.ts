@@ -390,10 +390,17 @@ export async function reserveEndpointSpend(
 			await writeRegistration();
 			return { heartbeat: armJournal() };
 		}
-		const registration = writeRegistration().catch((error: unknown) => {
-			logger.warn("在途请求登记失败，仅影响进行中列表", {
-				requestId: requestId,
-				error: error instanceof Error ? error.message : String(error),
+		// 再往后推一个宏任务：登记要先按内容寻址查一次块（真实请求里 150 个 id、十几毫秒），
+		// 这些往返和「把请求发给上游」没有因果关系，没理由占在首字时间上。
+		const registration = new Promise<void>((resolve) => {
+			setImmediate(() => {
+				void writeRegistration().then(resolve, (error: unknown) => {
+					logger.warn("在途请求登记失败，仅影响进行中列表", {
+						requestId: requestId,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					resolve();
+				});
 			});
 		});
 		return { heartbeat: armJournal(), registration: registration };

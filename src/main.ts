@@ -74,6 +74,8 @@ import { resolveSessionKey } from "./subscriptions/native/session";
 import { registerProviderQuotaRoutes } from "./proxy/ProviderQuotaEndpoints";
 import { registerSpendLogStreamWebSocket } from "./spend/logStreamWebSocket";
 import { authRepositoryCache, logAuthCacheConfiguration } from "./auth/AuthRepositoryCache";
+import { shouldInvalidateAuthCacheForWrite } from "./proxy/AuthCacheWriteScope";
+import { healthCheckRepositoryFor } from "./repositories/HealthCheckRepository";
 import { flushSpendSettlementQueue } from "./spend/SpendSettlementQueue";
 import { registerSubscriptionResponsesWebSocket } from "./subscriptions/native/SubscriptionResponsesWebSocket";
 import { registerSpendLogUpdatesWebSocket } from "./spend/logUpdatesWebSocket";
@@ -309,7 +311,9 @@ export class LiteLLMServer {
 			}
 			runtimeConfigMiddleware(req, res, next);
 		});
-		registerController(healthRouter, new HealthController(container.router, container.db), { requireAuth: container.authMiddleware });
+		registerController(healthRouter, new HealthController(container.router, container.db, healthCheckRepositoryFor(container.db.db)), {
+			requireAuth: container.authMiddleware,
+		});
 		app.use(healthRouter);
 		logger.info("健康检查路由已注册");
 	}
@@ -389,11 +393,12 @@ export class LiteLLMServer {
 		managementRouter.use(container.authMiddleware);
 		managementRouter.use(webUiCsrfProtection);
 		managementRouter.use(container.authorizationGuard.middleware("management"));
-		// 管理端点的写请求会改动 key/team/user 等鉴权实体（含 key 删除、封禁、预算调整）。
-		// 这些写入绕过 AuthRepository，直接在完成后清空进程内鉴权缓存，保证下一次鉴权
-		// 读到新状态；读请求不触发，避免仪表盘轮询把缓存打空。
+		// 管理端点的写请求如果改动了 key/team/user 等鉴权实体，就在完成后清空进程内鉴权缓存，
+		// 保证下一次鉴权读到新状态。只按「路径是否属于鉴权实体」判断，而不是「任何非 GET」：
+		// Dashboard 会持续 POST `/spend/logs/ui/batch` 与 `/config/update`，按旧口径等于每隔几秒
+		// 清一次缓存，TTL 在生产上完全失效，每个推理请求都要重做整条鉴权链。
 		managementRouter.use((req, res, next) => {
-			if (req.method !== "GET" && req.method !== "HEAD") {
+			if (shouldInvalidateAuthCacheForWrite(req.method, req.path)) {
 				res.once("finish", () => {
 					if (res.statusCode < 400) {
 						authRepositoryCache.clear();

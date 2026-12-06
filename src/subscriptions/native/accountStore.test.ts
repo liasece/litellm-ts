@@ -33,6 +33,28 @@ it("persists a registered display email on a key account and removes it when cle
 	expect(await store.readRaw("Personal.json")).not.toHaveProperty("email");
 });
 
+it("账号列表在短时间内复用同一次读取，写路径立刻失效", async () => {
+	// 选号每次都要整表读，而账号行带着凭据正文；缓存必须只影响「重复读」，不能影响写后可见性。
+	const persistence = new MemorySubscriptionAccountPersistence();
+	const store = new SubscriptionAccountStore({ authDir: root, persistence: persistence });
+	let listCalls = 0;
+	const originalList = persistence.list.bind(persistence);
+	persistence.list = async (source?: Parameters<typeof originalList>[0]) => {
+		listCalls += 1;
+		return await originalList(source);
+	};
+
+	await store.writeRaw("Personal.json", { type: "opencode-go", api_key: "fixture-open-code-key", label: "Personal" });
+	const afterWrite = listCalls;
+	expect((await store.list("opencode-go"))[0]?.key).toBe("Personal.json");
+	expect((await store.list("opencode-go"))[0]?.key).toBe("Personal.json");
+	expect(listCalls).toBe(afterWrite + 1);
+
+	// 写路径结束后必须能看到新值，即使上一次读取还在缓存有效期内。
+	await store.setDisabled("Personal.json", true);
+	expect((await store.list("opencode-go"))[0]?.disabled).toBe(true);
+});
+
 it("imports the legacy auth directory and .trash once, keeping the trashed state", async () => {
 	await writeFile(path.join(root, "codex-live.json"), JSON.stringify({ type: "codex", access_token: "old-access" }));
 	await writeFile(path.join(root, "broken.json"), "{");

@@ -322,7 +322,10 @@ function recordLlmMetrics(trace: RequestTraceState, breakdown: RequestTimingBrea
 	if (breakdown.preUpstreamMs !== undefined) {
 		llmPreUpstream.observe(breakdown.preUpstreamMs / 1000, { model: model });
 	}
-	llmPreUpstreamDbQueries.observe(trace.dbQueries);
+	// 这里的口径是「首个上游请求之前完成了几条语句」；整条请求的语句总数在慢日志的 db_queries 里。
+	if (trace.dbQueriesPreUpstream !== undefined) {
+		llmPreUpstreamDbQueries.observe(trace.dbQueriesPreUpstream);
+	}
 	if (breakdown.upstreamHeadersMs !== undefined && firstAttempt !== undefined) {
 		llmUpstreamHeaders.observe(breakdown.upstreamHeadersMs / 1000, { provider: firstAttempt.host });
 	}
@@ -334,6 +337,44 @@ function recordLlmMetrics(trace: RequestTraceState, breakdown: RequestTimingBrea
 	}
 	for (const attempt of trace.attempts) {
 		llmUpstreamAttempts.inc({ provider: attempt.host, outcome: attempt.outcome });
+	}
+}
+
+/**
+ * 调试开关打开时，把该请求的语句序列逐条写进日志。
+ *
+ * 一条语句一行而不是打成一整个数组：出问题时通常直接 `docker logs | grep <traceId>`，
+ * 单行更容易按序号读，也不会因为数组过长被日志系统截断。`phase=pre` 标记首个上游请求
+ * 之前的语句，正是「本地前置」要压缩的那一段。
+ * @param trace - 请求轨迹
+ * @param method - HTTP 方法
+ * @param statusCode - HTTP 状态码
+ */
+function recordDbStatementSequence(trace: RequestTraceState, method: string, statusCode: number): void {
+	const statements = trace.dbStatements;
+	if (!trace.dbTrace || statements.length === 0) {
+		return;
+	}
+	const boundary = trace.dbStatementsPreUpstream ?? statements.length;
+	logger.info("语句序列", {
+		traceId: trace.id,
+		method: method,
+		route: trace.route,
+		model: trace.requestedModel,
+		status: statusCode,
+		total: statements.length,
+		preUpstream: boundary,
+	});
+	for (const statement of statements) {
+		logger.info("语句", {
+			traceId: trace.id,
+			n: statement.index,
+			phase: statement.index <= boundary ? "pre" : "post",
+			op: statement.op,
+			table: statement.table,
+			ms: statement.ms,
+			sql: statement.sql,
+		});
 	}
 }
 
@@ -382,6 +423,7 @@ function reportIfNoteworthy(
 		proxyOverheadMs: breakdown.proxyOverheadMs,
 		streamMs: breakdown.streamMs,
 	};
+	recordDbStatementSequence(trace, req.method, statusCode);
 	if (slow || failed) {
 		recordSlowRequest({
 			at: new Date().toISOString(),

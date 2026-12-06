@@ -89,7 +89,12 @@ export const llmPreUpstream = metricsRegistry.register(
 
 /** 上游调用前的数据库往返次数：直接对应「鉴权 + 运行时配置 + 在途登记」的扇出规模。 */
 export const llmPreUpstreamDbQueries = metricsRegistry.register(
-	new Histogram("litellm_llm_pre_upstream_db_queries", "推理请求在调用上游前累计的数据库往返次数", [], DB_ROUNDTRIP_BUCKETS),
+	new Histogram(
+		"litellm_llm_pre_upstream_db_queries",
+		"推理请求在发出首个上游请求之前完成（而非发起）的数据库往返次数",
+		[],
+		DB_ROUNDTRIP_BUCKETS,
+	),
 );
 
 /** 上游等待响应头耗时。 */
