@@ -8,6 +8,7 @@
 
 import { ApiError } from "../../core/api/ApiError";
 import type { ModelGroupAliasAllocation } from "../../shared/ModelGroupAlias";
+import { DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT } from "../../shared/RecoveryProbe";
 import type { SubscriptionAccount, SubscriptionSource } from "./types";
 
 /** 调度器选项。 */
@@ -32,6 +33,13 @@ export interface SubscriptionAccountSelection {
 	readonly affinity: boolean;
 	/** 是否因为额度闸门挡住了全部账号而兜底放行。 */
 	readonly quotaFallback?: boolean;
+	/**
+	 * 冷却已到期、还没验证过，因而没有参与本次选号的账号 ID。
+	 *
+	 * 调用方在真实请求选定账号之后，为这些账号各发一个后台探针；探针的结论决定它们是
+	 * 立刻回到轮转，还是继续冷却。为空表示本次没有需要验证的账号。
+	 */
+	readonly pendingVerification?: readonly string[];
 }
 
 /** 落盘后可恢复的账号状态。 */
@@ -70,6 +78,23 @@ interface AffinityEntry {
 	expiresAt: number;
 }
 
+/**
+ * 一个账号在一轮冷却到期后的待验证状态。
+ *
+ * 之所以要单独记，而不用「冷却是否到期」直接推导：判定待验证的时刻在冷却到期之后，
+ * 每来一个请求都会重新看到「已到期」，如果只看冷却就会反复登记同一轮验证，真实请求
+ * 也永远进不了轮转。`settled` 表示这轮已经放行且不再探测（探针构造不出来、或者整个
+ * 模型只剩它），要等下一次真实失败写下新冷却才会重新开启。
+ */
+interface ProbationState {
+	/** 等待后台探针结果；这段时间账号不参与真实选号。 */
+	awaiting: boolean;
+	/** 这轮冷却已经放行、不再发探针。 */
+	settled: boolean;
+	/** 连续探针构造失败次数；构造成功即清零，见 failOpenRecoveryProbe 的说明。 */
+	constructFailures: number;
+}
+
 /** 平滑加权轮询的当前权重。 */
 interface WeightedState {
 	readonly current: Map<string, number>;
@@ -98,6 +123,8 @@ export class SubscriptionAccountScheduler {
 	private readonly _lastSelectedAt = new Map<string, number>();
 	private _selectionSequence = 0;
 	private readonly _cooldown = new Map<string, SubscriptionAccountCooldown>();
+	/** 冷却到期后的待验证状态；只在进程内，重启后随冷却一起从零观察。 */
+	private readonly _probation = new Map<string, ProbationState>();
 	private readonly _loadAccounts?: (source: SubscriptionSource) => Promise<readonly SubscriptionAccount[]>;
 	/**
 	 * 最近一次失败时间，用于「无错误优先、其次最远错误优先」的分组。
@@ -171,13 +198,32 @@ export class SubscriptionAccountScheduler {
 		const available = candidates.filter(
 			(account) => !account.disabled && account.weight > 0 && !exclude?.has(account.id) && coolingUntil(account.id) <= now,
 		);
+		// 冷却已经到期的账号先登记为待验证：它们不能再让下一个真实请求去试错。登记放在选号里
+		// 而不是冷却写入时，是因为只有选号这一刻能确定冷却确实过去了，也不必额外起定时器。
+		const awaiting = new Set<string>();
+		for (const account of available) {
+			const until = coolingUntil(account.id);
+			if (until <= 0 || until > now) {
+				continue;
+			}
+			this._enterProbation(source, account.id);
+			if (this._isAwaitingProbe(source, account.id)) {
+				awaiting.add(account.id);
+			}
+		}
+		// 待验证账号不参与选号；但排除后一个都不剩时（例如这个模型只挂着一个账号）必须
+		// 放回候选，否则会把整个模型判死。这种 fail-open 场景不发探针，等下一次真实失败再触发。
+		const probation = available.filter((account) => awaiting.has(account.id));
+		const stable = probation.length === 0 ? available : available.filter((account) => !awaiting.has(account.id));
 		// 额度闸门：额度已经确定用尽的账号直接不参与；但如果它把所有人都挡住了，说明这份
 		// 额度视图很可能已经过期或不准确（额度接口抖动、多窗口口径不同），此时宁可试一次
 		// 也不要把整个模型判死，由调用方记录告警并触发一次额度刷新。
 		const blocked = this._blocking?.(source, now);
-		const open = blocked === undefined || blocked.size === 0 ? available : available.filter((account) => !blocked.has(account.id));
-		const quotaFallback = open.length === 0 && available.length > 0;
-		const usable = quotaFallback ? available : open;
+		const base = stable.length > 0 ? stable : probation;
+		const open = blocked === undefined || blocked.size === 0 ? base : base.filter((account) => !blocked.has(account.id));
+		const quotaFallback = open.length === 0 && base.length > 0;
+		const usable = quotaFallback ? base : open;
+		const pendingVerification = stable.length > 0 && probation.length > 0 ? probation.map((account) => account.id) : undefined;
 		if (usable.length === 0) {
 			const cooling = candidates.filter((account) => coolingUntil(account.id) > now);
 			if (cooling.length > 0) {
@@ -219,7 +265,12 @@ export class SubscriptionAccountScheduler {
 				const matched = pool.find((account) => account.id === entry.accountId);
 				if (matched) {
 					this._noteSelection(source, matched.id);
-					return { account: matched, affinity: true, ...(quotaFallback ? { quotaFallback: true } : {}) };
+					return {
+						account: matched,
+						affinity: true,
+						...(quotaFallback ? { quotaFallback: true } : {}),
+						...(pendingVerification === undefined ? {} : { pendingVerification: pendingVerification }),
+					};
 				}
 			}
 		}
@@ -230,7 +281,12 @@ export class SubscriptionAccountScheduler {
 		if (sessionKey && this._affinityTtlMs > 0) {
 			this._remember(source, sessionKey, account.id);
 		}
-		return { account: account, affinity: false, ...(quotaFallback ? { quotaFallback: true } : {}) };
+		return {
+			account: account,
+			affinity: false,
+			...(quotaFallback ? { quotaFallback: true } : {}),
+			...(pendingVerification === undefined ? {} : { pendingVerification: pendingVerification }),
+		};
 	}
 
 	/**
@@ -283,6 +339,9 @@ export class SubscriptionAccountScheduler {
 		detail?: string,
 	): void {
 		this._touchFailure(source, accountId);
+		// 新冷却开始，上一轮的待验证结论作废：等这轮冷却到期后重新看探针结果，
+		// 否则一个刚被上游再次拒绝的账号会被旧的 settled 状态直接放回轮转。
+		this._releaseProbation(source, accountId);
 		const fallback = status === 429 ? 30_000 : status === 401 || status === 402 || status === 403 ? 60_000 : status >= 500 ? 10_000 : 0;
 		const duration = Math.max(0, retryAfterMs ?? fallback);
 		if (duration <= 0) {
@@ -325,6 +384,7 @@ export class SubscriptionAccountScheduler {
 	 */
 	markExhausted(source: SubscriptionSource, accountId: string, reason: string, cooldownMs = 30 * 60 * 1000): void {
 		this._touchFailure(source, accountId);
+		this._releaseProbation(source, accountId);
 		// 上限放到 24 小时：周额度可能几天后才重置，60 分钟的硬上限会让同一个空账号
 		// 每小时被重新试一次；精确的重置时间由额度闸门（QuotaAvailability）负责。
 		const duration = Math.min(Math.max(cooldownMs, 60 * 1000), MAX_EXHAUSTED_COOLDOWN_MS);
@@ -348,6 +408,105 @@ export class SubscriptionAccountScheduler {
 		if (model) {
 			this._cooldown.delete(this._modelCooldownKey(source, accountId, model));
 		}
+		// 一次真实成功（含探针通过）说明这个账号确实恢复了，连同构造失败计数一起清掉：
+		// 下一次再出问题时应当重新获得完整的探针机会。
+		this._probation.delete(this._cooldownKey(source, accountId));
+	}
+
+	/**
+	 * 判断账号是否还在等待探针结论。
+	 *
+	 * 选号结果已经带出待验证账号，但管理面和测试需要单独查询某个账号此刻是否被挡住；
+	 * 只读，不推进状态。
+	 * @param source - 账号来源
+	 * @param accountId - 账号 ID
+	 */
+	awaitingRecoveryProbe(source: SubscriptionSource, accountId: string): boolean {
+		return this._isAwaitingProbe(source, accountId);
+	}
+
+	/**
+	 * 探针已经成功构造并发往上游，连续构造失败计数归零。
+	 *
+	 * 能走到发送这一步就说明请求形状、协议与模型映射都是对的；后面无论上游返回 2xx 还是
+	 * 5xx，都不该再算「构造失败」。计数只用来限制那些注定构造不出来的账号反复消耗探针名额。
+	 * @param source - 账号来源
+	 * @param accountId - 账号 ID
+	 */
+	resetRecoveryProbeFailures(source: SubscriptionSource, accountId: string): void {
+		const key = this._cooldownKey(source, accountId);
+		const state = this._probation.get(key);
+		if (state === undefined || state.constructFailures === 0) {
+			return;
+		}
+		this._probation.set(key, { awaiting: state.awaiting, settled: state.settled, constructFailures: 0 });
+	}
+
+	/**
+	 * 探针构造失败时按「未验证」放行账号。
+	 *
+	 * 构造失败（本地异常、协议不支持、model 找不到）说明的是探针自己有问题，不是账号不健康，
+	 * 所以这里不碰冷却、不碰最近失败时间，只结束这一轮待验证并累计连续失败次数。次数用尽后
+	 * 账号在后续冷却到期时直接放行，不再探测，避免为一个永远构造不出探针的账号反复做无用功。
+	 * @param source - 账号来源
+	 * @param accountId - 账号 ID
+	 * @returns 累计后的连续构造失败次数
+	 */
+	failOpenRecoveryProbe(source: SubscriptionSource, accountId: string): number {
+		const key = this._cooldownKey(source, accountId);
+		const failures = (this._probation.get(key)?.constructFailures ?? 0) + 1;
+		this._probation.set(key, { awaiting: false, settled: true, constructFailures: failures });
+		return failures;
+	}
+
+	/**
+	 * 把一个刚冷却到期的账号登记为待验证。
+	 *
+	 * 只登记，不改冷却：冷却条目本身保留到下一次 markSuccess/markFailure 覆盖，这样
+	 * `cooldown()` 与账号卡片在待验证期间仍然能看到「刚刚到期」的原因，排查时能对上。
+	 * @param source - 账号来源
+	 * @param accountId - 账号 ID
+	 */
+	private _enterProbation(source: SubscriptionSource, accountId: string): void {
+		const key = this._cooldownKey(source, accountId);
+		const state = this._probation.get(key);
+		if (state?.awaiting === true || state?.settled === true) {
+			return;
+		}
+		const failures = state?.constructFailures ?? 0;
+		// 连续构造失败已经用满放行预算：这轮直接放行，不再拦截请求，也不再发注定失败的探针。
+		const exhausted = failures >= DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT;
+		this._probation.set(key, { awaiting: !exhausted, settled: exhausted, constructFailures: failures });
+	}
+
+	/**
+	 * 结束一轮待验证但保留构造失败计数。
+	 *
+	 * 新的失败写下新冷却之后，这一轮的 awaits/settled 都不能复用；但构造失败次数要留下来，
+	 * 否则一个「每次都构造失败」的账号会在每次冷却到期后重新拿到满额探针，问题永远暴露不出来。
+	 * @param source - 账号来源
+	 * @param accountId - 账号 ID
+	 */
+	private _releaseProbation(source: SubscriptionSource, accountId: string): void {
+		const key = this._cooldownKey(source, accountId);
+		const state = this._probation.get(key);
+		if (state === undefined) {
+			return;
+		}
+		if (state.constructFailures === 0) {
+			this._probation.delete(key);
+			return;
+		}
+		this._probation.set(key, { awaiting: false, settled: false, constructFailures: state.constructFailures });
+	}
+
+	/**
+	 * 读取账号当前是否在待验证。
+	 * @param source - 账号来源
+	 * @param accountId - 账号 ID
+	 */
+	private _isAwaitingProbe(source: SubscriptionSource, accountId: string): boolean {
+		return this._probation.get(this._cooldownKey(source, accountId))?.awaiting === true;
 	}
 
 	/**
@@ -382,6 +541,7 @@ export class SubscriptionAccountScheduler {
 		this._affinity.clear();
 		this._weighted.clear();
 		this._cooldown.clear();
+		this._probation.clear();
 		this._lastFailureAt.clear();
 		this._lastSelectedAt.clear();
 	}

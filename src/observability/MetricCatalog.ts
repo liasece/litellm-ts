@@ -122,6 +122,16 @@ export const llmThinkingReplayDowngradesTotal = metricsRegistry.register(
 	new Counter("litellm_llm_thinking_replay_downgrades_total", "思考回显被拒后关闭思考重试的次数", ["provider", "route"]),
 );
 
+/**
+ * 冷却到期后的恢复探针结果。
+ *
+ * 用来回答两个运维问题：这套「待验证」机制有没有真的在跑（`result=healthy|unhealthy`），
+ * 以及探针自己是不是经常构造失败（`result=invalid`，这时目标被放回轮转、没有惩罚）。
+ */
+export const llmRecoveryProbesTotal = metricsRegistry.register(
+	new Counter("litellm_llm_recovery_probes_total", "冷却到期恢复探针的次数", ["scope", "result"]),
+);
+
 /** Token 用量，按模型组与方向分类，用于计算输出吞吐。 */
 export const llmTokensTotal = metricsRegistry.register(
 	new Counter("litellm_llm_tokens_total", "Token 用量（按模型组与方向）", ["model", "kind"]),

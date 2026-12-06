@@ -120,3 +120,70 @@ describe("Spend reservation 估算优化", () => {
 		expect(reserve).not.toHaveBeenCalled();
 	});
 });
+
+describe("在途登记的等待策略", () => {
+	afterEach(() => jest.restoreAllMocks());
+
+	/**
+	 * 构造一个具备在途登记能力的 Drizzle 替身。
+	 * @returns 只满足能力探测的假数据库
+	 */
+	function trackableDb(): never {
+		return { transaction: jest.fn(), select: jest.fn(), insert: jest.fn(), delete: jest.fn(), update: jest.fn() } as never;
+	}
+
+	/**
+	 * 构造无预算主体的请求，让 reserveEndpointSpend 只走登记分支。
+	 * @param headers - 请求头
+	 * @returns 请求替身
+	 */
+	function plainRequest(headers: Record<string, string> = {}): Request {
+		return {
+			headers,
+			auth: { api_key: "key", budget_snapshots: {} },
+			budgetGuard: { budgeted: false, headroom: null, exhaustedScope: null },
+		} as unknown as Request;
+	}
+
+	const router = routerOf([deployment("primary", "provider/cheap", { input: 0.01, output: 0.02 })]);
+
+	it("服务端自生成 request_id 时不等待登记落库", async () => {
+		// 登记只服务 Dashboard 的进行中列表；让它永不落地，请求也必须照常返回。
+		jest.spyOn(SpendTracker, "registerActiveRequest").mockReturnValue(new Promise<void>(() => undefined));
+		const { reserveEndpointSpend } = await import("./SpendReservation");
+		const reservation = await reserveEndpointSpend(trackableDb(), router, plainRequest(), "primary", BODY);
+		expect(reservation?.requestId).toEqual(expect.any(String));
+		expect(reservation?.registration).toBeInstanceOf(Promise);
+	});
+
+	it("客户端自带 request_id 时登记失败仍然拒绝请求", async () => {
+		// 客户端指定 id 意味着幂等判重，重复提交必须在打到上游之前挡住。
+		const { ApiError } = await import("../core/api/ApiError");
+		jest.spyOn(SpendTracker, "registerActiveRequest").mockRejectedValue(ApiError.conflict("重复的 request_id: dup"));
+		const { reserveEndpointSpend } = await import("./SpendReservation");
+		await expect(reserveEndpointSpend(trackableDb(), router, plainRequest({ "x-request-id": "dup" }), "primary", BODY)).rejects.toThrow(
+			"重复的 request_id",
+		);
+	});
+
+	it("终结动作等登记落地后才执行", async () => {
+		// 顺序颠倒会让删除变成空操作，在「进行中」列表留下 15 分钟的幽灵行。
+		const order: string[] = [];
+		let releaseRegistration: () => void = () => undefined;
+		const registration = new Promise<void>((resolve) => {
+			releaseRegistration = resolve;
+		}).then(() => {
+			order.push("registered");
+		});
+		const { createEndpointSpendLifecycle } = await import("./SpendReservation");
+		const lifecycle = createEndpointSpendLifecycle({ requestId: "r1", registration: registration });
+		const finalized = lifecycle.finalize(async () => {
+			order.push("finalized");
+		});
+		await Promise.resolve();
+		expect(order).toEqual([]);
+		releaseRegistration();
+		await finalized;
+		expect(order).toEqual(["registered", "finalized"]);
+	});
+});

@@ -158,35 +158,73 @@ export interface AuthCacheSpendSubjects {
 	readonly projectId?: string | null;
 	/** 记账请求的终端用户。 */
 	readonly endUserId?: string | null;
+	/** 本次落账的 spend 增量；缺省表示只做失效、不做增量回写。 */
+	readonly spend?: number | null;
 }
 
 /**
- * 记账提交后按主体失效缓存，使下一次鉴权读到最新 spend。
+ * 把刚落账的 spend 增量写回已缓存的实体行。
+ *
+ * 每个实体行的 spend 只影响「自身预算是否击穿」的判断，因此增量回写等价于重新读库，
+ * 却是零往返。数字列由 drizzle 读成字符串，这里按原类型写回，避免下游 Number() 口径变化。
+ * @param key - 实体缓存键
+ * @param delta - 本次落账的 spend 增量
+ */
+function applySpendDelta(key: string, delta: number): void {
+	if (!Number.isFinite(delta) || delta === 0) {
+		return;
+	}
+	const row = authRepositoryCache.get<unknown>(key);
+	if (row === null || typeof row !== "object") {
+		return;
+	}
+	const record = row as Record<string, unknown>;
+	if (!("spend" in record)) {
+		return;
+	}
+	const current = Number(record["spend"] ?? 0);
+	if (!Number.isFinite(current)) {
+		return;
+	}
+	const next = current + delta;
+	record["spend"] = typeof record["spend"] === "string" ? String(next) : next;
+}
+
+/**
+ * 记账提交后同步缓存里的 spend，而不是整体失效。
+ *
+ * 过去这里直接删除 token/用户/团队条目。因为每次落账都会删，下一次请求必然冷读，
+ * 于是 5 分钟 TTL 在真实流量下等于没有：每个请求都要重新做一遍 token → 团队 → 用户 →
+ * 成员 → 预算的串行查询，正好压在首个上游请求之前。实体行里与 spend 无关的字段
+ * （额度上限、封禁状态、并发上限等）不受落账影响，失效它们没有收益。
+ *
+ * 代价是这些条目里的 spend 最多滞后一个 TTL（5 分钟）；但预算判定同时还受
+ * `budget_snapshots` 与实际预留约束，且这里已经把增量写回，滞后只发生在「别处也改了
+ * spend」的情况下。身份类变更仍走 `invalidateAuthCacheForSubject` 按标签整体失效。
  * @param subjects - 本次落账影响到的 token/用户/团队等主体
  */
 export function invalidateAuthCacheForSpendSubjects(subjects: AuthCacheSpendSubjects): void {
+	const delta = typeof subjects.spend === "number" ? subjects.spend : 0;
 	if (subjects.tokenHash) {
-		authRepositoryCache.delete(authCacheKey.verificationToken(subjects.tokenHash));
+		applySpendDelta(authCacheKey.verificationToken(subjects.tokenHash), delta);
 	}
 	if (subjects.userId) {
-		authRepositoryCache.delete(authCacheKey.user(subjects.userId));
-		authRepositoryCache.deleteByTag(authCacheTag.user(subjects.userId));
+		applySpendDelta(authCacheKey.user(subjects.userId), delta);
 	}
 	if (subjects.teamId) {
-		authRepositoryCache.delete(authCacheKey.team(subjects.teamId));
-		authRepositoryCache.deleteByTag(authCacheTag.team(subjects.teamId));
+		applySpendDelta(authCacheKey.team(subjects.teamId), delta);
 	}
 	if (subjects.userId && subjects.teamId) {
-		authRepositoryCache.delete(authCacheKey.teamMembership(subjects.userId, subjects.teamId));
+		applySpendDelta(authCacheKey.teamMembership(subjects.userId, subjects.teamId), delta);
 	}
 	if (subjects.organizationId) {
-		authRepositoryCache.delete(authCacheKey.organization(subjects.organizationId));
+		applySpendDelta(authCacheKey.organization(subjects.organizationId), delta);
 	}
 	if (subjects.projectId) {
-		authRepositoryCache.delete(authCacheKey.project(subjects.projectId));
+		applySpendDelta(authCacheKey.project(subjects.projectId), delta);
 	}
 	if (subjects.endUserId) {
-		authRepositoryCache.delete(authCacheKey.endUser(subjects.endUserId));
+		applySpendDelta(authCacheKey.endUser(subjects.endUserId), delta);
 	}
 }
 

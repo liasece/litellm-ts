@@ -1104,6 +1104,24 @@ let reservationTokenizer: ReturnType<typeof get_encoding> | undefined;
  * 获取请求级稳定账务 ID；客户端幂等键始终按认证 key 命名空间隔离。
  * @param req
  */
+/**
+ * 请求是否由客户端指定了 request_id。
+ *
+ * 客户端指定的 id 需要幂等判重（重复提交必须拒绝）；服务端自生成的 UUID 不可能重复，
+ * 调用方据此决定在途登记要不要挡在首个上游请求之前。
+ * @param req - 当前 Express 请求
+ */
+export function hasClientSuppliedRequestId(req: Request): boolean {
+	const headerValue = req.headers["x-request-id"] ?? req.headers["idempotency-key"];
+	const stableHeader = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+	return typeof stableHeader === "string" && stableHeader.length > 0;
+}
+
+/**
+ * 取得（必要时生成）本次请求的记账 ID。
+ * @param req - 当前 Express 请求
+ * @returns 与 SpendLog、在途登记共用的 request_id
+ */
 export function getOrCreateSpendRequestId(req: Request): string {
 	if (req.spendRequestId) {
 		return req.spendRequestId;
@@ -1208,14 +1226,18 @@ export async function registerActiveRequest(db: NodePgDatabase<typeof schema>, i
 				blocksToInsert = await selectMissingSpendLogBlocks(db, encoding.blocks);
 			}
 		}
-		await db.transaction(async (tx) => {
+		/**
+		 * 写入块与登记行。
+		 * @param executor - 事务句柄；没有块可写时直接传 db
+		 */
+		const writeActiveRequest = async (executor: Parameters<typeof writeSpendLogBlocks>[0]): Promise<void> => {
 			// 块与行同事务：回滚时不留下无主的块，提交后进行中的详情页即可组装正文。
-			await writeSpendLogBlocks(tx, blocksToInsert);
+			await writeSpendLogBlocks(executor, blocksToInsert);
 			// 一次往返完成「已结算判存 + 过期行接管 + 登记」：
 			// - 已结算的 request_id 不再登记（历史 SpendLog 已代表这次 attempt 的归属）；
 			// - 同 id 的在途行只有租约过期才允许被本次请求接管，未过期说明并发重复；
 			// - 判存失败与冲突都返回 false，调用方统一按重复 request_id 拒绝。
-			const registered = await activeRequestRepositoryFor(db).register(tx, {
+			const registered = await activeRequestRepositoryFor(db).register(executor, {
 				requestId: input.requestId,
 				callType: input.callType,
 				apiKey: apiKey,
@@ -1235,7 +1257,13 @@ export async function registerActiveRequest(db: NodePgDatabase<typeof schema>, i
 			if (!registered) {
 				throw ApiError.conflict(`重复的 request_id: ${input.requestId}`);
 			}
-		});
+		};
+		if (blocksToInsert.length === 0) {
+			// 没有块要写时不必开事务：单条语句本身原子，省掉 BEGIN/COMMIT 两次往返。
+			await writeActiveRequest(db);
+		} else {
+			await db.transaction(async (tx) => await writeActiveRequest(tx));
+		}
 	} catch (error) {
 		if (error instanceof ApiError) {
 			throw error;
@@ -2084,6 +2112,7 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 	// 不依赖 TTL，避免「刚刚超预算仍被放行」的窗口。
 	const projectIdFromMetadata = logEntry.metadata?.["user_api_key_project_id"];
 	invalidateAuthCacheForSpendSubjects({
+		spend: spend,
 		tokenHash: protectedApiKey,
 		userId: logEntry.user ?? null,
 		teamId: logEntry.team_id ?? null,

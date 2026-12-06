@@ -1,4 +1,5 @@
 import { ApiError } from "../../core/api/ApiError";
+import { DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT } from "../../shared/RecoveryProbe";
 import { SubscriptionAccountScheduler } from "./scheduler";
 import type { SubscriptionAccount } from "./types";
 
@@ -287,4 +288,101 @@ it("cooldown 不会把前缀相同的另一个账号的冷却算进来", () => {
 	scheduler.markFailure("codex", "abcdef", 429, 60_000, "model-b");
 	expect(scheduler.cooldown("codex", "abc")?.model).toBe("model-a");
 	expect(scheduler.cooldown("codex", "abcd")?.model).toBeUndefined();
+});
+
+describe("冷却到期后的账号恢复探针", () => {
+	const MODEL = "model-recover";
+
+	it("冷却到期先进入待验证：真实选号跳过它，并把账号 ID 带出选号结果", () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+			const scheduler = new SubscriptionAccountScheduler();
+			const recovering = account("recovering");
+			const healthy = account("healthy");
+			// 两个账号都有失败记录，且待验证账号的失败更早：修复前它会被选成「失败时间最远」的那个。
+			scheduler.markFailure("codex", "recovering", 429, 60_000, MODEL);
+			jest.setSystemTime(new Date(Date.now() + 1000));
+			scheduler.markFailure("codex", "healthy", 429, 0, MODEL);
+			jest.setSystemTime(new Date(Date.now() + 60_000));
+
+			const selection = scheduler.select("codex", "", [recovering, healthy], undefined, MODEL);
+			expect(selection.account.id).toBe("healthy");
+			expect(selection.pendingVerification).toEqual(["recovering"]);
+			expect(scheduler.awaitingRecoveryProbe("codex", "recovering")).toBe(true);
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it("排除待验证账号后无人可用时 fail-open：放回候选，不再要求探针", () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+			const scheduler = new SubscriptionAccountScheduler();
+			const only = account("only");
+			scheduler.markFailure("codex", "only", 429, 60_000, MODEL);
+			jest.setSystemTime(new Date(Date.now() + 60_001));
+
+			const first = scheduler.select("codex", "", [only], undefined, MODEL);
+			expect(first.account.id).toBe("only");
+			// 不把账号交给探针：否则这个模型只剩一个账号时，每次请求都会先排除它再放回。
+			expect(first.pendingVerification).toBeUndefined();
+			// 后续请求也不能被这轮待验证永久挡住。
+			expect(scheduler.select("codex", "", [only], undefined, MODEL).account.id).toBe("only");
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it("探针通过后清掉冷却与待验证，账号立刻回到轮转", () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+			const scheduler = new SubscriptionAccountScheduler();
+			const recovering = account("recovering");
+			const plain = account("plain");
+			scheduler.markFailure("codex", "recovering", 429, 60_000, MODEL);
+			jest.setSystemTime(new Date(Date.now() + 60_001));
+			expect(scheduler.select("codex", "", [recovering, plain], undefined, MODEL).pendingVerification).toEqual(["recovering"]);
+
+			// 探针成功的回写：真实成功一次就说明账号恢复了。
+			scheduler.markSuccess("codex", "recovering", MODEL);
+			const after = scheduler.select("codex", "", [recovering, plain], undefined, MODEL);
+			expect(after.pendingVerification).toBeUndefined();
+			expect(scheduler.awaitingRecoveryProbe("codex", "recovering")).toBe(false);
+			expect(scheduler.cooldown("codex", "recovering")).toBeUndefined();
+			expect(scheduler.select("codex", "", [recovering], undefined, MODEL).account.id).toBe("recovering");
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it("探针连续构造失败用尽放行预算后不再探测，冷却到期直接放行", () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+			const scheduler = new SubscriptionAccountScheduler();
+			const recovering = account("recovering");
+			const other = account("other");
+			// 构造失败不写冷却，只累计次数；每轮都要重新失败一次才能再进待验证。
+			for (let attempt = 1; attempt <= DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT; attempt += 1) {
+				scheduler.markFailure("codex", "recovering", 429, 60_000, MODEL);
+				jest.setSystemTime(new Date(Date.now() + 60_001));
+				const selection = scheduler.select("codex", "", [recovering, other], undefined, MODEL);
+				expect(selection.account.id).toBe("other");
+				expect(selection.pendingVerification).toEqual(["recovering"]);
+				expect(scheduler.failOpenRecoveryProbe("codex", "recovering")).toBe(attempt);
+			}
+
+			scheduler.markFailure("codex", "recovering", 429, 60_000, MODEL);
+			jest.setSystemTime(new Date(Date.now() + 60_001));
+			const last = scheduler.select("codex", "", [recovering, other], undefined, MODEL);
+			expect(last.pendingVerification).toBeUndefined();
+			expect(scheduler.awaitingRecoveryProbe("codex", "recovering")).toBe(false);
+			expect(scheduler.select("codex", "", [recovering], undefined, MODEL).account.id).toBe("recovering");
+		} finally {
+			jest.useRealTimers();
+		}
+	});
 });

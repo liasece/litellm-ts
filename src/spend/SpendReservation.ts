@@ -9,6 +9,7 @@ import type { Request } from "express";
 import type { BudgetGuardDecision } from "../auth/BudgetGuard";
 import { lookupModelCostPerToken, type CustomCostPerToken } from "../cost/CostCalculator";
 import { ApiError } from "../core/api/ApiError";
+import { createModuleLogger } from "../core/utils/logger";
 import type { DrizzleDb } from "../core/db/Database";
 import { getModelGroupName } from "../router/RouterModelGroupCache";
 import { extractDeploymentCustomCost, resolveDeploymentProvider } from "../router/RouterSpendInfo";
@@ -20,6 +21,7 @@ import {
 	buildSpendReservationScopes,
 	estimateSpendFromPromptTokens,
 	getOrCreateSpendRequestId,
+	hasClientSuppliedRequestId,
 	measureReservationPrompt,
 	registerActiveRequest,
 	removeActiveRequest,
@@ -41,6 +43,8 @@ export interface SpendReservationRouterView {
 	getFallbacks(): Record<string, string[]>;
 }
 
+const logger = createModuleLogger("SpendReservation");
+
 /** Endpoint 成功预留后的请求级状态。 */
 export interface EndpointSpendReservation {
 	/**
@@ -51,6 +55,14 @@ export interface EndpointSpendReservation {
 	 *
 	 */
 	readonly heartbeat?: SpendReservationHeartbeat;
+	/**
+	 * 在途登记的落库承诺（仅服务端自生成 request_id 时异步化）。
+	 *
+	 * 登记只服务 Dashboard 的「进行中」列表，不参与预算判定，因此不必挡在上游请求前；
+	 * 但如果请求在上游立刻失败，终结动作可能先于登记落库，删除变成空操作、留下一行
+	 * 15 分钟租约的幽灵记录。终结前先等它落地即可避免该顺序问题。
+	 */
+	readonly registration?: Promise<void>;
 }
 
 /** 请求级 Provider/账务终结器；同一请求的成功、失败、断连只能提交一次。 */
@@ -118,7 +130,11 @@ export function createEndpointSpendLifecycle(reservation: EndpointSpendReservati
 	return {
 		markProviderStarted: (): void => reservation?.heartbeat?.markProviderStarted(),
 		finalize: (action: () => Promise<void>): Promise<void> => {
-			finalized ??= Promise.resolve().then(action).finally(stop);
+			finalized ??= Promise.resolve()
+				// 先让在途登记落地，终结时的删除才删得掉；失败只影响展示，不阻断终结。
+				.then(async () => await reservation?.registration?.catch(() => undefined))
+				.then(action)
+				.finally(stop);
 			return finalized;
 		},
 		isFinalized: (): boolean => finalized !== undefined,
@@ -335,11 +351,22 @@ export async function reserveEndpointSpend(
 	const requestId = getOrCreateSpendRequestId(req);
 	const scopes = buildSpendReservationScopes(req.auth);
 	const activeRequestTrackingSupported = supportsActiveRequestTracking(db);
-	const register = async (): Promise<SpendReservationHeartbeat | undefined> => {
+	// 在途日志补写器挂在请求上：流式端点深处（首个 chunk）也能直接补写 TTFT。
+	// 它与数据库写入无关，因此先同步装上，避免为了展示数据把首个上游请求挡在后面。
+	const armJournal = (): SpendReservationHeartbeat | undefined => {
 		if (!activeRequestTrackingSupported) {
 			return undefined;
 		}
-		await registerActiveRequest(db, {
+		const journal = createActiveRequestJournal(db, requestId, model);
+		journal.observeUpstream();
+		req.activeRequestJournal = journal;
+		return startActiveRequestHeartbeat(db, requestId);
+	};
+	const writeRegistration = (): Promise<void> => {
+		if (!activeRequestTrackingSupported) {
+			return Promise.resolve();
+		}
+		return registerActiveRequest(db, {
 			req: req,
 			requestId: requestId,
 			model: model,
@@ -347,22 +374,42 @@ export async function reserveEndpointSpend(
 			startTime: options.startTime,
 			requestBody: requestBody,
 		});
-		// 在途日志补写器挂在请求上：流式端点深处（首个 chunk）也能直接补写 TTFT。
-		const journal = createActiveRequestJournal(db, requestId, model);
-		journal.observeUpstream();
-		req.activeRequestJournal = journal;
-		return startActiveRequestHeartbeat(db, requestId);
+	};
+	/**
+	 * 在途登记的两种等待策略。
+	 *
+	 * 客户端自带 request_id（x-request-id / idempotency-key）时，登记是重复请求的唯一
+	 * 拦截点，必须等它落库再放行上游；服务端自生成的 UUID 不可能重复，登记退化为纯
+	 * 展示数据，异步落库即可省下一次前置往返。
+	 */
+	const register = async (): Promise<{ heartbeat?: SpendReservationHeartbeat; registration?: Promise<void> }> => {
+		if (!activeRequestTrackingSupported) {
+			return {};
+		}
+		if (hasClientSuppliedRequestId(req)) {
+			await writeRegistration();
+			return { heartbeat: armJournal() };
+		}
+		const registration = writeRegistration().catch((error: unknown) => {
+			logger.warn("在途请求登记失败，仅影响进行中列表", {
+				requestId: requestId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+		return { heartbeat: armJournal(), registration: registration };
 	};
 	if (scopes.length === 0) {
 		// 没有任何预算主体：不估算、不写预留行，只保活用于在途登记。
-		return { requestId: requestId, heartbeat: await register() };
+		const pending = await register();
+		return { requestId: requestId, heartbeat: pending.heartbeat, registration: pending.registration };
 	}
 	if (costMode !== "token") {
 		throw ApiError.unavailable(`${costMode} endpoint 的实际费用无法由 token CostCalculator 可靠上界估算`);
 	}
 	markTrace("reservation_start");
 	const reserved = reserveAmountForRequest(req, router, model, requestBody);
-	const activeHeartbeat = await register();
+	const pending = await register();
+	const activeHeartbeat = pending.heartbeat;
 	try {
 		const reservation = await reserveSpend(db, { requestId: requestId, reserved: reserved, scopes: scopes });
 		if (reservation.status === "duplicate") {
@@ -375,10 +422,13 @@ export async function reserveEndpointSpend(
 				startSpendReservationHeartbeat(db, requestId),
 				...(activeHeartbeat === undefined ? [] : [activeHeartbeat]),
 			),
+			registration: pending.registration,
 		};
 	} catch (error) {
 		activeHeartbeat?.stop();
 		if (activeRequestTrackingSupported) {
+			// 登记可能还在飞：先等它落库，删除才删得掉。
+			await pending.registration?.catch(() => undefined);
 			await removeActiveRequest(db, requestId).catch(() => undefined);
 		}
 		throw error;

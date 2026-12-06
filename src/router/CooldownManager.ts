@@ -11,6 +11,12 @@ import { CooldownErrorCategory, categorizeErrorForCooldown, getAllowedFailsForCa
 import type { CooldownCallback } from "./CooldownCallbacks";
 import type { CooldownCacheValue, CooldownCacheBackend } from "./CooldownCacheTypes";
 import { invokeCooldownCallbacks } from "./CooldownCallbacksInvoker";
+import {
+	DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT,
+	DEFAULT_RECOVERY_PROBATION_MS,
+	RECOVERY_PROBATION_MS_ENV,
+	resolveProbeMs,
+} from "../shared/RecoveryProbe";
 
 const logger = createModuleLogger("CooldownManager");
 
@@ -24,6 +30,27 @@ const SINGLE_DEPLOYMENT_TRAFFIC_FAILURE_THRESHOLD = (() => {
 const DEFAULT_FAILURE_THRESHOLD_PERCENT = 0.5;
 /** PY cooldown_handlers.py:default_failure_threshold_minimum_requests = 5 */
 const DEFAULT_FAILURE_THRESHOLD_MINIMUM_REQUESTS = 5;
+
+/** 恢复探针失败后最长冷却：探针连续不通过说明上游确实没回来，退避到这个上限后停止翻倍。 */
+const MAX_RECOVERY_COOLDOWN_MS = 5 * 60_000;
+
+/**
+ * 「待验证」记录：冷却已经到期、但还没被探针验证过的 deployment。
+ *
+ * 为什么需要单独一张表：冷却记录本身在到期时就被清掉了（`isInCooldown` 顺带做惰性 evict），
+ * 清掉之后就再也没有「它曾经失败过、还没被证实恢复」这个信息，于是下一个真实请求会直接
+ * 撞上去。这里把这次 evict 变成一次登记，让目标在待验证窗口里先不接真实请求。
+ */
+interface RecoveryEntry {
+	/** 待验证窗口截止时间；到期仍无结论就放回轮转。 */
+	until: number;
+	/** 上一轮冷却时长，用于探针失败后翻倍退避。 */
+	cooldownMs: number;
+	/** 探针发出时间；undefined 表示还没有探针在飞。 */
+	probingSince?: number;
+	/** 连续「探针自身构造失败」次数，超过上限就不再探它。 */
+	probeFailures: number;
+}
 
 /**
  * `_failedCalls` 缓存默认 TTL（毫秒）。
@@ -62,6 +89,10 @@ export class CooldownManager {
 	private _cacheBackend?: CooldownCacheBackend;
 	/** DIFF-RT-01: 冷却事件回调列表（Prometheus / Slack alert）。同步/异步均可，异常被吞不影响主路径。 */
 	private _cooldownCallbacks: CooldownCallback[] = [];
+	/** 冷却到期后的待验证登记，见 `RecoveryEntry`。 */
+	private readonly _recovery = new Map<string, RecoveryEntry>();
+	/** 待验证窗口长度；0 表示关闭探针机制，冷却到期即放行（改造前行为）。 */
+	private readonly _recoveryProbationMs: number;
 
 	/**
 	 * @param disableCooldowns - 禁用所有冷却
@@ -85,6 +116,7 @@ export class CooldownManager {
 		this._failedCallTtlMs = cooldownTimeMs;
 		this._cacheBackend = cacheBackend;
 		this._cooldownCallbacks = cooldownCallbacks ?? [];
+		this._recoveryProbationMs = resolveProbeMs(process.env?.[RECOVERY_PROBATION_MS_ENV], DEFAULT_RECOVERY_PROBATION_MS);
 	}
 
 	/**
@@ -153,6 +185,9 @@ export class CooldownManager {
 
 	/**
 	 * Check if a deployment is in cooldown (过期时自动清理)
+	 *
+	 * 到期不是直接放行，而是登记成「待验证」：真正是否恢复由探针在后台确认，窗口内
+	 * 真实请求走其他目标。登记只发生在到期那一刻，同一轮冷却只登记一次。
 	 * @param deploymentName
 	 */
 	isInCooldown(deploymentName: string): boolean {
@@ -163,6 +198,7 @@ export class CooldownManager {
 		const expiry = value.timestamp + value.cooldown_time;
 		if (Date.now() > expiry) {
 			this._evictExpiredEntry(deploymentName);
+			this._noteRecovery(deploymentName, value.cooldown_time);
 			return false;
 		}
 		return true;
@@ -206,7 +242,119 @@ export class CooldownManager {
 	 * @param deploymentName
 	 */
 	clearCooldown(deploymentName: string): void {
+		this._recovery.delete(deploymentName);
 		this._evictExpiredEntry(deploymentName);
+	}
+
+	// ========== 冷却到期后的恢复探针 ==========
+
+	/**
+	 * 冷却到期时登记待验证。
+	 * @param deploymentName - deployment key
+	 * @param cooldownMs - 刚结束的那一轮冷却时长，探针失败后据此翻倍
+	 */
+	private _noteRecovery(deploymentName: string, cooldownMs: number): void {
+		if (this._recoveryProbationMs <= 0 || this._recovery.has(deploymentName)) {
+			return;
+		}
+		this._recovery.set(deploymentName, {
+			until: Date.now() + this._recoveryProbationMs,
+			cooldownMs: cooldownMs,
+			probeFailures: 0,
+		});
+	}
+
+	/**
+	 * 该 deployment 是否处于「待验证」窗口内。
+	 *
+	 * 窗口到期仍未拿到结论时返回 false 并清掉登记，让它回到轮转；这样即使探针一直卡住或者
+	 * 进程刚重启，也不会把一个模型组永久排除在外。
+	 * @param deploymentName - deployment key
+	 */
+	isRecoveryPending(deploymentName: string): boolean {
+		let entry = this._recovery.get(deploymentName);
+		if (entry === undefined) {
+			// 调用方可能先问「是否在冷却」再问「是否待验证」，也可能只问后者；这里补一次
+			// 到期登记，保证两个入口看到同一套状态机，不依赖调用顺序。
+			const cooled = this._cooldowns.get(deploymentName);
+			if (cooled === undefined || Date.now() <= cooled.timestamp + cooled.cooldown_time) {
+				return false;
+			}
+			this._evictExpiredEntry(deploymentName);
+			this._noteRecovery(deploymentName, cooled.cooldown_time);
+			entry = this._recovery.get(deploymentName);
+			if (entry === undefined) {
+				return false;
+			}
+		}
+		if (Date.now() <= entry.until) {
+			return true;
+		}
+		this._recovery.delete(deploymentName);
+		return false;
+	}
+
+	/**
+	 * 占用一次探针名额；同一 deployment 同时只允许一个探针在飞。
+	 * @param deploymentName - deployment key
+	 */
+	beginProbe(deploymentName: string): boolean {
+		const entry = this._recovery.get(deploymentName);
+		if (entry === undefined || entry.probingSince !== undefined || Date.now() > entry.until) {
+			return false;
+		}
+		entry.probingSince = Date.now();
+		return true;
+	}
+
+	/**
+	 * 探针通过：目标立刻回到轮转。
+	 * @param deploymentName - deployment key
+	 */
+	completeRecovery(deploymentName: string): void {
+		this._recovery.delete(deploymentName);
+	}
+
+	/**
+	 * 探针没能得出结论（构造失败、部署已删除、provider 不支持等）。
+	 *
+	 * 这不能算目标不健康，所以不延长冷却，只把探针名额还回去；连续失败多轮到上限后停止
+	 * 再探它，直接放回轮转，避免一个探针自身的问题把一个健康目标长期架空。
+	 * @param deploymentName - deployment key
+	 */
+	abortProbe(deploymentName: string): void {
+		const entry = this._recovery.get(deploymentName);
+		if (entry === undefined) {
+			return;
+		}
+		entry.probingSince = undefined;
+		entry.probeFailures += 1;
+		if (entry.probeFailures >= DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT) {
+			this._recovery.delete(deploymentName);
+		}
+	}
+
+	/**
+	 * 探针判定目标仍未恢复：重新冷却，时长按上一轮翻倍。
+	 * @param deploymentName - deployment key
+	 * @param statusCode - 探针拿到的状态码（网络错误为 0）
+	 * @param reason - 失败原因摘要
+	 * @returns 新的冷却时长（毫秒）
+	 */
+	failRecovery(deploymentName: string, statusCode = 0, reason = ""): number {
+		const entry = this._recovery.get(deploymentName);
+		const base = entry === undefined ? this._failedCallTtlMs : entry.cooldownMs;
+		const nextCooldownMs = Math.min(Math.max(base * 2, 1000), MAX_RECOVERY_COOLDOWN_MS);
+		this._recovery.delete(deploymentName);
+		this.markFailed(deploymentName, nextCooldownMs, statusCode, reason);
+		return nextCooldownMs;
+	}
+
+	/**
+	 * 待验证窗口是否启用；关闭时上层不需要发起探针。
+	 */
+	get recoveryProbingEnabled(): boolean {
+		return this._recoveryProbationMs > 0;
 	}
 
 	/**

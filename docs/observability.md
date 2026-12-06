@@ -107,6 +107,7 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 | `litellm_llm_upstream_attempts_total` | counter | `provider` `outcome` | 上游尝试与重试次数 |
 | `litellm_llm_output_limit_clamped_total` | counter | `provider` | 请求声明的输出上限超过上游上限、被限缩到上限的次数；逐次细节见桥接层的 warn 日志 |
 | `litellm_llm_tokens_total` | counter | `model` `kind` | `kind` 为 `prompt` / `completion`，记账成功时累加 |
+| `litellm_llm_recovery_probes_total` | counter | `scope` `result` | 冷却到期后的恢复探针；`scope` 为 `deployment` / `subscription`，`result` 为 `healthy`（探针通过，立刻回到轮转）/ `unhealthy`（探针未通过，按退避延长冷却）/ `invalid`（探针请求本身不被接受或无法构造，按未验证放行、不惩罚目标）/ `skipped`（整组都在待验证、放行给真实请求，同时仍然发探针） |
 
 ### 数据库
 

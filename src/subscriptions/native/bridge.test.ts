@@ -17,6 +17,8 @@ import type { UpstreamModelInfoService } from "./upstream/service";
 import { noteRequestAliasAllocation, runWithRequestRoutingContext } from "../../router/RequestRoutingContext";
 import { runWithAppliedFeatures, snapshotAppliedFeatures } from "../../router/AppliedFeatures";
 import { logger } from "../../core/utils/logger";
+import { ApiError } from "../../core/api/ApiError";
+import { RECOVERY_PROBE_MAX_OUTPUT_TOKENS, RECOVERY_PROBE_PROMPT } from "../../shared/RecoveryProbe";
 import type { SubscriptionAccount, SubscriptionProviderAdapter, SubscriptionSource } from "./types";
 
 /** 注册只提供 metadata() 的上游元信息服务；record() 不参与本文件的判定。 */
@@ -32,6 +34,74 @@ function stubUpstreamMeta(source: SubscriptionSource, modelId: string, metadata:
 interface RecordedCall {
 	readonly url: string;
 	readonly body: unknown;
+}
+
+/**
+ * 判断一次上游调用是不是恢复探针：探针的提示词是它独有的。
+ * @param body - 上游请求体
+ */
+function isRecoveryProbeBody(body: unknown): boolean {
+	if (body === null || typeof body !== "object") {
+		return false;
+	}
+	const record = body as Record<string, unknown>;
+	const messages = record["messages"];
+	if (Array.isArray(messages) && messages.length === 1) {
+		const first = messages[0] as Record<string, unknown> | undefined;
+		return first?.["content"] === RECOVERY_PROBE_PROMPT;
+	}
+	const input = record["input"];
+	if (Array.isArray(input) && input.length === 1) {
+		const first = input[0] as Record<string, unknown> | undefined;
+		return first?.["content"] === RECOVERY_PROBE_PROMPT;
+	}
+	return false;
+}
+
+/**
+ * 构造一个带 JSON 正文的响应。
+ * @param spec - 状态码与响应体
+ */
+function jsonResponse(spec: { status: number; body: unknown }): Response {
+	return new Response(JSON.stringify(spec.body), {
+		status: spec.status,
+		headers: { "content-type": "application/json" },
+	});
+}
+
+/**
+ * 按「真实请求 / 恢复探针」分流的上游桩：探针识别靠提示词，两者可以有不同响应序列。
+ * @param options - 真实响应、探针响应序列与可选的探针闸门（用来观察并发）
+ */
+function stubSplitFetch(options: {
+	readonly real: { status: number; body: unknown };
+	readonly probe: readonly { status: number; body: unknown }[];
+	readonly probeGate?: Promise<void>;
+}): { realCalls: RecordedCall[]; probeCalls: RecordedCall[]; restore: () => void } {
+	const realCalls: RecordedCall[] = [];
+	const probeCalls: RecordedCall[] = [];
+	const original = globalThis.fetch;
+	globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+		const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+		const call: RecordedCall = { url: String(input), body: body };
+		if (isRecoveryProbeBody(body)) {
+			const index = Math.min(probeCalls.length, options.probe.length - 1);
+			probeCalls.push(call);
+			if (options.probeGate !== undefined) {
+				await options.probeGate;
+			}
+			return jsonResponse(options.probe[index]!);
+		}
+		realCalls.push(call);
+		return jsonResponse(options.real);
+	}) as unknown as typeof fetch;
+	return {
+		realCalls: realCalls,
+		probeCalls: probeCalls,
+		restore: () => {
+			globalThis.fetch = original;
+		},
+	};
 }
 
 /**
@@ -88,7 +158,12 @@ function account(key: string, weight = 1): SubscriptionAccount {
  */
 function harness(
 	accounts: readonly SubscriptionAccount[],
-	options: { quota?: QuotaAvailability; onStateChange?: (source: SubscriptionSource, accountId: string) => void } = {},
+	options: {
+		quota?: QuotaAvailability;
+		onStateChange?: (source: SubscriptionSource, accountId: string) => void;
+		/** 指定后，恢复探针的 build 抛错，用来验证构造失败不会惩罚账号。 */
+		probeBuildError?: Error;
+	} = {},
 ): {
 	bridge: SubscriptionBridge;
 	scheduler: SubscriptionAccountScheduler;
@@ -107,15 +182,20 @@ function harness(
 		},
 		supports: () => true,
 		route: () => "chat",
-		build: async (context) => ({
-			url: "https://upstream.test/provider/v1/responses",
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: context.upstreamBody,
-			stream: false,
-			protocol: "chat",
-			model: context.model,
-		}),
+		build: async (context) => {
+			if (options.probeBuildError !== undefined && isRecoveryProbeBody(context.upstreamBody)) {
+				throw options.probeBuildError;
+			}
+			return {
+				url: "https://upstream.test/provider/v1/responses",
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: context.upstreamBody,
+				stream: false,
+				protocol: "chat",
+				model: context.model,
+			};
+		},
 		catalog: async () => [],
 		// 额度查询不参与账号切换判定，这里只需满足适配器契约。
 		quota: async () => ({ fetchedAt: new Date().toISOString(), windows: [], balances: {} }),
@@ -433,5 +513,157 @@ describe("别名分配规则透传到账号层", () => {
 		expect(
 			scheduler.select("commandcode", "another-session", [heavy, light], undefined, undefined, "least-recently-used").account.id,
 		).toBe(light.id);
+	});
+});
+
+describe("冷却到期后的账号恢复探针", () => {
+	const MODEL = "deepseek/deepseek-v4.1-flash";
+
+	/**
+	 * 造一个「冷却已过期」的账号：先按限流冷却，再把时间拨过冷却窗口。
+	 * @param scheduler - 调度器
+	 * @param id - 账号 ID
+	 */
+	function expireCooldown(scheduler: SubscriptionAccountScheduler, id: string): void {
+		jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+		scheduler.markFailure("commandcode", id, 429, 60_000, MODEL);
+		jest.setSystemTime(new Date(Date.now() + 60_001));
+	}
+
+	it("真实请求照常选可用账号，探针在后台用最小请求验证并通过后清冷却", async () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+			const recovering = account("commandcode-recovering.json", 10);
+			const healthy = account("commandcode-healthy.json", 1);
+			const { bridge, scheduler } = harness([recovering, healthy]);
+			expireCooldown(scheduler, recovering.id);
+			// 给可用账号也记一次失败：没有待验证机制时，失败更早的 recovering 会被优先选中。
+			scheduler.markFailure("commandcode", healthy.id, 429, 0, MODEL);
+			const stub = stubSplitFetch({
+				real: { status: 200, body: { id: "resp-ok", output: [] } },
+				probe: [{ status: 200, body: { id: "probe-ok", output: [] } }],
+			});
+			try {
+				const result = await bridge.execute(REQUEST);
+				expect(result.response.status).toBe(200);
+				await bridge.settleRecoveryProbes();
+			} finally {
+				stub.restore();
+			}
+			// 真实请求只有一次，探针是额外的一次小请求。
+			expect(stub.realCalls).toHaveLength(1);
+			expect(stub.probeCalls).toHaveLength(1);
+			const probeBody = stub.probeCalls[0]!.body as Record<string, unknown>;
+			expect(probeBody["messages"]).toEqual([{ role: "user", content: RECOVERY_PROBE_PROMPT }]);
+			expect(probeBody["tools"]).toBeUndefined();
+			expect(probeBody["stream"]).toBe(false);
+			expect(probeBody["max_tokens"]).toBe(RECOVERY_PROBE_MAX_OUTPUT_TOKENS);
+			// 探针通过：冷却与待验证一起清掉，账号立刻回到轮转。
+			expect(scheduler.cooldown("commandcode", recovering.id)).toBeUndefined();
+			expect(scheduler.awaitingRecoveryProbe("commandcode", recovering.id)).toBe(false);
+			expect(scheduler.select("commandcode", "", [recovering, healthy], undefined, MODEL).pendingVerification).toBeUndefined();
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it("探针失败按现有退避重新冷却，账号继续被真实选号跳过", async () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+			const recovering = account("commandcode-recovering.json");
+			const healthy = account("commandcode-healthy.json");
+			const { bridge, scheduler } = harness([recovering, healthy]);
+			expireCooldown(scheduler, recovering.id);
+			const stub = stubSplitFetch({
+				real: { status: 200, body: { id: "resp-ok", output: [] } },
+				probe: [{ status: 500, body: { error: { message: "upstream exploded" } } }],
+			});
+			try {
+				await bridge.execute(REQUEST);
+				await bridge.settleRecoveryProbes();
+			} finally {
+				stub.restore();
+			}
+			const cooldown = scheduler.cooldown("commandcode", recovering.id);
+			expect(cooldown?.status).toBe(500);
+			// 500 按瞬时故障冷却 10 秒：冷却必须真的被延长，而不是停在「已到期」。
+			expect(cooldown!.until).toBeGreaterThan(Date.now());
+			expect(scheduler.awaitingRecoveryProbe("commandcode", recovering.id)).toBe(false);
+			expect(() => scheduler.select("commandcode", "", [recovering], undefined, MODEL)).toThrow(ApiError);
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it("探针构造失败按未验证放行：不写冷却、不改失败时间，并记 warn 说明是构造问题", async () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+			const recovering = account("commandcode-recovering.json");
+			const healthy = account("commandcode-healthy.json");
+			const { bridge, scheduler } = harness([recovering, healthy], { probeBuildError: new Error("协议不支持 messages") });
+			expireCooldown(scheduler, recovering.id);
+			const failureAt = scheduler.lastFailureAt("commandcode", recovering.id);
+			const warn = jest.spyOn(logger, "warn").mockImplementation(() => logger);
+			const stub = stubSplitFetch({
+				real: { status: 200, body: { id: "resp-ok", output: [] } },
+				probe: [],
+			});
+			try {
+				await bridge.execute(REQUEST);
+				await bridge.settleRecoveryProbes();
+				// 构造失败不发上游请求，因此没有探针调用。
+				expect(stub.probeCalls).toHaveLength(0);
+			} finally {
+				stub.restore();
+			}
+			try {
+				const messages = warn.mock.calls.map((call) => String((call as unknown as [string])[0]));
+				expect(messages.some((message) => message.includes("探针构造失败"))).toBe(true);
+				// 账号被放回轮转：不再有待验证账号，也没有新冷却，失败时间保持原样。
+				expect(scheduler.awaitingRecoveryProbe("commandcode", recovering.id)).toBe(false);
+				expect(scheduler.cooldown("commandcode", recovering.id)).toBeUndefined();
+				expect(scheduler.lastFailureAt("commandcode", recovering.id)).toBe(failureAt);
+				expect(scheduler.select("commandcode", "", [recovering, healthy], undefined, MODEL).pendingVerification).toBeUndefined();
+			} finally {
+				warn.mockRestore();
+			}
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it("同一账号同时只有一个探针在飞，第二个真实请求不会重复探测", async () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+			const recovering = account("commandcode-recovering.json");
+			const healthy = account("commandcode-healthy.json");
+			const { bridge, scheduler } = harness([recovering, healthy]);
+			expireCooldown(scheduler, recovering.id);
+			let releaseProbe: () => void = () => undefined;
+			const probeGate = new Promise<void>((resolve) => {
+				releaseProbe = resolve;
+			});
+			const stub = stubSplitFetch({
+				real: { status: 200, body: { id: "resp-ok", output: [] } },
+				probe: [{ status: 200, body: { id: "probe-ok", output: [] } }],
+				probeGate: probeGate,
+			});
+			try {
+				await Promise.all([bridge.execute(REQUEST), bridge.execute(REQUEST)]);
+				// 两个真实请求都看到同一个待验证账号；没有闸门时这里会发两个探针。
+				expect(stub.probeCalls).toHaveLength(1);
+				releaseProbe();
+				await bridge.settleRecoveryProbes();
+			} finally {
+				stub.restore();
+			}
+			expect(stub.probeCalls).toHaveLength(1);
+		} finally {
+			jest.useRealTimers();
+		}
 	});
 });

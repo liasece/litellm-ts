@@ -53,6 +53,13 @@ import {
 } from "./DeepSeekReasoningReplay";
 import { RouterCompletionSyncRemovedError } from "./RouterErrors";
 import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
+import {
+	RECOVERY_PROBE_MAX_OUTPUT_TOKENS,
+	RECOVERY_PROBE_PROMPT,
+	isThinkingShapeRejection,
+	stripReasoningControls,
+} from "../shared/RecoveryProbe";
+import { llmRecoveryProbesTotal } from "../observability/MetricCatalog";
 import { buildCooldownDecision } from "./RouterExecutor";
 import type { NoDeploymentsErrorInfo } from "../core/api/ApiError";
 import { buildCooldownDiagnostics } from "./CooldownDiagnostics";
@@ -67,6 +74,7 @@ import {
 } from "./ModelResolutionTrace";
 import { RoutingStrategyName } from "../types/router";
 import { executeProviderRequest } from "./ProviderRequestExecutor";
+import { describeProbeException, describeProbeHttpFailure } from "./HealthProbeErrors";
 import { buildModelGroupOverrides } from "./ModelOverrides";
 import { applyReasoningEffortOverride } from "./ReasoningEffortOverride";
 import { attachUpstreamLogContext, createUpstreamLogContext } from "./UpstreamLogContext";
@@ -167,6 +175,16 @@ export class DeploymentNotFoundError extends Error {
 	}
 }
 
+/** 主动健康探测的参数；不传时按 `/health` 的既有行为执行。 */
+export interface DeploymentProbeOptions {
+	/** 探针提示词；恢复探针用一个只要一个字符的短句，健康检查沿用 `health-check`。 */
+	readonly prompt?: string;
+	/** 输出上限（`max_tokens`）；只在传入 `prompt` 的恢复探针里生效。 */
+	readonly maxOutputTokens?: number;
+	/** 超时毫秒；缺省取部署的 `health_check_timeout` 或 `timeout`。 */
+	readonly timeoutMs?: number;
+}
+
 /** 单个 deployment 的主动健康探测结果。 */
 export interface DeploymentProbeResult {
 	/**
@@ -193,6 +211,11 @@ export interface DeploymentProbeResult {
 	 *
 	 */
 	readonly error?: string;
+	/**
+	 * 探针拿到的上游状态码；网络错误或未发出请求时省略。恢复探针据此区分
+	 * 「目标真的不可用」与「探针请求形状不被接受」。
+	 */
+	readonly status_code?: number;
 }
 
 const STRATEGY_MAP: Record<string, RouteFn> = {
@@ -418,9 +441,15 @@ export class Router {
 
 	/**
 	 * 按 model_info.id 精确探测一个 deployment，不经过路由、重试、fallback 或 cooldown。
+	 *
+	 * 两种用途共用这条链路：`/health` 的主动检查（不传 options）与冷却到期后的恢复探针
+	 * （传一个极小 prompt 与输出上限）。恢复探针必须比健康检查更「宽容」：它会摘掉思考
+	 * 控制字段，并在上游明确抱怨思考形状时补一次 adaptive 再试，因为探针要回答的是
+	 * 「连通性是否恢复」，不该被请求形状差异判成不健康。
 	 * @param modelId - deployment model_info.id
+	 * @param options - 探针参数；不传则按 `/health` 的既有行为执行
 	 */
-	async probeDeployment(modelId: string): Promise<DeploymentProbeResult> {
+	async probeDeployment(modelId: string, options: DeploymentProbeOptions = {}): Promise<DeploymentProbeResult> {
 		let deployment = this.getDeployment(modelId);
 		if (deployment === null) {
 			throw new DeploymentNotFoundError(modelId);
@@ -441,17 +470,29 @@ export class Router {
 			};
 		}
 
+		const probePrompt = options.prompt ?? "health-check";
+		const isRecoveryProbe = options.prompt !== undefined;
+		const redactionConfig: Record<string, unknown> = { ...deployment.litellm_params };
 		try {
 			const provider = this._providerRegistry.getProvider(
 				deployment.litellm_params.model,
 				deployment.litellm_params.custom_llm_provider,
 				deployment.litellm_params,
 			);
-			const mergedParams: Record<string, unknown> = { ...deployment.litellm_params, stream: false };
-			const providerRequest =
-				mode === "embedding"
-					? provider.transformEmbeddingRequest?.(deployment.litellm_params.model, "health-check", mergedParams)
-					: provider.transformRequest(deployment.litellm_params.model, [{ role: "user", content: "health-check" }], mergedParams);
+			let baseParams: Record<string, unknown> = { ...deployment.litellm_params, stream: false };
+			if (isRecoveryProbe) {
+				// 探针只验证连通性：摘掉思考控制，避免「上游要求 adaptive」这类请求形状问题
+				// 被误判成目标不健康。必须整对象替换，`Object.assign` 删不掉键。
+				baseParams = stripReasoningControls(baseParams);
+				baseParams["max_tokens"] = options.maxOutputTokens ?? RECOVERY_PROBE_MAX_OUTPUT_TOKENS;
+			}
+			const buildRequest = (params: Record<string, unknown>): ProviderRequest | undefined => {
+				if (mode === "embedding") {
+					return provider.transformEmbeddingRequest?.(deployment.litellm_params.model, probePrompt, params);
+				}
+				return provider.transformRequest(deployment.litellm_params.model, [{ role: "user", content: probePrompt }], params);
+			};
+			const providerRequest = buildRequest(baseParams);
 			if (providerRequest === undefined) {
 				return {
 					model_id: modelId,
@@ -462,13 +503,27 @@ export class Router {
 					error: `Provider does not support ${mode} health checks`,
 				};
 			}
-			const requestWithHeaders = {
-				...providerRequest,
-				headers: { ...providerRequest.headers, ...deployment.litellm_params.extra_headers },
-			};
+			const withHeaders = (request: NonNullable<typeof providerRequest>) => ({
+				...request,
+				headers: { ...request.headers, ...deployment.litellm_params.extra_headers },
+			});
+			let requestWithHeaders = withHeaders(providerRequest);
+			// 错误体可能回显请求头里的凭据；脱敏配置必须在发请求前就包含最终 headers。
+			Object.assign(redactionConfig, requestWithHeaders.headers);
 			const configuredTimeout = deployment.litellm_params["health_check_timeout"] ?? deployment.litellm_params.timeout;
 			const timeoutSec = typeof configuredTimeout === "number" && configuredTimeout > 0 ? configuredTimeout : 10;
-			const execution = await executeProviderRequest(requestWithHeaders, { timeoutMs: timeoutSec * 1000, readJson: false });
+			const timeoutMs = options.timeoutMs ?? timeoutSec * 1000;
+			let execution = await executeProviderRequest(requestWithHeaders, { timeoutMs: timeoutMs, readJson: false });
+			if (isRecoveryProbe && execution.response.status === 400 && isThinkingShapeRejection(JSON.stringify(execution.body))) {
+				// 摘掉思考字段后仍被拒绝，说明这个模型要求显式声明思考形态：补一次 adaptive 再判断。
+				// 仍然失败就按「探针形状不合规」返回，由调用方 fail-open，不惩罚目标。
+				const retryRequest = buildRequest({ ...baseParams, thinking: { type: "adaptive" } });
+				if (retryRequest !== undefined) {
+					requestWithHeaders = withHeaders(retryRequest);
+					Object.assign(redactionConfig, requestWithHeaders.headers);
+					execution = await executeProviderRequest(requestWithHeaders, { timeoutMs: timeoutMs, readJson: false });
+				}
+			}
 			if (!execution.response.ok) {
 				return {
 					model_id: modelId,
@@ -476,7 +531,8 @@ export class Router {
 					status: "unhealthy",
 					checked_at: checkedAt,
 					latency_ms: execution.latencyMs,
-					error: `Provider returned HTTP ${execution.response.status}`,
+					error: describeProbeHttpFailure(execution.response.status, execution.body, redactionConfig),
+					status_code: execution.response.status,
 				};
 			}
 			return {
@@ -487,9 +543,7 @@ export class Router {
 				latency_ms: execution.latencyMs,
 			};
 		} catch (error) {
-			const errorName = error instanceof Error ? error.name : "Error";
-			const isTimeout = error instanceof Error && error.name === "TimeoutError";
-			const safeMessage = isTimeout ? "Health check timed out" : `Health check failed: ${errorName}`;
+			const safeMessage = describeProbeException(error, redactionConfig);
 			return {
 				model_id: modelId,
 				model_name: deployment.model_name,
@@ -859,9 +913,123 @@ export class Router {
 	private _getDeploymentsForModel(model: string): Deployment[] {
 		const runtime = this._runtimeState();
 		const resolved = runtime.fallbackHandler.resolveModelGroup(model);
-		return runtime.deployments.filter(
-			(dep) => this._matchDeploymentPattern(dep, resolved) && !this._cooldownManager.isInCooldown(getDeploymentKey(dep)),
-		);
+		return this._excludeUnavailable(runtime.deployments.filter((dep) => this._matchDeploymentPattern(dep, resolved)));
+	}
+
+	/**
+	 * 过滤掉冷却中与「待验证」的 deployment，并为刚冷却到期的目标发起后台恢复探针。
+	 *
+	 * 冷却到期只说明时间到了，不说明上游恢复。改造前到期就把目标放回轮转，下一个真实请求
+	 * 拿完整上下文去试错；现在先让它待在待验证窗口里，由后台探针用一个几十字节的请求确认，
+	 * 真实请求继续走其他目标，不额外的等一秒。四个边界都必须成立：
+	 * 1. 组里还有别的可用目标时才扣住待验证目标，否则放回，避免把整个组判死；
+	 * 2. 同一目标同一时刻只有一个探针在飞；
+	 * 3. 探针自己构造不出来时不惩罚目标；
+	 * 4. 待验证窗口到期仍无结论就放回轮转，与改造前一致。
+	 * @param deployments - 已经按模型模式匹配过的候选
+	 */
+	private _excludeUnavailable(deployments: Deployment[]): Deployment[] {
+		const eligible: Deployment[] = [];
+		const probation: Deployment[] = [];
+		for (const deployment of deployments) {
+			const key = getDeploymentKey(deployment);
+			if (this._cooldownManager.isInCooldown(key)) {
+				continue;
+			}
+			if (this._cooldownManager.isRecoveryPending(key)) {
+				probation.push(deployment);
+				continue;
+			}
+			eligible.push(deployment);
+		}
+		if (probation.length === 0) {
+			return eligible;
+		}
+		if (eligible.length > 0) {
+			this._launchRecoveryProbes(probation);
+			return eligible;
+		}
+		// 全员待验证：放回轮转，同时照样起探针。宁可让真实请求试错一次，也不能让整个模型组
+		// 在这一刻没有部署；而「全员待验证」恰恰是最需要探针结论的时刻，放行不等于不必确认。
+		this._launchRecoveryProbes(probation);
+		for (let index = 0; index < probation.length; index += 1) {
+			llmRecoveryProbesTotal.inc({ scope: "deployment", result: "skipped" });
+		}
+		return probation;
+	}
+
+	/**
+	 * 对待验证目标各起一个后台探针；不 await，任何异常都不影响本次请求。
+	 * @param deployments - 待验证的 deployment 列表
+	 */
+	private _launchRecoveryProbes(deployments: Deployment[]): void {
+		for (const deployment of deployments) {
+			const key = getDeploymentKey(deployment);
+			if (!this._cooldownManager.beginProbe(key)) {
+				continue;
+			}
+			void this._runRecoveryProbe(deployment, key);
+		}
+	}
+
+	/**
+	 * 执行一次恢复探针并回写结论。
+	 * @param deployment - 待验证的 deployment
+	 * @param key - deployment key，用于回写冷却状态
+	 */
+	private async _runRecoveryProbe(deployment: Deployment, key: string): Promise<void> {
+		const modelId = deployment.model_info?.id;
+		try {
+			if (typeof modelId !== "string" || modelId.length === 0) {
+				this._cooldownManager.abortProbe(key);
+				llmRecoveryProbesTotal.inc({ scope: "deployment", result: "invalid" });
+				return;
+			}
+			const result = await this.probeDeployment(modelId, { prompt: RECOVERY_PROBE_PROMPT });
+			if (result.status === "healthy") {
+				this._cooldownManager.completeRecovery(key);
+				llmRecoveryProbesTotal.inc({ scope: "deployment", result: "healthy" });
+				logger.info("恢复探针通过，目标重新进入轮转", {
+					deployment: deployment.model_name,
+					model_id: modelId,
+					latencyMs: result.latency_ms,
+				});
+				return;
+			}
+			const status = result.status_code ?? 0;
+			// 4xx 里除鉴权与限流之外都是请求形状问题（模型名、参数、字段被拒），换一次探针
+			// 也不会变好，延长冷却没有意义；这类按「未验证」处理，让目标回到轮转。
+			const shapeProblem = status >= 400 && status < 500 && status !== 401 && status !== 403 && status !== 429;
+			if (shapeProblem) {
+				// 结论是「这个探针问不出答案」，不是「目标坏了」：直接放回轮转。
+				this._cooldownManager.completeRecovery(key);
+				llmRecoveryProbesTotal.inc({ scope: "deployment", result: "invalid" });
+				logger.warn("恢复探针请求形状被拒，目标放回轮转", {
+					deployment: deployment.model_name,
+					model_id: modelId,
+					status: status,
+					error: result.error,
+				});
+				return;
+			}
+			const cooldownMs = this._cooldownManager.failRecovery(key, status, result.error ?? "recovery probe failed");
+			llmRecoveryProbesTotal.inc({ scope: "deployment", result: "unhealthy" });
+			logger.warn("恢复探针未通过，延长冷却", {
+				deployment: deployment.model_name,
+				model_id: modelId,
+				status: status,
+				cooldownMs: cooldownMs,
+				error: result.error,
+			});
+		} catch (error) {
+			this._cooldownManager.abortProbe(key);
+			llmRecoveryProbesTotal.inc({ scope: "deployment", result: "invalid" });
+			logger.warn("恢复探针无法完成，目标放回轮转", {
+				deployment: deployment.model_name,
+				modelId: modelId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	private _matchDeploymentPattern(dep: Deployment, model: string): boolean {
@@ -891,9 +1059,7 @@ export class Router {
 	}
 
 	private _getHealthyDeploymentsForGroup(model: string): Deployment[] {
-		return this._runtimeState().deployments.filter(
-			(d) => d.model_name === model && !this._cooldownManager.isInCooldown(getDeploymentKey(d)),
-		);
+		return this._excludeUnavailable(this._runtimeState().deployments.filter((d) => d.model_name === model));
 	}
 
 	/**

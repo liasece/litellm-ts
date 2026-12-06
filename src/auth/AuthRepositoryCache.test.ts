@@ -65,19 +65,30 @@ describe("AuthRepositoryCache", () => {
 		expect(cache.get("c")).toBe(3);
 	});
 
-	it("记账后按主体失效对应缓存", () => {
+	it("记账后把 spend 增量写回缓存，而不是整条失效", () => {
+		// 整条失效会让下一个请求必然冷读，等于把 5 分钟 TTL 变成「每个请求都读库」。
 		authRepositoryCache.clear();
-		authRepositoryCache.set(authCacheKey.verificationToken("hash-1"), { token: "hash-1" }, [authCacheTag.user("u1")]);
-		authRepositoryCache.set(authCacheKey.user("u1"), { userId: "u1" }, [authCacheTag.user("u1")]);
-		authRepositoryCache.set(authCacheKey.team("t1"), { teamId: "t1" }, [authCacheTag.team("t1")]);
+		authRepositoryCache.set(authCacheKey.verificationToken("hash-1"), { token: "hash-1", spend: "1.5" }, [authCacheTag.user("u1")]);
+		authRepositoryCache.set(authCacheKey.user("u1"), { userId: "u1", spend: 2 }, [authCacheTag.user("u1")]);
+		authRepositoryCache.set(authCacheKey.team("t1"), { teamId: "t1", spend: 0 }, [authCacheTag.team("t1")]);
 		authRepositoryCache.set(authCacheKey.budget("b1"), { budget_id: "b1" });
 
-		invalidateAuthCacheForSpendSubjects({ tokenHash: "hash-1", userId: "u1", teamId: "t1" });
+		invalidateAuthCacheForSpendSubjects({ tokenHash: "hash-1", userId: "u1", teamId: "t1", spend: 0.5 });
 
-		expect(authRepositoryCache.get(authCacheKey.verificationToken("hash-1"))).toBeUndefined();
-		expect(authRepositoryCache.get(authCacheKey.user("u1"))).toBeUndefined();
-		expect(authRepositoryCache.get(authCacheKey.team("t1"))).toBeUndefined();
+		// 数字列原样是字符串，写回也保持字符串，避免下游换算口径变化。
+		expect(authRepositoryCache.get(authCacheKey.verificationToken("hash-1"))).toEqual({ token: "hash-1", spend: "2" });
+		expect(authRepositoryCache.get(authCacheKey.user("u1"))).toEqual({ userId: "u1", spend: 2.5 });
+		expect(authRepositoryCache.get(authCacheKey.team("t1"))).toEqual({ teamId: "t1", spend: 0.5 });
 		expect(authRepositoryCache.get(authCacheKey.budget("b1"))).toEqual({ budget_id: "b1" });
+	});
+
+	it("没有缓存条目时不做任何写入", () => {
+		authRepositoryCache.clear();
+
+		// 落账本身已经写了库，缓存里没有条目就没有可回写的东西，也不能凭空造出条目。
+		invalidateAuthCacheForSpendSubjects({ tokenHash: "hash-2", userId: "u2", spend: 3 });
+
+		expect(authRepositoryCache.size).toBe(0);
 	});
 
 	it("剩余 TTL 低于阈值时立刻返回旧值并在后台补读", async () => {
@@ -253,15 +264,16 @@ describe("AuthRepository 读缓存", () => {
 		expect(stub.select).toHaveBeenCalledTimes(1);
 	});
 
-	it("记账失效后重新读库", async () => {
+	it("记账后的下一次读取直接用回写的 spend，不再查库", async () => {
 		const stub = createStubDb([{ userId: "u1", spend: 1 }]);
 		const repository = new AuthRepository(stub.db);
 
 		await repository.findUserById("u1");
-		invalidateAuthCacheForSpendSubjects({ userId: "u1" });
-		await repository.findUserById("u1");
+		invalidateAuthCacheForSpendSubjects({ userId: "u1", spend: 0.25 });
+		const after = await repository.findUserById("u1");
 
-		expect(stub.select).toHaveBeenCalledTimes(2);
+		expect(after).toEqual({ userId: "u1", spend: 1.25 });
+		expect(stub.select).toHaveBeenCalledTimes(1);
 	});
 
 	it("不存在的实体每次都会重新读库（负结果不缓存）", async () => {

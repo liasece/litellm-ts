@@ -1,231 +1,1690 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>TTFT 现状与剩余优化空间（2026-12-06 生产实测）</title>
-<style>
-  :root {
-    --ink:#102033; --muted:#5f6f80; --line:#dfe6ee; --paper:#f4f6f9; --card:#fff;
-    --blue:#1f5eff; --cyan:#0e7490; --orange:#c2410c; --orange-soft:#fff3e8;
-    --red:#b42318; --red-soft:#fff0ef; --green:#067647; --green-soft:#eaf8f0;
-    --shadow:0 14px 40px rgba(16,32,51,.08); --radius:18px;
-    --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
-    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.7;-webkit-font-smoothing:antialiased}
-  .wrap{max-width:1040px;margin:0 auto;padding:36px 22px 72px}
-  header .eyebrow{font-size:12.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
-  h1{font-size:31px;line-height:1.3;margin:0 0 12px;letter-spacing:-.01em}
-  .lede{font-size:16px;color:#33475d;margin:0 0 6px}
-  .meta{font-size:13px;color:var(--muted)}
-  h2{font-size:20px;margin:38px 0 12px;padding-left:12px;border-left:4px solid var(--blue)}
-  h3{font-size:15.5px;margin:22px 0 8px;color:#20344a}
-  p{margin:0 0 12px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px 24px;margin:16px 0}
-  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:12px;margin:22px 0 6px}
-  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow)}
-  .kpi .label{font-size:12px;color:var(--muted)}
-  .kpi .value{font-size:25px;font-weight:660;letter-spacing:-.02em;margin-top:2px}
-  .kpi .note{font-size:12px;color:var(--muted);margin-top:2px}
-  .kpi.warn .value{color:var(--red)}
-  .kpi.ok .value{color:var(--green)}
-  table{width:100%;border-collapse:collapse;font-size:13.5px;margin:6px 0 4px}
-  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-  th{font-size:12px;color:var(--muted);font-weight:600;background:#f8fafc}
-  td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
-  .tag{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
-  .tag.bad{background:var(--red-soft);color:var(--red);border-color:#f3c9c4}
-  .tag.good{background:var(--green-soft);color:var(--green);border-color:#c3e8d4}
-  .tag.mid{background:var(--orange-soft);color:var(--orange);border-color:#f6d9bf}
-  .tag.neutral{background:#eef2f7;color:#43566c;border-color:#dde5ee}
-  .callout{border-radius:14px;padding:16px 18px;margin:16px 0;border:1px solid}
-  .callout.key{background:#eef4ff;border-color:#cfdcff}
-  .callout.warn{background:var(--orange-soft);border-color:#f6d9bf}
-  .callout b{font-weight:650}
-  figure{margin:14px 0 4px}
-  figcaption{font-size:12.5px;color:var(--muted);margin-top:6px}
-  svg{width:100%;height:auto;display:block}
-  code{font-family:var(--mono);font-size:.88em;background:#eef2f7;border:1px solid #e1e8f0;border-radius:5px;padding:.1em .36em}
-  ul,ol{margin:0 0 12px;padding-left:20px}
-  li{margin:4px 0}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-  @media (max-width:760px){.grid2{grid-template-columns:1fr}}
-  .small{font-size:12.5px;color:var(--muted)}
-  .seq{display:inline-flex;width:22px;height:22px;border-radius:6px;background:var(--blue);color:#fff;font-size:12px;align-items:center;justify-content:center;margin-right:8px;font-weight:600}
-</style>
-</head>
-<body>
-<div class="wrap">
-<header>
-  <div class="eyebrow">性能调查 · litellm-ts 生产</div>
-  <h1>TTFT 还能降多少：现在 99% 的时间在等上游</h1>
-  <p class="lede">2026-12-06 11:20 实测。最近 24 小时的整体 TTFT 中位数只有 0.91 秒，那是因为大部分时间跑在直连上游上；最近一小时是 4.45 秒。结论先说：代理自身的首字开销已经只剩 45ms（p50），继续抠代码最多省 1%；真正拉开差距的是这次请求落到哪家上游，同一模型在不同上游相差 3.5 到 5 秒。</p>
-  <div class="meta">数据来源：生产容器 <code>litellm-prod</code> 的 <code>/metrics/summary</code>（窗口 10 分钟，432 次推理请求）、<code>LiteLLM_SpendLogs</code>（24 小时与 5 天窗口）以及容器日志里的慢请求明细。</div>
-</header>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TTFT 现状与剩余优化空间（2026-12-06 生产实测）</title>
+    <style>
+      :root {
+        --ink: #102033;
+        --muted: #5f6f80;
+        --line: #dfe6ee;
+        --paper: #f4f6f9;
+        --card: #fff;
+        --blue: #1f5eff;
+        --cyan: #0e7490;
+        --orange: #c2410c;
+        --orange-soft: #fff3e8;
+        --red: #b42318;
+        --red-soft: #fff0ef;
+        --green: #067647;
+        --green-soft: #eaf8f0;
+        --shadow: 0 14px 40px rgba(16, 32, 51, 0.08);
+        --radius: 18px;
+        --mono:
+          ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          "Liberation Mono", monospace;
+        --sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        line-height: 1.7;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 36px 22px 72px;
+      }
+      header .eyebrow {
+        font-size: 12.5px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 10px;
+      }
+      h1 {
+        font-size: 31px;
+        line-height: 1.3;
+        margin: 0 0 12px;
+        letter-spacing: -0.01em;
+      }
+      .lede {
+        font-size: 16px;
+        color: #33475d;
+        margin: 0 0 6px;
+      }
+      .meta {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      h2 {
+        font-size: 20px;
+        margin: 38px 0 12px;
+        padding-left: 12px;
+        border-left: 4px solid var(--blue);
+      }
+      h3 {
+        font-size: 15.5px;
+        margin: 22px 0 8px;
+        color: #20344a;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        padding: 22px 24px;
+        margin: 16px 0;
+      }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+        gap: 12px;
+        margin: 22px 0 6px;
+      }
+      .kpi {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px 16px;
+        box-shadow: var(--shadow);
+      }
+      .kpi .label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .kpi .value {
+        font-size: 25px;
+        font-weight: 660;
+        letter-spacing: -0.02em;
+        margin-top: 2px;
+      }
+      .kpi .note {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .kpi.warn .value {
+        color: var(--red);
+      }
+      .kpi.ok .value {
+        color: var(--green);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+        margin: 6px 0 4px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 9px 10px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 600;
+        background: #f8fafc;
+      }
+      td.num {
+        font-family: var(--mono);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 11.5px;
+        padding: 1px 8px;
+        border-radius: 999px;
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+      .tag.bad {
+        background: var(--red-soft);
+        color: var(--red);
+        border-color: #f3c9c4;
+      }
+      .tag.good {
+        background: var(--green-soft);
+        color: var(--green);
+        border-color: #c3e8d4;
+      }
+      .tag.mid {
+        background: var(--orange-soft);
+        color: var(--orange);
+        border-color: #f6d9bf;
+      }
+      .tag.neutral {
+        background: #eef2f7;
+        color: #43566c;
+        border-color: #dde5ee;
+      }
+      .callout {
+        border-radius: 14px;
+        padding: 16px 18px;
+        margin: 16px 0;
+        border: 1px solid;
+      }
+      .callout.key {
+        background: #eef4ff;
+        border-color: #cfdcff;
+      }
+      .callout.warn {
+        background: var(--orange-soft);
+        border-color: #f6d9bf;
+      }
+      .callout b {
+        font-weight: 650;
+      }
+      figure {
+        margin: 14px 0 4px;
+      }
+      figcaption {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.88em;
+        background: #eef2f7;
+        border: 1px solid #e1e8f0;
+        border-radius: 5px;
+        padding: 0.1em 0.36em;
+      }
+      ul,
+      ol {
+        margin: 0 0 12px;
+        padding-left: 20px;
+      }
+      li {
+        margin: 4px 0;
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      @media (max-width: 760px) {
+        .grid2 {
+          grid-template-columns: 1fr;
+        }
+      }
+      .small {
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .seq {
+        display: inline-flex;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: var(--blue);
+        color: #fff;
+        font-size: 12px;
+        align-items: center;
+        justify-content: center;
+        margin-right: 8px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="eyebrow">性能调查 · litellm-ts 生产</div>
+        <h1>TTFT 还能降多少：现在 99% 的时间在等上游</h1>
+        <p class="lede">
+          2026-12-06 11:20 实测。最近 24 小时的整体 TTFT 中位数只有 0.91
+          秒，那是因为大部分时间跑在直连上游上；最近一小时是 4.45
+          秒。结论先说：代理自身的首字开销已经只剩 45ms（p50），继续抠代码最多省
+          1%；真正拉开差距的是这次请求落到哪家上游，同一模型在不同上游相差 3.5
+          到 5 秒。
+        </p>
+        <div class="meta">
+          数据来源：生产容器 <code>litellm-prod</code> 的
+          <code>/metrics/summary</code>（窗口 10 分钟，432
+          次推理请求）、<code>LiteLLM_SpendLogs</code>（24 小时与 5
+          天窗口）以及容器日志里的慢请求明细。
+        </div>
+      </header>
 
-<div class="kpis">
-  <div class="kpi warn"><div class="label">当前 1 小时 TTFT p50</div><div class="value">4.45s</div><div class="note">955 次推理；24 小时整体是 0.91s</div></div>
-  <div class="kpi warn"><div class="label">TTFT p95</div><div class="value">12.0s</div><div class="note">10 分钟窗口（432 次）</div></div>
-  <div class="kpi ok"><div class="label">本地前置（到达→发上游）</div><div class="value">45ms</div><div class="note">p95 359ms，占 p50 的 1.0%</div></div>
-  <div class="kpi warn"><div class="label">上游响应头等待</div><div class="value">3.69s</div><div class="note">占 p50 TTFT 的 84%</div></div>
-</div>
+      <div class="kpis">
+        <div class="kpi warn">
+          <div class="label">当前 1 小时 TTFT p50</div>
+          <div class="value">4.45s</div>
+          <div class="note">955 次推理；24 小时整体是 0.91s</div>
+        </div>
+        <div class="kpi warn">
+          <div class="label">TTFT p95</div>
+          <div class="value">12.0s</div>
+          <div class="note">10 分钟窗口（432 次）</div>
+        </div>
+        <div class="kpi ok">
+          <div class="label">本地前置（到达→发上游）</div>
+          <div class="value">45ms</div>
+          <div class="note">p95 359ms，占 p50 的 1.0%</div>
+        </div>
+        <div class="kpi warn">
+          <div class="label">上游响应头等待</div>
+          <div class="value">3.69s</div>
+          <div class="note">占 p50 TTFT 的 84%</div>
+        </div>
+      </div>
 
-<h2>一、今天中午发生了什么</h2>
-<p>把最近 17 小时按小时拆开看，TTFT 中位数在 08:00 到 09:00 之间是 0.47 到 0.69 秒，10:00 起跳到 3.1 秒，11:00 到 4.45 秒。这不是逐步劣化，而是一次台阶式切换，切换时刻与容器在 10:29 重启、以及订阅账号周额度恢复的时间吻合。</p>
-<figure class="card">
-  <svg viewBox="0 0 980 300" role="img" aria-label="每小时 TTFT 中位数"><line x1="56" y1="254.0" x2="964" y2="254.0" stroke="#e3e9f1" stroke-width="1"/><text x="48" y="258.0" text-anchor="end" font-size="11" fill="#7b8a9c">0s</text><line x1="56" y1="206.8" x2="964" y2="206.8" stroke="#e3e9f1" stroke-width="1"/><text x="48" y="210.8" text-anchor="end" font-size="11" fill="#7b8a9c">1s</text><line x1="56" y1="159.6" x2="964" y2="159.6" stroke="#e3e9f1" stroke-width="1"/><text x="48" y="163.6" text-anchor="end" font-size="11" fill="#7b8a9c">2s</text><line x1="56" y1="112.4" x2="964" y2="112.4" stroke="#e3e9f1" stroke-width="1"/><text x="48" y="116.4" text-anchor="end" font-size="11" fill="#7b8a9c">3s</text><line x1="56" y1="65.2" x2="964" y2="65.2" stroke="#e3e9f1" stroke-width="1"/><text x="48" y="69.2" text-anchor="end" font-size="11" fill="#7b8a9c">4s</text><line x1="56" y1="18.0" x2="964" y2="18.0" stroke="#e3e9f1" stroke-width="1"/><text x="48" y="22.0" text-anchor="end" font-size="11" fill="#7b8a9c">5s</text><rect x="56.0" y="229.4" width="47.8" height="24.6" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="79.9" y1="229.4" x2="79.9" y2="208.0" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="79.9" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">18h</text><rect x="109.8" y="204.9" width="47.8" height="49.1" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="133.6" y1="204.9" x2="133.6" y2="18.0" stroke="#102033" stroke-width="1.4" opacity="0.35"/><rect x="163.5" y="180.7" width="47.8" height="73.3" rx="4" fill="#e07a2b" opacity="0.88"/><line x1="187.4" y1="180.7" x2="187.4" y2="98.1" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="187.4" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">20h</text><rect x="217.3" y="214.1" width="47.8" height="39.9" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="241.2" y1="214.1" x2="241.2" y2="188.0" stroke="#102033" stroke-width="1.4" opacity="0.35"/><rect x="271.1" y="222.4" width="47.8" height="31.6" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="294.9" y1="222.4" x2="294.9" y2="196.7" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="294.9" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">22h</text><rect x="324.8" y="219.3" width="47.8" height="34.7" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="348.7" y1="219.3" x2="348.7" y2="190.6" stroke="#102033" stroke-width="1.4" opacity="0.35"/><rect x="378.6" y="180.9" width="47.8" height="73.1" rx="4" fill="#e07a2b" opacity="0.88"/><line x1="402.5" y1="180.9" x2="402.5" y2="94.1" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="402.5" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">00h</text><rect x="432.4" y="174.4" width="47.8" height="79.6" rx="4" fill="#e07a2b" opacity="0.88"/><line x1="456.2" y1="174.4" x2="456.2" y2="106.4" stroke="#102033" stroke-width="1.4" opacity="0.35"/><rect x="486.1" y="225.9" width="47.8" height="28.1" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="510.0" y1="225.9" x2="510.0" y2="206.6" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="510.0" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">02h</text><rect x="539.9" y="234.2" width="47.8" height="19.8" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="563.8" y1="234.2" x2="563.8" y2="205.1" stroke="#102033" stroke-width="1.4" opacity="0.35"/><rect x="593.6" y="207.6" width="47.8" height="46.4" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="617.5" y1="207.6" x2="617.5" y2="152.9" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="617.5" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">05h</text><rect x="647.4" y="200.7" width="47.8" height="53.3" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="671.3" y1="200.7" x2="671.3" y2="127.5" stroke="#102033" stroke-width="1.4" opacity="0.35"/><rect x="701.2" y="184.9" width="47.8" height="69.1" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="725.1" y1="184.9" x2="725.1" y2="112.4" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="725.1" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">07h</text><rect x="754.9" y="232.0" width="47.8" height="22.0" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="778.8" y1="232.0" x2="778.8" y2="209.6" stroke="#102033" stroke-width="1.4" opacity="0.35"/><rect x="808.7" y="221.4" width="47.8" height="32.6" rx="4" fill="#1f5eff" opacity="0.88"/><line x1="832.6" y1="221.4" x2="832.6" y2="203.0" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="832.6" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">09h</text><rect x="862.5" y="106.9" width="47.8" height="147.1" rx="4" fill="#c2361c" opacity="0.88"/><line x1="886.4" y1="106.9" x2="886.4" y2="18.0" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="886.4" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">10h</text><text x="886.4" y="100.9" text-anchor="middle" font-size="10.5" fill="#c2361c" font-weight="600">3.1s</text><rect x="916.2" y="43.9" width="47.8" height="210.1" rx="4" fill="#c2361c" opacity="0.88"/><line x1="940.1" y1="43.9" x2="940.1" y2="18.0" stroke="#102033" stroke-width="1.4" opacity="0.35"/><text x="940.1" y="270" text-anchor="middle" font-size="10.5" fill="#7b8a9c">11h</text><text x="940.1" y="37.9" text-anchor="middle" font-size="10.5" fill="#c2361c" font-weight="600">4.5s</text><line x1="751.9" y1="18" x2="751.9" y2="254" stroke="#8c9bb0" stroke-dasharray="4 4" stroke-width="1"/><text x="741.9" y="30" text-anchor="end" font-size="11" fill="#5f6f80">08:00 起额度恢复，主目标回到订阅 →</text></svg>
-  <figcaption>每小时 TTFT 中位数（柱）与 p90（竖线，超过 5 秒的按 5 秒截断）。横轴为本地时间。10:00 之后的台阶对应流量从 DeepSeek 直连切回 CommandCode 订阅。</figcaption>
-</figure>
+      <h2>一、今天中午发生了什么</h2>
+      <p>
+        把最近 17 小时按小时拆开看，TTFT 中位数在 08:00 到 09:00 之间是 0.47 到
+        0.69 秒，10:00 起跳到 3.1 秒，11:00 到 4.45
+        秒。这不是逐步劣化，而是一次台阶式切换，切换时刻与容器在 10:29
+        重启、以及订阅账号周额度恢复的时间吻合。
+      </p>
+      <figure class="card">
+        <svg viewBox="0 0 980 300" role="img" aria-label="每小时 TTFT 中位数">
+          <line
+            x1="56"
+            y1="254.0"
+            x2="964"
+            y2="254.0"
+            stroke="#e3e9f1"
+            stroke-width="1"
+          />
+          <text
+            x="48"
+            y="258.0"
+            text-anchor="end"
+            font-size="11"
+            fill="#7b8a9c"
+          >
+            0s
+          </text>
+          <line
+            x1="56"
+            y1="206.8"
+            x2="964"
+            y2="206.8"
+            stroke="#e3e9f1"
+            stroke-width="1"
+          />
+          <text
+            x="48"
+            y="210.8"
+            text-anchor="end"
+            font-size="11"
+            fill="#7b8a9c"
+          >
+            1s
+          </text>
+          <line
+            x1="56"
+            y1="159.6"
+            x2="964"
+            y2="159.6"
+            stroke="#e3e9f1"
+            stroke-width="1"
+          />
+          <text
+            x="48"
+            y="163.6"
+            text-anchor="end"
+            font-size="11"
+            fill="#7b8a9c"
+          >
+            2s
+          </text>
+          <line
+            x1="56"
+            y1="112.4"
+            x2="964"
+            y2="112.4"
+            stroke="#e3e9f1"
+            stroke-width="1"
+          />
+          <text
+            x="48"
+            y="116.4"
+            text-anchor="end"
+            font-size="11"
+            fill="#7b8a9c"
+          >
+            3s
+          </text>
+          <line
+            x1="56"
+            y1="65.2"
+            x2="964"
+            y2="65.2"
+            stroke="#e3e9f1"
+            stroke-width="1"
+          />
+          <text x="48" y="69.2" text-anchor="end" font-size="11" fill="#7b8a9c">
+            4s
+          </text>
+          <line
+            x1="56"
+            y1="18.0"
+            x2="964"
+            y2="18.0"
+            stroke="#e3e9f1"
+            stroke-width="1"
+          />
+          <text x="48" y="22.0" text-anchor="end" font-size="11" fill="#7b8a9c">
+            5s
+          </text>
+          <rect
+            x="56.0"
+            y="229.4"
+            width="47.8"
+            height="24.6"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="79.9"
+            y1="229.4"
+            x2="79.9"
+            y2="208.0"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="79.9"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            18h
+          </text>
+          <rect
+            x="109.8"
+            y="204.9"
+            width="47.8"
+            height="49.1"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="133.6"
+            y1="204.9"
+            x2="133.6"
+            y2="18.0"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <rect
+            x="163.5"
+            y="180.7"
+            width="47.8"
+            height="73.3"
+            rx="4"
+            fill="#e07a2b"
+            opacity="0.88"
+          />
+          <line
+            x1="187.4"
+            y1="180.7"
+            x2="187.4"
+            y2="98.1"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="187.4"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            20h
+          </text>
+          <rect
+            x="217.3"
+            y="214.1"
+            width="47.8"
+            height="39.9"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="241.2"
+            y1="214.1"
+            x2="241.2"
+            y2="188.0"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <rect
+            x="271.1"
+            y="222.4"
+            width="47.8"
+            height="31.6"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="294.9"
+            y1="222.4"
+            x2="294.9"
+            y2="196.7"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="294.9"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            22h
+          </text>
+          <rect
+            x="324.8"
+            y="219.3"
+            width="47.8"
+            height="34.7"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="348.7"
+            y1="219.3"
+            x2="348.7"
+            y2="190.6"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <rect
+            x="378.6"
+            y="180.9"
+            width="47.8"
+            height="73.1"
+            rx="4"
+            fill="#e07a2b"
+            opacity="0.88"
+          />
+          <line
+            x1="402.5"
+            y1="180.9"
+            x2="402.5"
+            y2="94.1"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="402.5"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            00h
+          </text>
+          <rect
+            x="432.4"
+            y="174.4"
+            width="47.8"
+            height="79.6"
+            rx="4"
+            fill="#e07a2b"
+            opacity="0.88"
+          />
+          <line
+            x1="456.2"
+            y1="174.4"
+            x2="456.2"
+            y2="106.4"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <rect
+            x="486.1"
+            y="225.9"
+            width="47.8"
+            height="28.1"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="510.0"
+            y1="225.9"
+            x2="510.0"
+            y2="206.6"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="510.0"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            02h
+          </text>
+          <rect
+            x="539.9"
+            y="234.2"
+            width="47.8"
+            height="19.8"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="563.8"
+            y1="234.2"
+            x2="563.8"
+            y2="205.1"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <rect
+            x="593.6"
+            y="207.6"
+            width="47.8"
+            height="46.4"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="617.5"
+            y1="207.6"
+            x2="617.5"
+            y2="152.9"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="617.5"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            05h
+          </text>
+          <rect
+            x="647.4"
+            y="200.7"
+            width="47.8"
+            height="53.3"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="671.3"
+            y1="200.7"
+            x2="671.3"
+            y2="127.5"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <rect
+            x="701.2"
+            y="184.9"
+            width="47.8"
+            height="69.1"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="725.1"
+            y1="184.9"
+            x2="725.1"
+            y2="112.4"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="725.1"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            07h
+          </text>
+          <rect
+            x="754.9"
+            y="232.0"
+            width="47.8"
+            height="22.0"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="778.8"
+            y1="232.0"
+            x2="778.8"
+            y2="209.6"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <rect
+            x="808.7"
+            y="221.4"
+            width="47.8"
+            height="32.6"
+            rx="4"
+            fill="#1f5eff"
+            opacity="0.88"
+          />
+          <line
+            x1="832.6"
+            y1="221.4"
+            x2="832.6"
+            y2="203.0"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="832.6"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            09h
+          </text>
+          <rect
+            x="862.5"
+            y="106.9"
+            width="47.8"
+            height="147.1"
+            rx="4"
+            fill="#c2361c"
+            opacity="0.88"
+          />
+          <line
+            x1="886.4"
+            y1="106.9"
+            x2="886.4"
+            y2="18.0"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="886.4"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            10h
+          </text>
+          <text
+            x="886.4"
+            y="100.9"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#c2361c"
+            font-weight="600"
+          >
+            3.1s
+          </text>
+          <rect
+            x="916.2"
+            y="43.9"
+            width="47.8"
+            height="210.1"
+            rx="4"
+            fill="#c2361c"
+            opacity="0.88"
+          />
+          <line
+            x1="940.1"
+            y1="43.9"
+            x2="940.1"
+            y2="18.0"
+            stroke="#102033"
+            stroke-width="1.4"
+            opacity="0.35"
+          />
+          <text
+            x="940.1"
+            y="270"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#7b8a9c"
+          >
+            11h
+          </text>
+          <text
+            x="940.1"
+            y="37.9"
+            text-anchor="middle"
+            font-size="10.5"
+            fill="#c2361c"
+            font-weight="600"
+          >
+            4.5s
+          </text>
+          <line
+            x1="751.9"
+            y1="18"
+            x2="751.9"
+            y2="254"
+            stroke="#8c9bb0"
+            stroke-dasharray="4 4"
+            stroke-width="1"
+          />
+          <text
+            x="741.9"
+            y="30"
+            text-anchor="end"
+            font-size="11"
+            fill="#5f6f80"
+          >
+            08:00 起额度恢复，主目标回到订阅 →
+          </text>
+        </svg>
+        <figcaption>
+          每小时 TTFT 中位数（柱）与 p90（竖线，超过 5 秒的按 5
+          秒截断）。横轴为本地时间。10:00 之后的台阶对应流量从 DeepSeek 直连切回
+          CommandCode 订阅。
+        </figcaption>
+      </figure>
 
-<h2>二、一次请求的首字时间花在哪</h2>
-<p>观测把首字切成三段：请求到达代理到上游请求发出（本地前置）、上游请求发出到收到响应头、响应头到首个内容块。10 分钟窗口的实测如下。</p>
-<figure class="card">
-  <svg viewBox="0 0 980 150" role="img" aria-label="TTFT 阶段分解"><text x="20" y="22" font-size="12.5" fill="#5f6f80">p50 合计 4390 ms，其中本地只占 1.0%</text><rect x="20.0" y="34" width="9.6" height="44" fill="#0e7490" opacity="0.9" rx="3"/><rect x="29.6" y="34" width="789.7" height="44" fill="#c2361c" opacity="0.9" rx="3"/><text x="424.5" y="62" text-anchor="middle" font-size="13" fill="#fff" font-weight="600">上游响应头 3688ms</text><rect x="819.3" y="34" width="140.7" height="44" fill="#e07a2b" opacity="0.9" rx="3"/><rect x="20" y="100" width="12" height="12" rx="3" fill="#0e7490" opacity="0.9"/><text x="38" y="110" font-size="12" fill="#34465c">本地前置 45ms（1%）</text><rect x="250" y="100" width="12" height="12" rx="3" fill="#c2361c" opacity="0.9"/><text x="268" y="110" font-size="12" fill="#34465c">上游响应头 3688ms（84%）</text><rect x="480" y="100" width="12" height="12" rx="3" fill="#e07a2b" opacity="0.9"/><text x="498" y="110" font-size="12" fill="#34465c">头→首块内容 657ms（15%）</text></svg>
-  <figcaption>p50 阶段分解。本地前置 45ms 里包含客户端上传请求体、鉴权、运行时配置、费用预留与 14 次数据库往返。</figcaption>
-</figure>
-<table>
-  <thead><tr><th>阶段</th><th>p50</th><th>p95</th><th>p99</th><th>说明</th></tr></thead>
-  <tbody>
-    <tr><td>本地前置 <span class="small">pre_upstream</span></td><td class="num">45ms</td><td class="num">359ms</td><td class="num">490ms</td><td>含请求体上传与解析、鉴权、运行时配置、费用预留</td></tr>
-    <tr><td>上游响应头 <span class="small">upstream_headers</span></td><td class="num">3688ms</td><td class="num">9417ms</td><td class="num">23947ms</td><td>上游把响应头返回的时间；对 SSE 来说这通常意味着网关要等到开始生成才发头</td></tr>
-    <tr><td>响应头到首块内容</td><td class="num">657ms</td><td class="num">2253ms</td><td class="num">约 3.4s</td><td>模型侧预填充与排队</td></tr>
-    <tr><td>合计 TTFT</td><td class="num">4390ms</td><td class="num">12029ms</td><td class="num">27968ms</td><td>与 Dashboard 的 <code>completionStartTime - startTime</code> 基本一致</td></tr>
-  </tbody>
-</table>
-<p>同一窗口里前置阶段的数据库往返是 p50 14.2 次、p95 31.7 次，数据库单条语句 p50 是 1.1ms、p95 是 31.5ms，连接池 10 个上限只用了 4 个、从没出现等待。也就是说前置的 359ms 主要是「次数多」而不是「单条慢」。</p>
+      <h2>二、一次请求的首字时间花在哪</h2>
+      <p>
+        观测把首字切成三段：请求到达代理到上游请求发出（本地前置）、上游请求发出到收到响应头、响应头到首个内容块。10
+        分钟窗口的实测如下。
+      </p>
+      <figure class="card">
+        <svg viewBox="0 0 980 150" role="img" aria-label="TTFT 阶段分解">
+          <text x="20" y="22" font-size="12.5" fill="#5f6f80">
+            p50 合计 4390 ms，其中本地只占 1.0%
+          </text>
+          <rect
+            x="20.0"
+            y="34"
+            width="9.6"
+            height="44"
+            fill="#0e7490"
+            opacity="0.9"
+            rx="3"
+          />
+          <rect
+            x="29.6"
+            y="34"
+            width="789.7"
+            height="44"
+            fill="#c2361c"
+            opacity="0.9"
+            rx="3"
+          />
+          <text
+            x="424.5"
+            y="62"
+            text-anchor="middle"
+            font-size="13"
+            fill="#fff"
+            font-weight="600"
+          >
+            上游响应头 3688ms
+          </text>
+          <rect
+            x="819.3"
+            y="34"
+            width="140.7"
+            height="44"
+            fill="#e07a2b"
+            opacity="0.9"
+            rx="3"
+          />
+          <rect
+            x="20"
+            y="100"
+            width="12"
+            height="12"
+            rx="3"
+            fill="#0e7490"
+            opacity="0.9"
+          />
+          <text x="38" y="110" font-size="12" fill="#34465c">
+            本地前置 45ms（1%）
+          </text>
+          <rect
+            x="250"
+            y="100"
+            width="12"
+            height="12"
+            rx="3"
+            fill="#c2361c"
+            opacity="0.9"
+          />
+          <text x="268" y="110" font-size="12" fill="#34465c">
+            上游响应头 3688ms（84%）
+          </text>
+          <rect
+            x="480"
+            y="100"
+            width="12"
+            height="12"
+            rx="3"
+            fill="#e07a2b"
+            opacity="0.9"
+          />
+          <text x="498" y="110" font-size="12" fill="#34465c">
+            头→首块内容 657ms（15%）
+          </text>
+        </svg>
+        <figcaption>
+          p50 阶段分解。本地前置 45ms
+          里包含客户端上传请求体、鉴权、运行时配置、费用预留与 14 次数据库往返。
+        </figcaption>
+      </figure>
+      <table>
+        <thead>
+          <tr>
+            <th>阶段</th>
+            <th>p50</th>
+            <th>p95</th>
+            <th>p99</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>本地前置 <span class="small">pre_upstream</span></td>
+            <td class="num">45ms</td>
+            <td class="num">359ms</td>
+            <td class="num">490ms</td>
+            <td>含请求体上传与解析、鉴权、运行时配置、费用预留</td>
+          </tr>
+          <tr>
+            <td>上游响应头 <span class="small">upstream_headers</span></td>
+            <td class="num">3688ms</td>
+            <td class="num">9417ms</td>
+            <td class="num">23947ms</td>
+            <td>
+              上游把响应头返回的时间；对 SSE
+              来说这通常意味着网关要等到开始生成才发头
+            </td>
+          </tr>
+          <tr>
+            <td>响应头到首块内容</td>
+            <td class="num">657ms</td>
+            <td class="num">2253ms</td>
+            <td class="num">约 3.4s</td>
+            <td>模型侧预填充与排队</td>
+          </tr>
+          <tr>
+            <td>合计 TTFT</td>
+            <td class="num">4390ms</td>
+            <td class="num">12029ms</td>
+            <td class="num">27968ms</td>
+            <td>
+              与 Dashboard 的
+              <code>completionStartTime - startTime</code> 基本一致
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        同一窗口里前置阶段的数据库往返是 p50 14.2 次、p95 31.7
+        次，数据库单条语句 p50 是 1.1ms、p95 是 31.5ms，连接池 10 个上限只用了 4
+        个、从没出现等待。也就是说前置的 359ms
+        主要是「次数多」而不是「单条慢」。
+      </p>
 
-<h2>三、真正的差异来自上游选择</h2>
-<p>24 小时窗口里，同一个逻辑模型（<code>deepseek/deepseek-v4.1-flash</code>）被三家上游服务过，首字中位数差了一个数量级。注意订阅类 Provider 的 <code>api_base</code> 记的是桥地址与入口操作，不是真实上游 URL，因此下表把订阅那两行标成「入口路径」，用来区分调用方，而不是「上游端点」。</p>
-<figure class="card">
-  <svg viewBox="0 0 980 256" role="img" aria-label="不同上游的 TTFT 中位数"><text x="238" y="27.0" text-anchor="end" font-size="12" fill="#34465c">DeepSeek 直连 /responses</text><rect x="250" y="8" width="45.5" height="30" rx="4" fill="#067647" opacity="0.85"/><text x="303.5" y="27.0" font-size="11.5" fill="#34465c">398 ms · 1184 次</text><text x="238" y="69.0" text-anchor="end" font-size="12" fill="#34465c">DeepSeek 直连 /v1/messages</text><rect x="250" y="50" width="77.0" height="30" rx="4" fill="#067647" opacity="0.85"/><text x="335.0" y="69.0" font-size="11.5" fill="#34465c">674 ms · 11562 次</text><text x="238" y="111.0" text-anchor="end" font-size="12" fill="#34465c">MiniMax /v1/messages</text><rect x="250" y="92" width="180.9" height="30" rx="4" fill="#0e7490" opacity="0.85"/><text x="438.9" y="111.0" font-size="11.5" fill="#34465c">1583 ms · 4835 次</text><text x="238" y="153.0" text-anchor="end" font-size="12" fill="#34465c">MiniMax /v1/chat/completions</text><rect x="250" y="134" width="288.8" height="30" rx="4" fill="#0e7490" opacity="0.85"/><text x="546.8" y="153.0" font-size="11.5" fill="#34465c">2527 ms · 97 次</text><text x="238" y="195.0" text-anchor="end" font-size="12" fill="#34465c">CommandCode 订阅 /responses</text><rect x="250" y="176" width="430.9" height="30" rx="4" fill="#c2361c" opacity="0.85"/><text x="688.9" y="195.0" font-size="11.5" fill="#34465c">3770 ms · 1245 次</text><text x="238" y="237.0" text-anchor="end" font-size="12" fill="#34465c">CommandCode 订阅 /v1/messages</text><rect x="250" y="218" width="623.8" height="30" rx="4" fill="#c2361c" opacity="0.85"/><text x="881.8" y="237.0" font-size="11.5" fill="#34465c">5458 ms · 845 次</text></svg>
-  <figcaption>最近 24 小时各入口/上游的 TTFT 中位数与请求数。DeepSeek 直连与 CommandCode 订阅之间相差 3.1 到 4.8 秒。</figcaption>
-</figure>
-<table>
-  <thead><tr><th>上游</th><th>请求数</th><th>TTFT p50</th><th>p90</th><th>平均 prompt</th><th>判断</th></tr></thead>
-  <tbody>
-    <tr><td>DeepSeek 直连 <code>/responses</code></td><td class="num">1184</td><td class="num">398ms</td><td class="num">730ms</td><td class="num">69.5k</td><td><span class="tag good">最快</span></td></tr>
-    <tr><td>DeepSeek 直连 <code>/v1/messages</code></td><td class="num">11562</td><td class="num">674ms</td><td class="num">1167ms</td><td class="num">78.9k</td><td><span class="tag good">最快</span></td></tr>
-    <tr><td>MiniMax <code>/v1/messages</code></td><td class="num">4835</td><td class="num">1583ms</td><td class="num">3538ms</td><td class="num">95.2k</td><td><span class="tag mid">中等</span></td></tr>
-    <tr><td>MiniMax <code>/v1/chat/completions</code></td><td class="num">97</td><td class="num">2527ms</td><td class="num">19256ms</td><td class="num">95.5k</td><td><span class="tag mid">尾部很长</span></td></tr>
-    <tr><td>CommandCode 订阅 <code>/responses</code></td><td class="num">1245</td><td class="num">3770ms</td><td class="num">6027ms</td><td class="num">78.8k</td><td><span class="tag bad">当前全部流量</span></td></tr>
-    <tr><td>CommandCode 订阅 <code>/v1/messages</code></td><td class="num">845</td><td class="num">5458ms</td><td class="num">9885ms</td><td class="num">80.9k</td><td><span class="tag bad">当前最慢的常规路径</span></td></tr>
-  </tbody>
-</table>
+      <h2>三、真正的差异来自上游选择</h2>
+      <p>
+        24
+        小时窗口里，同一个逻辑模型（<code>deepseek/deepseek-v4.1-flash</code>）被三家上游服务过，首字中位数差了一个数量级。注意订阅类
+        Provider 的 <code>api_base</code> 记的是桥地址与入口操作，不是真实上游
+        URL，因此下表把订阅那两行标成「入口路径」，用来区分调用方，而不是「上游端点」。
+      </p>
+      <figure class="card">
+        <svg
+          viewBox="0 0 980 256"
+          role="img"
+          aria-label="不同上游的 TTFT 中位数"
+        >
+          <text
+            x="238"
+            y="27.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            DeepSeek 直连 /responses
+          </text>
+          <rect
+            x="250"
+            y="8"
+            width="45.5"
+            height="30"
+            rx="4"
+            fill="#067647"
+            opacity="0.85"
+          />
+          <text x="303.5" y="27.0" font-size="11.5" fill="#34465c">
+            398 ms · 1184 次
+          </text>
+          <text
+            x="238"
+            y="69.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            DeepSeek 直连 /v1/messages
+          </text>
+          <rect
+            x="250"
+            y="50"
+            width="77.0"
+            height="30"
+            rx="4"
+            fill="#067647"
+            opacity="0.85"
+          />
+          <text x="335.0" y="69.0" font-size="11.5" fill="#34465c">
+            674 ms · 11562 次
+          </text>
+          <text
+            x="238"
+            y="111.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            MiniMax /v1/messages
+          </text>
+          <rect
+            x="250"
+            y="92"
+            width="180.9"
+            height="30"
+            rx="4"
+            fill="#0e7490"
+            opacity="0.85"
+          />
+          <text x="438.9" y="111.0" font-size="11.5" fill="#34465c">
+            1583 ms · 4835 次
+          </text>
+          <text
+            x="238"
+            y="153.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            MiniMax /v1/chat/completions
+          </text>
+          <rect
+            x="250"
+            y="134"
+            width="288.8"
+            height="30"
+            rx="4"
+            fill="#0e7490"
+            opacity="0.85"
+          />
+          <text x="546.8" y="153.0" font-size="11.5" fill="#34465c">
+            2527 ms · 97 次
+          </text>
+          <text
+            x="238"
+            y="195.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            CommandCode 订阅 /responses
+          </text>
+          <rect
+            x="250"
+            y="176"
+            width="430.9"
+            height="30"
+            rx="4"
+            fill="#c2361c"
+            opacity="0.85"
+          />
+          <text x="688.9" y="195.0" font-size="11.5" fill="#34465c">
+            3770 ms · 1245 次
+          </text>
+          <text
+            x="238"
+            y="237.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            CommandCode 订阅 /v1/messages
+          </text>
+          <rect
+            x="250"
+            y="218"
+            width="623.8"
+            height="30"
+            rx="4"
+            fill="#c2361c"
+            opacity="0.85"
+          />
+          <text x="881.8" y="237.0" font-size="11.5" fill="#34465c">
+            5458 ms · 845 次
+          </text>
+        </svg>
+        <figcaption>
+          最近 24 小时各入口/上游的 TTFT 中位数与请求数。DeepSeek 直连与
+          CommandCode 订阅之间相差 3.1 到 4.8 秒。
+        </figcaption>
+      </figure>
+      <table>
+        <thead>
+          <tr>
+            <th>上游</th>
+            <th>请求数</th>
+            <th>TTFT p50</th>
+            <th>p90</th>
+            <th>平均 prompt</th>
+            <th>判断</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>DeepSeek 直连 <code>/responses</code></td>
+            <td class="num">1184</td>
+            <td class="num">398ms</td>
+            <td class="num">730ms</td>
+            <td class="num">69.5k</td>
+            <td><span class="tag good">最快</span></td>
+          </tr>
+          <tr>
+            <td>DeepSeek 直连 <code>/v1/messages</code></td>
+            <td class="num">11562</td>
+            <td class="num">674ms</td>
+            <td class="num">1167ms</td>
+            <td class="num">78.9k</td>
+            <td><span class="tag good">最快</span></td>
+          </tr>
+          <tr>
+            <td>MiniMax <code>/v1/messages</code></td>
+            <td class="num">4835</td>
+            <td class="num">1583ms</td>
+            <td class="num">3538ms</td>
+            <td class="num">95.2k</td>
+            <td><span class="tag mid">中等</span></td>
+          </tr>
+          <tr>
+            <td>MiniMax <code>/v1/chat/completions</code></td>
+            <td class="num">97</td>
+            <td class="num">2527ms</td>
+            <td class="num">19256ms</td>
+            <td class="num">95.5k</td>
+            <td><span class="tag mid">尾部很长</span></td>
+          </tr>
+          <tr>
+            <td>CommandCode 订阅 <code>/responses</code></td>
+            <td class="num">1245</td>
+            <td class="num">3770ms</td>
+            <td class="num">6027ms</td>
+            <td class="num">78.8k</td>
+            <td><span class="tag bad">当前全部流量</span></td>
+          </tr>
+          <tr>
+            <td>CommandCode 订阅 <code>/v1/messages</code></td>
+            <td class="num">845</td>
+            <td class="num">5458ms</td>
+            <td class="num">9885ms</td>
+            <td class="num">80.9k</td>
+            <td><span class="tag bad">当前最慢的常规路径</span></td>
+          </tr>
+        </tbody>
+      </table>
 
-<h3>换账号没有用</h3>
-<p>CommandCode 有 6 个订阅账号，其中 5 个当前可用。我把 5 天的日志按上游密钥哈希拆开，各账号的首字中位数都在 3.3 到 4.2 秒之间（p90 8 到 10 秒），说明这是该订阅网关的固有延迟，而不是某一个账号被限流。现在所有流量落在同一个账号上，这大概是会话亲和与「优先最久没失败的账号」共同作用的结果；不过既然各账号水平一致，把它们摊开也不会更快。</p>
-<table>
-  <thead><tr><th>账号（哈希前 8 位）</th><th>请求数</th><th>TTFT p50</th><th>p90</th><th>时间范围</th></tr></thead>
-  <tbody>
-    <tr><td><code>e53d168d</code></td><td class="num">25639</td><td class="num">3294ms</td><td class="num">9872ms</td><td>12-01 至 12-03</td></tr>
-    <tr><td><code>e46c63f8</code></td><td class="num">9954</td><td class="num">4072ms</td><td class="num">10620ms</td><td>12-01</td></tr>
-    <tr><td><code>6eb0cf7f</code></td><td class="num">2031</td><td class="num">4203ms</td><td class="num">8249ms</td><td>12-06（当前）</td></tr>
-  </tbody>
-</table>
+      <h3>换账号没有用</h3>
+      <p>
+        CommandCode 有 6 个订阅账号，其中 5 个当前可用。我把 5
+        天的日志按上游密钥哈希拆开，各账号的首字中位数都在 3.3 到 4.2
+        秒之间（p90 8 到 10
+        秒），说明这是该订阅网关的固有延迟，而不是某一个账号被限流。现在所有流量落在同一个账号上，这大概是会话亲和与「优先最久没失败的账号」共同作用的结果；不过既然各账号水平一致，把它们摊开也不会更快。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>账号（哈希前 8 位）</th>
+            <th>请求数</th>
+            <th>TTFT p50</th>
+            <th>p90</th>
+            <th>时间范围</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>e53d168d</code></td>
+            <td class="num">25639</td>
+            <td class="num">3294ms</td>
+            <td class="num">9872ms</td>
+            <td>12-01 至 12-03</td>
+          </tr>
+          <tr>
+            <td><code>e46c63f8</code></td>
+            <td class="num">9954</td>
+            <td class="num">4072ms</td>
+            <td class="num">10620ms</td>
+            <td>12-01</td>
+          </tr>
+          <tr>
+            <td><code>6eb0cf7f</code></td>
+            <td class="num">2031</td>
+            <td class="num">4203ms</td>
+            <td class="num">8249ms</td>
+            <td>12-06（当前）</td>
+          </tr>
+        </tbody>
+      </table>
 
-<h3>也不是预填充慢</h3>
-<p>有人会怀疑是上下文太长导致首字慢。实测不支持这个解释：最近 3 小时的 200 条请求里，prompt 中位数 65k、缓存命中中位数 56.6k，未命中部分与 TTFT 的相关系数只有 0.067；未命中 836 个 token 的请求 TTFT 也要 4.07 秒，而未命中 1926 个 token 的请求只要 1.92 秒。因此订阅网关有一个固定的秒级开销，跟 prompt 长度关系不大。</p>
+      <h3>也不是预填充慢</h3>
+      <p>
+        有人会怀疑是上下文太长导致首字慢。实测不支持这个解释：最近 3 小时的 200
+        条请求里，prompt 中位数 65k、缓存命中中位数 56.6k，未命中部分与 TTFT
+        的相关系数只有 0.067；未命中 836 个 token 的请求 TTFT 也要 4.07
+        秒，而未命中 1926 个 token 的请求只要 1.92
+        秒。因此订阅网关有一个固定的秒级开销，跟 prompt 长度关系不大。
+      </p>
 
-<h2>四、为什么 10:29 会切回去</h2>
-<p>证据链是这样的，每一步都能在生产日志或数据库里复核：</p>
-<ol>
-  <li>别名 <code>deepseek-v4-flash</code> 的 targets 顺序是 <code>[commandcode/deepseek-v4.1-flash, opencode-go/deepseek-v4.1-flash, deepseek/deepseek-v4-flash]</code>，没有声明 <code>allocation</code>，所以走默认的 <code>ordered</code>：首项服务，后面两项只在首项失败时接手。</li>
-  <li>09:34 前后，CommandCode 与 OpenCode 的订阅账号集中返回 429（周额度耗尽），日志里每 30 分钟一轮「订阅账号额度耗尽，切换账号重试」。首项目标因此不可用，请求沿候选顺序落到第三项 DeepSeek 直连，于是 08:00 到 10:00 的 TTFT 是 0.4 到 0.7 秒。</li>
-  <li>10:29 容器重启，进程内的别名会话亲和表被清空；此时 5 个订阅账号的额度已经陆续恢复（数据库里只有一个账号还标记为 12-08 才解除耗尽），首项目标重新可用。新进程按 <code>ordered</code> 重新选中 CommandCode，并把该会话固定在上面一小时。</li>
-  <li>10:50 之后 429 日志彻底停止，全部流量进入订阅，TTFT 回到 3.5 到 4.5 秒。</li>
-</ol>
-<div class="callout warn"><b>换句话说，早上看到的 0.5 秒不是优化成果，而是额度耗尽时用付费直连兜底的结果；现在这 4.5 秒才是订阅路线的正常水平。</b>这也意味着「继续降 TTFT」的决策本质上是一个成本与延迟的取舍，不是继续改代码。</div>
+      <h2>四、为什么 10:29 会切回去</h2>
+      <p>证据链是这样的，每一步都能在生产日志或数据库里复核：</p>
+      <ol>
+        <li>
+          别名 <code>deepseek-v4-flash</code> 的 targets 顺序是
+          <code
+            >[commandcode/deepseek-v4.1-flash, opencode-go/deepseek-v4.1-flash,
+            deepseek/deepseek-v4-flash]</code
+          >，没有声明 <code>allocation</code>，所以走默认的
+          <code>ordered</code>：首项服务，后面两项只在首项失败时接手。
+        </li>
+        <li>
+          09:34 前后，CommandCode 与 OpenCode 的订阅账号集中返回
+          429（周额度耗尽），日志里每 30
+          分钟一轮「订阅账号额度耗尽，切换账号重试」。首项目标因此不可用，请求沿候选顺序落到第三项
+          DeepSeek 直连，于是 08:00 到 10:00 的 TTFT 是 0.4 到 0.7 秒。
+        </li>
+        <li>
+          10:29 容器重启，进程内的别名会话亲和表被清空；此时 5
+          个订阅账号的额度已经陆续恢复（数据库里只有一个账号还标记为 12-08
+          才解除耗尽），首项目标重新可用。新进程按 <code>ordered</code> 重新选中
+          CommandCode，并把该会话固定在上面一小时。
+        </li>
+        <li>
+          10:50 之后 429 日志彻底停止，全部流量进入订阅，TTFT 回到 3.5 到 4.5
+          秒。
+        </li>
+      </ol>
+      <div class="callout warn">
+        <b
+          >换句话说，早上看到的 0.5
+          秒不是优化成果，而是额度耗尽时用付费直连兜底的结果；现在这 4.5
+          秒才是订阅路线的正常水平。</b
+        >这也意味着「继续降
+        TTFT」的决策本质上是一个成本与延迟的取舍，不是继续改代码。
+      </div>
 
-<h2>五、路由尝试本身的消耗</h2>
-<p>有一条额外的开销藏在路由决策里：被选中的目标失败后，代理会把整个请求重新发往下一个候选，而这次失败的尝试同样要花时间。最近 3 小时里最明显的受害者是 cc-server 正在用的 <code>cheap</code> 别名，它的候选顺序是 opencode-go、MiniMax、CommandCode，其中前两跳对大部分请求都是白跑的。</p>
-<table>
-  <thead><tr><th>最终落点</th><th>请求数</th><th>TTFT p50</th><th>白跑的跳</th></tr></thead>
-  <tbody>
-    <tr><td>CommandCode（第三跳）</td><td class="num">907</td><td class="num">5799ms</td><td>opencode-go 额度耗尽，然后 MiniMax 返回 400</td></tr>
-    <tr><td>MiniMax（第二跳）</td><td class="num">415</td><td class="num">1783ms</td><td>opencode-go 额度耗尽</td></tr>
-  </tbody>
-</table>
-<figure class="card">
-  <svg viewBox="0 0 980 194" role="img" aria-label="cheap 链路的跳转代价"><text x="288" y="29.0" text-anchor="end" font-size="12" fill="#34465c">MiniMax 单独服务（第二跳就成功）</text><rect x="300" y="8" width="111.2" height="34" rx="4" fill="#0e7490" opacity="0.85"/><text x="419.2" y="29.0" font-size="11.5" fill="#34465c">1210 ms</text><text x="288" y="77.0" text-anchor="end" font-size="12" fill="#34465c">cheap 实际：先白跑第一跳</text><rect x="300" y="56" width="163.9" height="34" rx="4" fill="#7c93ab" opacity="0.85"/><text x="471.9" y="77.0" font-size="11.5" fill="#34465c">1783 ms</text><text x="288" y="125.0" text-anchor="end" font-size="12" fill="#34465c">CommandCode 单独服务（基线）</text><rect x="300" y="104" width="346.6" height="34" rx="4" fill="#c2361c" opacity="0.85"/><text x="654.6" y="125.0" font-size="11.5" fill="#34465c">3770 ms</text><text x="288" y="173.0" text-anchor="end" font-size="12" fill="#34465c">cheap 实际：白跑两跳后落到 CommandCode</text><rect x="300" y="152" width="533.1" height="34" rx="4" fill="#8d2417" opacity="0.85"/><text x="841.1" y="173.0" font-size="11.5" fill="#34465c">5799 ms</text></svg>
-  <figcaption>同一条 <code>cheap</code> 链路上不同落点的实测 TTFT 中位数（最近 3 小时，2 小时与 3 小时窗口交叉核对过同一量级）。白跑两跳的请求比 CommandCode 单独服务慢约 2 秒。</figcaption>
-</figure>
-<p>把两行与基线对齐就能算出每跳值多少钱：MiniMax 单独服务时是 1210ms，第二跳成功时是 1783ms，差值约 0.5 秒是 opencode-go 那一跳的代价；CommandCode 单独服务时是 3770ms，白跑两跳后是 5799ms，差值约 2 秒是两跳加起来的总账。也就是说，只要有一次尝试真的打到上游再被拒绝，就要付出一两秒，因为请求体要完整上传之后才能拿到那个 400。</p>
+      <h2>五、路由尝试本身的消耗</h2>
+      <p>
+        有一条额外的开销藏在路由决策里：被选中的目标失败后，代理会把整个请求重新发往下一个候选，而这次失败的尝试同样要花时间。最近
+        3 小时里最明显的受害者是 cc-server 正在用的
+        <code>cheap</code> 别名，它的候选顺序是
+        opencode-go、MiniMax、CommandCode，其中前两跳对大部分请求都是白跑的。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>最终落点</th>
+            <th>请求数</th>
+            <th>TTFT p50</th>
+            <th>白跑的跳</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>CommandCode（第三跳）</td>
+            <td class="num">907</td>
+            <td class="num">5799ms</td>
+            <td>opencode-go 额度耗尽，然后 MiniMax 返回 400</td>
+          </tr>
+          <tr>
+            <td>MiniMax（第二跳）</td>
+            <td class="num">415</td>
+            <td class="num">1783ms</td>
+            <td>opencode-go 额度耗尽</td>
+          </tr>
+        </tbody>
+      </table>
+      <figure class="card">
+        <svg viewBox="0 0 980 194" role="img" aria-label="cheap 链路的跳转代价">
+          <text
+            x="288"
+            y="29.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            MiniMax 单独服务（第二跳就成功）
+          </text>
+          <rect
+            x="300"
+            y="8"
+            width="111.2"
+            height="34"
+            rx="4"
+            fill="#0e7490"
+            opacity="0.85"
+          />
+          <text x="419.2" y="29.0" font-size="11.5" fill="#34465c">
+            1210 ms
+          </text>
+          <text
+            x="288"
+            y="77.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            cheap 实际：先白跑第一跳
+          </text>
+          <rect
+            x="300"
+            y="56"
+            width="163.9"
+            height="34"
+            rx="4"
+            fill="#7c93ab"
+            opacity="0.85"
+          />
+          <text x="471.9" y="77.0" font-size="11.5" fill="#34465c">
+            1783 ms
+          </text>
+          <text
+            x="288"
+            y="125.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            CommandCode 单独服务（基线）
+          </text>
+          <rect
+            x="300"
+            y="104"
+            width="346.6"
+            height="34"
+            rx="4"
+            fill="#c2361c"
+            opacity="0.85"
+          />
+          <text x="654.6" y="125.0" font-size="11.5" fill="#34465c">
+            3770 ms
+          </text>
+          <text
+            x="288"
+            y="173.0"
+            text-anchor="end"
+            font-size="12"
+            fill="#34465c"
+          >
+            cheap 实际：白跑两跳后落到 CommandCode
+          </text>
+          <rect
+            x="300"
+            y="152"
+            width="533.1"
+            height="34"
+            rx="4"
+            fill="#8d2417"
+            opacity="0.85"
+          />
+          <text x="841.1" y="173.0" font-size="11.5" fill="#34465c">
+            5799 ms
+          </text>
+        </svg>
+        <figcaption>
+          同一条 <code>cheap</code> 链路上不同落点的实测 TTFT 中位数（最近 3
+          小时，2 小时与 3 小时窗口交叉核对过同一量级）。白跑两跳的请求比
+          CommandCode 单独服务慢约 2 秒。
+        </figcaption>
+      </figure>
+      <p>
+        把两行与基线对齐就能算出每跳值多少钱：MiniMax 单独服务时是
+        1210ms，第二跳成功时是 1783ms，差值约 0.5 秒是 opencode-go
+        那一跳的代价；CommandCode 单独服务时是 3770ms，白跑两跳后是
+        5799ms，差值约 2
+        秒是两跳加起来的总账。也就是说，只要有一次尝试真的打到上游再被拒绝，就要付出一两秒，因为请求体要完整上传之后才能拿到那个
+        400。
+      </p>
 
-<h3>第二跳为什么每次都失败</h3>
-<p>MiniMax-M3.1-Flash 要求 <code>thinking.type=adaptive</code>，而 cc-server 对一部分请求发的是 <code>thinking.type=disabled</code>，上游直接拒绝：<code>invalid params, model "MiniMax-M3.1-Flash" requires adaptive thinking; thinking.type="disabled"</code>。三小时里这类终态 400 有 58 次，其余 907 次是失败后继续落到 CommandCode 并成功的。</p>
-<p>更麻烦的是它不会被冷却挡住。路由的冷却白名单只包含 429、401、408、404 和 5xx，400 不在里面，所以 MiniMax 这个 deployment 永远不会被标记为失败，下一个请求仍然会先试它一次。于是这条链对 69% 的 cc-server 请求稳定收两跳的过路费。</p>
+      <h3>第二跳为什么每次都失败</h3>
+      <p>
+        MiniMax-M3.1-Flash 要求 <code>thinking.type=adaptive</code>，而
+        cc-server 对一部分请求发的是
+        <code>thinking.type=disabled</code>，上游直接拒绝：<code
+          >invalid params, model "MiniMax-M3.1-Flash" requires adaptive
+          thinking; thinking.type="disabled"</code
+        >。三小时里这类终态 400 有 58 次，其余 907 次是失败后继续落到
+        CommandCode 并成功的。
+      </p>
+      <p>
+        更麻烦的是它不会被冷却挡住。路由的冷却白名单只包含 429、401、408、404 和
+        5xx，400 不在里面，所以 MiniMax 这个 deployment
+        永远不会被标记为失败，下一个请求仍然会先试它一次。于是这条链对 69% 的
+        cc-server 请求稳定收两跳的过路费。
+      </p>
 
-<h3>还有一个 43 秒的数字是假的</h3>
-<p>最近 2.5 小时的慢请求日志里有三条记录的 <code>preUpstreamMs</code> 是 43.3 秒、48.9 秒和 2.3 秒，看上去像路由卡了四十多秒。但同一行的 <code>ttfbMs</code> 只有 0.5 秒、3.7 秒和 15.2 秒，首字不可能早于发出上游请求，两者矛盾。</p>
-<p>原因是度量取了错的那一条：<code>attempts</code> 环形缓冲只保留最近 8 次上游调用，而 <code>preUpstreamMs</code> 用的是 <code>attempts[0]</code>，也就是裁剪后最老的那一条。这三个请求在单次客户端请求里做了 9 次以上上游调用（其中一个是 206 秒、16308 帧、2 MB 输出的长流），裁剪之后下标 0 已经是第 N-7 次调用。真实的一次上游发起时刻本来就记在 <code>upstream_start</code> 标记上，用那个标记取就不会错，这是观测口径的缺陷，不是真的等了 43 秒。</p>
-<p>那么真实的路由开销到底多大：如果每次跳转都是账号在冷却期里被本地闸门挡掉，单跳大约 100ms。三小时里有 2044 次请求走了三跳才落到 DeepSeek 直连，p50 仍然只有 733ms，说明这种跳很便宜。真正贵的是打到上游才被拒绝的那一跳，也就是前面算的 1 到 2 秒。</p>
+      <h3>还有一个 43 秒的数字是假的</h3>
+      <p>
+        最近 2.5 小时的慢请求日志里有三条记录的 <code>preUpstreamMs</code> 是
+        43.3 秒、48.9 秒和 2.3 秒，看上去像路由卡了四十多秒。但同一行的
+        <code>ttfbMs</code> 只有 0.5 秒、3.7 秒和 15.2
+        秒，首字不可能早于发出上游请求，两者矛盾。
+      </p>
+      <p>
+        原因是度量取了错的那一条：<code>attempts</code> 环形缓冲只保留最近 8
+        次上游调用，而 <code>preUpstreamMs</code> 用的是
+        <code>attempts[0]</code
+        >，也就是裁剪后最老的那一条。这三个请求在单次客户端请求里做了 9
+        次以上上游调用（其中一个是 206 秒、16308 帧、2 MB
+        输出的长流），裁剪之后下标 0 已经是第 N-7
+        次调用。真实的一次上游发起时刻本来就记在
+        <code>upstream_start</code>
+        标记上，用那个标记取就不会错，这是观测口径的缺陷，不是真的等了 43 秒。
+      </p>
+      <p>
+        那么真实的路由开销到底多大：如果每次跳转都是账号在冷却期里被本地闸门挡掉，单跳大约
+        100ms。三小时里有 2044 次请求走了三跳才落到 DeepSeek 直连，p50 仍然只有
+        733ms，说明这种跳很便宜。真正贵的是打到上游才被拒绝的那一跳，也就是前面算的
+        1 到 2 秒。
+      </p>
 
-<h2>六、还能省哪些</h2>
-<p>把剩下的空间按「能省多少」排序，前四项是路由与入口选择，后三项才是代理代码。</p>
-<table>
-  <thead><tr><th>杠杆</th><th>预期收益</th><th>成本与风险</th><th>怎么验证</th></tr></thead>
-  <tbody>
-    <tr>
-      <td><span class="seq">1</span>修掉 cc-server 链上那两跳必失败的候选（MiniMax 的 thinking 兼容，或把候选顺序调整）</td>
-      <td>69% 的 cc-server 请求直接省 1 到 2 秒，p50 从 5.8s 回到 4.4s 左右</td>
-      <td>零成本；改 thinking 映射要确认 MiniMax 对 adaptive 的实际计费与行为</td>
-      <td>上线后看 <code>cheap</code> 组的 <code>attempted_retries</code> 分布是否从 2 掉到 0 或 1</td>
-    </tr>
-    <tr>
-      <td><span class="seq">2</span>把交互式调用方从订阅切到 DeepSeek 直连（或 MiniMax）</td>
-      <td>p50 从 4.4s 降到 0.7 到 1.6s</td>
-      <td>按 token 付费；直连额度与限流风险；订阅额度省下来给批处理用</td>
-      <td>把该别名的首项改成直连并观察 1 小时的 <code>llm.ttfb_ms</code> 与花费</td>
-    </tr>
-    <tr>
-      <td><span class="seq">3</span>改别名的 <code>allocation</code> 或目标顺序，让会话不长期压在慢目标上</td>
-      <td>不改变单次 TTFT，但避免「一次重启把全会话钉在慢目标」</td>
-      <td>没有直接成本；跨目标切换会降低上游提示缓存命中</td>
-      <td>重启前后各取 1 小时，比较目标分布与 TTFT p50</td>
-    </tr>
-    <tr>
-      <td><span class="seq">4</span>让 cc-server 改走 <code>/responses</code> 入口</td>
-      <td>原先估计的 1.7 秒现在已经被第 1 项解释掉，做完第 1 项之后剩余的差才是入口本身的价值</td>
-      <td>零成本，但要改客户端配置；如果第 1 项已经拿回 2 秒，这一项的边际收益可能接近零</td>
-      <td>第 1 项上线后再对比两个入口的 <code>llm.ttfb_ms</code>，不要用现在的数据下结论</td>
-    </tr>
-    <tr>
-      <td><span class="seq">5</span>削减前置的数据库往返与请求体解析</td>
-      <td>p95 前置 359ms 里可省 200 到 300ms（<code>/responses</code> 的 body 解析单项就有 87 到 122ms）</td>
-      <td>要改记账时序，风险中等；对 p50 只值 10 到 20ms</td>
-      <td>改完在同样窗口比较 <code>pre_upstream_ms</code> 与 <code>pre_upstream_db_queries</code></td>
-    </tr>
-    <tr>
-      <td><span class="seq">6</span>压事件循环抖动</td>
-      <td>未知，量级在几十毫秒（p50 延迟 20ms、p99 34ms、最大 201ms）</td>
-      <td>要先定位是哪段同步工作，风险未知</td>
-      <td>配合 GC 暂停（p99 8.6ms）与 CPU 占用一起看</td>
-    </tr>
-    <tr>
-      <td><span class="seq">7</span>修正 <code>preUpstreamMs</code> 的口径（改用 <code>upstream_start</code> 标记）</td>
-      <td>不改变用户体验，但让慢请求日志不再出现 43 秒这种假数</td>
-      <td>零成本，改一行</td>
-      <td>拿上面的 <code>traceId</code> 复现，确认分解里的各段相加等于 <code>totalMs</code></td>
-    </tr>
-  </tbody>
-</table>
+      <h2>六、还能省哪些</h2>
+      <p>
+        把剩下的空间按「能省多少」排序，前四项是路由与入口选择，后三项才是代理代码。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>杠杆</th>
+            <th>预期收益</th>
+            <th>成本与风险</th>
+            <th>怎么验证</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <span class="seq">1</span>修掉 cc-server
+              链上那两跳必失败的候选（MiniMax 的 thinking
+              兼容，或把候选顺序调整）
+            </td>
+            <td>
+              69% 的 cc-server 请求直接省 1 到 2 秒，p50 从 5.8s 回到 4.4s 左右
+            </td>
+            <td>
+              零成本；改 thinking 映射要确认 MiniMax 对 adaptive
+              的实际计费与行为
+            </td>
+            <td>
+              上线后看 <code>cheap</code> 组的
+              <code>attempted_retries</code> 分布是否从 2 掉到 0 或 1
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <span class="seq">2</span>把交互式调用方从订阅切到 DeepSeek
+              直连（或 MiniMax）
+            </td>
+            <td>p50 从 4.4s 降到 0.7 到 1.6s</td>
+            <td>按 token 付费；直连额度与限流风险；订阅额度省下来给批处理用</td>
+            <td>
+              把该别名的首项改成直连并观察 1 小时的
+              <code>llm.ttfb_ms</code> 与花费
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <span class="seq">3</span>改别名的
+              <code>allocation</code> 或目标顺序，让会话不长期压在慢目标上
+            </td>
+            <td>不改变单次 TTFT，但避免「一次重启把全会话钉在慢目标」</td>
+            <td>没有直接成本；跨目标切换会降低上游提示缓存命中</td>
+            <td>重启前后各取 1 小时，比较目标分布与 TTFT p50</td>
+          </tr>
+          <tr>
+            <td>
+              <span class="seq">4</span>让 cc-server 改走
+              <code>/responses</code> 入口
+            </td>
+            <td>
+              原先估计的 1.7 秒现在已经被第 1 项解释掉，做完第 1
+              项之后剩余的差才是入口本身的价值
+            </td>
+            <td>
+              零成本，但要改客户端配置；如果第 1 项已经拿回 2
+              秒，这一项的边际收益可能接近零
+            </td>
+            <td>
+              第 1 项上线后再对比两个入口的
+              <code>llm.ttfb_ms</code>，不要用现在的数据下结论
+            </td>
+          </tr>
+          <tr>
+            <td><span class="seq">5</span>削减前置的数据库往返与请求体解析</td>
+            <td>
+              p95 前置 359ms 里可省 200 到 300ms（<code>/responses</code> 的
+              body 解析单项就有 87 到 122ms）
+            </td>
+            <td>要改记账时序，风险中等；对 p50 只值 10 到 20ms</td>
+            <td>
+              改完在同样窗口比较 <code>pre_upstream_ms</code> 与
+              <code>pre_upstream_db_queries</code>
+            </td>
+          </tr>
+          <tr>
+            <td><span class="seq">6</span>压事件循环抖动</td>
+            <td>未知，量级在几十毫秒（p50 延迟 20ms、p99 34ms、最大 201ms）</td>
+            <td>要先定位是哪段同步工作，风险未知</td>
+            <td>配合 GC 暂停（p99 8.6ms）与 CPU 占用一起看</td>
+          </tr>
+          <tr>
+            <td>
+              <span class="seq">7</span>修正
+              <code>preUpstreamMs</code> 的口径（改用
+              <code>upstream_start</code> 标记）
+            </td>
+            <td>不改变用户体验，但让慢请求日志不再出现 43 秒这种假数</td>
+            <td>零成本，改一行</td>
+            <td>
+              拿上面的 <code>traceId</code> 复现，确认分解里的各段相加等于
+              <code>totalMs</code>
+            </td>
+          </tr>
+        </tbody>
+      </table>
 
-<div class="callout key">
-<b>建议的执行顺序：</b>先做第 1 项，它在 69% 的 cc-server 请求上白送 1 到 2 秒，而且不用动成本模型；然后做第 7 项，让观测不再骗人；再用一次受控 A/B 判定第 4 项还剩多少入口差价（很可能接近零）；最后按业务优先级决定第 2 项，因为它是真正的成本取舍。第 5、6 项留作 p95 收尾，不要指望它们改变体感。
-</div>
+      <div class="callout key">
+        <b>建议的执行顺序：</b>先做第 1 项，它在 69% 的 cc-server 请求上白送 1
+        到 2 秒，而且不用动成本模型；然后做第 7 项，让观测不再骗人；再用一次受控
+        A/B 判定第 4 项还剩多少入口差价（很可能接近零）；最后按业务优先级决定第
+        2 项，因为它是真正的成本取舍。第 5、6 项留作 p95
+        收尾，不要指望它们改变体感。
+      </div>
 
-<h2>七、还没解释清的和口径约定</h2>
-<ul>
-  <li><b>入口差异的解释变了。</b>看 24 小时的日志，走到 CommandCode 的 <code>/v1/messages</code> 流量全部是 <code>cheap</code> 组、并且全部落在第三跳（947 次，p50 5779ms），而 <code>/responses</code> 流量是 <code>commandcode/deepseek-v4.1-flash</code> 组、全部零跳（1744 次，p50 3889ms）。两者的 1.9 秒差与第 1 项算出的过路费几乎相等，所以之前怀疑的「入口协议更慢」很可能只是同一件事的另一种说法，入口本身是否更慢还没有被单独验证过。</li>
-  <li><b>没有 TCP/TLS 建连的分段指标。</b>上游等待里包含建连时间，但观测只到响应头为止，无法单独判断是否每次都在重新握手。</li>
-  <li><b>订阅类 Provider 的 <code>api_base</code> 是桥地址。</b>排查上游问题时不要拿它当真实 URL，真实协议由适配器的 <code>route()</code> 决定。</li>
-  <li><b>TTFT 口径。</b>Dashboard 的 TTFT 是「请求到达代理到代理首次向客户端写出内容」，与 <code>llm.ttfb_ms</code>（上游开始输出）不同；<code>/responses</code> 会先写 4KB 填充帧，所以第一个字节 49.5ms 就到了，但首字仍然是 4 秒量级。</li>
-  <li><b>另一个更大的异常。</b>走 Codex 订阅的 <code>glm-5-turbo-anthropic</code> 在最近 3 小时里 TTFT 中位数 29 秒、p90 36 秒（8 次），比这里讨论的 4 秒严重得多。如果 cc-server 有任务落到这个模型上，那才是体感最差的部分，建议单独排查。</li>
-</ul>
+      <h2>七、把「本地前置」压下来：这一轮做了什么、量到了什么</h2>
+      <p>
+        第 5
+        项这一轮已经动了三处，都是「不改变业务语义、只把不必要的工作挪出关键路径」的做法。判断依据是
+        <code>/metrics/slow</code> 里逐请求的
+        <code>auth_ms</code
+        >、<code>pre_upstream_ms</code>、<code>db_queries</code>，以及
+        <code>pg_stat_user_tables</code> 在固定窗口内的增量。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>改动</th>
+            <th>原因</th>
+            <th>实测</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>在途请求登记改为「服务端自生成 request_id 时异步落库」</td>
+            <td>
+              登记只服务 Dashboard
+              的「进行中」列表，不参与预算判定；终结动作会先等它落地，避免删不掉留幽灵行
+            </td>
+            <td>
+              客户端自带 <code>x-request-id</code> 时仍然同步等待，幂等判重不变
+            </td>
+          </tr>
+          <tr>
+            <td>落账后不再整体失效鉴权缓存，而是把 spend 增量写回缓存行</td>
+            <td>
+              每次落账都删 token/用户/团队缓存，等于把 5 分钟 TTL
+              变成「每个请求都冷读」，鉴权链的 6 到 8 条串行 SELECT
+              正好压在首个上游请求之前
+            </td>
+            <td>
+              <code>auth_ms</code> 从冷读的 13.6ms 降到稳态 1.1ms（p90 2.1ms）
+            </td>
+          </tr>
+          <tr>
+            <td>订阅选号复用已加载的账号列表</td>
+            <td>同一次请求里 <code>_accounts.list</code> 被读了两次</td>
+            <td>订阅请求少一次全表 SELECT</td>
+          </tr>
+        </tbody>
+      </table>
 
-<p class="small" style="margin-top:26px">本报告的采集全部为只读操作：读取 <code>/metrics/summary</code>、<code>/metrics/slow</code>、容器日志与 <code>LiteLLM_SpendLogs</code> / <code>LiteLLM_SubscriptionAccountState</code> 的 select 查询，没有发起推理请求、没有改配置、没有重启服务。</p>
-</div>
-</body>
+      <div class="callout key">
+        <b>这一轮还没有拿到想要的量级。</b>稳态下
+        <code>pre_upstream_ms</code> 仍然是 30 到 50ms（冷启动窗口 80ms
+        以上），<code>pre_upstream_db_queries</code> 的 p50 仍然停在
+        14。也就是说：鉴权那 10 毫秒确实拿回来了，但剩下的 14
+        次往返不是鉴权、也不是在途登记和账号读取——它们来自我还没有定位到的位置。继续盲改的风险大于收益，下一步需要语句级证据。
+      </div>
+
+      <h3>为什么停在这里</h3>
+      <p>账面上还有三个可疑来源，但都缺少能把它们和「14 次」对上的证据：</p>
+      <ul>
+        <li>
+          <b>在途登记与 checkpoints。</b
+          ><code>LiteLLM_ActiveRequests</code> 每个请求约 6 次扫描、1 次插入、3
+          次更新，其中一部分落在上游请求之前。
+        </li>
+        <li>
+          <b>订阅账号与上游 key。</b
+          ><code>LiteLLM_SubscriptionAccount</code> 每请求约 2 次扫描，<code
+            >LiteLLM_UpstreamKeyAccount</code
+          >
+          约 1 次。
+        </li>
+        <li>
+          <b>内容寻址的请求正文块。</b
+          ><code>LiteLLM_SpendLogBlocks</code> 的扫描量最大，但 Dashboard
+          拉日志也会读这张表，按推理请求次数归一化会把它的真实占比放大。
+        </li>
+      </ul>
+      <p>
+        这三项都无法靠读代码定量。要落到毫秒级，下一步只有两条路：在生产
+        Postgres 上开两分钟
+        <code>log_statement=all</code>，或者给进程加一个按请求记录 SQL
+        的调试开关（需要一次部署）。两条路都先要拿到授权或确认影响，所以这一轮先把已经量到收益的部分交付。
+      </p>
+
+      <h2>八、还没解释清的和口径约定</h2>
+      <ul>
+        <li>
+          <b>入口差异的解释变了。</b>看 24 小时的日志，走到 CommandCode 的
+          <code>/v1/messages</code> 流量全部是
+          <code>cheap</code> 组、并且全部落在第三跳（947 次，p50 5779ms），而
+          <code>/responses</code> 流量是
+          <code>commandcode/deepseek-v4.1-flash</code> 组、全部零跳（1744
+          次，p50 3889ms）。两者的 1.9 秒差与第 1
+          项算出的过路费几乎相等，所以之前怀疑的「入口协议更慢」很可能只是同一件事的另一种说法，入口本身是否更慢还没有被单独验证过。
+        </li>
+        <li>
+          <b>没有 TCP/TLS 建连的分段指标。</b
+          >上游等待里包含建连时间，但观测只到响应头为止，无法单独判断是否每次都在重新握手。
+        </li>
+        <li>
+          <b>订阅类 Provider 的 <code>api_base</code> 是桥地址。</b
+          >排查上游问题时不要拿它当真实 URL，真实协议由适配器的
+          <code>route()</code> 决定。
+        </li>
+        <li>
+          <b>TTFT 口径。</b>Dashboard 的 TTFT
+          是「请求到达代理到代理首次向客户端写出内容」，与
+          <code>llm.ttfb_ms</code>（上游开始输出）不同；<code>/responses</code>
+          会先写 4KB 填充帧，所以第一个字节 49.5ms 就到了，但首字仍然是 4
+          秒量级。
+        </li>
+        <li>
+          <b>另一个更大的异常。</b>走 Codex 订阅的
+          <code>glm-5-turbo-anthropic</code> 在最近 3 小时里 TTFT 中位数 29
+          秒、p90 36 秒（8 次），比这里讨论的 4 秒严重得多。如果 cc-server
+          有任务落到这个模型上，那才是体感最差的部分，建议单独排查。
+        </li>
+      </ul>
+
+      <p class="small" style="margin-top: 26px">
+        本报告的采集全部为只读操作：读取
+        <code>/metrics/summary</code>、<code>/metrics/slow</code>、容器日志与
+        <code>LiteLLM_SpendLogs</code> /
+        <code>LiteLLM_SubscriptionAccountState</code> 的 select
+        查询，没有发起推理请求、没有改配置、没有重启服务。
+      </p>
+    </div>
+  </body>
 </html>
