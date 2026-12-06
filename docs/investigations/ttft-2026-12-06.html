@@ -138,51 +138,87 @@
 </ol>
 <div class="callout warn"><b>换句话说，早上看到的 0.5 秒不是优化成果，而是额度耗尽时用付费直连兜底的结果；现在这 4.5 秒才是订阅路线的正常水平。</b>这也意味着「继续降 TTFT」的决策本质上是一个成本与延迟的取舍，不是继续改代码。</div>
 
-<h2>五、还能省哪些</h2>
-<p>把剩下的空间按「能省多少」排序，前两项是路由与入口选择，后三项才是代理代码。</p>
+<h2>五、路由尝试本身的消耗</h2>
+<p>有一条额外的开销藏在路由决策里：被选中的目标失败后，代理会把整个请求重新发往下一个候选，而这次失败的尝试同样要花时间。最近 3 小时里最明显的受害者是 cc-server 正在用的 <code>cheap</code> 别名，它的候选顺序是 opencode-go、MiniMax、CommandCode，其中前两跳对大部分请求都是白跑的。</p>
+<table>
+  <thead><tr><th>最终落点</th><th>请求数</th><th>TTFT p50</th><th>白跑的跳</th></tr></thead>
+  <tbody>
+    <tr><td>CommandCode（第三跳）</td><td class="num">907</td><td class="num">5799ms</td><td>opencode-go 额度耗尽，然后 MiniMax 返回 400</td></tr>
+    <tr><td>MiniMax（第二跳）</td><td class="num">415</td><td class="num">1783ms</td><td>opencode-go 额度耗尽</td></tr>
+  </tbody>
+</table>
+<figure class="card">
+  <svg viewBox="0 0 980 194" role="img" aria-label="cheap 链路的跳转代价"><text x="288" y="29.0" text-anchor="end" font-size="12" fill="#34465c">MiniMax 单独服务（第二跳就成功）</text><rect x="300" y="8" width="111.2" height="34" rx="4" fill="#0e7490" opacity="0.85"/><text x="419.2" y="29.0" font-size="11.5" fill="#34465c">1210 ms</text><text x="288" y="77.0" text-anchor="end" font-size="12" fill="#34465c">cheap 实际：先白跑第一跳</text><rect x="300" y="56" width="163.9" height="34" rx="4" fill="#7c93ab" opacity="0.85"/><text x="471.9" y="77.0" font-size="11.5" fill="#34465c">1783 ms</text><text x="288" y="125.0" text-anchor="end" font-size="12" fill="#34465c">CommandCode 单独服务（基线）</text><rect x="300" y="104" width="346.6" height="34" rx="4" fill="#c2361c" opacity="0.85"/><text x="654.6" y="125.0" font-size="11.5" fill="#34465c">3770 ms</text><text x="288" y="173.0" text-anchor="end" font-size="12" fill="#34465c">cheap 实际：白跑两跳后落到 CommandCode</text><rect x="300" y="152" width="533.1" height="34" rx="4" fill="#8d2417" opacity="0.85"/><text x="841.1" y="173.0" font-size="11.5" fill="#34465c">5799 ms</text></svg>
+  <figcaption>同一条 <code>cheap</code> 链路上不同落点的实测 TTFT 中位数（最近 3 小时，2 小时与 3 小时窗口交叉核对过同一量级）。白跑两跳的请求比 CommandCode 单独服务慢约 2 秒。</figcaption>
+</figure>
+<p>把两行与基线对齐就能算出每跳值多少钱：MiniMax 单独服务时是 1210ms，第二跳成功时是 1783ms，差值约 0.5 秒是 opencode-go 那一跳的代价；CommandCode 单独服务时是 3770ms，白跑两跳后是 5799ms，差值约 2 秒是两跳加起来的总账。也就是说，只要有一次尝试真的打到上游再被拒绝，就要付出一两秒，因为请求体要完整上传之后才能拿到那个 400。</p>
+
+<h3>第二跳为什么每次都失败</h3>
+<p>MiniMax-M3.1-Flash 要求 <code>thinking.type=adaptive</code>，而 cc-server 对一部分请求发的是 <code>thinking.type=disabled</code>，上游直接拒绝：<code>invalid params, model "MiniMax-M3.1-Flash" requires adaptive thinking; thinking.type="disabled"</code>。三小时里这类终态 400 有 58 次，其余 907 次是失败后继续落到 CommandCode 并成功的。</p>
+<p>更麻烦的是它不会被冷却挡住。路由的冷却白名单只包含 429、401、408、404 和 5xx，400 不在里面，所以 MiniMax 这个 deployment 永远不会被标记为失败，下一个请求仍然会先试它一次。于是这条链对 69% 的 cc-server 请求稳定收两跳的过路费。</p>
+
+<h3>还有一个 43 秒的数字是假的</h3>
+<p>最近 2.5 小时的慢请求日志里有三条记录的 <code>preUpstreamMs</code> 是 43.3 秒、48.9 秒和 2.3 秒，看上去像路由卡了四十多秒。但同一行的 <code>ttfbMs</code> 只有 0.5 秒、3.7 秒和 15.2 秒，首字不可能早于发出上游请求，两者矛盾。</p>
+<p>原因是度量取了错的那一条：<code>attempts</code> 环形缓冲只保留最近 8 次上游调用，而 <code>preUpstreamMs</code> 用的是 <code>attempts[0]</code>，也就是裁剪后最老的那一条。这三个请求在单次客户端请求里做了 9 次以上上游调用（其中一个是 206 秒、16308 帧、2 MB 输出的长流），裁剪之后下标 0 已经是第 N-7 次调用。真实的一次上游发起时刻本来就记在 <code>upstream_start</code> 标记上，用那个标记取就不会错，这是观测口径的缺陷，不是真的等了 43 秒。</p>
+<p>那么真实的路由开销到底多大：如果每次跳转都是账号在冷却期里被本地闸门挡掉，单跳大约 100ms。三小时里有 2044 次请求走了三跳才落到 DeepSeek 直连，p50 仍然只有 733ms，说明这种跳很便宜。真正贵的是打到上游才被拒绝的那一跳，也就是前面算的 1 到 2 秒。</p>
+
+<h2>六、还能省哪些</h2>
+<p>把剩下的空间按「能省多少」排序，前四项是路由与入口选择，后三项才是代理代码。</p>
 <table>
   <thead><tr><th>杠杆</th><th>预期收益</th><th>成本与风险</th><th>怎么验证</th></tr></thead>
   <tbody>
     <tr>
-      <td><span class="seq">1</span>把交互式调用方从订阅切到 DeepSeek 直连（或 MiniMax）</td>
+      <td><span class="seq">1</span>修掉 cc-server 链上那两跳必失败的候选（MiniMax 的 thinking 兼容，或把候选顺序调整）</td>
+      <td>69% 的 cc-server 请求直接省 1 到 2 秒，p50 从 5.8s 回到 4.4s 左右</td>
+      <td>零成本；改 thinking 映射要确认 MiniMax 对 adaptive 的实际计费与行为</td>
+      <td>上线后看 <code>cheap</code> 组的 <code>attempted_retries</code> 分布是否从 2 掉到 0 或 1</td>
+    </tr>
+    <tr>
+      <td><span class="seq">2</span>把交互式调用方从订阅切到 DeepSeek 直连（或 MiniMax）</td>
       <td>p50 从 4.4s 降到 0.7 到 1.6s</td>
       <td>按 token 付费；直连额度与限流风险；订阅额度省下来给批处理用</td>
       <td>把该别名的首项改成直连并观察 1 小时的 <code>llm.ttfb_ms</code> 与花费</td>
     </tr>
     <tr>
-      <td><span class="seq">2</span>改别名的 <code>allocation</code> 或目标顺序，让会话不长期压在慢目标上</td>
+      <td><span class="seq">3</span>改别名的 <code>allocation</code> 或目标顺序，让会话不长期压在慢目标上</td>
       <td>不改变单次 TTFT，但避免「一次重启把全会话钉在慢目标」</td>
       <td>没有直接成本；跨目标切换会降低上游提示缓存命中</td>
       <td>重启前后各取 1 小时，比较目标分布与 TTFT p50</td>
     </tr>
     <tr>
-      <td><span class="seq">3</span>让 cc-server 改走 <code>/responses</code> 入口</td>
-      <td>同上游下 5.46s 对 3.77s，约 1.7s</td>
-      <td>零成本，但要改客户端配置；差异尚未证明是协议造成的，也可能来自并发或请求形状</td>
-      <td>用同一客户端、同一 prompt 分别打两个入口各 50 次，比较 <code>llm.ttfb_ms</code></td>
+      <td><span class="seq">4</span>让 cc-server 改走 <code>/responses</code> 入口</td>
+      <td>原先估计的 1.7 秒现在已经被第 1 项解释掉，做完第 1 项之后剩余的差才是入口本身的价值</td>
+      <td>零成本，但要改客户端配置；如果第 1 项已经拿回 2 秒，这一项的边际收益可能接近零</td>
+      <td>第 1 项上线后再对比两个入口的 <code>llm.ttfb_ms</code>，不要用现在的数据下结论</td>
     </tr>
     <tr>
-      <td><span class="seq">4</span>削减前置的数据库往返与请求体解析</td>
+      <td><span class="seq">5</span>削减前置的数据库往返与请求体解析</td>
       <td>p95 前置 359ms 里可省 200 到 300ms（<code>/responses</code> 的 body 解析单项就有 87 到 122ms）</td>
       <td>要改记账时序，风险中等；对 p50 只值 10 到 20ms</td>
       <td>改完在同样窗口比较 <code>pre_upstream_ms</code> 与 <code>pre_upstream_db_queries</code></td>
     </tr>
     <tr>
-      <td><span class="seq">5</span>压事件循环抖动</td>
+      <td><span class="seq">6</span>压事件循环抖动</td>
       <td>未知，量级在几十毫秒（p50 延迟 20ms、p99 34ms、最大 201ms）</td>
       <td>要先定位是哪段同步工作，风险未知</td>
       <td>配合 GC 暂停（p99 8.6ms）与 CPU 占用一起看</td>
+    </tr>
+    <tr>
+      <td><span class="seq">7</span>修正 <code>preUpstreamMs</code> 的口径（改用 <code>upstream_start</code> 标记）</td>
+      <td>不改变用户体验，但让慢请求日志不再出现 43 秒这种假数</td>
+      <td>零成本，改一行</td>
+      <td>拿上面的 <code>traceId</code> 复现，确认分解里的各段相加等于 <code>totalMs</code></td>
     </tr>
   </tbody>
 </table>
 
 <div class="callout key">
-<b>建议的执行顺序：</b>先用一次受控 A/B 把第 3 项证实或排除（半天之内能出结论，收益 1.7 秒且不花钱）；确认后按业务优先级决定第 1 项，因为它同时决定成本；第 4、5 项留作 p95 收尾，不要指望它们改变体感。
+<b>建议的执行顺序：</b>先做第 1 项，它在 69% 的 cc-server 请求上白送 1 到 2 秒，而且不用动成本模型；然后做第 7 项，让观测不再骗人；再用一次受控 A/B 判定第 4 项还剩多少入口差价（很可能接近零）；最后按业务优先级决定第 2 项，因为它是真正的成本取舍。第 5、6 项留作 p95 收尾，不要指望它们改变体感。
 </div>
 
-<h2>六、还没解释清的和口径约定</h2>
+<h2>七、还没解释清的和口径约定</h2>
 <ul>
-  <li><b>入口差异还没有定性。</b><code>/v1/messages</code> 入口 5.46 秒与 <code>/responses</code> 入口 3.77 秒的差，可能来自入口协议转换（消息体要翻译成上游 responses 格式），也可能来自两批调用方的并发度与请求形状不同。目前只能确认两者的上游是同一家、prompt 规模相当。</li>
+  <li><b>入口差异的解释变了。</b>看 24 小时的日志，走到 CommandCode 的 <code>/v1/messages</code> 流量全部是 <code>cheap</code> 组、并且全部落在第三跳（947 次，p50 5779ms），而 <code>/responses</code> 流量是 <code>commandcode/deepseek-v4.1-flash</code> 组、全部零跳（1744 次，p50 3889ms）。两者的 1.9 秒差与第 1 项算出的过路费几乎相等，所以之前怀疑的「入口协议更慢」很可能只是同一件事的另一种说法，入口本身是否更慢还没有被单独验证过。</li>
   <li><b>没有 TCP/TLS 建连的分段指标。</b>上游等待里包含建连时间，但观测只到响应头为止，无法单独判断是否每次都在重新握手。</li>
   <li><b>订阅类 Provider 的 <code>api_base</code> 是桥地址。</b>排查上游问题时不要拿它当真实 URL，真实协议由适配器的 <code>route()</code> 决定。</li>
   <li><b>TTFT 口径。</b>Dashboard 的 TTFT 是「请求到达代理到代理首次向客户端写出内容」，与 <code>llm.ttfb_ms</code>（上游开始输出）不同；<code>/responses</code> 会先写 4KB 填充帧，所以第一个字节 49.5ms 就到了，但首字仍然是 4 秒量级。</li>
