@@ -157,6 +157,70 @@ describe("Active request tracking", () => {
 		expect(requestBody.messages[0]?.content[0]?.content).toBe("---\n\0binary output");
 	});
 
+	it("客户端自带 request_id 时先只插登记行，正文留给上游放行之后补写", async () => {
+		// 登记行是重复请求的唯一拦截点，必须等它落库；正文是纯展示数据，没必要跟着一起等：
+		// 推迟之后这条路径只剩一次插入，块判存与大插入都挪到补写队列里。
+		let inserted: Record<string, unknown> | undefined;
+		const blocks: { blockId: string; payload: unknown }[] = [];
+		let db: Record<string, unknown>;
+		db = {
+			transaction: jest.fn((callback: (tx: unknown) => Promise<unknown>) => callback(db)),
+			select: jest.fn(() => ({
+				from: jest.fn(() => ({
+					where: jest.fn(() => ({
+						limit: jest.fn(() => Promise.resolve([])),
+					})),
+				})),
+			})),
+			delete: jest.fn(() => ({
+				where: jest.fn(() => Promise.resolve()),
+			})),
+			execute: jest.fn((statement: unknown) => {
+				inserted = capturedActiveRequestRow(statement);
+				return Promise.resolve({ rows: [{ request_id: String(inserted["request_id"]) }] });
+			}),
+			insert: jest.fn((table: unknown) => ({
+				values: jest.fn((values: unknown) => {
+					if (table === liteLLM_SpendLogBlocks) {
+						blocks.push(...(values as { blockId: string; payload: unknown }[]));
+					}
+					return {
+						onConflictDoNothing: jest.fn(() => ({
+							returning: jest.fn(() => Promise.resolve([])),
+						})),
+					};
+				}),
+			})),
+		};
+		const req = {
+			auth: { api_key: "raw-key", token: "hashed-key", user_id: "user-1" },
+			body: { messages: [{ role: "user", content: "hi" }] },
+			method: "POST",
+			originalUrl: "/v1/messages",
+			headers: { authorization: "Bearer secret" },
+			socket: {},
+		} as unknown as Request;
+		const requestBody = { model: "model-a", messages: [{ role: "user", content: "hi" }] };
+
+		const registration = await registerActiveRequest(db as never, {
+			req: req,
+			requestId: "req-defer",
+			model: "model-a",
+			callType: CallType.ACompletion,
+			requestBody: requestBody,
+			deferBody: true,
+		});
+
+		// 行里保留与正文无关的字段，正文本身留给补写。
+		const stored = inserted?.["proxy_server_request"] as Record<string, unknown>;
+		expect(stored).toMatchObject({ url: "/v1/messages", method: "POST" });
+		expect(stored).not.toHaveProperty("body");
+		expect(blocks).toHaveLength(0);
+		expect(registration.pendingBody).toEqual({
+			body: { model: "model-a", messages: [{ role: "user", content: "hi" }] },
+		});
+	});
+
 	it("carries the settled key ownership and session group into the in-progress row", async () => {
 		let inserted: Record<string, unknown> | undefined;
 		let db: Record<string, unknown>;

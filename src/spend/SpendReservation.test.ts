@@ -149,7 +149,7 @@ describe("在途登记的等待策略", () => {
 
 	it("服务端自生成 request_id 时不等待登记落库", async () => {
 		// 登记只服务 Dashboard 的进行中列表；让它永不落地，请求也必须照常返回。
-		jest.spyOn(SpendTracker, "registerActiveRequest").mockReturnValue(new Promise<void>(() => undefined));
+		jest.spyOn(SpendTracker, "registerActiveRequest").mockReturnValue(new Promise<never>(() => undefined));
 		const { reserveEndpointSpend } = await import("./SpendReservation");
 		const reservation = await reserveEndpointSpend(trackableDb(), router, plainRequest(), "primary", BODY);
 		expect(reservation?.requestId).toEqual(expect.any(String));
@@ -164,6 +164,34 @@ describe("在途登记的等待策略", () => {
 		await expect(reserveEndpointSpend(trackableDb(), router, plainRequest({ "x-request-id": "dup" }), "primary", BODY)).rejects.toThrow(
 			"重复的 request_id",
 		);
+	});
+
+	it("客户端自带 request_id 时只等登记行，正文推迟补写", async () => {
+		// 正文是纯展示数据，没必要跟着幂等判重一起等：登记只插行，正文走补写队列。
+		const calls: { deferBody?: boolean }[] = [];
+		jest.spyOn(SpendTracker, "registerActiveRequest").mockImplementation(async (_db, input) => {
+			calls.push({ deferBody: input.deferBody });
+			return { pendingBody: { body: { messages: [] } } };
+		});
+		const { reserveEndpointSpend } = await import("./SpendReservation");
+		const reservation = await reserveEndpointSpend(trackableDb(), router, plainRequest({ "x-request-id": "dup" }), "primary", BODY);
+		expect(calls).toEqual([{ deferBody: true }]);
+		expect(reservation?.requestId).toEqual(expect.any(String));
+	});
+
+	it("服务端自生成 request_id 时正文随登记一起异步落库", async () => {
+		// 这条路径本来就不等登记：正文没有必要再拆成两次写。
+		const calls: { deferBody?: boolean }[] = [];
+		jest.spyOn(SpendTracker, "registerActiveRequest").mockImplementation(async (_db, input) => {
+			calls.push({ deferBody: input.deferBody });
+			return {};
+		});
+		const { reserveEndpointSpend } = await import("./SpendReservation");
+		await reserveEndpointSpend(trackableDb(), router, plainRequest(), "primary", BODY);
+		await new Promise((resolve) => setImmediate(resolve));
+		// 前面的用例可能还有挂起的登记，这里只关心这条路径传下去的值。
+		expect(calls.length).toBeGreaterThan(0);
+		expect(calls.every((call) => call.deferBody === false)).toBe(true);
 	});
 
 	it("终结动作等登记落地后才执行", async () => {

@@ -42,7 +42,7 @@ describe("图片历史负结果缓存", () => {
 		expect(selects()).toBe(2);
 	});
 
-	it("写入图片锚点后同一 scope 立刻重新查询并拿到历史", async () => {
+	it("写入图片锚点后同一 scope 立刻可见，且不必再回查", async () => {
 		const state: { rows: unknown[] } = { rows: [] };
 		const { db, selects } = createFakeDb(state);
 		const repository = new DatabaseImageHistoryRepository(db);
@@ -52,11 +52,12 @@ describe("图片历史负结果缓存", () => {
 
 		await repository.complete("scope-a", "operation-1", [{ id: "asset-1" } as never]);
 		state.rows = [{ anchor: "image:asset-1" }];
+		// 写入侧直接把 scope 记成「有历史」，所以这里既可见、也不必再点查一次。
 		await expect(repository.hasHistory("scope-a")).resolves.toBe(true);
-		expect(selects()).toBe(2);
+		expect(selects()).toBe(1);
 	});
 
-	it("bind 写入回复锚点后同样失效", async () => {
+	it("bind 写入回复锚点后同样立刻可见", async () => {
 		const state: { rows: unknown[] } = { rows: [] };
 		const { db, selects } = createFakeDb(state);
 		const repository = new DatabaseImageHistoryRepository(db);
@@ -65,6 +66,6 @@ describe("图片历史负结果缓存", () => {
 		await repository.bind("scope-a", ["call:abc"], "reply-1", ["operation-1"]);
 		state.rows = [{ anchor: "call:abc" }];
 		await expect(repository.hasHistory("scope-a")).resolves.toBe(true);
-		expect(selects()).toBe(2);
+		expect(selects()).toBe(1);
 	});
 });

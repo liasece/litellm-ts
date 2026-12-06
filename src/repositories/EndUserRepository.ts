@@ -13,6 +13,28 @@ import { LiteLLM_EndUserTable } from "../db/schema/end-users";
 import { authCacheKey, authRepositoryCache } from "../auth/AuthRepositoryCache";
 import { singletonFor } from "./internal/registry";
 
+/**
+ * 「该端用户不存在」的短缓存。
+ *
+ * 端用户预算行只对显式创建过的端用户存在。生产上请求携带的 `end_user_id` 几乎都指向不存在的
+ * 行（这张表长期 0 行，却累计三十多万次按主键查找），而鉴权缓存只记正结果，负结果每个请求都要
+ * 回库一次，这次回库正压在首个上游请求之前。负结果记 15 秒即可：本类的所有写路径都会清掉对应
+ * 条目，只有绕过本类直接改表时才会最多滞后 15 秒。
+ */
+const missingEndUsers = new Map<string, number>();
+/** 负结果有效期（毫秒）。 */
+const MISSING_TTL_MS = 15_000;
+/** 负结果条目上限；超限时先清理过期项，避免长尾 ID 让表无限增长。 */
+const MISSING_MAX_ENTRIES = 2048;
+
+/**
+ * 遗忘一个端用户的负结果；写入端用户行后必须调用。
+ * @param userId - 端用户 ID
+ */
+function forgetMissingEndUser(userId: string): void {
+	missingEndUsers.delete(userId);
+}
+
 /** `LiteLLM_EndUserTable` 行。 */
 export type EndUserRow = typeof LiteLLM_EndUserTable.$inferSelect;
 /** 新建端用户行时可写入的列。 */
@@ -48,10 +70,31 @@ export class EndUserRepository extends BaseRepository {
 	 * @returns 端用户行或 null（负结果不缓存）
 	 */
 	async findById(userId: string): Promise<EndUserRow | null> {
-		return await authRepositoryCache.load<EndUserRow>(authCacheKey.endUser(userId), async () => {
+		const now = Date.now();
+		const missingUntil = missingEndUsers.get(userId);
+		if (missingUntil !== undefined) {
+			if (missingUntil > now) {
+				return null;
+			}
+			missingEndUsers.delete(userId);
+		}
+		const row = await authRepositoryCache.load<EndUserRow>(authCacheKey.endUser(userId), async () => {
 			const rows = await this._db.select().from(LiteLLM_EndUserTable).where(eq(LiteLLM_EndUserTable.userId, userId)).limit(1);
 			return rows.at(0) ?? null;
 		});
+		if (row === null) {
+			if (missingEndUsers.size >= MISSING_MAX_ENTRIES) {
+				for (const [key, until] of missingEndUsers) {
+					if (until <= now) {
+						missingEndUsers.delete(key);
+					}
+				}
+			}
+			missingEndUsers.set(userId, now + MISSING_TTL_MS);
+		} else {
+			forgetMissingEndUser(userId);
+		}
+		return row;
 	}
 
 	/** 读取全部端用户行。 */
@@ -99,6 +142,7 @@ export class EndUserRepository extends BaseRepository {
 			throw new Error("端用户插入未返回数据行");
 		}
 		authRepositoryCache.set(authCacheKey.endUser(row.userId), row);
+		forgetMissingEndUser(row.userId);
 		return row;
 	}
 
@@ -116,6 +160,7 @@ export class EndUserRepository extends BaseRepository {
 			return null;
 		}
 		authRepositoryCache.set(authCacheKey.endUser(userId), row);
+		forgetMissingEndUser(userId);
 		return row;
 	}
 
@@ -128,6 +173,7 @@ export class EndUserRepository extends BaseRepository {
 	async setBlocked(userId: string, blocked: boolean): Promise<number> {
 		const result = await this._db.update(LiteLLM_EndUserTable).set({ blocked: blocked }).where(eq(LiteLLM_EndUserTable.userId, userId));
 		authRepositoryCache.delete(authCacheKey.endUser(userId));
+		forgetMissingEndUser(userId);
 		return result.rowCount ?? 0;
 	}
 
@@ -140,6 +186,7 @@ export class EndUserRepository extends BaseRepository {
 		const result = await this._db.delete(LiteLLM_EndUserTable).where(inArray(LiteLLM_EndUserTable.userId, [...userIds]));
 		for (const userId of userIds) {
 			authRepositoryCache.delete(authCacheKey.endUser(userId));
+			forgetMissingEndUser(userId);
 		}
 		return result.rowCount ?? 0;
 	}
@@ -151,4 +198,9 @@ export class EndUserRepository extends BaseRepository {
  */
 function containsPattern(value: string): string {
 	return `%${value.replace(/[\\%_]/g, "\\$&")}%`;
+}
+
+/** 清空端用户负结果缓存；仅供测试使用。 */
+export function resetEndUserMissingCache(): void {
+	missingEndUsers.clear();
 }

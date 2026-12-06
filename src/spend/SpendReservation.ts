@@ -16,7 +16,7 @@ import { extractDeploymentCustomCost, resolveDeploymentProvider } from "../route
 import { markTrace } from "../observability/RequestTrace";
 import type { Deployment } from "../types/router";
 import { CallType } from "../types/spend";
-import { createActiveRequestJournal } from "./ActiveRequestJournal";
+import { createActiveRequestJournal, type ActiveRequestJournal } from "./ActiveRequestJournal";
 import {
 	buildSpendReservationScopes,
 	estimateSpendFromPromptTokens,
@@ -28,6 +28,7 @@ import {
 	reserveSpend,
 	startActiveRequestHeartbeat,
 	startSpendReservationHeartbeat,
+	type ActiveRequestRegistration,
 	type SpendReservationHeartbeat,
 } from "./SpendTracker";
 
@@ -353,18 +354,18 @@ export async function reserveEndpointSpend(
 	const activeRequestTrackingSupported = supportsActiveRequestTracking(db);
 	// 在途日志补写器挂在请求上：流式端点深处（首个 chunk）也能直接补写 TTFT。
 	// 它与数据库写入无关，因此先同步装上，避免为了展示数据把首个上游请求挡在后面。
-	const armJournal = (): SpendReservationHeartbeat | undefined => {
+	const armJournal = (): { heartbeat?: SpendReservationHeartbeat; journal?: ActiveRequestJournal } => {
 		if (!activeRequestTrackingSupported) {
-			return undefined;
+			return {};
 		}
 		const journal = createActiveRequestJournal(db, requestId, model);
 		journal.observeUpstream();
 		req.activeRequestJournal = journal;
-		return startActiveRequestHeartbeat(db, requestId);
+		return { heartbeat: startActiveRequestHeartbeat(db, requestId), journal: journal };
 	};
-	const writeRegistration = (): Promise<void> => {
+	const writeRegistration = (deferBody: boolean): Promise<ActiveRequestRegistration> => {
 		if (!activeRequestTrackingSupported) {
-			return Promise.resolve();
+			return Promise.resolve({});
 		}
 		return registerActiveRequest(db, {
 			req: req,
@@ -373,6 +374,9 @@ export async function reserveEndpointSpend(
 			callType: options.callType ?? CallType.ACompletion,
 			startTime: options.startTime,
 			requestBody: requestBody,
+			// 只有必须等登记落库才放行上游的路径（客户端自带 request_id）才推迟正文：
+			// 那时把正文一起等，等于让重复拦截多付一次块判存与大插入。
+			deferBody: deferBody,
 		});
 	};
 	/**
@@ -382,28 +386,47 @@ export async function reserveEndpointSpend(
 	 * 拦截点，必须等它落库再放行上游；服务端自生成的 UUID 不可能重复，登记退化为纯
 	 * 展示数据，异步落库即可省下一次前置往返。
 	 */
-	const register = async (): Promise<{ heartbeat?: SpendReservationHeartbeat; registration?: Promise<void> }> => {
+	const register = async (): Promise<{
+		heartbeat?: SpendReservationHeartbeat;
+		journal?: ActiveRequestJournal;
+		registration?: Promise<void>;
+	}> => {
 		if (!activeRequestTrackingSupported) {
 			return {};
 		}
+		const armed = armJournal();
+		// 正文落到在途行上是纯展示数据：登记成功后补写，绝不挡在请求前面。
+		const attachBody = (registration: ActiveRequestRegistration): void => {
+			if (registration.pendingBody !== undefined) {
+				armed.journal?.attachBody(registration.pendingBody);
+			}
+		};
 		if (hasClientSuppliedRequestId(req)) {
-			await writeRegistration();
-			return { heartbeat: armJournal() };
+			// 客户端自带 request_id：登记行是重复请求的唯一拦截点，必须等它落库才放行上游；
+			// 但正文已经不在这次等待里了，所以这里只剩一条插入。
+			attachBody(await writeRegistration(true));
+			return { heartbeat: armed.heartbeat, journal: armed.journal };
 		}
 		// 再往后推一个宏任务：登记要先按内容寻址查一次块（真实请求里 150 个 id、十几毫秒），
 		// 这些往返和「把请求发给上游」没有因果关系，没理由占在首字时间上。
 		const registration = new Promise<void>((resolve) => {
 			setImmediate(() => {
-				void writeRegistration().then(resolve, (error: unknown) => {
-					logger.warn("在途请求登记失败，仅影响进行中列表", {
-						requestId: requestId,
-						error: error instanceof Error ? error.message : String(error),
-					});
-					resolve();
-				});
+				void writeRegistration(false).then(
+					(registered: ActiveRequestRegistration) => {
+						attachBody(registered);
+						resolve();
+					},
+					(error: unknown) => {
+						logger.warn("在途请求登记失败，仅影响进行中列表", {
+							requestId: requestId,
+							error: error instanceof Error ? error.message : String(error),
+						});
+						resolve();
+					},
+				);
 			});
 		});
-		return { heartbeat: armJournal(), registration: registration };
+		return { heartbeat: armed.heartbeat, journal: armed.journal, registration: registration };
 	};
 	if (scopes.length === 0) {
 		// 没有任何预算主体：不估算、不写预留行，只保活用于在途登记。

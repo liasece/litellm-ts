@@ -50,20 +50,40 @@ export interface ImageHistoryRepository {
 const NO_HISTORY_TTL_MS = Number(process.env.IMAGE_HISTORY_NO_HISTORY_TTL_MS ?? 60_000);
 /** scope → 负结果到期时刻。 */
 const noHistoryUntil = new Map<string, number>();
+/**
+ * 已经确认「该 scope 有图片历史」的集合。
+ *
+ * 负结果有缓存、正结果没有，于是生成过图片的会话每一轮都要再点查一次；而正结果只会因为
+ * 级联删除而消失，本仓库又没有删除路径，所以这个集合可以只增不减，按条目上限淘汰即可。
+ */
+const historyScopes = new Map<string, true>();
+/** 正结果条目上限；淘汰只影响收益，不影响正确性。 */
+const HISTORY_MAX_ENTRIES = 512;
 /** 缓存条目上限；超过后先清理过期项，避免长尾 session 让表无限增长。 */
 const NO_HISTORY_MAX_ENTRIES = 512;
 
 /**
- * 清除某个 scope 的负结果缓存；写入图片历史后必须调用。
+ * 记住该 scope 已有图片历史；写入锚点后必须调用。
  * @param scope - 图片历史作用域
  */
-function forgetNoHistory(scope: string): void {
+function markHistory(scope: string): void {
 	noHistoryUntil.delete(scope);
+	if (historyScopes.has(scope)) {
+		return;
+	}
+	if (historyScopes.size >= HISTORY_MAX_ENTRIES) {
+		const oldest = historyScopes.keys().next().value;
+		if (oldest !== undefined) {
+			historyScopes.delete(oldest);
+		}
+	}
+	historyScopes.set(scope, true);
 }
 
 /** 清空负结果缓存；仅供测试使用。 */
 export function resetImageHistoryNegativeCache(): void {
 	noHistoryUntil.clear();
+	historyScopes.clear();
 }
 
 const repositories = new WeakMap<object, DatabaseImageHistoryRepository>();
@@ -91,6 +111,9 @@ export class DatabaseImageHistoryRepository implements ImageHistoryRepository {
 
 	/** @inheritdoc */
 	async hasHistory(scope: string): Promise<boolean> {
+		if (historyScopes.has(scope)) {
+			return true;
+		}
 		const now = Date.now();
 		const cachedUntil = noHistoryUntil.get(scope);
 		if (cachedUntil !== undefined) {
@@ -101,7 +124,7 @@ export class DatabaseImageHistoryRepository implements ImageHistoryRepository {
 		}
 		const rows = await this._db.select({ anchor: anchors.anchor }).from(anchors).where(eq(anchors.scope, scope)).limit(1);
 		if (rows.length > 0) {
-			forgetNoHistory(scope);
+			markHistory(scope);
 			return true;
 		}
 		if (NO_HISTORY_TTL_MS > 0) {
@@ -164,7 +187,7 @@ export class DatabaseImageHistoryRepository implements ImageHistoryRepository {
 				.values(assets.map((asset) => ({ scope: scope, anchor: imageItemKey(asset.id), operationId: id, replyId: id })))
 				.onConflictDoNothing();
 		});
-		forgetNoHistory(scope);
+		markHistory(scope);
 	}
 
 	/** @inheritdoc */
@@ -182,7 +205,7 @@ export class DatabaseImageHistoryRepository implements ImageHistoryRepository {
 		);
 		if (bindings.length) {
 			await this._db.insert(anchors).values(bindings).onConflictDoNothing();
-			forgetNoHistory(scope);
+			markHistory(scope);
 		}
 	}
 }

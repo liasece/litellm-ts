@@ -111,6 +111,14 @@ export interface ActiveRequestJournal {
 	 */
 	observeUpstream(): boolean;
 	/**
+	 * 补写被推迟的请求正文。
+	 *
+	 * 只在登记行已经落库之后调用：登记的插入是重复请求的拦截点，正文是纯展示数据。
+	 * 补写走同一条串行队列，所以正文一定晚于登记行的其它补写，不会被后来的上游片段覆盖。
+	 * @param proxyServerRequestPatch - 待合并进 `proxy_server_request` 的片段（含已脱敏的 `body`）
+	 */
+	attachBody(proxyServerRequestPatch: Record<string, unknown>): void;
+	/**
 	 * 记录首个响应 chunk 的时间；重复调用只保留第一次。
 	 * @param at - 观测时间，默认当前时间
 	 */
@@ -290,8 +298,24 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 		enqueue(() => writeUpstream(context, routingPatch, (trace?.fallbackDepth ?? 0) > 0));
 	};
 
+	const writeBody = async (proxyServerRequestPatch: Record<string, unknown>): Promise<void> => {
+		const patch = (await shouldDeduplicateSpendLogBlocks())
+			? await encodeAndStoreActiveRequestPatch(db, proxyServerRequestPatch)
+			: proxyServerRequestPatch;
+		const written = await activeRequestRepositoryFor(db).appendUpstreamExchange(db, requestId, {
+			proxyServerRequestPatch: patch,
+			updatedAt: new Date(),
+		});
+		if (written) {
+			publishSpendLogChange();
+		}
+	};
+
 	return {
 		observeUpstream: (): boolean => observeUpstreamExchange(observer),
+		attachBody: (proxyServerRequestPatch: Record<string, unknown>): void => {
+			enqueue(() => writeBody(proxyServerRequestPatch));
+		},
 		markCompletionStart: (at: Date = new Date()): void => {
 			if (completionStartRequested) {
 				return;

@@ -1153,6 +1153,20 @@ export interface ActiveRequestInput {
 	readonly startTime?: Date;
 	/** 已解析的请求体；缺省回退到 req.body。 */
 	readonly requestBody?: Record<string, unknown>;
+	/**
+	 * 是否把请求正文推迟到登记成功之后补写。
+	 *
+	 * 登记行本身只有几百字节，正文要按内容寻址先判存再插入（真实请求 150 个块、一次十几毫秒的
+	 * 查询加一次大插入）。客户端自带 request_id 时，登记是重复请求的唯一拦截点，必须等它落库
+	 * 才能放行上游，此时正文没必要跟着一起等：先把行插进去，正文随后补写即可。
+	 */
+	readonly deferBody?: boolean;
+}
+
+/** 登记结果：正文没随行落库时返回待补写的内容。 */
+export interface ActiveRequestRegistration {
+	/** 待补写的 `proxy_server_request.body`（已脱敏）；缺省表示正文已随行落库。 */
+	readonly pendingBody?: Record<string, unknown>;
 }
 
 /**
@@ -1163,10 +1177,23 @@ export interface ActiveRequestInput {
 function buildActiveRequestProxyServerRequest(input: ActiveRequestInput): Record<string, unknown> {
 	const requestBody = input.requestBody ?? input.req.body ?? {};
 	return {
+		...buildActiveRequestBaseRequest(input),
+		body: sanitizeActiveRequestPayload(requestBody),
+	};
+}
+
+/**
+ * 在途行里与正文无关的那部分字段。
+ *
+ * 正文推迟补写时，行先带着这部分落库：详情页在正文补上之前就能看到 URL、方法与到达时间，
+ * 而不是显示一条空记录。
+ * @param input
+ */
+function buildActiveRequestBaseRequest(input: ActiveRequestInput): Record<string, unknown> {
+	return {
 		url: input.req.originalUrl ?? input.req.url,
 		method: input.req.method,
 		headers: sanitizeSpendLogHeaders(input.req.headers as Record<string, unknown>),
-		body: sanitizeActiveRequestPayload(requestBody),
 		arrival_time: (input.startTime ?? new Date()).toISOString(),
 	};
 }
@@ -1199,21 +1226,32 @@ function buildActiveRequestMetadata(req: Request): Record<string, unknown> {
  * @param db
  * @param input
  */
-export async function registerActiveRequest(db: NodePgDatabase<typeof schema>, input: ActiveRequestInput): Promise<void> {
+export async function registerActiveRequest(
+	db: NodePgDatabase<typeof schema>,
+	input: ActiveRequestInput,
+): Promise<ActiveRequestRegistration> {
 	const auth = input.req.auth;
 	if (!auth) {
-		return;
+		return {};
 	}
 	const now = new Date();
 	const apiKey = auth.token ?? _protectApiKeyForDb(auth.api_key || "");
 	const expiresAt = new Date(now.getTime() + ACTIVE_REQUEST_LEASE_MS);
 	const rawProxyServerRequest = buildActiveRequestProxyServerRequest(input);
-	let proxyServerRequest: unknown = rawProxyServerRequest;
+	const deduplicateBlocks = await shouldDeduplicateSpendLogBlocks();
+	// 正文推迟补写的前提是它最终会走内容寻址；关闭去重时正文本来就是内联的整包，
+	// 先插行再补写等于把同一份大正文写两遍，所以那种配置下保持原样。
+	const deferBody = input.deferBody === true && deduplicateBlocks;
+	let proxyServerRequest: unknown = deferBody ? buildActiveRequestBaseRequest(input) : rawProxyServerRequest;
+	let pendingBody: Record<string, unknown> | undefined;
 	let blocksToInsert: readonly SpendLogBlockRecord[] = [];
 	try {
 		// 在途行正文走内容寻址：注册时落块，行里只留 22 字符的引用。
 		// 否则整包请求体（实测最大 45 MB）会留在行里，后续每次上游补写都要重写整列。
-		if (await shouldDeduplicateSpendLogBlocks()) {
+		if (deduplicateBlocks && deferBody) {
+			// 正文留给调用方在上游放行之后补写：这里只把行插进去，重复拦截不受影响。
+			pendingBody = { body: rawProxyServerRequest.body };
+		} else if (deduplicateBlocks) {
 			const encoding = encodeActiveRequestPayload(rawProxyServerRequest);
 			// 极端体量（超过预算的请求体）保留内联：不把一次上游调用前的写入拖成多段大插入。
 			if (spendLogBlockBytes(encoding.blocks) > ACTIVE_REQUEST_BLOCK_BUDGET_BYTES) {
@@ -1272,6 +1310,7 @@ export async function registerActiveRequest(db: NodePgDatabase<typeof schema>, i
 	}
 	rememberSpendLogBlocks(blocksToInsert);
 	publishSpendLogChange();
+	return pendingBody === undefined ? {} : { pendingBody: pendingBody };
 }
 
 /**

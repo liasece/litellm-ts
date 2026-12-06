@@ -231,6 +231,29 @@ describe("Active request journal", () => {
 		expect(updateText).toContain("_litellm_ref_messages");
 	});
 
+	it("补写被推迟的请求正文时同样按内容寻址落块", async () => {
+		// 正文从登记路径推迟到补写队列后，写入形态必须与登记时一致：
+		// 行里只合并引用 id，正文落在块表，否则在途行又会退回整包正文。
+		const capture = createUpdateCapture();
+		const longText = "B".repeat(20_000);
+		const body = {
+			model: "gpt-4o",
+			messages: [
+				{ role: "user", content: longText },
+				{ role: "assistant", content: "回复" },
+			],
+		};
+		const journal = createActiveRequestJournal(capture.db as never, "req-body", "public-model");
+		journal.attachBody({ body: body });
+		await journal.flush();
+
+		expect(capture.blocks).toHaveLength(2);
+		expect(capture.updates).toHaveLength(1);
+		const updateText = collectSqlText(capture.updates[0]?.["proxy_server_request"]);
+		expect(updateText).not.toContain("BBBBBBBBBB");
+		expect(updateText).toContain("_litellm_ref_messages");
+	});
+
 	it("writes each routing progress once and never repeats an identical exchange", async () => {
 		const capture = createUpdateCapture();
 		const context = upstreamContext({
