@@ -1804,6 +1804,108 @@
         压力分掉。这一轮没有动它。
       </p>
 
+      <h2>九、这些语句不是缺索引，是测量口径把排队算进去了</h2>
+      <p>
+        看到「一条读账号的语句 10.8ms、一条查 150 个 id 的语句
+        12.9ms」，第一反应会怀疑缺索引。
+        把执行计划和表统计拉出来之后，这个怀疑可以排除：这几张表的热路径都有索引，而且实际执行都在一毫秒以内。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>语句</th>
+            <th>可用的索引</th>
+            <th>实际计划</th>
+            <th>服务端执行</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>按 token 读密钥行</td>
+            <td>主键 <code>(token)</code></td>
+            <td>Index Scan</td>
+            <td>亚毫秒</td>
+          </tr>
+          <tr>
+            <td>读用户</td>
+            <td>主键 <code>(user_id)</code></td>
+            <td>全表 1 行，Seq Scan</td>
+            <td>亚毫秒</td>
+          </tr>
+          <tr>
+            <td>读终端用户</td>
+            <td>主键 <code>(user_id)</code></td>
+            <td>Index Scan</td>
+            <td>亚毫秒</td>
+          </tr>
+          <tr>
+            <td>读图片完成锚点</td>
+            <td>
+              主键
+              <code>(scope, anchor, reply_id, operation_id)</code
+              >，查询条件正好是主键前缀
+            </td>
+            <td>全表 20 行，Seq Scan</td>
+            <td>亚毫秒</td>
+          </tr>
+          <tr>
+            <td>按 provider 读订阅账号</td>
+            <td>
+              主键 <code>(account_id)</code>、部分唯一索引
+              <code>(provider, account_key) WHERE trashed_at IS NULL</code>
+            </td>
+            <td>全表 12 行（2 页），Seq Scan</td>
+            <td>0.079ms</td>
+          </tr>
+          <tr>
+            <td>150 个 block_id 判存</td>
+            <td>主键 <code>(block_id)</code></td>
+            <td>Index Only Scan，150 次索引查找，665 个缓冲区全部命中</td>
+            <td>0.836ms</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        同一个 150 个 id 的查询在 psql 里 0.836ms 跑完，在请求轨迹里记到
+        12.9ms，差的是测量位置： 计时器包在驱动的
+        <code>client.query</code> 外面，结束点在 promise
+        的回调里，所以这段时间包含 「语句发出 → 服务端执行 → 结果回到进程 →
+        事件循环轮到这段代码」的全过程。 全库 SELECT 的直方图也印证了这一点：p50
+        落在 2.5 到 5ms 之间，而其中位数语句在服务端只要零点几毫秒。
+      </p>
+      <p>
+        真正存在的数据库问题是体积和膨胀，不是索引，而且它们不影响这条查询的延迟：
+      </p>
+      <ul>
+        <li>
+          <code>LiteLLM_SpendLogBlocks</code> 有 135 万行、9.8GB，占 27GB
+          数据库的三分之一以上，其中约 9GB 是正文的 toast；主键索引只有
+          70MB，索引本身工作正常。这张表目前没有任何清理策略。
+        </li>
+        <li>
+          <code>LiteLLM_ActiveRequests</code> 只有 9 行、堆 40KB，索引却占了
+          15MB；它累计吃下 160 万次顺序扫和 190
+          万次索引扫，是每请求一次插入加数次更新留下的膨胀，autovacuum
+          追得上堆但追不回索引空间。
+        </li>
+        <li>
+          <code>LiteLLM_EndUserTable</code> 的堆有 13MB，活行是
+          0，历史删除留下的空间没有回收。
+        </li>
+        <li>
+          <code>LiteLLM_SubscriptionAccount</code> 累计 117
+          万次顺序扫：查询只写了 <code>provider = ?</code>，用不上那个带
+          <code>trashed_at IS NULL</code> 的部分唯一索引。表只有 12
+          行、两个页，顺序扫
+          0.079ms，为它加索引没有意义；只有账号数量涨到几十上百时才值得把条件写进
+          SQL 或者补一个普通索引。
+        </li>
+      </ul>
+      <p>
+        所以结论没有变：前置时间里剩下的三十多毫秒不在数据库，也不在索引。要继续压，方向是减少每请求的同步工作量和事件循环阻塞，
+        另外可以单独决定要不要给正文块表加保留策略；后者涉及删除生产数据，需要单独授权。
+      </p>
+
       <h2>九、还没解释清的和口径约定</h2>
       <ul>
         <li>
