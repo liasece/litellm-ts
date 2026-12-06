@@ -1596,7 +1596,12 @@
               正好压在首个上游请求之前
             </td>
             <td>
-              <code>auth_ms</code> 从冷读的 13.6ms 降到稳态 1.1ms（p90 2.1ms）
+              <code>auth_ms</code> 稳态 1.1ms（p90 2.1ms，冷读时
+              13.6ms）；按推理请求归一的
+              <code>LiteLLM_VerificationToken</code> 扫描从 2.0 次降到 1.35
+              次（其中 1 次是落账 UPDATE），<code>LiteLLM_UserTable</code> 从
+              2.0 次降到 1.14 次（同样含 1 次
+              UPDATE）。也就是说鉴权那两条冷读确实消失了，但合计只有几毫秒。
             </td>
           </tr>
           <tr>
@@ -1608,11 +1613,16 @@
       </table>
 
       <div class="callout key">
-        <b>这一轮还没有拿到想要的量级。</b>稳态下
-        <code>pre_upstream_ms</code> 仍然是 30 到 50ms（冷启动窗口 80ms
-        以上），<code>pre_upstream_db_queries</code> 的 p50 仍然停在
-        14。也就是说：鉴权那 10 毫秒确实拿回来了，但剩下的 14
-        次往返不是鉴权、也不是在途登记和账号读取——它们来自我还没有定位到的位置。继续盲改的风险大于收益，下一步需要语句级证据。
+        <b>这一轮没有拿到想要的量级。</b>部署后稳态（uptime 321 秒、271
+        次请求）实测 <code>pre_upstream_ms</code> p50 44.8ms / p95 532ms，<code
+          >pre_upstream_db_queries</code
+        >
+        p50 14，与改造前的 45.4ms / 359ms / 14 在 p50 上完全一致。p95
+        的差异（532 对 359）来自少数慢请求，
+        取样只有两百多次，不能据此说改坏了，但也不能说改好了。
+        结论是：鉴权的两条冷读确实消失了，可它只值几毫秒，剩下的 14
+        次往返既不是鉴权，也不是在途登记和
+        账号读取。继续盲改的风险大于收益，下一步需要语句级证据。
       </div>
 
       <h3>为什么停在这里</h3>
