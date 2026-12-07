@@ -229,19 +229,19 @@ describe("OpenCode Go 路由与支持范围", () => {
 		expect(adapter.supports("chat", context.model)).toBe(true);
 		expect(adapter.supports("messages", context.model)).toBe(true);
 		expect(adapter.supports("responses", context.model)).toBe(true);
-		expect(adapter.route(context)).toBe(protocol);
+		expect(adapter.route(context).base).toBe(protocol);
 	});
 
 	it("去掉 opencode-go/ 前缀后再路由与改写模型", () => {
 		const context = requestContext({ model: "opencode-go/glm-5.3" });
 		expect(adapter.supports("chat", context.model)).toBe(true);
 		expect(adapter.resolveModel?.(context.model)).toBe("glm-5.3");
-		expect(adapter.route(context)).toBe("chat");
+		expect(adapter.route(context).base).toBe("chat");
 	});
 
 	it("未知家族不承接且路由报 400", async () => {
 		expect(adapter.supports("chat", "mystery-1")).toBe(false);
-		const error = await captureApiError(() => adapter.route(requestContext({ model: "mystery-1" })));
+		const error = await captureApiError(() => adapter.route(requestContext({ model: "mystery-1" })).base);
 		expect(error.statusCode).toBe(400);
 		expect(error.message).toContain("mystery-1");
 	});
@@ -283,20 +283,20 @@ describe("上游声明协议优先于名称前缀", () => {
 		registerDeclaredProtocols({ "hungerg-free": { id: "hungerg-free", recommended_api: "chat-completions" } });
 		const context = requestContext({ model: "hungerg-free" });
 		expect(adapter.supports("chat", context.model)).toBe(true);
-		expect(adapter.route(context)).toBe("chat");
+		expect(adapter.route(context).base).toBe("chat");
 		expect(adapter.supports("messages", context.model)).toBe(true);
 	});
 
 	it("opencode-go/ 前缀不影响按声明路由", () => {
 		registerDeclaredProtocols({ "claude-haiku-5-5": { id: "claude-haiku-5-5", recommended_api: "messages" } });
 		const context = requestContext({ model: "opencode-go/claude-haiku-5-5" });
-		expect(adapter.route(context)).toBe("messages");
+		expect(adapter.route(context).base).toBe("messages");
 		expect(adapter.resolveModel?.(context.model)).toBe("claude-haiku-5-5");
 	});
 
 	it("没有 recommended_api 时读 api 表", () => {
 		registerDeclaredProtocols({ "beam-free": { id: "beam-free", api: { "chat-completions": {} } } });
-		expect(adapter.route(requestContext({ model: "beam-free" }))).toBe("chat");
+		expect(adapter.route(requestContext({ model: "beam-free" })).base).toBe("chat");
 	});
 
 	it("声明了非对话协议的条目不被家族前缀兜底救活", () => {

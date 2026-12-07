@@ -29,11 +29,12 @@ import type {
 	SubscriptionRequestContext,
 	SubscriptionUpstreamContext,
 	SubscriptionUpstreamPlan,
-	SubscriptionWireProtocol,
 } from "../types";
 import type { SubscriptionProviderDependencies } from "./types";
 import { countCodexTokens } from "./codexTokens";
 import { accountString, asBodyRecord, asNumber, asString, joinUrl, jsonPlan } from "./shared";
+import type { WireDialect } from "../../../protocol/dialect";
+import { providerDialect } from "./dialects";
 
 /** Codex 默认上游根地址。 */
 export const CODEX_DEFAULT_BASE_URL = "https://chatgpt.com/backend-api/codex";
@@ -383,8 +384,8 @@ export function createCodexProvider(dependencies: SubscriptionProviderDependenci
 		 * Codex 的 chat / messages / responses / 图片 / compact / search 都使用 Responses 协议。
 		 * @param _context - 请求上下文
 		 */
-		route: (_context: SubscriptionRequestContext): SubscriptionWireProtocol => {
-			return "responses";
+		route: (_context: SubscriptionRequestContext): WireDialect => {
+			return providerDialect("codex", "responses");
 		},
 		/**
 		 * 去掉订阅 provider 前缀；Codex 模型 ID 与上游一致。

@@ -191,11 +191,11 @@ describe("supports 与 route", () => {
 	});
 
 	test("对话类入口固定走 messages，count_tokens/compact 保持入口语义", () => {
-		expect(provider.route(makeContext({ operation: "messages", inbound: "messages" }))).toBe("messages");
-		expect(provider.route(makeContext({ operation: "chat", inbound: "chat" }))).toBe("messages");
-		expect(provider.route(makeContext({ operation: "responses", inbound: "responses" }))).toBe("messages");
-		expect(provider.route(makeContext({ operation: "count_tokens", inbound: "responses" }))).toBe("responses");
-		expect(provider.route(makeContext({ operation: "compact", inbound: "responses" }))).toBe("responses");
+		expect(provider.route(makeContext({ operation: "messages", inbound: "messages" })).base).toBe("messages");
+		expect(provider.route(makeContext({ operation: "chat", inbound: "chat" })).base).toBe("messages");
+		expect(provider.route(makeContext({ operation: "responses", inbound: "responses" })).base).toBe("messages");
+		expect(provider.route(makeContext({ operation: "count_tokens", inbound: "responses" })).base).toBe("responses");
+		expect(provider.route(makeContext({ operation: "compact", inbound: "responses" })).base).toBe("responses");
 	});
 
 	test("resolveModel 去掉 provider 前缀、[1m] 与 thinking 后缀", () => {

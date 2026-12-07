@@ -5,6 +5,7 @@ import { SubscriptionBridge } from "./bridge";
 import { SubscriptionAccountScheduler } from "./scheduler";
 import { setSubscriptionRequestHandler } from "../../router/SubscriptionDispatch";
 import type { SubscriptionAccount, SubscriptionProviderAdapter } from "./types";
+import { wireDialect } from "../../protocol/dialect";
 
 const ACCOUNT: SubscriptionAccount = {
 	id: "xai-1",
@@ -31,7 +32,7 @@ function adapter(): SubscriptionProviderAdapter {
 			refresh: async () => undefined,
 		},
 		supports: () => true,
-		route: () => "responses",
+		route: () => wireDialect("fake.responses", "responses"),
 		resolveModel: (model) => model,
 		build: async (context) => ({
 			url: `https://upstream.test/videos/${encodeURIComponent(String(context.body["request_id"]))}`,

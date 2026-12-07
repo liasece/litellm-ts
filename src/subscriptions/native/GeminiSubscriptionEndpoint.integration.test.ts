@@ -13,6 +13,7 @@ import { SubscriptionBridge, subscriptionBridgeUrl } from "./bridge";
 import { SubscriptionAccountScheduler } from "./scheduler";
 import { setSubscriptionRequestHandler } from "../../router/SubscriptionDispatch";
 import type { SubscriptionAccount, SubscriptionProviderAdapter } from "./types";
+import { wireDialect } from "../../protocol/dialect";
 
 const ACCOUNT: SubscriptionAccount = {
 	id: "account-1",
@@ -33,7 +34,7 @@ function adapter(protocol: "chat" | "gemini"): SubscriptionProviderAdapter {
 			refresh: async () => undefined,
 		},
 		supports: () => true,
-		route: () => protocol,
+		route: () => wireDialect(`fake.${protocol}`, protocol),
 		countTokens: async () => 12,
 		resolveModel: (model) => model,
 		build: async (context) => ({

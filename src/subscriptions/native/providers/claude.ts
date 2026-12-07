@@ -40,10 +40,11 @@ import type {
 	SubscriptionRequestContext,
 	SubscriptionUpstreamContext,
 	SubscriptionUpstreamPlan,
-	SubscriptionWireProtocol,
 } from "../types";
 import type { SubscriptionProviderDependencies } from "./types";
 import { asBodyRecord } from "./shared";
+import type { WireDialect } from "../../../protocol/dialect";
+import { providerDialect } from "./dialects";
 import {
 	buildClaudeCompactionRequest,
 	buildClaudeCompactionResponse,
@@ -230,11 +231,11 @@ export function createClaudeProvider(
 		 * 对话类请求固定走 Messages；count_tokens / compact 的入口语义是 Responses。
 		 * @param context - 请求上下文
 		 */
-		route: (context: SubscriptionRequestContext): SubscriptionWireProtocol => {
+		route: (context: SubscriptionRequestContext): WireDialect => {
 			if (context.operation === "count_tokens" || context.operation === "compact") {
-				return context.inbound;
+				return providerDialect("claude", context.inbound);
 			}
-			return "messages";
+			return providerDialect("claude", "messages");
 		},
 		/**
 		 * 去掉 provider 前缀、`[1m]` 标记与 thinking 后缀；其余模型 ID 原样使用。

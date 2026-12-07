@@ -846,7 +846,8 @@ export class SubscriptionBridge {
 				: await adapter.auth.ensureCredential(account));
 		// ensureCredential 可能刷新 token 或补齐 project_id；重新读取磁盘快照，避免 build 用旧 raw。
 		const latest = (await this._accounts.findByKey(account.key).catch(() => undefined)) ?? account;
-		const upstream = adapter.route(context);
+		const dialect = adapter.route(context);
+		const upstream = dialect.base;
 		let upstreamBody = context.body;
 		if (
 			context.operation === "chat" ||
@@ -869,6 +870,16 @@ export class SubscriptionBridge {
 			account: latest,
 			credential: credential,
 		});
+		// 方言名随计划流向下游调用点；协议对不上说明适配器路由和构体各说各话，先记下来再继续，
+		// 因为响应方向的翻译已经按 dialect.base 定好了，此时换协议只会把错误推得更远。
+		if (plan.protocol !== dialect.base) {
+			logger.warn("订阅上游协议与路由方言不一致", {
+				source: adapter.source,
+				dialect: dialect.name,
+				routed: dialect.base,
+				built: plan.protocol,
+			});
+		}
 		// 这里才是实际发送的 credential（OAuth 可能刚刷新过）；用最新账号 ID 关联，
 		// 而不是调用方最初选中的 account，避免刷新后账号快照替换导致 ID 漂移。
 		if (credential.length > 0) {
@@ -877,7 +888,7 @@ export class SubscriptionBridge {
 				account: { kind: "subscription", id: latest.id, provider: adapter.source },
 			});
 		}
-		return plan;
+		return { ...plan, dialect: dialect.name };
 	}
 
 	private _planRequest(plan: SubscriptionUpstreamPlan): ProviderRequest {

@@ -22,13 +22,14 @@ import type {
 	SubscriptionRequestContext,
 	SubscriptionUpstreamContext,
 	SubscriptionUpstreamPlan,
-	SubscriptionWireProtocol,
 } from "../types";
 import type { SubscriptionProviderDependencies } from "./types";
 import { prepareClaudeCountTokensBody, prepareClaudeMessagesBody } from "./claudeRequest";
 import { stableDeviceId } from "../session";
 import { normalizeToolNames } from "../toolNames";
 import { accountString, asBodyRecord, asNumber, asString, bearerHeaders, joinUrl, jsonPlan } from "./shared";
+import type { WireDialect } from "../../../protocol/dialect";
+import { providerDialect } from "./dialects";
 
 /** kimi.com 的 Coding API 根地址。 */
 export const KIMI_COM_BASE_URL = "https://api.kimi.com/coding";
@@ -375,8 +376,8 @@ export function createKimiProvider(dependencies: SubscriptionProviderDependencie
 		 * Kimi 三条腿分别对应入口协议；count_tokens 走 Messages。
 		 * @param context - 请求上下文
 		 */
-		route: (context: SubscriptionRequestContext): SubscriptionWireProtocol => {
-			return context.operation === "count_tokens" ? "messages" : context.inbound;
+		route: (context: SubscriptionRequestContext): WireDialect => {
+			return providerDialect("kimi", context.operation === "count_tokens" ? "messages" : context.inbound);
 		},
 		/**
 		 * 归一化模型 ID。

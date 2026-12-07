@@ -30,10 +30,11 @@ import type {
 	SubscriptionRequestContext,
 	SubscriptionUpstreamContext,
 	SubscriptionUpstreamPlan,
-	SubscriptionWireProtocol,
 } from "../types";
 import { asBodyRecord, asNumber, asString, joinUrl } from "./shared";
 import type { SubscriptionProviderDependencies } from "./types";
+import type { WireDialect } from "../../../protocol/dialect";
+import { providerDialect } from "./dialects";
 
 /** 官方 xAI API 基础地址。 */
 const DEFAULT_API_BASE_URL = "https://api.x.ai/v1";
@@ -1117,8 +1118,8 @@ class XaiSubscriptionProvider implements SubscriptionProviderAdapter {
 	 * 选择上游协议：xAI 统一使用 Responses 语义。
 	 * @param _context - 请求上下文
 	 */
-	route(_context: SubscriptionRequestContext): SubscriptionWireProtocol {
-		return "responses";
+	route(_context: SubscriptionRequestContext): WireDialect {
+		return providerDialect("xai", "responses");
 	}
 
 	/**

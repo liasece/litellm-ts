@@ -11,6 +11,7 @@ import { SubscriptionBridge } from "./bridge";
 import { SubscriptionAccountScheduler } from "./scheduler";
 import { registerSubscriptionResponsesWebSocket } from "./SubscriptionResponsesWebSocket";
 import type { SubscriptionAccount, SubscriptionProviderAdapter } from "./types";
+import { wireDialect } from "../../protocol/dialect";
 
 const ACCOUNT: SubscriptionAccount = {
 	id: "codex-1",
@@ -47,7 +48,7 @@ function adapter(calls: Array<Record<string, unknown>>): SubscriptionProviderAda
 			refresh: async () => undefined,
 		},
 		supports: () => true,
-		route: () => "responses",
+		route: () => wireDialect("fake.responses", "responses"),
 		resolveModel: (model) => model,
 		build: async (context) => {
 			calls.push(context.body);

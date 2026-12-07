@@ -32,6 +32,8 @@ import type {
 import type { SubscriptionProviderDependencies } from "./types";
 import { JSON_HEADERS, SSE_HEADERS, asBodyRecord, asString, bearerHeaders, joinUrl, jsonPlan } from "./shared";
 import { normalizeResponsesRequest, restoreResponsesBody, restoreResponsesEvent, type ResponseToolRegistry } from "./opencodeResponses";
+import type { WireDialect } from "../../../protocol/dialect";
+import { providerDialect } from "./dialects";
 
 /** 账号来源。 */
 export const OPENCODE_SOURCE: SubscriptionSource = "opencode-go";
@@ -94,12 +96,12 @@ export function createOpenCodeProvider(dependencies: SubscriptionProviderDepende
 	 * @returns 上游协议
 	 * @throws ApiError 模型家族未知时抛出
 	 */
-	function route(context: SubscriptionRequestContext): SubscriptionWireProtocol {
+	function route(context: SubscriptionRequestContext): WireDialect {
 		const matched = routeOfModel(context.model);
 		if (matched === undefined) {
 			throw ApiError.badRequest(`${OPENCODE_DISPLAY_NAME} 不支持模型：${context.model}`);
 		}
-		return matched;
+		return providerDialect(OPENCODE_SOURCE, matched);
 	}
 
 	/**

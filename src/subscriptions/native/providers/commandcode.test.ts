@@ -204,7 +204,7 @@ describe("CommandCode 3×3 协议路由", () => {
 					model: family.model,
 					body: { model: family.model },
 				});
-				const upstream = provider.route(context);
+				const upstream = provider.route(context).base;
 				expect(upstream).toBe(family.expected);
 				table.push(`${entry.inbound}/${family.model}=${upstream}`);
 			}
@@ -227,17 +227,17 @@ describe("CommandCode 3×3 协议路由", () => {
 	it("Claude 家族判定忽略大小写、空白与 vendor 前缀", () => {
 		const provider = makeProvider();
 
-		expect(provider.route(makeContext({ model: "  Claude-Sonnet-5-5  " }))).toBe("messages");
-		expect(provider.route(makeContext({ model: "anthropic/CLAUDE-opus-5" }))).toBe("messages");
-		expect(provider.route(makeContext({ model: "claude-haiku-4-5" }))).toBe("messages");
-		expect(provider.route(makeContext({ model: "z-ai/glm-5.3-flash" }))).toBe("responses");
+		expect(provider.route(makeContext({ model: "  Claude-Sonnet-5-5  " })).base).toBe("messages");
+		expect(provider.route(makeContext({ model: "anthropic/CLAUDE-opus-5" })).base).toBe("messages");
+		expect(provider.route(makeContext({ model: "claude-haiku-4-5" })).base).toBe("messages");
+		expect(provider.route(makeContext({ model: "z-ai/glm-5.3-flash" })).base).toBe("responses");
 	});
 
 	it("公开模型前缀 commandcode/ 不影响路由", () => {
 		const provider = makeProvider();
 
-		expect(provider.route(makeContext({ model: "commandcode/anthropic/claude-opus-5" }))).toBe("messages");
-		expect(provider.route(makeContext({ model: "commandcode/deepseek/deepseek-v4.1-flash" }))).toBe("responses");
+		expect(provider.route(makeContext({ model: "commandcode/anthropic/claude-opus-5" })).base).toBe("messages");
+		expect(provider.route(makeContext({ model: "commandcode/deepseek/deepseek-v4.1-flash" })).base).toBe("responses");
 	});
 });
 

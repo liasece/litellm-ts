@@ -20,6 +20,7 @@ import { logger } from "../../core/utils/logger";
 import { ApiError } from "../../core/api/ApiError";
 import { RECOVERY_PROBE_MAX_OUTPUT_TOKENS, RECOVERY_PROBE_PROMPT } from "../../shared/RecoveryProbe";
 import type { SubscriptionAccount, SubscriptionProviderAdapter, SubscriptionSource } from "./types";
+import { wireDialect } from "../../protocol/dialect";
 
 /** 注册只提供 metadata() 的上游元信息服务；record() 不参与本文件的判定。 */
 function stubUpstreamMeta(source: SubscriptionSource, modelId: string, metadata: Record<string, unknown>): void {
@@ -181,7 +182,7 @@ function harness(
 			refresh: async () => undefined,
 		},
 		supports: () => true,
-		route: () => "chat",
+		route: () => wireDialect("fake.chat", "chat"),
 		build: async (context) => {
 			if (options.probeBuildError !== undefined && isRecoveryProbeBody(context.upstreamBody)) {
 				throw options.probeBuildError;

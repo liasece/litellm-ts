@@ -60,6 +60,8 @@ import {
 } from "./commandcodeProtocol";
 import type { SubscriptionProviderDependencies } from "./types";
 import { JSON_HEADERS, SSE_HEADERS, asBodyRecord, joinUrl, jsonPlan } from "./shared";
+import type { WireDialect } from "../../../protocol/dialect";
+import { providerDialect } from "./dialects";
 
 /** 账号来源。 */
 export const COMMANDCODE_SOURCE: SubscriptionSource = "commandcode";
@@ -198,8 +200,8 @@ class CommandCodeProvider implements SubscriptionProviderAdapter {
 	 * 选择上游协议。
 	 * @param context - 请求上下文
 	 */
-	route(context: SubscriptionRequestContext): SubscriptionWireProtocol {
-		return commandCodeRouteForModel(context.model);
+	route(context: SubscriptionRequestContext): WireDialect {
+		return providerDialect("commandcode", commandCodeRouteForModel(context.model));
 	}
 
 	/**

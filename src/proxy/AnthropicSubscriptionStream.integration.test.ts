@@ -5,6 +5,7 @@ import { SubscriptionBridge, subscriptionBridgeUrl } from "../subscriptions/nati
 import { SubscriptionAccountScheduler } from "../subscriptions/native/scheduler";
 import { setSubscriptionRequestHandler } from "../router/SubscriptionDispatch";
 import type { SubscriptionAccount, SubscriptionProviderAdapter } from "../subscriptions/native/types";
+import { wireDialect } from "../protocol/dialect";
 
 const runtimeConfig = { generalSettings: {} };
 
@@ -32,7 +33,7 @@ function adapter(): SubscriptionProviderAdapter {
 			},
 		},
 		supports: () => true,
-		route: () => "responses",
+		route: () => wireDialect("fake.responses", "responses"),
 		resolveModel: (model) => model,
 		build: async (context) => ({
 			url: "https://upstream.test/responses",

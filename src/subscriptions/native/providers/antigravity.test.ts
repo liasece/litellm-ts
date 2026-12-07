@@ -181,7 +181,7 @@ describe("createAntigravityProvider", () => {
 
 		expect(provider.source).toBe("antigravity");
 		expect(provider.displayName).toBe("Antigravity");
-		expect(provider.route(contextOf({ account: account, operation: "chat", model: "claude-sonnet-4-6" }))).toBe("gemini");
+		expect(provider.route(contextOf({ account: account, operation: "chat", model: "claude-sonnet-4-6" })).base).toBe("gemini");
 		expect(provider.resolveModel?.("claude-opus-4-6-thinking(high)")).toBe("claude-opus-4-6-thinking");
 
 		for (const operation of ["chat", "messages", "responses", "completions", "count_tokens"] as const) {

@@ -8,6 +8,7 @@ import { SubscriptionRuntimeManager } from "./SubscriptionRuntimeManager";
 import { commandCodeAccountFilename } from "./managedAccounts";
 import type { SubscriptionProviderLookup } from "./bridge";
 import type { SubscriptionProviderAdapter } from "./types";
+import { wireDialect } from "../../protocol/dialect";
 
 /** 只满足执行桥需要的 CommandCode 适配器；build 返回一个可被 fetch 桩拦截的地址。 */
 function commandCodeAdapter(): SubscriptionProviderAdapter {
@@ -20,7 +21,7 @@ function commandCodeAdapter(): SubscriptionProviderAdapter {
 			refresh: async () => undefined,
 		},
 		supports: () => true,
-		route: () => "chat",
+		route: () => wireDialect("fake.chat", "chat"),
 		build: async (context) => ({
 			url: "https://upstream.test/provider/v1/responses",
 			method: "POST",

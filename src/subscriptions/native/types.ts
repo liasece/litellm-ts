@@ -5,6 +5,8 @@
  * 上游执行都在当前 Node 进程内完成，现有端点仍按原协议与 Provider 交互。
  */
 
+import type { WireDialect } from "../../protocol/dialect";
+
 /** 订阅账号来源；与公开的 custom_llm_provider 分开保存。 */
 export type SubscriptionSource = "codex" | "claude" | "kimi" | "antigravity" | "xai" | "commandcode" | "opencode-go";
 
@@ -121,6 +123,8 @@ export interface SubscriptionUpstreamPlan {
 	readonly stream: boolean;
 	/** 上游协议。 */
 	readonly protocol: SubscriptionWireProtocol;
+	/** 上游方言名，由桥接层按路由结果补上，形如 `codex.responses`。 */
+	readonly dialect?: string;
 	/** 上游模型 ID。 */
 	readonly model: string;
 	/** 安全工具名到客户端名称的映射；桥接层在响应/SSE 回到客户端前还原。 */
@@ -270,10 +274,10 @@ export interface SubscriptionProviderAdapter {
 	 */
 	supports(operation: SubscriptionOperation, model: string): boolean;
 	/**
-	 * 选择该请求的上游协议。
+	 * 选择该请求的上游方言。方言的 `base` 是上线使用的官方协议，桥接层按它翻译请求。
 	 * @param context - 请求上下文
 	 */
-	route(context: SubscriptionRequestContext): SubscriptionWireProtocol;
+	route(context: SubscriptionRequestContext): WireDialect;
 	/**
 	 * 把公开模型映射为上游模型；缺省原样返回。
 	 * @param model - 公开模型 ID

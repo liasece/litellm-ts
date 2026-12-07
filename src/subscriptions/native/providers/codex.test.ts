@@ -138,9 +138,9 @@ describe("Codex provider", () => {
 		}
 		expect(provider.supports("chat", "   ")).toBe(false);
 
-		expect(provider.route(upstreamContext({ inbound: "chat" }))).toBe("responses");
-		expect(provider.route(upstreamContext({ inbound: "messages" }))).toBe("responses");
-		expect(provider.route(upstreamContext({ inbound: "responses" }))).toBe("responses");
+		expect(provider.route(upstreamContext({ inbound: "chat" })).base).toBe("responses");
+		expect(provider.route(upstreamContext({ inbound: "messages" })).base).toBe("responses");
+		expect(provider.route(upstreamContext({ inbound: "responses" })).base).toBe("responses");
 	});
 
 	test("模型映射去掉订阅前缀", () => {

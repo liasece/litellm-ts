@@ -101,7 +101,7 @@ describe("Kimi provider", () => {
 		expect(resolveKimiModel("kimi/kimi-k2.7-code-highspeed")).toBe("kimi-for-coding-highspeed");
 		expect(resolveKimiModel("kimi-k3[1m]")).toBe("k3");
 		expect(resolveKimiModel("kimi-k3(high)")).toBe("k3(high)");
-		expect(provider.route(upstreamContext({ operation: "count_tokens", inbound: "responses" }))).toBe("messages");
+		expect(provider.route(upstreamContext({ operation: "count_tokens", inbound: "responses" })).base).toBe("messages");
 	});
 
 	test("Messages 腿：URL、身份头、tool_call_id 与 max_tokens", async () => {

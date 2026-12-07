@@ -167,7 +167,7 @@ describe("createXaiProvider", () => {
 		const { account } = await seedAccount({});
 		const provider = createXaiProvider({ accounts: new SubscriptionAccountStore({ authDir: authDir }) });
 
-		expect(provider.route(contextOf({ account: account, operation: "chat", model: "grok-4.7" }))).toBe("responses");
+		expect(provider.route(contextOf({ account: account, operation: "chat", model: "grok-4.7" })).base).toBe("responses");
 		expect(provider.resolveModel?.("grok-4.7(high)")).toBe("grok-4.7");
 		expect(provider.resolveModel?.("grok-4.7")).toBe("grok-4.7");
 	});

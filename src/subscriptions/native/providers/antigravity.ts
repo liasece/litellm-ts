@@ -32,10 +32,11 @@ import type {
 	SubscriptionRequestContext,
 	SubscriptionUpstreamContext,
 	SubscriptionUpstreamPlan,
-	SubscriptionWireProtocol,
 } from "../types";
 import { asBodyRecord, asNumber, asString, joinUrl } from "./shared";
 import type { SubscriptionProviderDependencies } from "./types";
+import type { WireDialect } from "../../../protocol/dialect";
+import { providerDialect } from "./dialects";
 
 /** 信封里的 `userAgent` 固定值。 */
 const ENVELOPE_USER_AGENT = "antigravity";
@@ -941,8 +942,8 @@ class AntigravitySubscriptionProvider implements SubscriptionProviderAdapter {
 	 * 选择上游协议：Antigravity 使用 Google 私有 gemini 信封。
 	 * @param _context - 请求上下文
 	 */
-	route(_context: SubscriptionRequestContext): SubscriptionWireProtocol {
-		return "gemini";
+	route(_context: SubscriptionRequestContext): WireDialect {
+		return providerDialect("antigravity", "gemini");
 	}
 
 	/**
