@@ -28,12 +28,34 @@
 - `upstream/`：上游模型元信息的持久弱缓存，详见下节。
 - `SubscriptionResponsesWebSocket.ts`：`/v1/responses` 与 `/backend-api/codex/responses` 的 WebSocket 入口，把每轮 `response.create` 还原成 HTTP SSE，逐轮重新鉴权并记账；成功的轮次记 usage，失败的轮次记 `status=failure` 与上游错误（此前失败轮次不落日志）。
 
+## 上游方言
+
+订阅上游并不总是原样说四种官方协议，所以这里把「某家供应商实际在说的某种官方协议」单独叫作方言（dialect）。方言有名字（`<source>.<base>`）和一个官方 `base` 协议；客户端看到的仍然只有官方协议。
+
+三条规则：
+
+- 适配器的 `route()` 返回 `WireDialect`，不直接返回协议名。方言由 `src/subscriptions/native/providers/dialects.ts` 的 `providerDialect(source, base)` 生成，名字固定成 `<source>.<base>`，同一家供应商的多种路由（OpenCode 按模型分别走 chat、messages、responses）在日志与测试里可以分辨。
+- 方言只做一个方向的特化，都留在适配器里：请求方向由 `build()` 改写上游请求体（工具表单化、再包一层信封、加会话头）；响应方向由 `transformUpstreamBody` / `transformUpstreamEvent` 拆信封或改字段，`transformInboundBody` 在翻译回入口协议之后补字段。
+- 方言不新增 `pairs` 有向边，也不许协议层认识供应商。`src/protocol/ProtocolBoundary.test.ts` 保证 `src/protocol/**` 只引用自己目录内的模块。
+
+桥接层按 `dialect.base` 选转换器，并把 `dialect.name` 写进上游计划的 `dialect` 字段；`plan.protocol` 与 `dialect.base` 不一致时记一条告警，因为响应方向已经按 base 定好，此时再换协议只会把错误推得更远。
+
+| Provider    | 方言名                                                                | base                 | 该方言的特化                                                                        |
+| ----------- | --------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------- |
+| Codex       | `codex.responses`                                                     | responses            | developer 指令、`store: false`、加密推理内容回放                                    |
+| Claude      | `claude.messages`、`claude.<inbound>`（count_tokens 与 compact 透传） | messages / 入口协议  | cch 签名、`metadata.user_id` 打包会话                                               |
+| Kimi        | `kimi.<inbound>`（count_tokens 固定 messages）                        | 入口协议             | thinking 参数、UUID 形式的签名                                                      |
+| Antigravity | `antigravity.gemini`                                                  | gemini               | Cloud Code `v1internal` 信封与 `response` 解包，`thinkingLevel`、`thoughtSignature` |
+| xAI         | `xai.responses`                                                       | responses            | `encrypted_content` 回放，只接 Responses                                            |
+| CommandCode | `commandcode.responses`、`commandcode.messages`                       | responses / messages | Claude 家族转走 Messages、工具表单化、响应补 reasoning                              |
+| OpenCode Go | `opencode-go.chat`、`opencode-go.messages`、`opencode-go.responses`   | 模型元信息声明的协议 | `x-opencode-session` 会话头、按模型挑端点                                           |
+
 ## 请求链路
 
 1. 标准端点（`/v1/chat/completions`、`/v1/messages`、`/v1/responses`、图片）选择 deployment；Gemini 客户端通过 `/v1beta/models/<model>:generateContent` 或 `:streamGenerateContent` 进入同一桥接层，`GET /v1beta/models` 返回 Antigravity 目录；Gemini 请求也按 `acompletion` 记录 SpendLogs。
 2. `SubscriptionProvider` 生成 `litellm-subscription://` 请求，不携带内部 key；同时剥掉 `litellm_params` 里的部署配置（连接字段、限流与成本、`tags`、`guardrails` 等），只让协议参数进入请求体，账号与连接由 bridge 解析。严格校验的订阅上游会拒绝未知字段，例如 OpenCode Go 对 `guardrails` 返回 400 `unsupported_parameter`。
 3. `ProviderRequestExecutor` 把请求交给已注册的运行时处理器。
-4. `SubscriptionBridge` 选账号，`auth.ensureCredential` 刷新后重读账号行，按 `route()` 选择上游协议；不同协议先转换。
+4. `SubscriptionBridge` 选账号，`auth.ensureCredential` 刷新后重读账号行，按 `route()` 选方言，再用方言的 `base` 决定上游协议；不同协议先转换。
 5. 适配器 `build()` 生成上游 URL/头/体；401/403 刷新凭据后重试一次。
    账号级失败换下一个账号重试（最多 3 个账号、仅 chat/messages/responses/compact/alpha.search）：
    401/402/403/408/429/5xx 按状态码判定，另外 400 错误体命中「余额/额度耗尽」文案时也按账号级处理——
