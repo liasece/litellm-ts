@@ -17,7 +17,7 @@ import { createXaiAuth } from "../auth/xai";
 import type { XaiAuthHandler } from "../auth/xai";
 import { catalogForSource } from "../catalog/catalog";
 import { quotaForAccount } from "../quota/quota";
-import { sanitizeXaiResponsesInput } from "../protocol/signatureTargets";
+import { sanitizeXaiResponsesInput } from "../../../protocol/signature/targets";
 import { sessionKeyValue } from "../session";
 import { normalizeToolNames } from "../toolNames";
 import type {

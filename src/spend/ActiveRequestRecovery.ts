@@ -13,9 +13,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "../db/schema";
 import { createModuleLogger } from "../core/utils/logger";
 import type { DrizzleDb } from "../core/db/Database";
-import { activeRequestRepositoryFor } from "../repositories/ActiveRequestRepository";
-import { spendLogBlockRepositoryFor } from "../repositories/SpendLogBlockRepository";
-import { spendLogRepositoryFor } from "../repositories/SpendLogRepository";
+import { spendRepositoryFor } from "../repositories/SpendRepository";
 import {
 	type SpendLogBlockRecord,
 	collectReferencedBlockIds,
@@ -36,15 +34,15 @@ export const ACTIVE_REQUEST_ABORT_REASON_SERVER_RESTART = "server_restart";
 export const ACTIVE_REQUEST_ABORT_REASON_LEASE_EXPIRED = "lease_expired";
 
 /**
- * 取得与事务句柄绑定的流水仓储。
+ * 取得与事务句柄绑定的记账聚合仓储。
  *
  * 仓储持有的是连接级不变状态（这里没有缓存），事务句柄只作为取用键；真正的语句都显式
  * 接收 `tx`，因此不会出现事务外的连接读写。
  * @param tx - 回收事务句柄
- * @returns 流水仓储
+ * @returns 记账聚合仓储
  */
-function spendLogRepositoryForTx(tx: RecoveryTransaction) {
-	return spendLogRepositoryFor(tx as unknown as DrizzleDb);
+function spendRepositoryForTx(tx: RecoveryTransaction) {
+	return spendRepositoryFor(tx as unknown as DrizzleDb);
 }
 
 /**
@@ -73,7 +71,7 @@ async function encodeRecoveredRequestPayloads(
 		if (!(await shouldDeduplicateSpendLogBlocks())) {
 			return;
 		}
-		const rows = await spendLogRepositoryForTx(tx).findProxyPayloadsForRecovery(tx, requestIds, terminationReason);
+		const rows = await spendRepositoryForTx(tx).findRecoveredSpendLogPayloads(tx, requestIds, terminationReason);
 		const blocks = new Map<string, SpendLogBlockRecord>();
 		const updates: Array<{ requestId: string; proxyServerRequest: unknown }> = [];
 		for (const row of rows) {
@@ -99,10 +97,10 @@ async function encodeRecoveredRequestPayloads(
 		// 回收行里的历史正文在正常写入路径上大多已经存在，先判存，只补写缺失的块。
 		const blocksToInsert = await selectMissingSpendLogBlocks(tx, blockList);
 		if (blocksToInsert.length > 0) {
-			await spendLogBlockRepositoryFor(tx as unknown as DrizzleDb).insertIgnore(blocksToInsert, tx);
+			await spendRepositoryForTx(tx).insertSpendLogBlocks(blocksToInsert, tx);
 		}
 		for (const update of updates) {
-			await spendLogRepositoryForTx(tx).updateProxyServerRequest(tx, update.requestId, update.proxyServerRequest);
+			await spendRepositoryForTx(tx).updateSpendLogProxyServerRequest(tx, update.requestId, update.proxyServerRequest);
 		}
 		logger.info("回收行已按内容寻址去重", { recovered: updates.length, blocks: blocksToInsert.length });
 	} catch (error) {
@@ -127,7 +125,7 @@ async function encodeRecoveredRequestPayloads(
  */
 export async function abortOrphanedActiveRequests(db: NodePgDatabase<typeof schema>, abortedAt: Date = new Date()): Promise<number> {
 	const recovered = await db.transaction(async (tx) => {
-		const requestIds = await activeRequestRepositoryFor(db).abortOrphaned(tx, abortedAt);
+		const requestIds = await spendRepositoryFor(db).abortOrphanedActiveRequests(tx, abortedAt);
 		await encodeRecoveredRequestPayloads(tx, requestIds, ACTIVE_REQUEST_ABORT_REASON_SERVER_RESTART);
 		return requestIds.length;
 	});
@@ -148,7 +146,7 @@ export async function abortOrphanedActiveRequests(db: NodePgDatabase<typeof sche
  */
 export async function reapExpiredActiveRequests(db: NodePgDatabase<typeof schema>, now: Date = new Date()): Promise<number> {
 	const recovered = await db.transaction(async (tx) => {
-		const requestIds = await activeRequestRepositoryFor(db).reapExpired(tx, now);
+		const requestIds = await spendRepositoryFor(db).reapExpiredActiveRequests(tx, now);
 		await encodeRecoveredRequestPayloads(tx, requestIds, ACTIVE_REQUEST_ABORT_REASON_LEASE_EXPIRED);
 		return requestIds.length;
 	});

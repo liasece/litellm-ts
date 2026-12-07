@@ -13,7 +13,7 @@ import type { CallType } from "../../types/spendEnums";
  * - 流式首个 chunk 到达时补齐 completion_start_time；
  * - 只能结束时才知道的最终字段（spend、最终 token、错误信息、endTime）仍由最终 SpendLog 承载。
  *
- * 请求结束后由 SpendTracker 在最终落账事务内删除；expires_at + heartbeat 提供存活性信息；
+ * 请求结束后由 SpendSettlementWriter 在最终落账事务内删除；expires_at + heartbeat 提供存活性信息；
  * 进程启动时会将遗留行转为 aborted SpendLog。
  */
 export const liteLLM_ActiveRequests = pgTable(

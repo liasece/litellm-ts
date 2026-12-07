@@ -9,7 +9,10 @@ import type { Router as LiteLLMRouter } from "../router/Router";
 import { RouterRateLimitErrorBasic } from "../router/RouterErrors";
 import { RoutingStrategyName, type Deployment } from "../types/router";
 import { createEndpointSpendLifecycle } from "../spend/SpendReservation";
-import * as SpendTracker from "../spend/SpendTracker";
+import * as SpendCost from "../spend/log/SpendCost";
+import * as ActiveRequestStore from "../spend/ledger/ActiveRequestStore";
+import * as SpendReservationLedger from "../spend/ledger/SpendReservationLedger";
+import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { upstreamExchangeScope } from "../middleware/UpstreamExchangeScope";
 import { registerResponsesApiRoutes } from "./ResponsesApiEndpoints";
 import { registerChatCompletionsRoutes } from "./ChatCompletionsEndpoint";
@@ -282,13 +285,13 @@ describe("Responses API contract matrix", () => {
 
 	describe("controlled deployment matrix", () => {
 		test("MiniMax Responses streaming records input, output and cached tokens without client usage options", async () => {
-			jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-minimax-usage",
 				reserved: 1,
 				actual: null,
 			});
-			const trackSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({
+			const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
 				status: "committed",
 				requestId: "request-minimax-usage",
 				spend: 0,
@@ -359,14 +362,14 @@ describe("Responses API contract matrix", () => {
 				jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
 					param === "builtin_capabilities" ? { web: { enabled: true, handler_model: "web-worker", max_iterations: 3 } } : {},
 				);
-				jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+				jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 					status: "reserved",
 					requestId: "request-cliproxy-cache",
 					reserved: 1,
 					actual: null,
 				});
-				jest.spyOn(SpendTracker, "checkpointActiveRequest").mockResolvedValue(true);
-				const trackSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({
+				jest.spyOn(ActiveRequestStore, "checkpointActiveRequest").mockResolvedValue(true);
+				const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
 					status: "committed",
 					requestId: "request-cliproxy-cache",
 					spend: 0,
@@ -453,7 +456,7 @@ describe("Responses API contract matrix", () => {
 					metadata: { additional_usage_values: { cache_read_input_tokens: 187392 } },
 				});
 				const accountingResponse = { usage: log.usage } as unknown as import("../types/openai").ModelResponse;
-				SpendTracker.calculateAndSetCost(accountingResponse, log.model, log.custom_cost_per_token);
+				SpendCost.calculateAndSetCost(accountingResponse, log.model, log.custom_cost_per_token);
 				const expectedCost = 577 * 1.5e-7 + 915 * 6e-7 + 187392 * 1.5e-8;
 				expect(accountingResponse.usage?.cost).toBeCloseTo(expectedCost, 10);
 				if (!stream) {
@@ -476,14 +479,14 @@ describe("Responses API contract matrix", () => {
 						}
 					: {},
 			);
-			jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-cliproxy-tail",
 				reserved: 1,
 				actual: null,
 			});
-			jest.spyOn(SpendTracker, "checkpointActiveRequest").mockResolvedValue(true);
-			jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({
+			jest.spyOn(ActiveRequestStore, "checkpointActiveRequest").mockResolvedValue(true);
+			jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
 				status: "committed",
 				requestId: "request-cliproxy-tail",
 				spend: 0,
@@ -556,14 +559,14 @@ describe("Responses API contract matrix", () => {
 		});
 
 		test("CLIProxy streaming Responses keeps the native Responses transport", async () => {
-			jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-cliproxy-native",
 				reserved: 1,
 				actual: null,
 			});
-			jest.spyOn(SpendTracker, "checkpointActiveRequest").mockResolvedValue(true);
-			jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({
+			jest.spyOn(ActiveRequestStore, "checkpointActiveRequest").mockResolvedValue(true);
+			jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
 				status: "committed",
 				requestId: "request-cliproxy-native",
 				spend: 0,
@@ -614,14 +617,14 @@ describe("Responses API contract matrix", () => {
 						}
 					: {},
 			);
-			jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-reasoning",
 				reserved: 1,
 				actual: null,
 			});
-			jest.spyOn(SpendTracker, "checkpointActiveRequest").mockResolvedValue(true);
-			jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({
+			jest.spyOn(ActiveRequestStore, "checkpointActiveRequest").mockResolvedValue(true);
+			jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
 				status: "committed",
 				requestId: "request-reasoning",
 				spend: 0,
@@ -659,14 +662,14 @@ describe("Responses API contract matrix", () => {
 		});
 
 		test("DeepSeek Flash uses native Responses and preserves Responses semantics", async () => {
-			jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-native",
 				reserved: 1,
 				actual: null,
 			});
 			const trackSpy = jest
-				.spyOn(SpendTracker, "trackSpendLog")
+				.spyOn(SpendSettlementWriter, "trackSpendLog")
 				.mockResolvedValue({ status: "committed", requestId: "request-native", spend: 0 });
 			const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
 				new Response(
@@ -766,14 +769,14 @@ describe("Responses API contract matrix", () => {
 			jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
 				param === "general_settings" ? { store_upstream_logs_in_spend_logs: true } : {},
 			);
-			jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-native-stream",
 				reserved: 1,
 				actual: null,
 			});
 			const trackSpy = jest
-				.spyOn(SpendTracker, "trackSpendLog")
+				.spyOn(SpendSettlementWriter, "trackSpendLog")
 				.mockResolvedValue({ status: "committed", requestId: "request-native-stream", spend: 0 });
 			const upstream = [
 				": keep-alive\r\n\r\n",
@@ -1050,14 +1053,14 @@ describe("Responses API contract matrix", () => {
 						? { store_upstream_logs_in_spend_logs: true }
 						: {},
 			);
-			jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-capability-stream",
 				reserved: 1,
 				actual: null,
 			});
 			const trackSpy = jest
-				.spyOn(SpendTracker, "trackSpendLog")
+				.spyOn(SpendSettlementWriter, "trackSpendLog")
 				.mockResolvedValue({ status: "committed", requestId: "request-capability-stream", spend: 0 });
 			jest.spyOn(global, "fetch").mockImplementation(async () => {
 				return new Response(
@@ -1221,14 +1224,14 @@ describe("Responses API contract matrix", () => {
 						? { store_prompts_in_spend_logs: true }
 						: {},
 			);
-			jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-vision-worker",
 				reserved: 1,
 				actual: null,
 			});
 			const trackSpy = jest
-				.spyOn(SpendTracker, "trackSpendLog")
+				.spyOn(SpendSettlementWriter, "trackSpendLog")
 				.mockResolvedValue({ status: "committed", requestId: "request-vision-worker", spend: 0 });
 			const imageBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jcLkAAAAASUVORK5CYII=";
 			const imageRef = `sha256:${createHash("sha256").update(Buffer.from(imageBase64, "base64")).digest("hex")}`;
@@ -1398,14 +1401,14 @@ describe("Responses API contract matrix", () => {
 						? { store_prompts_in_spend_logs: true }
 						: {},
 			);
-			jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-vision-stream",
 				reserved: 1,
 				actual: null,
 			});
 			const trackSpy = jest
-				.spyOn(SpendTracker, "trackSpendLog")
+				.spyOn(SpendSettlementWriter, "trackSpendLog")
 				.mockResolvedValue({ status: "committed", requestId: "request-vision-stream", spend: 0 });
 			const imageBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jcLkAAAAASUVORK5CYII=";
 			const imageRef = `sha256:${createHash("sha256").update(Buffer.from(imageBase64, "base64")).digest("hex")}`;
@@ -2260,29 +2263,83 @@ describe("Responses API contract matrix", () => {
 		]);
 	});
 
-	test.each([
-		[
-			"malformed event",
-			async function* () {
-				yield { unexpected: true };
-			},
-		],
-		[
-			"provider timeout",
-			async function* () {
-				throw Object.assign(new Error("provider timeout"), { name: "AbortError" });
-			},
-		],
-	] as const)("stream %s emits one failed terminal and records failure once", async (_name, streamFactory) => {
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+	test("stream keeps the answer when a single frame is unreadable", async () => {
+		// 生产回归（请求 c07e7787）：上游 200、SSE 已开始下发，流里夹进一帧不带 choices 的对象，
+		// 旧实现把它升级成 ApiError.unavailable，整条 3.8MB 上下文的请求在末尾变成 503 failed，
+		// 客户端拿不到任何答案。现在只跳过这一帧，正文照旧下发并以 completed 收尾。
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "request-1",
 			reserved: 1,
 			actual: null,
 		});
 		const trackSpy = jest
-			.spyOn(SpendTracker, "trackSpendLog")
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
 			.mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		async function* stream() {
+			yield { id: "chatcmpl-skip", model: "provider-model", choices: [{ index: 0, delta: { content: "OK" }, finish_reason: null }] };
+			yield { unexpected: true };
+			yield {
+				id: "chatcmpl-skip",
+				model: "provider-model",
+				choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+				usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+			};
+		}
+		const app = buildApp(buildRouter(jest.fn().mockResolvedValue({ _stream: true, stream: stream() })), true);
+
+		const response = await request(app)
+			.post("/v1/responses")
+			.send({ model: "responses-model", input: "hello", stream: true })
+			.expect(200);
+		const events = parseSseEvents(response.text);
+		expect(events.at(-1)?.type).toBe("response.completed");
+		expect(JSON.stringify(events.at(-1)?.["response"])).toContain("OK");
+		expect(trackSpy.mock.calls[0]?.[1]).toMatchObject({ status: "success" });
+	});
+
+	test("stream that yields only unreadable frames fails once instead of reporting an empty success", async () => {
+		// 反方向的护栏：不可读帧不能一律放过。整条流一帧都解释不出来时必须以 failed 收尾，
+		// 否则客户端会收到 status=completed 的空回答，并且这次调用照常计费。
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+			status: "reserved",
+			requestId: "request-1",
+			reserved: 1,
+			actual: null,
+		});
+		const trackSpy = jest
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
+			.mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		async function* stream() {
+			yield { unexpected: true };
+			yield { type: "keepalive" };
+		}
+		const app = buildApp(buildRouter(jest.fn().mockResolvedValue({ _stream: true, stream: stream() })), true);
+
+		const response = await request(app)
+			.post("/v1/responses")
+			.send({ model: "responses-model", input: "hello", stream: true })
+			.expect(200);
+		const events = parseSseEvents(response.text);
+		expect(events.filter((event) => event.type === "response.completed" || event.type === "response.failed")).toHaveLength(1);
+		expect(events.at(-1)?.type).toBe("response.failed");
+		expect(trackSpy).toHaveBeenCalledTimes(1);
+		expect(trackSpy.mock.calls[0]?.[1]).toMatchObject({ status: "failure" });
+	});
+
+	test("stream provider timeout emits one failed terminal and records failure once", async () => {
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+			status: "reserved",
+			requestId: "request-1",
+			reserved: 1,
+			actual: null,
+		});
+		const trackSpy = jest
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
+			.mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		const streamFactory = async function* () {
+			throw Object.assign(new Error("provider timeout"), { name: "AbortError" });
+		};
 		const completion = jest.fn().mockResolvedValue({ _stream: true, stream: streamFactory() });
 		const app = buildApp(buildRouter(completion), true);
 
@@ -2297,16 +2354,76 @@ describe("Responses API contract matrix", () => {
 		expect(trackSpy.mock.calls[0]?.[1]).toMatchObject({ status: "failure" });
 	});
 
+	test("capability stream reports the response model as the requested model, not an internal worker", async () => {
+		// 生产回归（请求 c07e7787）：能力循环的 chunk 会带上内部 worker 的 model，旧实现逐帧覆盖
+		// state.model，失败日志因此把 model 记成 MiniMax-M3.1-Flash，而这次请求实际打的是
+		// deepseek-v4-flash，复盘时把故障指到了完全没参与请求的模型上。
+		jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
+			param === "builtin_capabilities"
+				? {
+						vision: {
+							enabled: true,
+							always_inject: true,
+							handler_model: "vision-worker",
+							fallback_models: [],
+							max_iterations: 3,
+							max_output_tokens: 1024,
+						},
+					}
+				: {},
+		);
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+			status: "reserved",
+			requestId: "request-capability-model",
+			reserved: 1,
+			actual: null,
+		});
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
+			status: "committed",
+			requestId: "request-capability-model",
+			spend: 0,
+		});
+		jest.spyOn(global, "fetch").mockImplementation(
+			async () =>
+				new Response(
+					"data: " +
+						JSON.stringify({
+							id: "chatcmpl-capability-model",
+							object: "chat.completion.chunk",
+							created: 1700000600,
+							model: "MiniMax-M3.1-Flash",
+							choices: [{ index: 0, delta: { content: "OK" }, finish_reason: "stop" }],
+						}) +
+						"\n\ndata: [DONE]\n\n",
+					{ status: 200, headers: { "content-type": "text/event-stream" } },
+				),
+		);
+		const capabilityDeployment = deployment("responses-model", "https://stream.example/v1");
+		capabilityDeployment.model_info = {
+			...capabilityDeployment.model_info,
+			supports_function_calling: true,
+			enabled_builtin_capabilities: ["vision"],
+		};
+		const app = buildApp(buildDeploymentRouter([capabilityDeployment]), true);
+
+		const response = await request(app)
+			.post("/v1/responses")
+			.send({ model: "responses-model", input: "Return OK.", store: false, stream: true })
+			.expect(200);
+		const terminalResponse = parseSseEvents(response.text).at(-1)?.["response"] as Record<string, unknown>;
+		expect(terminalResponse["model"]).toBe("responses-model");
+	});
+
 	test("stream 429 在终态事件里保留 rate_limit_exceeded 而不是 server_error", async () => {
 		// 生产回归（请求 3ff51003）：上游 429 经 pre_call_checks 变成 RouterRateLimitErrorBasic，
 		// SSE 已开始后 HTTP 状态行固定 200，error.code 是下游判断"限流可重试"的唯一依据。
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "request-1",
 			reserved: 1,
 			actual: null,
 		});
-		jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
 		async function* limitedStream() {
 			yield { type: "response.created", response: { id: "resp-429", status: "in_progress", output: [] } };
 			throw new RouterRateLimitErrorBasic("No deployments available for selected model", { status_code: 429 });
@@ -2337,14 +2454,14 @@ describe("Responses API contract matrix", () => {
 					}
 				: {},
 		);
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "request-capability-stream-failure",
 			reserved: 1,
 			actual: null,
 		});
 		const trackSpy = jest
-			.spyOn(SpendTracker, "trackSpendLog")
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
 			.mockResolvedValue({ status: "committed", requestId: "request-capability-stream-failure", spend: 0 });
 		jest.spyOn(global, "fetch").mockImplementation(async () => {
 			const envelope =
@@ -2440,13 +2557,13 @@ describe("Responses API contract matrix", () => {
 	});
 
 	test("native upstream AbortError stays a failure even when its message resembles a client cancellation", async () => {
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "request-1",
 			reserved: 1,
 			actual: null,
 		});
-		const trackSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({
+		const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
 			status: "committed",
 			requestId: "request-1",
 			spend: 0,
@@ -2469,7 +2586,7 @@ describe("Responses API contract matrix", () => {
 	});
 
 	test.each(["chat", "native"] as const)("client abort interrupts a pending %s stream and records one aborted log", async (protocol) => {
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "request-1",
 			reserved: 1,
@@ -2479,7 +2596,7 @@ describe("Responses API contract matrix", () => {
 		const accounted = new Promise<void>((resolve) => {
 			accountingCompleted = resolve;
 		});
-		const trackSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockImplementation(async () => {
+		const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockImplementation(async () => {
 			accountingCompleted();
 			return { status: "committed", requestId: "request-1", spend: 0 };
 		});
@@ -2554,14 +2671,14 @@ describe("Responses API contract matrix", () => {
 	});
 
 	test("router fallback failure is returned with its original error code and accounted once", async () => {
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "request-1",
 			reserved: 1,
 			actual: null,
 		});
 		const trackSpy = jest
-			.spyOn(SpendTracker, "trackSpendLog")
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
 			.mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
 		const error = ApiError.tooManyRequests("all deployments failed");
 		const completion = jest.fn().mockRejectedValue(error);
@@ -2573,14 +2690,14 @@ describe("Responses API contract matrix", () => {
 	});
 
 	test("streaming records the first-token time instead of falling back to endTime", async () => {
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "request-ttft",
 			reserved: 1,
 			actual: null,
 		});
 		const trackSpy = jest
-			.spyOn(SpendTracker, "trackSpendLog")
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
 			.mockResolvedValue({ status: "committed", requestId: "request-ttft", spend: 0 });
 		let contentProducedAt = 0;
 		async function* streamingWithGap() {
@@ -2857,14 +2974,14 @@ describe("Responses API contract matrix", () => {
 		expect(JSON.stringify(response.body)).not.toContain("litellm__image_create");
 	});
 	test("native Responses relay records the first semantic delta instead of falling back to endTime", async () => {
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "request-native-ttft",
 			reserved: 1,
 			actual: null,
 		});
 		const trackSpy = jest
-			.spyOn(SpendTracker, "trackSpendLog")
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
 			.mockResolvedValue({ status: "committed", requestId: "request-native-ttft", spend: 0 });
 		const terminalResponse = {
 			id: "resp-native-ttft",

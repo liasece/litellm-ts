@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import type { Request } from "express";
 import type { DrizzleDb } from "../core/db/Database";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
-import { buildSpendLogFromRequest } from "../spend/SpendTracker";
-import { queueSpendLog } from "../spend/SpendSettlementQueue";
+import { SpendUseCase } from "../usecases/spend/SpendUseCase";
 import { getAttachedUpstreamLogContext, UPSTREAM_STREAM_RESPONSE_KEY } from "../router/UpstreamLogContext";
 import type { UpstreamLogContext } from "../types/upstreamLog";
 import { CallType, SpendLogStatus } from "../types/spend";
@@ -240,6 +239,8 @@ export function createBuiltinCapabilityAuditHook(options: BuiltinCapabilityAudit
 	if (!db || !auth || !parentRequestId) {
 		return undefined;
 	}
+	// 内部调用没有预算主体，也不经过预留；每行仍由同一个记账用例写入。
+	const spendUseCase = new SpendUseCase(db);
 	let sequence = 0;
 	return async (call: BuiltinCapabilityModelCall) => {
 		sequence += 1;
@@ -288,9 +289,7 @@ export function createBuiltinCapabilityAuditHook(options: BuiltinCapabilityAudit
 		// 审计行描述的是网关自己发起的内部调用：worker 不向外写流，continuation 的首字
 		// 属于主请求而不是这一行，单独测不到该行自己的「首个 token 写回下游」时刻。
 		// 凭空把 endTime 当首字会让 Logs 页把整段耗时读成 TTFT；这里显式写 NULL。
-		const log = await buildSpendLogFromRequest({
-			req: req,
-			auth: auth,
+		await spendUseCase.record(req, {
 			requestId: requestId,
 			callType: mapCallType(call.callType),
 			model: call.model,
@@ -322,7 +321,6 @@ export function createBuiltinCapabilityAuditHook(options: BuiltinCapabilityAudit
 			...(call.fixedCostUsd === undefined ? {} : { fixedCostUsd: call.fixedCostUsd }),
 			metadataOverrides: { ...auditMetadata, cache_namespace: `builtin:${call.capability}` },
 		});
-		await queueSpendLog(db, log);
 		return { requestId: requestId };
 	};
 }

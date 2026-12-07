@@ -16,7 +16,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ApiError } from "../../../core/api/ApiError";
 import type { CliProxyAccountQuota } from "../../../cliproxy/CliProxyTypes";
 import { createAntigravityAuth } from "../auth/antigravity";
-import { sanitizeAntigravityClaudeSignatures, sanitizeGeminiRequestSignatures } from "../protocol/signatureTargets";
+import { sanitizeAntigravityClaudeSignatures, sanitizeGeminiRequestSignatures } from "../../../protocol/signature/targets";
 import { normalizeToolNames } from "../toolNames";
 import type { SubscriptionAuthHandler } from "../types";
 import { ANTIGRAVITY_API_VERSION, ANTIGRAVITY_CLOUDCODE_ENDPOINT, ANTIGRAVITY_USER_AGENT } from "../auth/antigravityConstants";

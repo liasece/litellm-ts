@@ -10,7 +10,7 @@
  */
 
 import type { RequestHandler } from "express";
-import { getOrCreateSpendRequestId } from "./SpendTracker";
+import { getOrCreateSpendRequestId } from "./log/SpendRequestId";
 
 /** 响应头名；与上游 LiteLLM 的 request id 头区分，避免和 provider 透传冲突。 */
 export const SPEND_REQUEST_ID_HEADER = "x-litellm-request-id";

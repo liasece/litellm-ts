@@ -11,7 +11,8 @@ import { ImageController } from "./ImageEndpoint";
 import { AudioController } from "./AudioEndpoint";
 import { registerResponsesApiRoutes } from "./ResponsesApiEndpoints";
 import type { Router as LiteLLMRouter } from "../router/Router";
-import * as SpendTracker from "../spend/SpendTracker";
+import * as SpendReservationLedger from "../spend/ledger/SpendReservationLedger";
+import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { CallType } from "../types/spend";
 import { ApiError } from "../core/api/ApiError";
 
@@ -275,13 +276,13 @@ describe("core proxy alias routes", () => {
 		let reserveSpy: jest.SpyInstance;
 
 		beforeEach(() => {
-			reserveSpy = jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+			reserveSpy = jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-1",
 				reserved: 0.01,
 				actual: null,
 			});
-			spendSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({
+			spendSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
 				status: "committed",
 				requestId: "request-1",
 				spend: 0.01,
@@ -365,7 +366,7 @@ describe("core proxy alias routes", () => {
 		it("Completions preserves provider error when failure accounting and release also fail", async () => {
 			const providerError = ApiError.tooManyRequests("provider overloaded");
 			spendSpy.mockRejectedValueOnce(ApiError.unavailable("accounting unavailable"));
-			jest.spyOn(SpendTracker, "releaseSpend").mockRejectedValueOnce(ApiError.unavailable("release unavailable"));
+			jest.spyOn(SpendReservationLedger, "releaseSpend").mockRejectedValueOnce(ApiError.unavailable("release unavailable"));
 			const completion = jest.fn().mockRejectedValue(providerError);
 			const router = withSpendReservationRouter({ completion: completion });
 			const app = buildAuthenticatedApp((expressRouter) => registerCompletionsRoutes(expressRouter, router, {} as never));
@@ -375,7 +376,7 @@ describe("core proxy alias routes", () => {
 			expect(response.body.error.message).toBe("provider overloaded");
 			expect(spendSpy).toHaveBeenCalledTimes(1);
 			expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({ status: "failure" });
-			expect(SpendTracker.releaseSpend).toHaveBeenCalledTimes(1);
+			expect(SpendReservationLedger.releaseSpend).toHaveBeenCalledTimes(1);
 		});
 
 		it("Completions provider success 不受账务失败影响，也不写失败日志", async () => {

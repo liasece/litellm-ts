@@ -1,5 +1,6 @@
 import type { Request } from "express";
-import * as SpendTracker from "./SpendTracker";
+import * as ActiveRequestStore from "./ledger/ActiveRequestStore";
+import * as SpendReservationLedger from "./ledger/SpendReservationLedger";
 import { chooseReservationAmount, estimateRouterSpendReservation, estimateRouterSpendReservationUpperBound } from "./SpendReservation";
 
 function deployment(modelName: string, model: string, cost: { input: number; output: number }): Record<string, unknown> {
@@ -28,7 +29,7 @@ describe("Spend reservation 估算优化", () => {
 			deployment("fallback", "provider/expensive", { input: 0.4, output: 0.5 }),
 		];
 		const router = routerOf(deployments);
-		const expensive = SpendTracker.estimateSpendReservation("provider/expensive", BODY, {
+		const expensive = SpendReservationLedger.estimateSpendReservation("provider/expensive", BODY, {
 			input_cost_per_token: 0.4,
 			output_cost_per_token: 0.5,
 		});
@@ -36,7 +37,7 @@ describe("Spend reservation 估算优化", () => {
 	});
 
 	it("整次估算只做一次请求体度量与分词", () => {
-		const measure = jest.spyOn(SpendTracker, "measureReservationPrompt");
+		const measure = jest.spyOn(SpendReservationLedger, "measureReservationPrompt");
 		const router = routerOf([
 			deployment("primary", "provider/cheap", { input: 0.01, output: 0.02 }),
 			deployment("primary-2", "provider/mid", { input: 0.02, output: 0.03 }),
@@ -69,7 +70,7 @@ describe("Spend reservation 估算优化", () => {
 		});
 
 		it("没有带上限的预算主体时按字节上界预留，不做精确分词", () => {
-			const measure = jest.spyOn(SpendTracker, "measureReservationPrompt");
+			const measure = jest.spyOn(SpendReservationLedger, "measureReservationPrompt");
 			const upperBound = estimateRouterSpendReservationUpperBound(router, "primary", BODY);
 			measure.mockClear();
 			const chosen = chooseReservationAmount(router, "primary", BODY, {
@@ -83,7 +84,7 @@ describe("Spend reservation 估算优化", () => {
 		});
 
 		it("余量远高于上界时跳过精确分词，直接按字节上界预留", () => {
-			const measure = jest.spyOn(SpendTracker, "measureReservationPrompt");
+			const measure = jest.spyOn(SpendReservationLedger, "measureReservationPrompt");
 			const upperBound = estimateRouterSpendReservationUpperBound(router, "primary", BODY);
 			measure.mockClear();
 			const chosen = chooseReservationAmount(router, "primary", BODY, {
@@ -103,8 +104,8 @@ describe("Spend reservation 估算优化", () => {
 			auth: { api_key: "key", budget_snapshots: {} },
 			budgetGuard: { budgeted: false, headroom: null, exhaustedScope: null },
 		} as unknown as Request;
-		const estimate = jest.spyOn(SpendTracker, "estimateSpendReservation");
-		const reserve = jest.spyOn(SpendTracker, "reserveSpend");
+		const estimate = jest.spyOn(SpendReservationLedger, "estimateSpendReservation");
+		const reserve = jest.spyOn(SpendReservationLedger, "reserveSpend");
 		const db = {} as never;
 		const { reserveEndpointSpend } = await import("./SpendReservation");
 		await expect(
@@ -149,7 +150,7 @@ describe("在途登记的等待策略", () => {
 
 	it("服务端自生成 request_id 时不等待登记落库", async () => {
 		// 登记只服务 Dashboard 的进行中列表；让它永不落地，请求也必须照常返回。
-		jest.spyOn(SpendTracker, "registerActiveRequest").mockReturnValue(new Promise<never>(() => undefined));
+		jest.spyOn(ActiveRequestStore, "registerActiveRequest").mockReturnValue(new Promise<never>(() => undefined));
 		const { reserveEndpointSpend } = await import("./SpendReservation");
 		const reservation = await reserveEndpointSpend(trackableDb(), router, plainRequest(), "primary", BODY);
 		expect(reservation?.requestId).toEqual(expect.any(String));
@@ -159,7 +160,7 @@ describe("在途登记的等待策略", () => {
 	it("客户端自带 request_id 时登记失败仍然拒绝请求", async () => {
 		// 客户端指定 id 意味着幂等判重，重复提交必须在打到上游之前挡住。
 		const { ApiError } = await import("../core/api/ApiError");
-		jest.spyOn(SpendTracker, "registerActiveRequest").mockRejectedValue(ApiError.conflict("重复的 request_id: dup"));
+		jest.spyOn(ActiveRequestStore, "registerActiveRequest").mockRejectedValue(ApiError.conflict("重复的 request_id: dup"));
 		const { reserveEndpointSpend } = await import("./SpendReservation");
 		await expect(reserveEndpointSpend(trackableDb(), router, plainRequest({ "x-request-id": "dup" }), "primary", BODY)).rejects.toThrow(
 			"重复的 request_id",
@@ -169,7 +170,7 @@ describe("在途登记的等待策略", () => {
 	it("客户端自带 request_id 时只等登记行，正文推迟补写", async () => {
 		// 正文是纯展示数据，没必要跟着幂等判重一起等：登记只插行，正文走补写队列。
 		const calls: { deferBody?: boolean }[] = [];
-		jest.spyOn(SpendTracker, "registerActiveRequest").mockImplementation(async (_db, input) => {
+		jest.spyOn(ActiveRequestStore, "registerActiveRequest").mockImplementation(async (_db, input) => {
 			calls.push({ deferBody: input.deferBody });
 			return { pendingBody: { body: { messages: [] } } };
 		});
@@ -182,7 +183,7 @@ describe("在途登记的等待策略", () => {
 	it("服务端自生成 request_id 时正文随登记一起异步落库", async () => {
 		// 这条路径本来就不等登记：正文没有必要再拆成两次写。
 		const calls: { deferBody?: boolean }[] = [];
-		jest.spyOn(SpendTracker, "registerActiveRequest").mockImplementation(async (_db, input) => {
+		jest.spyOn(ActiveRequestStore, "registerActiveRequest").mockImplementation(async (_db, input) => {
 			calls.push({ deferBody: input.deferBody });
 			return {};
 		});

@@ -3,8 +3,8 @@
  *
  * 走 native generateContent / streamGenerateContent 协议，而不是 OpenAI 兼容端点：
  * Gemini 4 Hydrogen 的思考等级（thinkingLevel）与工具调用 thoughtSignature 只在
- * native 协议里完整可用，OpenAI 兼容层没有对应字段。请求与响应复用订阅运行时
- * `protocol/convert` 的规范化编解码，避免再维护一套 OpenAI ↔ Gemini 映射。
+ * native 协议里完整可用，OpenAI 兼容层没有对应字段。请求与响应复用协议层
+ * 的 chat ↔ gemini 直连转换，避免再维护一套映射。
  *
  * 计费注意：Gemini 把思考 token 计入输出并收费，而本仓库 CostCalculator 会从
  * completion_tokens 中扣除 reasoning_tokens（PY 默认把 reasoning 单价视为 0）。
@@ -14,9 +14,10 @@
 
 import type { ProviderConfig, ProviderRequest } from "../types/provider";
 import type { ModelResponse, ModelResponseStream, Usage } from "../types/openai";
-import { createStreamTranslator, translateRequest, translateResponse } from "../subscriptions/native/protocol/translate";
-import type { ProtocolEvent } from "../subscriptions/native/protocol/types";
-import { DUMMY_THOUGHT_SIGNATURE, asRecord } from "../subscriptions/native/protocol/convert/shared";
+import { createStreamTranslator, translateRequest, translateResponse } from "../protocol/translate";
+import type { ProtocolEvent } from "../protocol/types";
+import { DUMMY_THOUGHT_SIGNATURE } from "../protocol/shared/thoughtSignature";
+import { asRecord } from "../protocol/shared/access";
 
 /** AI Studio 默认 base；与 litellm Python `gemini/` 路由一致。 */
 const DEFAULT_API_BASE = "https://generativelanguage.googleapis.com/v1beta";

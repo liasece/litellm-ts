@@ -152,7 +152,7 @@ export interface CostResult {
 	/** 总费用（缓存输入 + 输入 + 输出） */
 	readonly totalCost: number;
 	/**
-	 * 本次实际采用的单价与来源。调用方（SpendTracker）据此把单价冻结进 spend 日志；
+	 * 本次实际采用的单价与来源。调用方（SpendSettlementWriter）据此把单价冻结进 spend 日志；
 	 * 不计费路径（未知模型、llmux 零计费）不返回，表示没有可记录的单价。
 	 */
 	readonly prices?: AppliedPrices;
@@ -342,7 +342,7 @@ export interface UpstreamPriceCatalog {
  * 单位：customCostPerToken 是 per-token (不是 per 1M)，PY 同样。
  * GAP (COST-001): 模型在 PRICE_TABLE 和 llmux 列表里都未匹配时，**return {0,0,0}**，
  * 对齐 PY cost_calculator.py:2076-2077 `if not model_info: return 0.0, 0.0` 静默行为。
- * 调用方（SpendTracker）无需再 try/catch；未知模型计费为 0 + logger.warn 留痕。
+ * 调用方（SpendSettlementWriter / SpendCost）无需再 try/catch；未知模型计费为 0 + logger.warn 留痕。
  * GAP (COST-002): 新增 `service_tier` 参数 — 对齐 PY `_get_service_tier_cost_key`。
  * - "batch"   → input/output batch 半价（output_cost_per_token_batches / 2 等）
  * - "premium" → input/output premium 价
@@ -368,7 +368,7 @@ export interface UpstreamPriceCatalog {
  * - `reasoningTokens`: completion_tokens_details.reasoning_tokens（从 output 中扣除，
  * 按 reasoning 单价或直接不计费，TS 当前按 0 单价处理 = 完全不计费，对齐 PY 行为）
  * - `cachedTokens`: prompt_tokens_details.cached_tokens 二级路径（与 cacheReadTokens 二选一，
- * 调用方可通过 SpendTracker.calculateAndSetCost 透传完整 prompt_tokens_details）
+ * 调用方可通过 SpendCost.calculateAndSetCost 透传完整 prompt_tokens_details）
  *
  * DIFF-007: 新增 above_200k tiered pricing — 对齐 PY `utils.py:5709-5736`。
  * 当 `prompt_tokens > 200_000` 且 modelCostMap 提供 `${prefix}_above_200k_tokens` 后缀字段时，
@@ -636,7 +636,7 @@ export function costPerToken(
 					return { cacheInputCost: 0, inputCost: 0, outputCost: 0, totalCost: 0 };
 				}
 				// GAP (COST-001): 对齐 PY cost_calculator.py:2076-2077 — 未知模型返回 0,0,0 静默处理
-				// 之前 throw 让 SpendTracker 等调用方手动 catch → 仍写 0；PY 直接 return 0,0,0。
+				// 之前 throw 让结算写入等调用方手动 catch → 仍写 0；PY 直接 return 0,0,0。
 				// 现改为 return 0,0,0 + logger.warn 提示配置缺口，避免上游重复 try/catch 噪音。
 				// 告警必须带上候选名，否则只看到裸逻辑名（如 MiniMax-M3）无法判断该给哪个
 				// deployment 补价 —— 生产上正是因为缺这条线索，MiniMax 漏记持续了三个月。

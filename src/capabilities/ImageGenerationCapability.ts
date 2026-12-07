@@ -9,7 +9,7 @@ import type { Router } from "../router/Router";
 import { captureUpstreamExchange } from "../router/UpstreamExchange";
 import { getAttachedUpstreamLogContext, getUpstreamLogContext } from "../router/UpstreamLogContext";
 import type { UpstreamLogContext } from "../types/upstreamLog";
-import { calculateAndSetCost } from "../spend/SpendTracker";
+import { calculateAndSetCost } from "../spend/log/SpendCost";
 import type { Message, ModelResponse, ToolCall } from "../types/openai";
 import type { BuiltinCapabilityAuditHook } from "./BuiltinCapabilityAudit";
 import {

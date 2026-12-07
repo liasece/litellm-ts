@@ -82,7 +82,7 @@ function requireRequestId(value: string | undefined, field: string): string {
  * 完全正常，却在处理阶段被判 Authentication required。
  *
  * master key 没有 `token`，SpendLogs 里落的是它的 SHA-256（与
- * `getAuthApiKeyForSpendLog` 的 `_protectApiKeyForDb` 一致），因此回落到对明文
+ * `getAuthApiKeyForSpendLog` 的 `protectApiKeyForDb` 一致），因此回落到对明文
  * `api_key` 取同一哈希；这也是 `resolveUsageScope` 原本的 key scope 口径。
  * @param auth - 已确认存在的鉴权上下文
  * @throws {ApiError} 鉴权上下文里既没有 token 也没有 api_key 时抛 401

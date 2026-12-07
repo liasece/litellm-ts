@@ -1,11 +1,11 @@
 import type { SpendLog } from "../types/spend";
 
-jest.mock("./SpendTracker", () => ({
+jest.mock("./ledger/SpendSettlementWriter", () => ({
 	trackSpendLog: jest.fn(),
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const spendTracker = require("./SpendTracker") as { trackSpendLog: jest.Mock };
+const spendTracker = require("./ledger/SpendSettlementWriter") as { trackSpendLog: jest.Mock };
 
 import { SpendSettlementQueue } from "./SpendSettlementQueue";
 

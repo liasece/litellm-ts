@@ -1,0 +1,275 @@
+/**
+ * 客户端 Responses 请求到上游 chat / 原生请求的转换。
+ *
+ * 这里只做「客户端输入 → 上游输入」这一个方向：消息序列、可选参数与原生请求体。它依赖响应
+ * 方向的片段转换来复用内容片段的映射规则，但反方向不依赖本文件，避免两边互相引用后无法单独
+ * 理解任何一侧。
+ */
+
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { projectHistoricalResponseImages } from "../ResponsesImageHistory";
+import { ApiError } from "../../core/api/ApiError";
+import { chatContentToResponsesContent, chatMessagesToResponsesInput } from "./responseConversion";
+import { normalizeResponsesToolChoice } from "./toolRegistry";
+import type {
+	ChatMessage,
+	NativeCapabilityWindow,
+	ResponsesCreateRequest,
+	ResponsesFunctionCallItem,
+	ResponsesFunctionCallOutputItem,
+	ResponsesInputItem,
+	ResponsesToolRegistry,
+} from "./types";
+
+/**
+ * 把 Responses 输入转换成 chat 消息序列。
+ *
+ * reasoning item 在这里被丢弃：chat 协议无法安全回放加密或供应商私有的思考内容，保留相邻的
+ * assistant 消息与函数调用已经足够表达对话状态。
+ * @param input - 请求里的对话输入（字符串或 item 数组）
+ * @param instructions - 请求里的系统指令
+ * @param toolRegistry - 工具名映射表
+ * @param nativeImages - 是否面向原生 Responses 上游，决定历史图片的回放形态
+ * @returns chat 形态的消息序列
+ * @throws {ApiError} input item 结构不受支持时
+ */
+export function buildResponsesMessages(
+	input: string | ResponsesInputItem[] | undefined,
+	instructions: string | undefined,
+	toolRegistry: ResponsesToolRegistry,
+	nativeImages = false,
+): ChatMessage[] {
+	const messages: ChatMessage[] = [];
+	if (instructions) {
+		messages.push({ role: "developer", content: instructions });
+	}
+	if (typeof input === "string") {
+		messages.push({ role: "user", content: input });
+		return messages;
+	}
+	if (!Array.isArray(input)) {
+		throw ApiError.badRequest("input 必须是字符串或 item 数组");
+	}
+	for (const item of projectHistoricalResponseImages(input as Record<string, unknown>[], false, nativeImages)) {
+		if (!item || typeof item !== "object") {
+			throw ApiError.badRequest("input item 格式无效");
+		}
+		if (item.type === "reasoning") {
+			// Native Responses requests retain the original item in the separately
+			// preserved request body. Chat-compatible protocols cannot safely replay
+			// encrypted or provider-specific reasoning, so omit it while retaining the
+			// adjacent assistant message or function call that carries conversation state.
+			continue;
+		}
+		if (item.type === "function_call_output") {
+			const output = item as ResponsesFunctionCallOutputItem;
+			messages.push({ role: "tool", tool_call_id: output.call_id, content: responseContentToChatContent(output.output) });
+			continue;
+		}
+		if (item.type === "function_call") {
+			const call = item as ResponsesFunctionCallItem;
+			appendResponsesChatMessage(messages, {
+				role: "assistant",
+				content: null,
+				tool_calls: [
+					{
+						id: call.call_id ?? call.id ?? `call_${randomUUID()}`,
+						type: "function",
+						function: { name: toolRegistry.toChatName(call.name, call.namespace), arguments: call.arguments },
+					},
+				],
+			});
+			continue;
+		}
+		if (item.type === "input_text" && typeof item["text"] === "string") {
+			messages.push({ role: "user", content: item["text"] });
+			continue;
+		}
+		if ((item.type === undefined || item.type === "message") && typeof item["role"] === "string" && "content" in item) {
+			appendResponsesChatMessage(messages, { role: item["role"], content: responseContentToChatContent(item["content"]) });
+			continue;
+		}
+		throw ApiError.badRequest(`不支持的 input item type: ${String(item.type)}`);
+	}
+	return messages;
+}
+
+/**
+ * Responses may represent one assistant turn as several text and function-call items.
+ * Chat must keep that turn in one message so every tool result belongs to the same batch.
+ * @param messages
+ * @param message
+ */
+function appendResponsesChatMessage(messages: ChatMessage[], message: ChatMessage): void {
+	const previous = messages.at(-1);
+	if (message.role !== "assistant" || previous?.role !== "assistant") {
+		messages.push(message);
+		return;
+	}
+
+	if (message.content !== null && message.content !== undefined) {
+		if (previous.content === null || previous.content === undefined) {
+			previous.content = message.content;
+		} else if (typeof previous.content === "string" && typeof message.content === "string") {
+			previous.content += message.content;
+		} else {
+			previous.content = [
+				...(Array.isArray(previous.content) ? previous.content : [{ type: "text", text: previous.content }]),
+				...(Array.isArray(message.content) ? message.content : [{ type: "text", text: message.content }]),
+			];
+		}
+	}
+	if (message.tool_calls) {
+		previous.tool_calls = [...(previous.tool_calls ?? []), ...message.tool_calls];
+	}
+}
+
+function responseContentToChatContent(content: unknown): unknown {
+	if (typeof content === "string" || content === null) {
+		return content;
+	}
+	if (!Array.isArray(content)) {
+		return typeof content === "object" && content !== null ? JSON.stringify(content) : String(content ?? "");
+	}
+	const textParts = content.filter(
+		(part): part is { type: string; text: string } =>
+			typeof part === "object" && part !== null && typeof part["type"] === "string" && typeof part["text"] === "string",
+	);
+	if (textParts.length === content.length) {
+		return textParts.map((part) => part.text).join("");
+	}
+	return content.map((part) => {
+		if (typeof part !== "object" || part === null) {
+			return { type: "text", text: String(part) };
+		}
+		if ((part["type"] === "input_text" || part["type"] === "output_text") && typeof part["text"] === "string") {
+			return { type: "text", text: part["text"] };
+		}
+		if (part["type"] === "input_image") {
+			if (typeof part["image_url"] !== "string" || part["image_url"].length === 0) {
+				if (typeof part["file_id"] === "string") {
+					throw ApiError.badRequest("当前 Responses-to-Chat 兼容层不支持 input_image.file_id；请使用 image_url");
+				}
+				throw ApiError.badRequest("input_image.image_url 字段缺失");
+			}
+			return { type: "image_url", image_url: { url: part["image_url"], detail: part["detail"] } };
+		}
+		if (part["type"] === "input_file") {
+			throw ApiError.badRequest("当前 Responses-to-Chat 兼容层不支持 input_file");
+		}
+		return part;
+	});
+}
+
+/**
+ * 构造随路由参数下发的原生 Responses 请求体。
+ * @param body - 客户端原始请求体
+ * @param toolRegistry - 工具名映射表
+ * @returns 工具声明换成 Responses 形态的请求体副本
+ */
+export function buildNativeResponsesRequestBody(
+	body: ResponsesCreateRequest,
+	toolRegistry: ResponsesToolRegistry,
+): Record<string, unknown> {
+	const nativeBody = structuredClone(body) as Record<string, unknown>;
+	if (body.tools !== undefined) {
+		nativeBody["tools"] = toolRegistry.responsesTools;
+	}
+	return nativeBody;
+}
+
+/**
+ * 保留原生 Responses 项、固定前缀与能力续写的顺序。
+ * @param requestBody - 客户端原始 Responses 请求体
+ * @param messages - 能力循环当前的 chat 消息
+ * @param originalMessages - 客户端原始消息
+ * @param window - 能力注入相对客户端消息的位置
+ * @param toolRegistry - 工具名映射表
+ */
+export function buildPreservedNativeResponsesInput(
+	requestBody: ResponsesCreateRequest,
+	messages: Array<Record<string, unknown>>,
+	originalMessages: Array<Record<string, unknown>>,
+	window: NativeCapabilityWindow,
+	toolRegistry: ResponsesToolRegistry,
+): Record<string, unknown>[] {
+	const injectedMessages = messages.slice(0, window.headCount);
+	const originalEnd = window.headCount + originalMessages.length;
+	const currentOriginalMessages = messages.slice(window.headCount, originalEnd);
+	const continuationMessages = messages.slice(originalEnd);
+	const originalInput =
+		typeof requestBody.input === "string"
+			? [{ type: "message", role: "user", content: [{ type: "input_text", text: requestBody.input }] }]
+			: Array.isArray(requestBody.input)
+				? requestBody.input
+				: [];
+	// Reasoning items disappear and consecutive assistant items merge in the Chat view. Match
+	// changed content by its public identity, never by its native array offset.
+	const changed = new Map<string, unknown>();
+	const changedRoles = new Set<unknown>();
+	const keyFor = (role: unknown, id: unknown, content: unknown) => JSON.stringify([role, id, content]);
+	for (const [index, original] of originalMessages.entries()) {
+		const current = currentOriginalMessages[index];
+		if (current && !isDeepStrictEqual(original["content"], current["content"])) {
+			changedRoles.add(original["role"]);
+			changed.set(keyFor(original["role"], original["tool_call_id"], original["content"]), current["content"]);
+		}
+	}
+	const preservedInput = originalInput.map((item) => {
+		const cloned = structuredClone(item) as Record<string, unknown>;
+		const tool = item.type === "function_call_output";
+		const role = tool ? "tool" : cloned.role;
+		if (!changedRoles.has(role) || (!tool && cloned.type !== undefined && cloned.type !== "message")) {
+			return cloned;
+		}
+		const source = tool ? cloned.output : cloned.content;
+		const key = keyFor(role, tool ? cloned.call_id : undefined, responseContentToChatContent(source));
+		if (changed.has(key)) {
+			cloned[tool ? "output" : "content"] = chatContentToResponsesContent(changed.get(key), String(role));
+		}
+		return cloned;
+	});
+	return [
+		...chatMessagesToResponsesInput(injectedMessages, toolRegistry),
+		...preservedInput,
+		...chatMessagesToResponsesInput(continuationMessages, toolRegistry),
+	];
+}
+
+/**
+ * 把 Responses 请求体翻译成下发给上游的 chat 参数。
+ *
+ * model、input、instructions 由消息与路由参数单独承载，这里剔除；max_output_tokens 与
+ * reasoning 改写成 chat 侧语义相同的字段。
+ * @param body - 客户端原始请求体
+ * @param toolRegistry - 工具名映射表
+ * @returns 透传给上游的可选参数
+ */
+export function buildResponsesOptionalParams(body: ResponsesCreateRequest, toolRegistry: ResponsesToolRegistry): Record<string, unknown> {
+	const optionalParams: Record<string, unknown> = { ...body };
+	delete optionalParams["model"];
+	delete optionalParams["input"];
+	delete optionalParams["instructions"];
+	if (typeof body.max_output_tokens === "number" && optionalParams["max_completion_tokens"] === undefined) {
+		optionalParams["max_completion_tokens"] = body.max_output_tokens;
+	}
+	delete optionalParams["max_output_tokens"];
+	const reasoning = body.reasoning as Record<string, unknown> | undefined;
+	if (typeof reasoning?.["effort"] === "string" && optionalParams["reasoning_effort"] === undefined) {
+		optionalParams["reasoning_effort"] = reasoning["effort"];
+	}
+	delete optionalParams["reasoning"];
+	if (body.tools) {
+		optionalParams["tools"] = toolRegistry.chatTools;
+	}
+	if (body.tool_choice !== undefined) {
+		const toolChoice = normalizeResponsesToolChoice(body.tool_choice, toolRegistry);
+		if (toolChoice === undefined) {
+			delete optionalParams["tool_choice"];
+		} else {
+			optionalParams["tool_choice"] = toolChoice;
+		}
+	}
+	return optionalParams;
+}

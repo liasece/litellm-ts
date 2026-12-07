@@ -15,8 +15,8 @@ import { requestArrivalTime } from "../../core/api/RequestArrival";
 import { executeProviderRequest } from "../../router/ProviderRequestExecutor";
 import type { Router } from "../../router/Router";
 import { buildDeploymentSpendInfo } from "../../router/RouterSpendInfo";
-import { buildSpendLogFromRequest, calculateAndSetCost, getOrCreateSpendRequestId } from "../../spend/SpendTracker";
-import { queueSpendLog } from "../../spend/SpendSettlementQueue";
+import { calculateAndSetCost } from "../../spend/log/SpendCost";
+import { SpendUseCase } from "../../usecases/spend/SpendUseCase";
 import { markFirstContentFrame } from "../../spend/FirstContentFrame";
 import type { DrizzleDb } from "../../core/db/Database";
 import type { Deployment } from "../../types/router";
@@ -28,8 +28,8 @@ const logger = createModuleLogger("Subscription:Special");
 import { SUBSCRIPTION_PROVIDER_TO_SOURCE } from "./types";
 import type { SubscriptionOperation, SubscriptionSource } from "./types";
 import { subscriptionBridgeUrl } from "./bridge";
-import { readSseEvents } from "./protocol/sse";
-import { asRecordArray, recordAt, stringAt } from "./protocol/convert/shared";
+import { readSseEvents } from "../../protocol/sse";
+import { asRecordArray, recordAt, stringAt } from "../../protocol/shared/access";
 
 /** 单次转发的结果。 */
 interface DispatchResult {
@@ -145,7 +145,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * 把 Gemini usageMetadata 转成 SpendTracker 认识的 chat usage。
+ * 把 Gemini usageMetadata 转成 SpendCost 认识的 chat usage。
  * @param value - usageMetadata
  */
 function geminiUsage(value: unknown): Record<string, unknown> | undefined {
@@ -230,37 +230,30 @@ async function recordGeminiSpend(input: GeminiSpendInput): Promise<void> {
 	const costResponse = { usage: usage, _spendInfo: spendInfo } as unknown as ModelResponse;
 	calculateAndSetCost(costResponse, model, spendInfo.customCostPerToken);
 	try {
-		const requestId = getOrCreateSpendRequestId(req);
-		await queueSpendLog(
-			db,
-			await buildSpendLogFromRequest({
-				req: req,
-				auth: req.auth,
-				requestId: requestId,
-				callType: CallType.ACompletion,
-				model: model,
-				modelGroup: model,
-				modelId: spendInfo.modelId,
-				customLlmProvider: spendInfo.customLlmProvider,
-				apiBase: spendInfo.apiBase,
-				customCostPerToken: spendInfo.customCostPerToken,
-				deploymentModel: spendInfo.deploymentModel,
-				startTime: startedAt,
-				endTime: new Date(),
-				completionStartTime: input.completionStartTime,
-				messages: requestBody["contents"] ?? requestBody,
-				response: responseBody,
-				usage: usage,
-				status: SpendLogStatus.Success,
-			}),
-		);
+		await new SpendUseCase(db).record(req, {
+			callType: CallType.ACompletion,
+			model: model,
+			modelGroup: model,
+			modelId: spendInfo.modelId,
+			customLlmProvider: spendInfo.customLlmProvider,
+			apiBase: spendInfo.apiBase,
+			customCostPerToken: spendInfo.customCostPerToken,
+			deploymentModel: spendInfo.deploymentModel,
+			startTime: startedAt,
+			endTime: new Date(),
+			completionStartTime: input.completionStartTime,
+			messages: requestBody["contents"] ?? requestBody,
+			response: responseBody,
+			usage: usage,
+			status: SpendLogStatus.Success,
+		});
 	} catch (error) {
 		logger.warn("Gemini 花费账务提交失败", { error: error instanceof Error ? error.message : String(error) });
 	}
 }
 
 /**
- * 把 OpenAI/Responses 风格 usage 规整为 SpendTracker 认得的 chat usage。
+ * 把 OpenAI/Responses 风格 usage 规整为 SpendCost 认得的 chat usage。
  * @param value - 响应中的 usage
  */
 function openAiUsage(value: unknown): Record<string, unknown> | undefined {
@@ -326,29 +319,22 @@ async function recordSpecialSpend(input: {
 	const costResponse = { usage: usage, _spendInfo: spendInfo } as unknown as ModelResponse;
 	calculateAndSetCost(costResponse, model, spendInfo.customCostPerToken);
 	try {
-		const requestId = getOrCreateSpendRequestId(req);
-		await queueSpendLog(
-			db,
-			await buildSpendLogFromRequest({
-				req: req,
-				auth: req.auth,
-				requestId: requestId,
-				callType: CallType.ACompletion,
-				model: model,
-				modelGroup: model,
-				modelId: spendInfo.modelId,
-				customLlmProvider: spendInfo.customLlmProvider,
-				apiBase: spendInfo.apiBase,
-				customCostPerToken: spendInfo.customCostPerToken,
-				deploymentModel: spendInfo.deploymentModel,
-				startTime: startedAt,
-				endTime: new Date(),
-				messages: requestBody,
-				response: responseBody ?? {},
-				usage: usage,
-				status: SpendLogStatus.Success,
-			}),
-		);
+		await new SpendUseCase(db).record(req, {
+			callType: CallType.ACompletion,
+			model: model,
+			modelGroup: model,
+			modelId: spendInfo.modelId,
+			customLlmProvider: spendInfo.customLlmProvider,
+			apiBase: spendInfo.apiBase,
+			customCostPerToken: spendInfo.customCostPerToken,
+			deploymentModel: spendInfo.deploymentModel,
+			startTime: startedAt,
+			endTime: new Date(),
+			messages: requestBody,
+			response: responseBody ?? {},
+			usage: usage,
+			status: SpendLogStatus.Success,
+		});
 	} catch (error) {
 		logger.warn("特殊订阅端点花费提交失败", { error: error instanceof Error ? error.message : String(error) });
 	}

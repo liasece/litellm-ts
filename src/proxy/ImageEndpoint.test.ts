@@ -1,7 +1,10 @@
 import type { Request } from "express";
 import { ImageController } from "./ImageEndpoint";
 import * as AuthChecks from "../auth/AuthChecks";
-import * as SpendTracker from "../spend/SpendTracker";
+import * as SpendLogBuilder from "../spend/log/SpendLogBuilder";
+import * as SpendRequestId from "../spend/log/SpendRequestId";
+import * as SpendReservationLedger from "../spend/ledger/SpendReservationLedger";
+import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { attachUpstreamLogContext } from "../router/UpstreamLogContext";
 
 jest.mock("../core/config", () => ({ getConfig: () => ({ generalSettings: {} }) }));
@@ -34,16 +37,16 @@ describe("ImageController spend lifecycle", () => {
 	beforeEach(() => {
 		router.imageGeneration.mockReset();
 		jest.spyOn(AuthChecks, "runCommonChecks").mockImplementation(() => undefined);
-		jest.spyOn(SpendTracker, "getOrCreateSpendRequestId").mockReturnValue("request-1");
-		jest.spyOn(SpendTracker, "buildSpendReservationScopes").mockReturnValue([]);
-		jest.spyOn(SpendTracker, "estimateSpendReservation").mockReturnValue(0.01);
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+		jest.spyOn(SpendRequestId, "getOrCreateSpendRequestId").mockReturnValue("request-1");
+		jest.spyOn(SpendReservationLedger, "buildSpendReservationScopes").mockReturnValue([]);
+		jest.spyOn(SpendReservationLedger, "estimateSpendReservation").mockReturnValue(0.01);
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "request-1",
 			reserved: 0.01,
 			actual: null,
 		});
-		jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
 		router.imageGeneration.mockResolvedValue({ usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
 	});
 
@@ -54,39 +57,44 @@ describe("ImageController spend lifecycle", () => {
 
 		expect(result).toEqual(expect.objectContaining({ usage: expect.any(Object) }));
 		expect(AuthChecks.runCommonChecks).toHaveBeenCalledWith(auth, "image-model");
-		expect(SpendTracker.reserveSpend).not.toHaveBeenCalled();
-		expect(SpendTracker.trackSpendLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ request_id: "request-1" }));
+		expect(SpendReservationLedger.reserveSpend).not.toHaveBeenCalled();
+		expect(SpendSettlementWriter.trackSpendLog).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ request_id: "request-1" }),
+		);
 	});
 
 	it("provider 成功后的账务错误不会影响响应，也不会写失败日志", async () => {
 		const accountingError = new Error("accounting unavailable");
-		jest.spyOn(SpendTracker, "trackSpendLog").mockRejectedValueOnce(accountingError);
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockRejectedValueOnce(accountingError);
 
 		// 结算已异步化：账务写失败由后台队列重试，不再抛给调用方。
 		const result = await new ImageController(router as never, {} as never).generate({ model: "image-model", prompt: "draw" }, request);
 
 		expect(result).toEqual(expect.objectContaining({ usage: expect.any(Object) }));
 		expect(router.imageGeneration).toHaveBeenCalledTimes(1);
-		expect(SpendTracker.trackSpendLog).toHaveBeenCalledTimes(1);
-		expect(SpendTracker.trackSpendLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "success" }));
+		expect(SpendSettlementWriter.trackSpendLog).toHaveBeenCalledTimes(1);
+		expect(SpendSettlementWriter.trackSpendLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "success" }));
 	});
 
 	it("provider 失败后账务与 reservation release 的失败均不覆盖原错误", async () => {
 		const providerError = Object.assign(new Error("provider failed"), { statusCode: 429 });
 		router.imageGeneration.mockRejectedValueOnce(providerError);
-		jest.spyOn(SpendTracker, "trackSpendLog").mockRejectedValueOnce(Object.assign(new Error("track unavailable"), { statusCode: 503 }));
-		jest.spyOn(SpendTracker, "releaseSpend").mockRejectedValueOnce(
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockRejectedValueOnce(
+			Object.assign(new Error("track unavailable"), { statusCode: 503 }),
+		);
+		jest.spyOn(SpendReservationLedger, "releaseSpend").mockRejectedValueOnce(
 			Object.assign(new Error("release unavailable"), { statusCode: 503 }),
 		);
 
 		await expect(
 			new ImageController(router as never, {} as never).generate({ model: "image-model", prompt: "draw" }, request),
 		).rejects.toBe(providerError);
-		expect(SpendTracker.trackSpendLog).toHaveBeenCalledWith(
+		expect(SpendSettlementWriter.trackSpendLog).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ request_id: "request-1", status: "failure" }),
 		);
-		expect(SpendTracker.releaseSpend).toHaveBeenCalledWith(expect.anything(), "request-1");
+		expect(SpendReservationLedger.releaseSpend).toHaveBeenCalledWith(expect.anything(), "request-1");
 	});
 
 	it("成功账务携带 Router 结果上的上游日志上下文", async () => {
@@ -94,7 +102,7 @@ describe("ImageController spend lifecycle", () => {
 			request: { url: "http://provider/v1/images/generations", method: "POST", headers: {}, body: {} },
 			response: { status_code: 200, headers: {} },
 		};
-		const buildSpy = jest.spyOn(SpendTracker, "buildSpendLogFromRequest");
+		const buildSpy = jest.spyOn(SpendLogBuilder, "buildSpendLogFromRequest");
 		router.imageGeneration.mockResolvedValueOnce(
 			attachUpstreamLogContext({ usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }, upstreamLogContext),
 		);
@@ -108,7 +116,7 @@ describe("ImageController spend lifecycle", () => {
 		const upstreamLogContext = {
 			request: { url: "http://provider/v1/images/generations", method: "POST", headers: {}, body: {} },
 		};
-		const buildSpy = jest.spyOn(SpendTracker, "buildSpendLogFromRequest");
+		const buildSpy = jest.spyOn(SpendLogBuilder, "buildSpendLogFromRequest");
 		router.imageGeneration.mockRejectedValueOnce(attachUpstreamLogContext(new Error("provider failed"), upstreamLogContext));
 
 		await expect(
@@ -118,12 +126,12 @@ describe("ImageController spend lifecycle", () => {
 	});
 
 	it("硬预算下无法可靠上界估算时在上游前返回 503", async () => {
-		jest.spyOn(SpendTracker, "buildSpendReservationScopes").mockReturnValueOnce([{ kind: "key", id: "sk-test" }]);
+		jest.spyOn(SpendReservationLedger, "buildSpendReservationScopes").mockReturnValueOnce([{ kind: "key", id: "sk-test" }]);
 
 		await expect(
 			new ImageController(router as never, {} as never).generate({ model: "image-model", prompt: "draw" }, request),
 		).rejects.toMatchObject({ statusCode: 503 });
-		expect(SpendTracker.reserveSpend).not.toHaveBeenCalled();
+		expect(SpendReservationLedger.reserveSpend).not.toHaveBeenCalled();
 		expect(router.imageGeneration).not.toHaveBeenCalled();
 	});
 });

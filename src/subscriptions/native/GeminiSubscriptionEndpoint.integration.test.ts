@@ -7,7 +7,7 @@ import { requestArrivalMiddleware } from "../../core/api/RequestArrival";
 import type { DrizzleDb } from "../../core/db/Database";
 import * as settlement from "../../spend/SpendSettlementQueue";
 import type { SpendLog } from "../../types/spend";
-import { readSseEvents } from "./protocol/sse";
+import { readSseEvents } from "../../protocol/sse";
 import { registerSubscriptionSpecialRoutes } from "./SubscriptionSpecialEndpoints";
 import { SubscriptionBridge, subscriptionBridgeUrl } from "./bridge";
 import { SubscriptionAccountScheduler } from "./scheduler";

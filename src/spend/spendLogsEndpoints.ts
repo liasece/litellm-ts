@@ -1037,7 +1037,7 @@ function readEmbeddedUserSessionId(metadata: unknown): string | null {
 }
 
 /**
- * 读取 SpendTracker 已从 OpenAI/Codex client_metadata 提取的规范分组键。
+ * 读取 SpendLogBuilder 已从 OpenAI/Codex client_metadata 提取的规范分组键。
  * @param metadata
  */
 function readCanonicalSessionGroup(metadata: unknown): SessionGroupRef | null {

@@ -1,7 +1,10 @@
 import type { Request } from "express";
 import { AudioController } from "./AudioEndpoint";
 import * as AuthChecks from "../auth/AuthChecks";
-import * as SpendTracker from "../spend/SpendTracker";
+import * as SpendLogBuilder from "../spend/log/SpendLogBuilder";
+import * as SpendRequestId from "../spend/log/SpendRequestId";
+import * as SpendReservationLedger from "../spend/ledger/SpendReservationLedger";
+import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { attachUpstreamLogContext } from "../router/UpstreamLogContext";
 
 jest.mock("../core/config", () => ({ getConfig: () => ({ generalSettings: {} }) }));
@@ -34,16 +37,20 @@ describe("AudioController spend lifecycle", () => {
 	beforeEach(() => {
 		router.completion.mockReset();
 		jest.spyOn(AuthChecks, "runCommonChecks").mockImplementation(() => undefined);
-		jest.spyOn(SpendTracker, "getOrCreateSpendRequestId").mockReturnValue("audio-request-1");
-		jest.spyOn(SpendTracker, "buildSpendReservationScopes").mockReturnValue([]);
-		jest.spyOn(SpendTracker, "estimateSpendReservation").mockReturnValue(0.01);
-		jest.spyOn(SpendTracker, "reserveSpend").mockResolvedValue({
+		jest.spyOn(SpendRequestId, "getOrCreateSpendRequestId").mockReturnValue("audio-request-1");
+		jest.spyOn(SpendReservationLedger, "buildSpendReservationScopes").mockReturnValue([]);
+		jest.spyOn(SpendReservationLedger, "estimateSpendReservation").mockReturnValue(0.01);
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",
 			requestId: "audio-request-1",
 			reserved: 0.01,
 			actual: null,
 		});
-		jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "audio-request-1", spend: 0 });
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
+			status: "committed",
+			requestId: "audio-request-1",
+			spend: 0,
+		});
 		router.completion.mockResolvedValue({ usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
 	});
 
@@ -57,8 +64,8 @@ describe("AudioController spend lifecycle", () => {
 		await controller[method](body as never, request);
 
 		expect(AuthChecks.runCommonChecks).toHaveBeenCalledWith(auth, body.model);
-		expect(SpendTracker.reserveSpend).not.toHaveBeenCalled();
-		expect(SpendTracker.trackSpendLog).toHaveBeenCalledWith(
+		expect(SpendReservationLedger.reserveSpend).not.toHaveBeenCalled();
+		expect(SpendSettlementWriter.trackSpendLog).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ request_id: "audio-request-1" }),
 		);
@@ -69,7 +76,7 @@ describe("AudioController spend lifecycle", () => {
 			request: { url: "http://provider/v1/audio/speech", method: "POST", headers: {}, body: {} },
 			response: { status_code: 200, headers: {} },
 		};
-		const buildSpy = jest.spyOn(SpendTracker, "buildSpendLogFromRequest");
+		const buildSpy = jest.spyOn(SpendLogBuilder, "buildSpendLogFromRequest");
 		router.completion.mockResolvedValueOnce(
 			attachUpstreamLogContext({ usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }, upstreamLogContext),
 		);
@@ -83,7 +90,7 @@ describe("AudioController spend lifecycle", () => {
 		const upstreamLogContext = {
 			request: { url: "http://provider/v1/audio/speech", method: "POST", headers: {}, body: {} },
 		};
-		const buildSpy = jest.spyOn(SpendTracker, "buildSpendLogFromRequest");
+		const buildSpy = jest.spyOn(SpendLogBuilder, "buildSpendLogFromRequest");
 		router.completion.mockRejectedValueOnce(attachUpstreamLogContext(new Error("provider failed"), upstreamLogContext));
 
 		await expect(
@@ -94,7 +101,7 @@ describe("AudioController spend lifecycle", () => {
 
 	it("provider 成功后的账务错误不会影响响应，也不会写失败日志", async () => {
 		const accountingError = new Error("accounting unavailable");
-		jest.spyOn(SpendTracker, "trackSpendLog").mockRejectedValueOnce(accountingError);
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockRejectedValueOnce(accountingError);
 
 		// 结算已异步化：账务写失败由后台队列重试，不再抛给调用方。
 		const result = await new AudioController(router as never, {} as never).speech(
@@ -104,8 +111,8 @@ describe("AudioController spend lifecycle", () => {
 
 		expect(result).toBeDefined();
 		expect(router.completion).toHaveBeenCalledTimes(1);
-		expect(SpendTracker.trackSpendLog).toHaveBeenCalledTimes(1);
-		expect(SpendTracker.trackSpendLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "success" }));
+		expect(SpendSettlementWriter.trackSpendLog).toHaveBeenCalledTimes(1);
+		expect(SpendSettlementWriter.trackSpendLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "success" }));
 	});
 
 	it("上游失败后原子提交失败日志并释放预留", async () => {
@@ -114,7 +121,7 @@ describe("AudioController spend lifecycle", () => {
 		await expect(
 			new AudioController(router as never, {} as never).speech({ model: "tts-model", input: "hello", voice: "alloy" }, request),
 		).rejects.toThrow("provider failed");
-		expect(SpendTracker.trackSpendLog).toHaveBeenCalledWith(
+		expect(SpendSettlementWriter.trackSpendLog).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ request_id: "audio-request-1", status: "failure" }),
 		);
@@ -123,21 +130,21 @@ describe("AudioController spend lifecycle", () => {
 	it("失败日志提交失败时保留原始 provider 错误", async () => {
 		const providerError = new Error("provider failed");
 		router.completion.mockRejectedValueOnce(providerError);
-		jest.spyOn(SpendTracker, "trackSpendLog").mockRejectedValueOnce(new Error("accounting unavailable"));
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockRejectedValueOnce(new Error("accounting unavailable"));
 
 		await expect(
 			new AudioController(router as never, {} as never).speech({ model: "tts-model", input: "hello", voice: "alloy" }, request),
 		).rejects.toBe(providerError);
-		expect(SpendTracker.trackSpendLog).toHaveBeenCalledTimes(1);
+		expect(SpendSettlementWriter.trackSpendLog).toHaveBeenCalledTimes(1);
 	});
 
 	it("硬预算下无法可靠上界估算时在上游前返回 503", async () => {
-		jest.spyOn(SpendTracker, "buildSpendReservationScopes").mockReturnValueOnce([{ kind: "key", id: "sk-test" }]);
+		jest.spyOn(SpendReservationLedger, "buildSpendReservationScopes").mockReturnValueOnce([{ kind: "key", id: "sk-test" }]);
 
 		await expect(
 			new AudioController(router as never, {} as never).speech({ model: "tts-model", input: "hello", voice: "alloy" }, request),
 		).rejects.toMatchObject({ statusCode: 503 });
-		expect(SpendTracker.reserveSpend).not.toHaveBeenCalled();
+		expect(SpendReservationLedger.reserveSpend).not.toHaveBeenCalled();
 		expect(router.completion).not.toHaveBeenCalled();
 	});
 });

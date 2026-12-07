@@ -26,7 +26,7 @@
 import { ApiError } from "../../../core/api/ApiError";
 import type { CliProxyAccountQuota } from "../../../cliproxy/CliProxyTypes";
 import { createClaudeAuth } from "../auth/claude";
-import { sanitizeClaudeMessagesSignatures } from "../protocol/signatureTargets";
+import { sanitizeClaudeMessagesSignatures } from "../../../protocol/signature/targets";
 import { normalizeToolNames } from "../toolNames";
 import { catalogForSource } from "../catalog/catalog";
 import { quotaForAccount } from "../quota/quota";

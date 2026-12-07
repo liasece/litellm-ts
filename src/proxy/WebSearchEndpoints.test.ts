@@ -11,7 +11,7 @@ jest.mock("../core/config", () => ({
 import { validateAndTransform } from "../core/config";
 import { registerAnthropicMessagesEndpoints } from "./AnthropicMessagesEndpoint";
 import { registerChatCompletionsRoutes } from "./ChatCompletionsEndpoint";
-import * as SpendTracker from "../spend/SpendTracker";
+import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 
 function webSearchConfig(): ServiceConfig {
 	return validateAndTransform({
@@ -84,7 +84,7 @@ describe("WebSearch endpoint tool chains", () => {
 				usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
 			});
 		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(googleResponse());
-		const spendSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({
+		const spendSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
 			status: "committed",
 			requestId: "request-1",
 			spend: 0,

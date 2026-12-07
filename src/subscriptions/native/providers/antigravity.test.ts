@@ -17,7 +17,7 @@ import type {
 	SubscriptionUpstreamContext,
 	SubscriptionUpstreamPlan,
 } from "../types";
-import { GEMINI_SKIP_THOUGHT_SIGNATURE_VALIDATOR } from "../protocol/signatureTargets";
+import { GEMINI_SKIP_THOUGHT_SIGNATURE_VALIDATOR } from "../../../protocol/signature/targets";
 import { createAntigravityProvider } from "./antigravity";
 
 /** 一次被 stub 的 fetch 调用。 */

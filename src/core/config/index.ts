@@ -310,7 +310,7 @@ export interface GeneralSettings {
 	readonly database_url?: string;
 	/**
 	 * GAP: 是否禁止把 master key 哈希写入 DB。
-	 * true 时 SpendTracker 在检测到请求由 master key 发起时，会跳过 api_key 写入（避免任何持久化）。
+	 * true 时 SpendLogPrivacy 在检测到请求由 master key 发起时，写入 master key 别名而不是明文（避免任何持久化）。
 	 */
 	readonly disable_adding_master_key_hash_to_db?: boolean;
 	/** 是否在 SpendLogs 中存储 prompt/response/body，默认关闭 */

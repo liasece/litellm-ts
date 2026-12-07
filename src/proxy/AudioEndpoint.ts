@@ -12,17 +12,13 @@ import { requestArrivalTime } from "../core/api/RequestArrival";
 import type { Router as LiteLLMRouter } from "../router/Router";
 import type { DrizzleDb } from "../core/db/Database";
 import { runCommonChecks } from "../auth/AuthChecks";
-import { buildSpendLogFromRequest, calculateAndSetCost, releaseSpend } from "../spend/SpendTracker";
-import { queueSpendLog } from "../spend/SpendSettlementQueue";
-import { reserveEndpointSpend } from "../spend/SpendReservation";
-import { CallType, SpendLogStatus } from "../types/spend";
+import { calculateAndSetCost } from "../spend/log/SpendCost";
+import { SpendUseCase } from "../usecases/spend/SpendUseCase";
+import { CallType } from "../types/spend";
 import type { ModelResponse } from "../types/openai";
 import { getResultModelResolutionMetadata } from "../router/ModelResolutionTrace";
 import { getUpstreamLogContext } from "../router/UpstreamLogContext";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
-import { createModuleLogger } from "../core/utils/logger";
-
-const logger = createModuleLogger("Proxy:Audio");
 
 /** 语音合成请求体 */
 interface SpeechRequest {
@@ -171,86 +167,49 @@ export class AudioController {
 		}
 		// 记账与 Dashboard TTFT 的起点：请求到达代理的时刻（含 body 解析、鉴权与费用预留）。
 		const startTime = requestArrivalTime(request);
-		const db = this._db;
-		const auth = request.auth;
-		const spendReservation = await reserveEndpointSpend(db, litellmRouter, request, model, optionalParams, {
+		const spend = await new SpendUseCase(this._db, litellmRouter).begin(request, model, {
 			costMode: "audio",
 			callType: callType,
+			requestBody: optionalParams,
 			startTime: startTime,
 		});
-		const requestId = spendReservation?.requestId;
 		let providerCompleted = false;
 		try {
-			spendReservation?.heartbeat?.markProviderStarted();
+			spend?.markProviderStarted();
 			const result = await litellmRouter.completion(model, messages, optionalParams);
 			providerCompleted = true;
 			const spendInfo = (result as unknown as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
 			calculateAndSetCost(result as unknown as ModelResponse, model, spendInfo?.customCostPerToken);
 			const usage = (result as Record<string, unknown>)?.usage as Record<string, unknown> | undefined;
-			if (db && auth && requestId) {
-				await queueSpendLog(
-					db,
-					await buildSpendLogFromRequest({
-						req: request,
-						auth: auth,
-						requestId: requestId,
-						callType: callType,
-						model: model,
-						modelGroup: model,
-						modelId: spendInfo?.modelId,
-						customLlmProvider: spendInfo?.customLlmProvider,
-						apiBase: spendInfo?.apiBase,
-						customCostPerToken: spendInfo?.customCostPerToken,
-						deploymentModel: spendInfo?.deploymentModel,
-						startTime: startTime,
-						endTime: new Date(),
-						messages: storedMessages,
-						response: result,
-						usage: usage,
-						upstreamLogContext: getUpstreamLogContext(result),
-						status: SpendLogStatus.Success,
-						...getResultModelResolutionMetadata(result),
-					}),
-				);
-			}
+			await spend?.settle({
+				model: model,
+				modelGroup: model,
+				modelId: spendInfo?.modelId,
+				customLlmProvider: spendInfo?.customLlmProvider,
+				apiBase: spendInfo?.apiBase,
+				customCostPerToken: spendInfo?.customCostPerToken,
+				deploymentModel: spendInfo?.deploymentModel,
+				messages: storedMessages,
+				response: result,
+				usage: usage,
+				upstreamLogContext: getUpstreamLogContext(result),
+				...getResultModelResolutionMetadata(result),
+			});
 			return result as Record<string, unknown>;
 		} catch (error) {
 			if (providerCompleted) {
 				throw error;
 			}
-			if (db && auth && requestId) {
-				try {
-					await queueSpendLog(
-						db,
-						await buildSpendLogFromRequest({
-							req: request,
-							auth: auth,
-							requestId: requestId,
-							callType: callType,
-							model: model,
-							startTime: startTime,
-							endTime: new Date(),
-							messages: storedMessages,
-							error: error,
-							upstreamLogContext: getUpstreamLogContext(error),
-							status: SpendLogStatus.Failure,
-							...getResultModelResolutionMetadata(error as unknown as Record<string, unknown>),
-						}),
-					);
-				} catch (accountingError) {
-					logger.error("Provider 失败后的花费账务提交失败", { accountingError: accountingError, requestId: requestId });
-				}
-				// 账务写已挪到后台队列：失败请求不再等账务结果，reservation 必须在这里立即释放，
-				// 否则预算槽位会一直占到租约过期。
-				try {
-					await releaseSpend(db, requestId);
-				} catch (releaseError) {
-					logger.error("Provider 失败后释放 reservation 失败", { error: releaseError, requestId: requestId });
-				}
-			}
+			await spend?.fail({
+				model: model,
+				messages: storedMessages,
+				error: error,
+				upstreamLogContext: getUpstreamLogContext(error),
+				...getResultModelResolutionMetadata(error as unknown as Record<string, unknown>),
+			});
 			throw error;
 		} finally {
-			spendReservation?.heartbeat?.stop();
+			spend?.stop();
 		}
 	}
 }

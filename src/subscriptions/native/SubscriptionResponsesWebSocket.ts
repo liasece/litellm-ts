@@ -22,15 +22,15 @@ import type { Router } from "../../router/Router";
 import { buildDeploymentSpendInfo } from "../../router/RouterSpendInfo";
 import { hasNativeResponsesContent } from "../../proxy/NativeResponsesAccumulator";
 import { markFirstContentFrame } from "../../spend/FirstContentFrame";
-import { buildSpendLogFromRequest, calculateAndSetCost } from "../../spend/SpendTracker";
-import { queueSpendLog } from "../../spend/SpendSettlementQueue";
+import { calculateAndSetCost } from "../../spend/log/SpendCost";
+import { SpendUseCase } from "../../usecases/spend/SpendUseCase";
 import type { DrizzleDb } from "../../core/db/Database";
 import type { Deployment } from "../../types/router";
 import type { ModelResponse } from "../../types/openai";
 import { CallType, SpendLogStatus } from "../../types/spend";
 import { createModuleLogger } from "../../core/utils/logger";
 import { subscriptionBridgeUrl } from "./bridge";
-import { readSseEvents } from "./protocol/sse";
+import { readSseEvents } from "../../protocol/sse";
 import { SUBSCRIPTION_PROVIDER_TO_SOURCE } from "./types";
 import type { SubscriptionSource } from "./types";
 
@@ -357,31 +357,26 @@ async function recordTurnSpend(
 	const costResponse = { usage: usage, _spendInfo: spendInfo } as unknown as ModelResponse;
 	calculateAndSetCost(costResponse, model, spendInfo.customCostPerToken);
 	try {
-		await queueSpendLog(
-			db,
-			await buildSpendLogFromRequest({
-				req: req,
-				auth: req.auth,
-				requestId: randomUUID(),
-				callType: CallType.ACompletion,
-				model: model,
-				modelGroup: model,
-				modelId: spendInfo.modelId,
-				customLlmProvider: spendInfo.customLlmProvider,
-				apiBase: spendInfo.apiBase,
-				customCostPerToken: spendInfo.customCostPerToken,
-				deploymentModel: spendInfo.deploymentModel,
-				upstreamKeyHash: identity?.keyHash,
-				upstreamAccount: identity?.account,
-				startTime: startedAt,
-				endTime: new Date(),
-				completionStartTime: req.litellmFirstContentFrameAt ?? null,
-				messages: request,
-				response: { output: turn.output, usage: turn.usage },
-				usage: usage,
-				status: SpendLogStatus.Success,
-			}),
-		);
+		await new SpendUseCase(db).record(req, {
+			requestId: randomUUID(),
+			callType: CallType.ACompletion,
+			model: model,
+			modelGroup: model,
+			modelId: spendInfo.modelId,
+			customLlmProvider: spendInfo.customLlmProvider,
+			apiBase: spendInfo.apiBase,
+			customCostPerToken: spendInfo.customCostPerToken,
+			deploymentModel: spendInfo.deploymentModel,
+			upstreamKeyHash: identity?.keyHash,
+			upstreamAccount: identity?.account,
+			startTime: startedAt,
+			endTime: new Date(),
+			completionStartTime: req.litellmFirstContentFrameAt ?? null,
+			messages: request,
+			response: { output: turn.output, usage: turn.usage },
+			usage: usage,
+			status: SpendLogStatus.Success,
+		});
 	} catch (error) {
 		logger.warn("Responses WebSocket 花费提交失败", { error: error instanceof Error ? error.message : String(error) });
 	}
@@ -418,30 +413,25 @@ async function recordTurnFailureSpend(
 	const source = deployment ? deploymentSource(deployment) : undefined;
 	const spendInfo = deployment && source ? buildDeploymentSpendInfo(deployment, subscriptionBridgeUrl(source, "responses")) : undefined;
 	try {
-		await queueSpendLog(
-			db,
-			await buildSpendLogFromRequest({
-				req: req,
-				auth: req.auth,
-				requestId: randomUUID(),
-				callType: CallType.ACompletion,
-				model: model,
-				modelGroup: model,
-				modelId: spendInfo?.modelId,
-				customLlmProvider: spendInfo?.customLlmProvider,
-				apiBase: spendInfo?.apiBase,
-				customCostPerToken: spendInfo?.customCostPerToken,
-				deploymentModel: spendInfo?.deploymentModel,
-				upstreamKeyHash: identity?.keyHash,
-				upstreamAccount: identity?.account,
-				startTime: startedAt,
-				endTime: new Date(),
-				completionStartTime: req.litellmFirstContentFrameAt ?? null,
-				messages: request,
-				error: error,
-				status: SpendLogStatus.Failure,
-			}),
-		);
+		await new SpendUseCase(db).record(req, {
+			requestId: randomUUID(),
+			callType: CallType.ACompletion,
+			model: model,
+			modelGroup: model,
+			modelId: spendInfo?.modelId,
+			customLlmProvider: spendInfo?.customLlmProvider,
+			apiBase: spendInfo?.apiBase,
+			customCostPerToken: spendInfo?.customCostPerToken,
+			deploymentModel: spendInfo?.deploymentModel,
+			upstreamKeyHash: identity?.keyHash,
+			upstreamAccount: identity?.account,
+			startTime: startedAt,
+			endTime: new Date(),
+			completionStartTime: req.litellmFirstContentFrameAt ?? null,
+			messages: request,
+			error: error,
+			status: SpendLogStatus.Failure,
+		});
 	} catch (failure) {
 		logger.warn("Responses WebSocket 失败花费提交失败", { error: failure instanceof Error ? failure.message : String(failure) });
 	}
@@ -666,7 +656,7 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
 				const result = await container.runtimeConfigService.runWithSnapshot(container.router, async () => {
 					// WS upgrade 不经过 Express 的 upstreamExchangeScope 中间件；每轮单独开作用域，
 					// 桥接层写入的 key/账号才能被本轮 SpendLog 读到。作用域结束前捕获身份，
-					// 因为随后的 queueSpendLog 在作用域外执行。
+					// 因为随后的记账写入（recordTurnSpend）在作用域外执行。
 					return await runWithUpstreamExchangeScope(async () => {
 						try {
 							return await streamTurn(socket, router, turnReq, request, controller.signal, turnState);

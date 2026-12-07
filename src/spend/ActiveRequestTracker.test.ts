@@ -4,7 +4,8 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
 import { liteLLM_SpendLogBlocks } from "../db/schema/spendLogBlocks";
 import { CallType } from "../types/spend";
-import { checkpointActiveRequest, registerActiveRequest, startActiveRequestHeartbeat, trackSpendLog } from "./SpendTracker";
+import { checkpointActiveRequest, registerActiveRequest, startActiveRequestHeartbeat } from "./ledger/ActiveRequestStore";
+import { trackSpendLog } from "./ledger/SpendSettlementWriter";
 import { SPEND_LOG_MESSAGE_REF_KEY, restoreSpendLogPayload } from "./SpendLogBlocks";
 import { subscribeSpendLogChanges } from "./spendLogChangeFeed";
 

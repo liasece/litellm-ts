@@ -1,6 +1,7 @@
 import type { Request } from "express";
 import type { DrizzleDb } from "../core/db/Database";
-import * as SpendTracker from "../spend/SpendTracker";
+import * as SpendLogBuilder from "../spend/log/SpendLogBuilder";
+import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { createVisionCapabilityAuditHook } from "./BuiltinCapabilityAudit";
 import { attachUpstreamLogContext } from "../router/UpstreamLogContext";
 
@@ -25,8 +26,8 @@ describe("BuiltinCapabilityAudit", () => {
 			url: "/v1/chat/completions",
 		} as unknown as Request;
 		const builtLog = { request_id: "child-log" } as never;
-		const buildSpy = jest.spyOn(SpendTracker, "buildSpendLogFromRequest").mockResolvedValue(builtLog);
-		const trackSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({
+		const buildSpy = jest.spyOn(SpendLogBuilder, "buildSpendLogFromRequest").mockResolvedValue(builtLog);
+		const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
 			status: "committed",
 			requestId: "child-log",
 			spend: 0.01,
@@ -142,8 +143,8 @@ describe("BuiltinCapabilityAudit", () => {
 			originalUrl: "/v1/chat/completions",
 			url: "/v1/chat/completions",
 		} as unknown as Request;
-		const buildSpy = jest.spyOn(SpendTracker, "buildSpendLogFromRequest").mockResolvedValue({ request_id: "child-log" } as never);
-		jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "child-log", spend: 0 });
+		const buildSpy = jest.spyOn(SpendLogBuilder, "buildSpendLogFromRequest").mockResolvedValue({ request_id: "child-log" } as never);
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "child-log", spend: 0 });
 		const audit = createVisionCapabilityAuditHook({ db: {} as DrizzleDb, req: req, parentRequestId: "parent-log" });
 		const built = () => buildSpy.mock.calls.at(-1)?.[0] as { startTime: Date; endTime: Date; completionStartTime?: Date | null };
 
@@ -196,14 +197,14 @@ describe("BuiltinCapabilityAudit", () => {
 			originalUrl: "/v1/chat/completions",
 			url: "/v1/chat/completions",
 		} as unknown as Request;
-		jest.spyOn(SpendTracker, "buildSpendLogFromRequest").mockResolvedValue({ request_id: "child-log" } as never);
-		jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "child-log", spend: 0 });
+		jest.spyOn(SpendLogBuilder, "buildSpendLogFromRequest").mockResolvedValue({ request_id: "child-log" } as never);
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "child-log", spend: 0 });
 		const audit = createVisionCapabilityAuditHook({ db: {} as DrizzleDb, req: req, parentRequestId: "parent-log" });
 		const upstreamLogContext = {
 			request: { url: "http://provider/v1/chat/completions", method: "POST", headers: {}, body: {} },
 			response: { status_code: 200, headers: {} },
 		};
-		const buildSpy = jest.spyOn(SpendTracker, "buildSpendLogFromRequest");
+		const buildSpy = jest.spyOn(SpendLogBuilder, "buildSpendLogFromRequest");
 
 		await audit!({
 			capability: "vision",

@@ -4,7 +4,7 @@
  * 虚拟密钥在 `LiteLLM_VerificationToken` 里有一行，别名随鉴权上下文写进
  * `metadata.user_api_key_alias`，日志列表的 Key Name 列直接用它。
  * 主密钥不是虚拟密钥：鉴权上下文只有 api_key，落库时明文被替换成它的哈希
- * （见 SpendTracker 的 `_protectApiKeyForDb`），token 表里查无此行。
+ * （见 SpendLogPrivacy 的 `protectApiKeyForDb`），token 表里查无此行。
  * 结果是主密钥请求在列表里 Key Name 显示 "-"，整批流量在大盘上无法归属。
  *
  * 这里在响应组装阶段按哈希比对补一个可读标签：不改库、不改历史行，
@@ -23,7 +23,7 @@ let cachedMasterKeyHash: string | null | undefined;
 /**
  * 当前进程主密钥的哈希；未配置时为 null。
  *
- * 与 SpendTracker 取主密钥的方式一致：优先配置（可能来自数据库热更新），
+ * 与 SpendLogPrivacy 取主密钥的方式一致：优先配置（可能来自数据库热更新），
  * 配置尚未就绪时回退环境变量。结果按进程缓存，避免每行日志都读一次配置。
  */
 export function getMasterKeyHash(): string | null {

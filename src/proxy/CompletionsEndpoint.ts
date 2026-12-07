@@ -19,10 +19,10 @@ import { createModuleLogger } from "../core/utils/logger";
 import type { Router as LiteLLMRouter } from "../router/Router";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
 import { runCommonChecks } from "../auth/AuthChecks";
-import { buildSpendLogFromRequest, calculateAndSetCost, injectResponseCostHeader, releaseSpend } from "../spend/SpendTracker";
-import { queueSpendLog } from "../spend/SpendSettlementQueue";
-import { reserveEndpointSpend } from "../spend/SpendReservation";
-import { CallType, SpendLogStatus } from "../types/spend";
+import { calculateAndSetCost, injectResponseCostHeader } from "../spend/log/SpendCost";
+import { SpendUseCase } from "../usecases/spend/SpendUseCase";
+import type { SpendSession } from "../usecases/spend/SpendUseCase";
+import { CallType } from "../types/spend";
 import type { ModelResponse } from "../types/openai";
 import { getResultModelResolutionMetadata } from "../router/ModelResolutionTrace";
 import { getUpstreamLogContext } from "../router/UpstreamLogContext";
@@ -56,6 +56,7 @@ function getPathModel(req: import("express").Request): unknown {
  * @param db - 数据库实例
  */
 function createCompletionsHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
+	const spendUseCase = new SpendUseCase(db, litellmRouter);
 	return async (req: import("express").Request, res: import("express").Response): Promise<unknown> => {
 		const model = getPathModel(req) ?? req.body.model;
 		if (!model || typeof model !== "string") {
@@ -79,20 +80,18 @@ function createCompletionsHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 
 		// 记账与 Dashboard TTFT 的起点：请求到达代理的时刻（含 body 解析、鉴权与费用预留）。
 		const startTime = requestArrivalTime(req);
-		const spendReservation = await reserveEndpointSpend(db, litellmRouter, req, model, req.body, {
+		const spend = await spendUseCase.begin(req, model, {
 			callType: CallType.ACompletion,
+			requestBody: req.body,
 			startTime: startTime,
 		});
-		const requestId = spendReservation?.requestId;
 		try {
-			spendReservation?.heartbeat?.markProviderStarted();
+			spend?.markProviderStarted();
 			if (req.body.stream === true) {
 				await handleStreamingCompletion(litellmRouter, model, messages, optionalParams, {
-					db: db,
+					spend: spend,
 					req: req,
 					res: res,
-					requestId: requestId,
-					startTime: startTime,
 				});
 				return undefined;
 			}
@@ -105,33 +104,21 @@ function createCompletionsHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 				const spendInfo = (result as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
 				calculateAndSetCost(result as unknown as ModelResponse, model, spendInfo?.customCostPerToken);
 				const usage = result["usage"] as Record<string, unknown> | undefined;
-				if (req.auth && requestId) {
-					await queueSpendLog(
-						db,
-						await buildSpendLogFromRequest({
-							req: req,
-							auth: req.auth,
-							requestId: requestId,
-							callType: CallType.ACompletion,
-							model: model,
-							modelGroup: model,
-							modelId: spendInfo?.modelId,
-							customLlmProvider: spendInfo?.customLlmProvider,
-							apiBase: spendInfo?.apiBase,
-							customCostPerToken: spendInfo?.customCostPerToken,
-							deploymentModel: spendInfo?.deploymentModel,
-							startTime: startTime,
-							endTime: new Date(),
-							completionStartTime: completionStartTime,
-							messages: prompt,
-							response: result,
-							upstreamLogContext: getUpstreamLogContext(result),
-							usage: usage,
-							status: SpendLogStatus.Success,
-							...getResultModelResolutionMetadata(result),
-						}),
-					);
-				}
+				await spend?.settle({
+					model: model,
+					modelGroup: model,
+					modelId: spendInfo?.modelId,
+					customLlmProvider: spendInfo?.customLlmProvider,
+					apiBase: spendInfo?.apiBase,
+					customCostPerToken: spendInfo?.customCostPerToken,
+					deploymentModel: spendInfo?.deploymentModel,
+					completionStartTime: completionStartTime,
+					messages: prompt,
+					response: result,
+					upstreamLogContext: getUpstreamLogContext(result),
+					usage: usage,
+					...getResultModelResolutionMetadata(result),
+				});
 				if (usage?.["cost"] !== undefined) {
 					injectResponseCostHeader(res, usage["cost"] as number);
 				}
@@ -141,11 +128,11 @@ function createCompletionsHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 				if (providerCompleted) {
 					throw error;
 				}
-				await recordProviderFailure({ db: db, req: req, model: model, requestId: requestId, startTime: startTime }, error);
+				await recordProviderFailure({ spend: spend, req: req, model: model }, error);
 				throw error;
 			}
 		} finally {
-			spendReservation?.heartbeat?.stop();
+			spend?.stop();
 		}
 	};
 }
@@ -156,26 +143,24 @@ async function handleStreamingCompletion(
 	messages: Array<{ role: string; content: string }>,
 	optionalParams: Record<string, unknown>,
 	context: {
-		db: DrizzleDb;
+		spend: SpendSession | undefined;
 		req: import("express").Request;
 		res: import("express").Response;
-		requestId: string | undefined;
-		startTime: Date;
 	},
 ): Promise<void> {
-	const { db, req, res, requestId, startTime } = context;
+	const { spend, req, res } = context;
 	let streamResult: Record<string, unknown>;
 	try {
 		streamResult = await litellmRouter.completion(model, messages, optionalParams);
 	} catch (error) {
-		await recordProviderFailure({ db: db, req: req, model: model, requestId: requestId, startTime: startTime }, error);
+		await recordProviderFailure({ spend: spend, req: req, model: model }, error);
 		throw error;
 	}
 
 	const stream = streamResult["stream"];
 	if (streamResult["_stream"] !== true || !isAsyncIterable(stream)) {
 		const contractError = ApiError.unavailable("Provider 未返回流式响应");
-		await recordProviderFailure({ db: db, req: req, model: model, requestId: requestId, startTime: startTime }, contractError);
+		await recordProviderFailure({ spend: spend, req: req, model: model }, contractError);
 		throw contractError;
 	}
 
@@ -184,7 +169,7 @@ async function handleStreamingCompletion(
 	try {
 		first = await iterator.next();
 	} catch (error) {
-		await recordProviderFailure({ db: db, req: req, model: model, requestId: requestId, startTime: startTime }, error);
+		await recordProviderFailure({ spend: spend, req: req, model: model }, error);
 		throw error;
 	}
 
@@ -211,7 +196,7 @@ async function handleStreamingCompletion(
 		res.write("data: [DONE]\n\n");
 		res.end();
 	} catch (error) {
-		await recordProviderFailure({ db: db, req: req, model: model, requestId: requestId, startTime: startTime }, error);
+		await recordProviderFailure({ spend: spend, req: req, model: model }, error);
 		// 旧实现直接结束响应，下游只看到被截断的流、拿不到任何错误分类；补一帧标准
 		// OpenAI 错误帧，让客户端能按 429/5xx 等真实分类决定是否重试。
 		const classification = classifyClientError(error);
@@ -231,86 +216,48 @@ async function handleStreamingCompletion(
 		return;
 	}
 
-	if (req.auth && requestId) {
-		const spendInfo = (streamResult as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
-		try {
-			await queueSpendLog(
-				db,
-				await buildSpendLogFromRequest({
-					req: req,
-					auth: req.auth,
-					requestId: requestId,
-					callType: CallType.ACompletion,
-					model: model,
-					modelGroup: model,
-					modelId: spendInfo?.modelId,
-					customLlmProvider: spendInfo?.customLlmProvider,
-					apiBase: spendInfo?.apiBase,
-					customCostPerToken: spendInfo?.customCostPerToken,
-					deploymentModel: spendInfo?.deploymentModel,
-					startTime: startTime,
-					endTime: new Date(),
-					messages: req.body.prompt,
-					response: lastChunk,
-					upstreamLogContext: getUpstreamLogContext(streamResult),
-					usage: usage,
-					status: SpendLogStatus.Success,
-					...getResultModelResolutionMetadata(streamResult),
-				}),
-			);
-		} catch (accountingError) {
-			// SSE 已完成，生产 trackSpendLog 会先尝试释放 reservation；此处只能记录账务错误。
-			logger.error("流式 Completions 花费账务提交失败", { error: accountingError, requestId: requestId });
-		}
+	if (spend === undefined) {
+		return;
+	}
+	const spendInfo = (streamResult as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
+	try {
+		await spend.settle({
+			model: model,
+			modelGroup: model,
+			modelId: spendInfo?.modelId,
+			customLlmProvider: spendInfo?.customLlmProvider,
+			apiBase: spendInfo?.apiBase,
+			customCostPerToken: spendInfo?.customCostPerToken,
+			deploymentModel: spendInfo?.deploymentModel,
+			messages: req.body.prompt,
+			response: lastChunk,
+			upstreamLogContext: getUpstreamLogContext(streamResult),
+			usage: usage,
+			...getResultModelResolutionMetadata(streamResult),
+		});
+	} catch (accountingError) {
+		// SSE 已完成，生产 trackSpendLog 会先尝试释放 reservation；此处只能记录账务错误。
+		logger.error("流式 Completions 花费账务提交失败", { error: accountingError, requestId: spend.requestId });
 	}
 }
 
 async function recordProviderFailure(
 	context: {
-		db: DrizzleDb;
+		spend: SpendSession | undefined;
 		req: import("express").Request;
 		model: string;
-		requestId: string | undefined;
-		startTime: Date;
 	},
 	providerError: unknown,
 ): Promise<void> {
-	const { db, req, model, requestId, startTime } = context;
-	if (!req.auth || !requestId) {
-		return;
-	}
-	try {
-		await queueSpendLog(
-			db,
-			await buildSpendLogFromRequest({
-				req: req,
-				auth: req.auth,
-				requestId: requestId,
-				callType: CallType.ACompletion,
-				model: model,
-				modelGroup: model,
-				startTime: startTime,
-				endTime: new Date(),
-				messages: req.body.prompt,
-				error: providerError,
-				upstreamLogContext: getUpstreamLogContext(providerError),
-				status: SpendLogStatus.Failure,
-				...getResultModelResolutionMetadata(providerError as unknown as Record<string, unknown>),
-			}),
-		);
-	} catch (accountingError) {
-		logger.error("Provider 失败后的 Completions 花费账务提交失败", {
-			accountingError: accountingError,
-			requestId: requestId,
-		});
-	}
-	// 账务已改为后台写：失败请求不再等账务结果，立即释放 reservation，
-	// 否则预算槽位会一直占到租约过期。
-	try {
-		await releaseSpend(db, requestId);
-	} catch (releaseError) {
-		logger.error("Provider 失败后释放 Completions reservation 失败", { error: releaseError, requestId: requestId });
-	}
+	const { spend, req, model } = context;
+	await spend?.fail({
+		model: model,
+		modelGroup: model,
+		messages: req.body.prompt,
+		error: providerError,
+		upstreamLogContext: getUpstreamLogContext(providerError),
+		...getResultModelResolutionMetadata(providerError as unknown as Record<string, unknown>),
+	});
 }
 
 function copyProviderHeaders(result: Record<string, unknown>, res: import("express").Response): void {

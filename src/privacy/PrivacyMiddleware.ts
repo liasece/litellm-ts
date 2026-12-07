@@ -16,7 +16,7 @@ import { ApiError } from "../core/api/ApiError";
 import type { DrizzleDb } from "../core/db/Database";
 import { createModuleLogger } from "../core/utils/logger";
 import type { Router as LiteLLMRouter } from "../router/Router";
-import { getOrCreateSpendRequestId } from "../spend/SpendTracker";
+import { getOrCreateSpendRequestId } from "../spend/log/SpendRequestId";
 import { detectPrivacyClient, detectPrivacyProvider } from "./ClientAttribution";
 import { getConfiguredSecrets } from "./ConfiguredSecrets";
 import { PrivacyContext } from "./PrivacyContext";

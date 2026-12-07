@@ -38,9 +38,9 @@ import type { SubscriptionAccountStore } from "./accountStore";
 import { disableInvalidAccount, isTerminalRefreshFailure } from "./auth/refreshFailure";
 import type { QuotaAvailability } from "./quota/QuotaAvailability";
 import type { SubscriptionAccountScheduler, SubscriptionAccountSelection } from "./scheduler";
-import { createStreamTranslator, translateRequest, translateResponse } from "./protocol/translate";
-import type { ProtocolEvent, ProtocolPayload } from "./protocol/types";
-import { encodeSseEvent, isSseResponse, readSseEvents } from "./protocol/sse";
+import { createStreamTranslator, translateRequest, translateResponse } from "../../protocol/translate";
+import type { ProtocolEvent, ProtocolPayload } from "../../protocol/types";
+import { encodeSseEvent, isSseResponse, readSseEvents } from "../../protocol/sse";
 import { resolveSessionKey } from "./session";
 import { restoreToolNames } from "./toolNames";
 import type {

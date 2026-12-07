@@ -22,11 +22,11 @@
 
 按问题选取。每类问题只有一份主文档，其余位置只留一行引用，细节留在专题。
 
-| 问题 | 文档 |
-| --- | --- |
-| 为什么做、服务谁、什么算做对、能力边界与常见误解 | [docs/product.md](docs/product.md) |
+| 问题                                                             | 文档                                       |
+| ---------------------------------------------------------------- | ------------------------------------------ |
+| 为什么做、服务谁、什么算做对、能力边界与常见误解                 | [docs/product.md](docs/product.md)         |
 | 目录职责与分层、关键逻辑入口、加功能改哪里、规范与门禁、选型理由 | [docs/development.md](docs/development.md) |
-| 外部依赖、发布与回滚判断、日志与监控入口、按现象排查、运维事件 | [docs/operations.md](docs/operations.md) |
+| 外部依赖、发布与回滚判断、日志与监控入口、按现象排查、运维事件   | [docs/operations.md](docs/operations.md)   |
 
 专题细节仍由各专题维护，[docs/README.md](docs/README.md) 是一句话用途的文档地图。常用的有：订阅运行时 [docs/agent-guides/subscription-runtime.md](docs/agent-guides/subscription-runtime.md)、观测性与指标语义 [docs/observability.md](docs/observability.md)、隐私脱敏 [docs/privacy-redaction.md](docs/privacy-redaction.md)、上游对齐状态 [docs/upstream-alignment.md](docs/upstream-alignment.md)、功能清理判定 [docs/cleanup-candidates.md](docs/cleanup-candidates.md)、前端契约 [ui/litellm-dashboard/AGENTS.md](ui/litellm-dashboard/AGENTS.md)。
 
@@ -66,6 +66,7 @@
 - 保留工作区中已有的 staged、unstaged 和 untracked 内容。不要擅自 `reset`、`restore`、`clean`、
   stash、暂存或提交。
 - 不得在命令输出、日志摘要、截图、补丁或回复中展示密钥、数据库连接串、认证头或其他凭据。
+- 可以自行提交。
 
 ## 工作区边界
 

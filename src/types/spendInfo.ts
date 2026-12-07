@@ -21,7 +21,7 @@ export interface DeploymentSpendInfo {
 	/**
 	 * deployment litellm_params.model 完整模型名（含 provider 前缀）。
 	 * PY reconstruct_model_name 的 metadata["deployment"] 等价物，
-	 * 供 SpendLogs.model 列重建（SpendTracker.reconstructModelName）。
+	 * 供 SpendLogs.model 列重建（SpendLogBuilder.reconstructModelName）。
 	 */
 	readonly deploymentModel: string;
 	/** deployment 自定义价格（per-token）；无任何价格配置时为 undefined */

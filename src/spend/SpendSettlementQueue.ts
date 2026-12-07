@@ -17,7 +17,7 @@ import { createModuleLogger } from "../core/utils/logger";
 import { spendSettlementPending, spendSettlementWrites } from "../observability/MetricCatalog";
 import type { DrizzleDb } from "../core/db/Database";
 import type { SpendLog } from "../types/spend";
-import { trackSpendLog } from "./SpendTracker";
+import { trackSpendLog } from "./ledger/SpendSettlementWriter";
 
 const logger = createModuleLogger("SpendSettlementQueue");
 

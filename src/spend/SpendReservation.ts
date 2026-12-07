@@ -17,20 +17,17 @@ import { markTrace } from "../observability/RequestTrace";
 import type { Deployment } from "../types/router";
 import { CallType } from "../types/spend";
 import { createActiveRequestJournal, type ActiveRequestJournal } from "./ActiveRequestJournal";
+import { getOrCreateSpendRequestId, hasClientSuppliedRequestId } from "./log/SpendRequestId";
+import { registerActiveRequest, removeActiveRequest, startActiveRequestHeartbeat } from "./ledger/ActiveRequestStore";
+import type { ActiveRequestRegistration } from "./ledger/ActiveRequestStore";
 import {
 	buildSpendReservationScopes,
 	estimateSpendFromPromptTokens,
-	getOrCreateSpendRequestId,
-	hasClientSuppliedRequestId,
 	measureReservationPrompt,
-	registerActiveRequest,
-	removeActiveRequest,
 	reserveSpend,
-	startActiveRequestHeartbeat,
 	startSpendReservationHeartbeat,
-	type ActiveRequestRegistration,
-	type SpendReservationHeartbeat,
-} from "./SpendTracker";
+} from "./ledger/SpendReservationLedger";
+import type { SpendReservationHeartbeat } from "./ledger/SpendReservationLedger";
 
 /** Router 估算只依赖的只读接口。 */
 export interface SpendReservationRouterView {

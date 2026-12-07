@@ -4,7 +4,8 @@ import request from "supertest";
 import { registerChatCompletionsRoutes } from "./ChatCompletionsEndpoint";
 import { requestArrivalMiddleware } from "../core/api/RequestArrival";
 import * as WebCapability from "../capabilities/WebCapability";
-import * as SpendTracker from "../spend/SpendTracker";
+import * as SpendReservationLedger from "../spend/ledger/SpendReservationLedger";
+import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { SpendLogStatus } from "../types/spend";
 import { RateLimitError } from "../router/RouterErrors";
 
@@ -162,7 +163,9 @@ describe("Chat streaming SpendLog", () => {
 	beforeEach(() => {
 		previousStorePrompts = process.env["STORE_PROMPTS_IN_SPEND_LOGS"];
 		process.env["STORE_PROMPTS_IN_SPEND_LOGS"] = "true";
-		spendSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		spendSpy = jest
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
+			.mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
 		jest.spyOn(global, "fetch").mockResolvedValue(new globalThis.Response("stream"));
 	});
 
@@ -428,7 +431,7 @@ describe("Chat streaming SpendLog", () => {
 
 	it("provider 已完成后的 accounting failure 不追加 provider failure 账务", async () => {
 		spendSpy.mockRejectedValueOnce(new Error("accounting unavailable"));
-		const releaseSpy = jest.spyOn(SpendTracker, "releaseSpend").mockResolvedValue({
+		const releaseSpy = jest.spyOn(SpendReservationLedger, "releaseSpend").mockResolvedValue({
 			status: "released",
 			requestId: "request-1",
 			reserved: 0,
@@ -613,7 +616,9 @@ describe("Dashboard TTFT 口径", () => {
 	beforeEach(() => {
 		previousStorePrompts = process.env["STORE_PROMPTS_IN_SPEND_LOGS"];
 		process.env["STORE_PROMPTS_IN_SPEND_LOGS"] = "true";
-		spendSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		spendSpy = jest
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
+			.mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
 		jest.spyOn(global, "fetch").mockResolvedValue(new globalThis.Response("stream"));
 	});
 

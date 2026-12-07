@@ -32,18 +32,11 @@ import { createModuleLogger } from "../core/utils/logger";
 import type { Message, ModelResponse, ModelResponseStream, ThinkingBlock, ToolCall, Usage } from "../types/openai";
 import type { ProviderConfig } from "../types/provider";
 import type { DrizzleDb } from "../core/db/Database";
-import {
-	calculateAndSetCost,
-	injectResponseCostHeader,
-	buildSpendLogFromRequest,
-	checkpointActiveRequest,
-	releaseSpend,
-} from "../spend/SpendTracker";
-import { queueSpendLog } from "../spend/SpendSettlementQueue";
+import { calculateAndSetCost, injectResponseCostHeader } from "../spend/log/SpendCost";
 import { StreamingCheckpointScheduler } from "../spend/StreamingCheckpointScheduler";
 import { bindLiveCheckpoint } from "../spend/LiveCheckpointBinding";
 import type { StreamingCheckpoint } from "../spend/StreamingCheckpointScheduler";
-import { createEndpointSpendLifecycle, reserveEndpointSpend, type EndpointSpendLifecycle } from "../spend/SpendReservation";
+import { SpendUseCase, type SpendSession } from "../usecases/spend/SpendUseCase";
 import { runCommonChecks } from "../auth/AuthChecks";
 import { CallType, SpendLogStatus } from "../types/spend";
 import { buildDeploymentSpendInfo } from "../router/RouterSpendInfo";
@@ -393,6 +386,7 @@ function getPathModel(req: import("express").Request): unknown {
  * @param db
  */
 function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
+	const spendUseCase = new SpendUseCase(db, litellmRouter);
 	return async (req: import("express").Request, res: import("express").Response) => {
 		// 记账与 Dashboard TTFT 的起点：请求到达代理的时刻，而不是进入本 handler 的时刻。
 		const startTime = requestArrivalTime(req);
@@ -428,13 +422,13 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 		};
 		req.once("aborted", abortWebSearch);
 		res.once("close", abortWebSearch);
-		const spendReservation = await reserveEndpointSpend(db, litellmRouter, req, model, req.body, {
+		const spend = await spendUseCase.begin(req, model, {
 			callType: CallType.ACompletion,
+			requestBody: req.body,
 			// 在途行与最终 SpendLog 必须共用同一个到达时刻，否则「进行中」与落账后的 TTFT 会跳变。
 			startTime: startTime,
 		});
-		const spendRequestId = spendReservation?.requestId;
-		const spendLifecycle = createEndpointSpendLifecycle(spendReservation);
+		const spendRequestId = spend?.requestId;
 		const visionAudit = createVisionCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
 		const imageGenerationAudit = createImageGenerationCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
 
@@ -448,8 +442,9 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 		// 进行中请求的日志详情也能展示 Upstream 请求/响应。
 		let currentUpstreamLogContext: UpstreamLogContext | undefined;
 		const checkpointRequestId = spendRequestId;
+		const checkpointSink = spend?.checkpointSink("streaming_execution");
 		let streamingCheckpointScheduler: StreamingCheckpointScheduler<StreamingCheckpoint> | undefined;
-		if (checkpointRequestId !== undefined && db !== undefined) {
+		if (checkpointRequestId !== undefined && checkpointSink !== undefined) {
 			streamingCheckpointScheduler = new StreamingCheckpointScheduler<StreamingCheckpoint>(
 				bindLiveCheckpoint<StreamingCheckpoint>(
 					checkpointRequestId,
@@ -480,7 +475,7 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 							upstream_response: (currentUpstreamLogContext?.response ?? null) as Record<string, unknown> | null,
 						};
 					},
-					(checkpoint) => checkpointActiveRequest(db, checkpointRequestId, checkpoint, "streaming_execution"),
+					checkpointSink,
 				),
 			);
 		}
@@ -512,12 +507,15 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 			return finalizeStreamedCompletion(accumulator, completionModel, streamResult);
 		};
 		try {
-			spendLifecycle.markProviderStarted();
+			spend?.markProviderStarted();
 
 			// === 非流式：委托 Router.completion 处理重试和降级 ===
 			if (req.body.stream !== true) {
 				let initialResult: Record<string, unknown> | undefined;
 				let usageCalculated = false;
+				// 旧实现用 EndpointSpendLifecycle.isFinalized() 判断「已经落过账，异常不该再记一条失败」。
+				// 会话不暴露终结状态，改在这里记录唯一一次终结动作的发起，判定时机与原实现一致。
+				let spendCommitted = false;
 				try {
 					let result = await runOpenAIBuiltinCapabilityAgentLoop(
 						litellmRouter,
@@ -559,37 +557,32 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 						calculateAndSetCost(result as unknown as ModelResponse, model, spendInfo?.customCostPerToken);
 					}
 					const usage = (result as Record<string, unknown>)?.usage as Record<string, unknown> | undefined;
-					if (req.auth) {
-						const spendLog = await buildSpendLogFromRequest({
-							req: req,
-							requestId: spendRequestId,
-							auth: req.auth,
-							callType: CallType.ACompletion,
-							model: model,
-							// PY: model_group=原请求逻辑模型名（fallback 时仍为原请求名）
-							modelGroup: model,
-							modelId: spendInfo?.modelId,
-							customLlmProvider: spendInfo?.customLlmProvider,
-							apiBase: spendInfo?.apiBase,
-							customCostPerToken: spendInfo?.customCostPerToken,
-							deploymentModel: spendInfo?.deploymentModel,
-							startTime: startTime,
-							endTime: new Date(),
-							completionStartTime: completionStartTime,
-							messages: originalMessages,
-							proxyServerRequestBody: originalRequestBody,
-							response: result,
-							upstreamLogContext: getUpstreamLogContext(result),
-							usage: usage,
-							status: SpendLogStatus.Success,
-							attemptedRetries: modelResolutionTrace.fallbackDepth,
-							maxRetries: litellmRouter.maxFallbacks,
-							fallbackModels: [...modelResolutionTrace.fallbackModels],
-							modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-							routingTrace: copyRoutingTrace(modelResolutionTrace),
-						});
-						await spendLifecycle.finalize(() => queueSpendLog(db, spendLog).then(() => undefined));
-					}
+					// 旧实现用 lifecycle.isFinalized() 判断「终结动作是否已发起」。会话不暴露该状态，
+					// 于是在发起终结的位置记下它（finalize 同步置位，不等结果）：之后的异常不再补写失败账。
+					spendCommitted = spend !== undefined;
+					await spend?.settle({
+						model: model,
+						// PY: model_group=原请求逻辑模型名（fallback 时仍为原请求名）
+						modelGroup: model,
+						modelId: spendInfo?.modelId,
+						customLlmProvider: spendInfo?.customLlmProvider,
+						apiBase: spendInfo?.apiBase,
+						customCostPerToken: spendInfo?.customCostPerToken,
+						deploymentModel: spendInfo?.deploymentModel,
+						endTime: new Date(),
+						completionStartTime: completionStartTime,
+						messages: originalMessages,
+						proxyServerRequestBody: originalRequestBody,
+						response: result,
+						upstreamLogContext: getUpstreamLogContext(result),
+						usage: usage,
+						status: SpendLogStatus.Success,
+						attemptedRetries: modelResolutionTrace.fallbackDepth,
+						maxRetries: litellmRouter.maxFallbacks,
+						fallbackModels: [...modelResolutionTrace.fallbackModels],
+						modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+						routingTrace: copyRoutingTrace(modelResolutionTrace),
+					});
 					if (usage && (usage as unknown as Record<string, unknown>)["cost"] !== undefined) {
 						injectResponseCostHeader(res, (usage as unknown as Record<string, unknown>)["cost"] as number);
 					}
@@ -613,49 +606,26 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 					}
 					return result;
 				} catch (error) {
-					if (spendLifecycle.isFinalized()) {
+					if (spendCommitted) {
 						throw error;
 					}
-					if (req.auth) {
-						const endTime = new Date();
-						const failureSpendLog = await buildSpendLogFromRequest({
-							req: req,
-							requestId: spendRequestId,
-							auth: req.auth,
-							callType: CallType.ACompletion,
-							model: model,
-							startTime: startTime,
-							endTime: endTime,
-							messages: originalMessages,
-							proxyServerRequestBody: originalRequestBody,
-							response: initialResult,
-							usage: initialResult?.["usage"] as Record<string, unknown> | undefined,
-							error: error,
-							upstreamLogContext: getUpstreamLogContext(error),
-							status: SpendLogStatus.Failure,
-							modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-							routingTrace: copyRoutingTrace(modelResolutionTrace),
-							attemptedRetries: modelResolutionTrace.fallbackDepth,
-							maxRetries: litellmRouter.maxFallbacks,
-							fallbackModels: [...modelResolutionTrace.fallbackModels],
-						});
-						try {
-							await spendLifecycle.finalize(() => queueSpendLog(db, failureSpendLog).then(() => undefined));
-						} catch (accountingError) {
-							logger.error("Provider 失败后的花费账务提交失败", {
-								accountingError: accountingError,
-								requestId: spendRequestId,
-							});
-							if (spendRequestId) {
-								await releaseSpend(db, spendRequestId).catch((releaseError: unknown) => {
-									logger.error("Provider 失败后释放 reservation 失败", {
-										error: releaseError,
-										requestId: spendRequestId,
-									});
-								});
-							}
-						}
-					}
+					const endTime = new Date();
+					await spend?.fail({
+						model: model,
+						endTime: endTime,
+						messages: originalMessages,
+						proxyServerRequestBody: originalRequestBody,
+						response: initialResult,
+						usage: initialResult?.["usage"] as Record<string, unknown> | undefined,
+						error: error,
+						upstreamLogContext: getUpstreamLogContext(error),
+						status: SpendLogStatus.Failure,
+						modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+						routingTrace: copyRoutingTrace(modelResolutionTrace),
+						attemptedRetries: modelResolutionTrace.fallbackDepth,
+						maxRetries: litellmRouter.maxFallbacks,
+						fallbackModels: [...modelResolutionTrace.fallbackModels],
+					});
 					throw error;
 				}
 			}
@@ -665,9 +635,7 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 				imageHistory: imageHistory,
 				req: req,
 				db: db,
-				startTime: startTime,
-				spendRequestId: spendRequestId,
-				spendLifecycle: spendLifecycle,
+				spend: spend,
 				modelResolutionTrace: modelResolutionTrace,
 				originalMessages: originalMessages,
 				originalRequestBody: originalRequestBody,
@@ -677,7 +645,7 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 		} finally {
 			req.removeListener("aborted", abortWebSearch);
 			res.removeListener("close", abortWebSearch);
-			spendLifecycle.stop();
+			spend?.stop();
 		}
 	};
 }
@@ -702,11 +670,9 @@ async function handleStreamingResponse(
 	res: import("express").Response,
 	context: {
 		req: import("express").Request;
+		/** 数据库实例：能力审计与图片存储仍直接用它，记账已全部交给 spend 会话。 */
 		db: DrizzleDb;
-		/** 请求到达代理的时刻：SpendLog startTime 与 Dashboard TTFT 的起点。 */
-		startTime: Date;
-		spendRequestId?: string;
-		spendLifecycle: EndpointSpendLifecycle;
+		spend: SpendSession | undefined;
 		modelResolutionTrace: ModelResolutionTraceCollector;
 		originalMessages: Message[];
 		originalRequestBody: Record<string, unknown>;
@@ -714,17 +680,7 @@ async function handleStreamingResponse(
 		visionImageStore: VisionImageStore;
 	},
 ): Promise<void> {
-	const {
-		req,
-		db,
-		startTime,
-		spendRequestId,
-		spendLifecycle,
-		modelResolutionTrace,
-		originalMessages,
-		originalRequestBody,
-		visionImageStore,
-	} = context;
+	const { req, spend, modelResolutionTrace, originalMessages, originalRequestBody, visionImageStore } = context;
 	const preparedVision = await prepareOpenAIVisionRequest(
 		litellmRouter,
 		model,
@@ -768,6 +724,9 @@ async function handleStreamingResponse(
 	req.once("aborted", abortUpstream);
 	res.once("close", abortUpstream);
 
+	// 旧实现用 lifecycle.isFinalized() 判断「终结动作已发起」，会话不暴露该状态：
+	// 在旧 finalize 的同一位置记下它，保证终结之后冒出的异常不再被当成可 fallback 的失败。
+	let spendCommitted = false;
 	while (true) {
 		const resolution = litellmRouter.resolveModelGroupWithTrace?.(currentModel) ?? {
 			inputModel: currentModel,
@@ -856,35 +815,28 @@ async function handleStreamingResponse(
 					transformed.model = model;
 				}
 				calculateAndSetCost(transformed, model, spendInfo.customCostPerToken);
-				if (req.auth) {
-					const spendLog = await buildSpendLogFromRequest({
-						req: req,
-						requestId: spendRequestId,
-						auth: req.auth,
-						callType: CallType.ACompletion,
-						model: model,
-						modelGroup: model,
-						modelId: spendInfo.modelId,
-						customLlmProvider: spendInfo.customLlmProvider,
-						apiBase: spendInfo.apiBase,
-						customCostPerToken: spendInfo.customCostPerToken,
-						deploymentModel: spendInfo.deploymentModel,
-						startTime: startTime,
-						endTime: new Date(),
-						completionStartTime: completionStartTime,
-						messages: originalMessages,
-						proxyServerRequestBody: originalRequestBody,
-						response: transformed,
-						upstreamLogContext: lastUpstreamLogContext,
-						usage: transformed.usage as unknown as Record<string, unknown> | undefined,
-						status: SpendLogStatus.Success,
-						attemptedRetries: fallbackDepth,
-						fallbackModels: fallbackModels,
-						modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-						routingTrace: copyRoutingTrace(modelResolutionTrace),
-					});
-					await spendLifecycle.finalize(() => queueSpendLog(db, spendLog).then(() => undefined));
-				}
+				spendCommitted = spend !== undefined;
+				await spend?.settle({
+					model: model,
+					modelGroup: model,
+					modelId: spendInfo.modelId,
+					customLlmProvider: spendInfo.customLlmProvider,
+					apiBase: spendInfo.apiBase,
+					customCostPerToken: spendInfo.customCostPerToken,
+					deploymentModel: spendInfo.deploymentModel,
+					endTime: new Date(),
+					completionStartTime: completionStartTime,
+					messages: originalMessages,
+					proxyServerRequestBody: originalRequestBody,
+					response: transformed,
+					upstreamLogContext: lastUpstreamLogContext,
+					usage: transformed.usage as unknown as Record<string, unknown> | undefined,
+					status: SpendLogStatus.Success,
+					attemptedRetries: fallbackDepth,
+					fallbackModels: fallbackModels,
+					modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+					routingTrace: copyRoutingTrace(modelResolutionTrace),
+				});
 				res.json(stripInternalFields(transformed));
 				return;
 			}
@@ -909,9 +861,10 @@ async function handleStreamingResponse(
 				}
 			});
 			const accumulator: ChatStreamAccumulator = { choices: new Map(), estimatedCompletionTokens: 0 };
-			const checkpointRequestId = spendRequestId;
+			const checkpointRequestId = spend?.requestId;
 			let streamingCheckpointScheduler: StreamingCheckpointScheduler<StreamingCheckpoint> | undefined;
-			if (checkpointRequestId !== undefined) {
+			if (checkpointRequestId !== undefined && spend !== undefined) {
+				const checkpointSink = spend.checkpointSink("streaming_execution");
 				streamingCheckpointScheduler = new StreamingCheckpointScheduler<StreamingCheckpoint>(
 					bindLiveCheckpoint<StreamingCheckpoint>(
 						checkpointRequestId,
@@ -938,7 +891,7 @@ async function handleStreamingResponse(
 								upstream_response: (lastUpstreamLogContext?.response ?? null) as Record<string, unknown> | null,
 							};
 						},
-						(checkpoint) => checkpointActiveRequest(db, checkpointRequestId, checkpoint, "streaming_execution"),
+						checkpointSink,
 					),
 				);
 			}
@@ -1040,7 +993,7 @@ async function handleStreamingResponse(
 					if (!res.writableEnded) {
 						res.end();
 					}
-					if (req.auth) {
+					if (spend !== undefined) {
 						const responseForLog = buildAggregatedChatResponse(accumulator, fallbackDepth === 0 ? model : currentModel);
 						const usage =
 							accumulator.usage ??
@@ -1051,11 +1004,7 @@ async function handleStreamingResponse(
 										total_tokens: accumulator.estimatedCompletionTokens,
 									}
 								: undefined);
-						const spendLog = await buildSpendLogFromRequest({
-							req: req,
-							requestId: spendRequestId,
-							auth: req.auth,
-							callType: CallType.ACompletion,
+						const spendDetails = {
 							model: model,
 							modelGroup: model,
 							modelId: spendInfo.modelId,
@@ -1063,34 +1012,33 @@ async function handleStreamingResponse(
 							apiBase: spendInfo.apiBase,
 							customCostPerToken: spendInfo.customCostPerToken,
 							deploymentModel: spendInfo.deploymentModel,
-							startTime: startTime,
-							endTime: new Date(),
 							messages: originalMessages,
 							proxyServerRequestBody: originalRequestBody,
 							response: responseForLog,
 							upstreamLogContext: lastUpstreamLogContext,
 							usage: usage as unknown as Record<string, unknown> | undefined,
-							error: streamError,
-							status: streamError === undefined ? SpendLogStatus.Success : SpendLogStatus.Failure,
 							attemptedRetries: fallbackDepth,
 							fallbackModels: fallbackModels,
 							modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
 							routingTrace: copyRoutingTrace(modelResolutionTrace),
-						});
+						};
+						// 与旧 finalize 的位置一致：进入结算就算终结动作已发起。
+						spendCommitted = true;
+						// 成功只结算；失败由 use case 统一「落失败账 + 释放预留」，而且它自己吞掉账务异常。
+						const settlement =
+							streamError === undefined
+								? spend.settle({ ...spendDetails, status: SpendLogStatus.Success, endTime: new Date() })
+								: spend.fail({
+										...spendDetails,
+										error: streamError,
+										status: SpendLogStatus.Failure,
+										endTime: new Date(),
+									});
 						try {
-							await spendLifecycle.finalize(() => queueSpendLog(db, spendLog).then(() => undefined));
+							await settlement;
 						} catch (accountingError) {
 							// SSE headers 已发送，无法再返回 503；保留错误日志供运维重试账务。
-							logger.error("流式花费账务提交失败", { error: accountingError, requestId: spendRequestId });
-							const failedRequestId = streamError !== undefined ? spendRequestId : undefined;
-							await (failedRequestId ? releaseSpend(db, failedRequestId) : Promise.resolve()).catch(
-								(releaseError: unknown) => {
-									logger.error("流式 Provider 失败后释放 reservation 失败", {
-										error: releaseError,
-										requestId: spendRequestId,
-									});
-								},
-							);
+							logger.error("流式花费账务提交失败", { error: accountingError, requestId: spend.requestId });
 						}
 					}
 				}
@@ -1103,7 +1051,7 @@ async function handleStreamingResponse(
 			if (err !== null && typeof err === "object" && "name" in err && err.name === "AbortError") {
 				throw err;
 			}
-			if (spendLifecycle.isFinalized()) {
+			if (spendCommitted) {
 				throw err;
 			}
 			if (getUpstreamLogContext(err) === undefined && err !== null && typeof err === "object") {
@@ -1144,45 +1092,21 @@ async function handleStreamingResponse(
 		(!litellmRouter.hasModel(model)
 			? buildInvalidModelError(formatInvalidModelMessage(CHAT_COMPLETIONS_ROUTE_NAME, model))
 			: ApiError.noDeploymentsAvailable(model, litellmRouter.getNoAvailableDeploymentInfo(model)));
-	if (req.auth && spendRequestId) {
-		try {
-			await spendLifecycle.finalize(async () =>
-				queueSpendLog(
-					db,
-					await buildSpendLogFromRequest({
-						req: req,
-						auth: req.auth,
-						requestId: spendRequestId,
-						callType: CallType.ACompletion,
-						model: model,
-						modelGroup: model,
-						startTime: startTime,
-						endTime: new Date(),
-						messages: originalMessages,
-						proxyServerRequestBody: originalRequestBody,
-						error: terminalError,
-						upstreamLogContext: getUpstreamLogContext(terminalError) ?? lastUpstreamLogContext,
-						status: SpendLogStatus.Failure,
-						attemptedRetries: modelResolutionTrace.fallbackDepth,
-						maxRetries: litellmRouter.maxFallbacks,
-						fallbackModels: [...modelResolutionTrace.fallbackModels],
-						modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-						routingTrace: copyRoutingTrace(modelResolutionTrace),
-					}),
-				).then(() => undefined),
-			);
-		} catch (accountingError) {
-			logger.error("所有 fallback 失败后的花费账务提交失败", {
-				accountingError: accountingError,
-				requestId: spendRequestId,
-			});
-			try {
-				await releaseSpend(db, spendRequestId);
-			} catch (releaseError) {
-				logger.error("所有 fallback 失败后释放 reservation 失败", { error: releaseError, requestId: spendRequestId });
-			}
-		}
-	}
+	await spend?.fail({
+		model: model,
+		modelGroup: model,
+		messages: originalMessages,
+		proxyServerRequestBody: originalRequestBody,
+		error: terminalError,
+		upstreamLogContext: getUpstreamLogContext(terminalError) ?? lastUpstreamLogContext,
+		status: SpendLogStatus.Failure,
+		endTime: new Date(),
+		attemptedRetries: modelResolutionTrace.fallbackDepth,
+		maxRetries: litellmRouter.maxFallbacks,
+		fallbackModels: [...modelResolutionTrace.fallbackModels],
+		modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+		routingTrace: copyRoutingTrace(modelResolutionTrace),
+	});
 	throw terminalError;
 }
 
@@ -1205,11 +1129,9 @@ async function handlePrivateVisionStreamingResponse(
 	res: import("express").Response,
 	context: {
 		req: import("express").Request;
+		/** 数据库实例：能力审计与图片存储仍直接用它，记账已全部交给 spend 会话。 */
 		db: DrizzleDb;
-		/** 请求到达代理的时刻：SpendLog startTime 与 Dashboard TTFT 的起点。 */
-		startTime: Date;
-		spendRequestId?: string;
-		spendLifecycle: EndpointSpendLifecycle;
+		spend: SpendSession | undefined;
 		modelResolutionTrace: ModelResolutionTraceCollector;
 		originalMessages: Message[];
 		originalRequestBody: Record<string, unknown>;
@@ -1218,19 +1140,9 @@ async function handlePrivateVisionStreamingResponse(
 		preparedWeb?: PreparedWebRequest<Record<string, unknown>>;
 	},
 ): Promise<void> {
-	const {
-		req,
-		db,
-		startTime,
-		spendRequestId,
-		spendLifecycle,
-		modelResolutionTrace,
-		originalMessages,
-		originalRequestBody,
-		visionImageStore,
-		imageHistory,
-		preparedWeb,
-	} = context;
+	const { req, db, spend, modelResolutionTrace, originalMessages, originalRequestBody, visionImageStore, imageHistory, preparedWeb } =
+		context;
+	const spendRequestId = spend?.requestId;
 	const visionAudit = createVisionCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
 	const webAudit = createWebCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
 	const imageGenerationAudit = createImageGenerationCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
@@ -1243,8 +1155,9 @@ async function handlePrivateVisionStreamingResponse(
 	// capability 分支向上游请求流式后，从 streamResult 提取上游上下文供 checkpoint 记录
 	let currentUpstreamLogContext: UpstreamLogContext | undefined;
 	const checkpointRequestId = spendRequestId;
+	const checkpointSink = spend?.checkpointSink("streaming_execution");
 	let streamingCheckpointScheduler: StreamingCheckpointScheduler<StreamingCheckpoint> | undefined;
-	if (checkpointRequestId !== undefined && db !== undefined) {
+	if (checkpointRequestId !== undefined && checkpointSink !== undefined) {
 		streamingCheckpointScheduler = new StreamingCheckpointScheduler<StreamingCheckpoint>(
 			bindLiveCheckpoint<StreamingCheckpoint>(
 				checkpointRequestId,
@@ -1275,7 +1188,7 @@ async function handlePrivateVisionStreamingResponse(
 						upstream_response: (currentUpstreamLogContext?.response ?? null) as Record<string, unknown> | null,
 					};
 				},
-				(checkpoint) => checkpointActiveRequest(db, checkpointRequestId, checkpoint, "streaming_execution"),
+				checkpointSink,
 			),
 		);
 	}
@@ -1443,13 +1356,9 @@ async function handlePrivateVisionStreamingResponse(
 	res.write("data: [DONE]\n\n");
 	res.end();
 
-	if (req.auth) {
+	if (spend !== undefined) {
 		const metadata = getResultModelResolutionMetadata(result);
-		const spendLog = await buildSpendLogFromRequest({
-			req: req,
-			requestId: spendRequestId,
-			auth: req.auth,
-			callType: CallType.ACompletion,
+		await spend.settle({
 			model: model,
 			modelGroup: model,
 			modelId: spendInfo?.modelId,
@@ -1457,7 +1366,6 @@ async function handlePrivateVisionStreamingResponse(
 			apiBase: spendInfo?.apiBase,
 			customCostPerToken: spendInfo?.customCostPerToken,
 			deploymentModel: spendInfo?.deploymentModel,
-			startTime: startTime,
 			endTime: new Date(),
 			messages: originalMessages,
 			proxyServerRequestBody: originalRequestBody,
@@ -1470,6 +1378,5 @@ async function handlePrivateVisionStreamingResponse(
 			modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
 			routingTrace: metadata.routingTrace ?? copyRoutingTrace(modelResolutionTrace),
 		});
-		await spendLifecycle.finalize(() => queueSpendLog(db, spendLog).then(() => undefined));
 	}
 }

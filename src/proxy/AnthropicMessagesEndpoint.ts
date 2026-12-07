@@ -1,12 +1,8 @@
 import { createImageCompletionHistory } from "../capabilities/ImageCompletionHistory";
 import { applyPrivacyMaskingToUpstream } from "../privacy/PrivacyDispatch";
 import { privacyScopeTargetOf } from "../privacy/PrivacyScope";
-import { stripRoutingMetadata } from "../router/TagRouting";
 import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
 import { noteUpstreamFirstChunk } from "../observability/RequestTrace";
-import { projectDeepSeekClaudeCodePrefix } from "../providers/DeepSeekAnthropicCache";
-import { normalizeAnthropicThinking } from "../providers/AnthropicThinkingCompatibility";
-import { backfillAnthropicThinkingHistory } from "../providers/deepseekAnthropicHistory";
 import { buildThinkingDowngradedAnthropicBody, isThinkingReplayRejection } from "../router/DeepSeekReasoningReplay";
 import { llmThinkingReplayDowngradesTotal } from "../observability/MetricCatalog";
 import { startSseKeepalive } from "./SseKeepalive";
@@ -43,15 +39,13 @@ import { markFirstContentFrame } from "../spend/FirstContentFrame";
 import { ApiError } from "../core/api/ApiError";
 import { classifyClientError } from "../core/api/ClientErrorCode";
 import { createModuleLogger } from "../core/utils/logger";
-import { cleanSurrogates } from "../core/utils/text";
 import { getConfig } from "../core/config";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
-import { buildSpendLogFromRequest, calculateAndSetCost, checkpointActiveRequest, releaseSpend } from "../spend/SpendTracker";
-import { queueSpendLog } from "../spend/SpendSettlementQueue";
+import { calculateAndSetCost } from "../spend/log/SpendCost";
 import { StreamingCheckpointScheduler } from "../spend/StreamingCheckpointScheduler";
 import { bindLiveCheckpoint } from "../spend/LiveCheckpointBinding";
 import type { StreamingCheckpoint } from "../spend/StreamingCheckpointScheduler";
-import { createEndpointSpendLifecycle, reserveEndpointSpend } from "../spend/SpendReservation";
+import { SpendUseCase } from "../usecases/spend/SpendUseCase";
 import { runCommonChecks } from "../auth/AuthChecks";
 import { CallType, SpendLogStatus } from "../types/spend";
 import type { DrizzleDb } from "../core/db/Database";
@@ -71,7 +65,6 @@ import {
 	extractAnthropicWebSearchCalls,
 	resolveGooglePseSearchConfig,
 } from "../websearch/WebSearchInterceptor";
-import { applyReasoningEffortOverride } from "../router/ReasoningEffortOverride";
 import { prepareAnthropicVisionRequest } from "../capabilities/VisionCapability";
 import { prepareAnthropicImageGenerationRequest, resolveImageGenerationCapability } from "../capabilities/ImageGenerationCapability";
 import {
@@ -84,171 +77,35 @@ import { runAnthropicBuiltinCapabilityAgentLoop } from "../capabilities/BuiltinC
 import { prepareAnthropicWebRequest } from "../capabilities/WebCapability";
 import { createUpstreamLogContext, getUpstreamLogContext, attachUpstreamLogContext } from "../router/UpstreamLogContext";
 import type { UpstreamLogContext } from "../types/upstreamLog";
+import {
+	buildAnthropicUpstreamBody,
+	buildAnthropicUpstreamHeaders,
+	getAnthropicAuxiliaryModel,
+	getUniformBatchModel,
+	isAnthropicVersionRequest,
+	normalizeUserId,
+	resolveAttemptProviderName,
+	rewriteBatchModels,
+	sanitizeRequestBody,
+	withForwardedQuery,
+} from "./anthropic/upstream";
+import {
+	_applyWebSearchOverrideTargetModel,
+	_ensureBlockForItem,
+	_isWebSearchTool,
+	accumulateNativeStreamEvent,
+	buildForwardedAnthropicStreamError,
+	buildNativeStreamResponse,
+	formatAnthropicPingEvent,
+	formatSSE,
+	parseSsePayload,
+	type NativeStreamAccumulator,
+} from "./anthropic/nativeStream";
 
 const logger = createModuleLogger("AnthropicMsg");
 
 /** keep-alive ping 间隔（ms） */
 const KEEPALIVE_INTERVAL_MS = 2_000;
-
-function isAnthropicVersionRequest(req: Request): boolean {
-	return typeof req.headers["anthropic-version"] === "string";
-}
-
-function getAnthropicAuxiliaryModel(litellmRouter: LiteLLMRouter): string {
-	const deployment = litellmRouter
-		.getDeployments()
-		.find(
-			(candidate) =>
-				candidate.litellm_params.custom_llm_provider === "anthropic" || candidate.litellm_params.model.startsWith("anthropic/"),
-		);
-	if (!deployment) {
-		throw ApiError.unavailable("没有可用于 Anthropic 辅助 API 的 deployment");
-	}
-	return deployment.model_name;
-}
-
-function withForwardedQuery(upstreamUrl: string, req: Request): string {
-	const source = new URL(req.originalUrl, "http://localhost");
-	const target = new URL(upstreamUrl);
-	target.search = source.search;
-	return target.toString();
-}
-
-function getUniformBatchModel(body: Record<string, unknown>): string {
-	const requests = body["requests"];
-	if (!Array.isArray(requests) || requests.length === 0) {
-		throw ApiError.badRequest("requests 字段必须是非空数组");
-	}
-	const models = new Set<string>();
-	for (const item of requests) {
-		const params =
-			typeof item === "object" && item !== null && typeof item["params"] === "object" && item["params"] !== null
-				? (item["params"] as Record<string, unknown>)
-				: undefined;
-		if (!params || typeof params["model"] !== "string" || params["model"].length === 0) {
-			throw ApiError.badRequest("每个 batch request 的 params.model 都必须存在");
-		}
-		models.add(params["model"]);
-	}
-	if (models.size !== 1) {
-		throw ApiError.badRequest("当前代理要求同一 Message Batch 内所有 params.model 相同");
-	}
-	return [...models][0]!;
-}
-
-function rewriteBatchModels(
-	body: Record<string, unknown>,
-	upstreamModel: string,
-	deployment?: UpstreamAttempt["deployment"],
-): Record<string, unknown> {
-	return {
-		...body,
-		requests: (body["requests"] as Array<Record<string, unknown>>).map((item) => ({
-			...item,
-			params: deployment
-				? applyReasoningEffortOverride(
-						{ ...(item["params"] as Record<string, unknown>), model: upstreamModel },
-						deployment,
-						"anthropic",
-					)
-				: { ...(item["params"] as Record<string, unknown>), model: upstreamModel },
-		})),
-	};
-}
-
-/** 透传给订阅桥的客户端会话/调用方头，用于账号亲和和上游指纹。 */
-const ANTHROPIC_FORWARDED_CLIENT_HEADERS: readonly string[] = [
-	"user-agent",
-	"x-claude-code-session-id",
-	"x-client-request-id",
-	"x-session-id",
-	"session-id",
-];
-
-function buildAnthropicUpstreamHeaders(
-	baseHeaders: Record<string, string>,
-	req: Request,
-	requiredBetas: readonly string[] = [],
-): Record<string, string> {
-	const headers = { ...baseHeaders };
-	const version = req.headers["anthropic-version"];
-	if (typeof version === "string" && version.length > 0) {
-		headers["anthropic-version"] = version;
-	}
-	const betas = new Set<string>();
-	for (const source of [headers["anthropic-beta"], req.headers["anthropic-beta"], ...requiredBetas]) {
-		if (typeof source !== "string") {
-			continue;
-		}
-		for (const beta of source.split(",").map((value) => value.trim())) {
-			if (beta) {
-				betas.add(beta);
-			}
-		}
-	}
-	if (betas.size > 0) {
-		headers["anthropic-beta"] = [...betas].join(",");
-	}
-	for (const name of ANTHROPIC_FORWARDED_CLIENT_HEADERS) {
-		const value = req.headers[name];
-		if (typeof value === "string" && value.length > 0 && headers[name] === undefined) {
-			headers[name] = value;
-		}
-	}
-	return headers;
-}
-
-function buildAnthropicUpstreamBody(
-	body: Record<string, unknown>,
-	upstreamModel: string,
-	deployment?: UpstreamAttempt["deployment"],
-	provider?: UpstreamAttempt["provider"],
-): Record<string, unknown> {
-	const result: Record<string, unknown> = { ...body, model: upstreamModel };
-	for (const internalKey of [
-		"api_key",
-		"api_base",
-		"auth_token",
-		"extra_headers",
-		"litellm_credential_name",
-		"anthropic_version",
-		"anthropic_beta",
-		"custom_llm_provider",
-		"keepalive_seconds",
-		"allow_client_keepalive_override",
-		"supported_endpoints",
-	]) {
-		delete result[internalKey];
-	}
-	const normalized = normalizeAnthropicThinking(
-		projectDeepSeekClaudeCodePrefix(
-			stripRoutingMetadata(deployment ? applyReasoningEffortOverride(result, deployment, "anthropic") : result),
-			upstreamModel,
-		),
-		upstreamModel,
-	);
-	// 能力标记挂在 Provider 上：只有要求思考回显的出口才改写，其余出口逐字返回 normalized。
-	return provider?.requiresThinkingHistoryEcho?.(upstreamModel) === true ? backfillAnthropicThinkingHistory(normalized) : normalized;
-}
-
-/**
- * 本次尝试的 Provider 名，只用于日志与降级指标。
- * @param deployment - 本次尝试的 deployment
- */
-function resolveAttemptProviderName(deployment: UpstreamAttempt["deployment"]): string {
-	const custom = deployment.litellm_params.custom_llm_provider;
-	if (typeof custom === "string" && custom.length > 0) {
-		return custom;
-	}
-	const model = deployment.litellm_params.model;
-	if (typeof model === "string") {
-		const slash = model.indexOf("/");
-		if (slash > 0) {
-			return model.slice(0, slash);
-		}
-	}
-	return "unknown";
-}
 
 /**
  * 执行一次上游尝试；命中“思考/推理必须回显”的 400 且响应尚未开始时，关闭思考重试一次。
@@ -315,304 +172,6 @@ async function prepareAnthropicTokenCountBody(
 	preparedBody = preparedVision?.body ?? preparedBody;
 	const preparedImageGeneration = await prepareAnthropicImageGenerationRequest(litellmRouter, model, preparedBody, visionImageStore);
 	return preparedImageGeneration?.body ?? preparedBody;
-}
-
-// ========== Patch 1: UTF-16 代理对清理 ==========
-
-function sanitizeRequestBody(body: unknown): unknown {
-	if (body === null || body === undefined) {
-		return body;
-	}
-	if (typeof body === "string") {
-		return cleanSurrogates(body);
-	}
-	if (Array.isArray(body)) {
-		return body.map(sanitizeRequestBody);
-	}
-	if (typeof body === "object") {
-		const obj = body as Record<string, unknown>;
-		const result: Record<string, unknown> = {};
-		for (const key of Object.keys(obj)) {
-			result[key] = sanitizeRequestBody(obj[key]);
-		}
-		return result;
-	}
-	return body;
-}
-
-// ========== Patch 3: user_id 标准化 ==========
-
-function normalizeUserId(userId: string): string {
-	if (userId.startsWith("user|")) {
-		return userId.slice(5);
-	}
-	return userId;
-}
-
-// ========== Patch 7: websearch_override_target_model ==========
-
-/**
- * @param t
- */
-function _isWebSearchTool(t: unknown): boolean {
-	const tool = t as Record<string, unknown> | undefined;
-	if (!tool) {
-		return false;
-	}
-	if (
-		tool["type"] === "web_search" ||
-		tool["type"] === "web_search_20250305" ||
-		(typeof tool["type"] === "string" && (tool["type"] as string).startsWith("web_search_"))
-	) {
-		return true;
-	}
-	if (tool["name"] === "web_search" || tool["name"] === "litellm_web_search") {
-		return true;
-	}
-	if (tool["type"] === "function") {
-		const fn = tool["function"] as Record<string, unknown> | undefined;
-		if (fn && (fn["name"] === "web_search" || fn["name"] === "litellm_web_search")) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/**
- * @param data
- * @param generalSettings
- */
-function _applyWebSearchOverrideTargetModel(data: Record<string, unknown>, generalSettings: Record<string, unknown>): void {
-	const targetModel = generalSettings["websearch_override_target_model"];
-	if (!targetModel || typeof targetModel !== "string") {
-		return;
-	}
-	const tools = data["tools"];
-	if (!Array.isArray(tools) || tools.length === 0) {
-		return;
-	}
-	const allWebSearch = tools.every((t) => _isWebSearchTool(t));
-	if (!allWebSearch) {
-		return;
-	}
-	const toolChoice = data["tool_choice"];
-	if (typeof toolChoice !== "object" || toolChoice === null) {
-		return;
-	}
-	const tc = toolChoice as Record<string, unknown>;
-	if (tc["type"] !== "tool" || tc["name"] !== "web_search") {
-		return;
-	}
-	data["model"] = targetModel;
-}
-
-// ========== Patch 9: _ensureBlockForItem + tool_use 空名 guard ==========
-
-interface ChunkQueueItem {
-	type: string;
-	index: number;
-	content_block?: Record<string, unknown>;
-	delta?: Record<string, unknown>;
-}
-
-/**
- * @param chunkQueue
- * @param itemIdToBlockIndex
- * @param currentBlockIndex
- * @param itemId
- * @param blockType
- */
-function _ensureBlockForItem(
-	chunkQueue: ChunkQueueItem[],
-	itemIdToBlockIndex: Map<string, number>,
-	currentBlockIndex: { value: number },
-	itemId: string | undefined,
-	blockType: "text" | "thinking" | "tool_use",
-): number {
-	if (itemId && itemIdToBlockIndex.has(itemId)) {
-		return itemIdToBlockIndex.get(itemId)!;
-	}
-	// tool_use: 故意跳过 content_block_start 合成（name 不可用，空名会触发 Claude Code 拒绝）
-	if (blockType === "tool_use") {
-		const idx = currentBlockIndex.value;
-		if (itemId) {
-			itemIdToBlockIndex.set(itemId, idx);
-		}
-		return idx;
-	}
-	// text/thinking: 合成 content_block_start
-	const idx = currentBlockIndex.value++;
-	if (itemId) {
-		itemIdToBlockIndex.set(itemId, idx);
-	}
-	const contentBlock: Record<string, unknown> =
-		blockType === "thinking" ? { type: "thinking", thinking: "" } : { type: "text", text: "" };
-	chunkQueue.push({ type: "content_block_start", index: idx, content_block: contentBlock });
-	return idx;
-}
-
-interface NativeStreamAccumulator {
-	id?: string;
-	type?: string;
-	role?: string;
-	model?: string;
-	content: Map<number, Record<string, unknown>>;
-	toolInputJson: Map<number, string>;
-	stopReason?: unknown;
-	stopSequence?: unknown;
-	usage: Record<string, number>;
-}
-
-function setNumberField(target: Record<string, number>, source: Record<string, unknown>, field: string): void {
-	if (typeof source[field] === "number") {
-		target[field] = source[field];
-	}
-}
-
-function parseSsePayload(chunk: string): Record<string, unknown> | undefined {
-	const data = chunk
-		.split("\n")
-		.filter((line) => line.startsWith("data: "))
-		.map((line) => line.slice(6))
-		.join("\n");
-	if (!data) {
-		return undefined;
-	}
-	try {
-		const payload: unknown = JSON.parse(data);
-		return typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-function accumulateNativeStreamEvent(state: NativeStreamAccumulator, payload: Record<string, unknown>): void {
-	const type = payload["type"];
-	if (type === "message_start") {
-		const message = payload["message"] as Record<string, unknown> | undefined;
-		if (!message) {
-			return;
-		}
-		for (const field of ["id", "type", "role", "model"] as const) {
-			if (typeof message[field] === "string") {
-				if (field === "id") {
-					state.id ??= message.id as string;
-				} else {
-					state[field] = message[field];
-				}
-			}
-		}
-		const usage = message["usage"] as Record<string, unknown> | undefined;
-		if (usage) {
-			for (const field of ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]) {
-				setNumberField(state.usage, usage, field);
-			}
-		}
-		return;
-	}
-	if (type === "content_block_start" && typeof payload["index"] === "number") {
-		const block = payload["content_block"];
-		if (typeof block === "object" && block !== null) {
-			state.content.set(payload["index"], { ...(block as Record<string, unknown>) });
-		}
-		return;
-	}
-	if (type === "content_block_delta" && typeof payload["index"] === "number") {
-		const index = payload["index"];
-		const delta = payload["delta"] as Record<string, unknown> | undefined;
-		const block = state.content.get(index);
-		if (!delta || !block) {
-			return;
-		}
-		if (delta["type"] === "text_delta" && typeof delta["text"] === "string") {
-			block["text"] = `${String(block["text"] ?? "")}${delta["text"]}`;
-		} else if (delta["type"] === "thinking_delta" && typeof delta["thinking"] === "string") {
-			block["thinking"] = `${String(block["thinking"] ?? "")}${delta["thinking"]}`;
-		} else if (delta["type"] === "signature_delta" && typeof delta["signature"] === "string") {
-			block["signature"] = `${String(block["signature"] ?? "")}${delta["signature"]}`;
-		} else if (delta["type"] === "input_json_delta" && typeof delta["partial_json"] === "string") {
-			state.toolInputJson.set(index, `${state.toolInputJson.get(index) ?? ""}${delta["partial_json"]}`);
-		}
-		return;
-	}
-	if (type === "content_block_stop" && typeof payload["index"] === "number") {
-		const index = payload["index"];
-		const partialJson = state.toolInputJson.get(index);
-		const block = state.content.get(index);
-		if (partialJson !== undefined && block) {
-			try {
-				block["input"] = JSON.parse(partialJson);
-			} catch {
-				block["input"] = partialJson;
-			}
-		}
-		return;
-	}
-	if (type === "message_delta") {
-		const delta = payload["delta"] as Record<string, unknown> | undefined;
-		if (delta) {
-			state.stopReason = delta["stop_reason"];
-			state.stopSequence = delta["stop_sequence"];
-		}
-		const usage = payload["usage"] as Record<string, unknown> | undefined;
-		if (usage) {
-			for (const field of ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]) {
-				setNumberField(state.usage, usage, field);
-			}
-		}
-	}
-}
-
-function buildNativeStreamResponse(state: NativeStreamAccumulator, requestedModel: string): Record<string, unknown> | undefined {
-	if (!state.id && state.content.size === 0) {
-		return undefined;
-	}
-	return {
-		id: state.id ?? "",
-		type: state.type ?? "message",
-		role: state.role ?? "assistant",
-		model: requestedModel,
-		content: [...state.content.entries()].sort(([left], [right]) => left - right).map(([, block]) => block),
-		stop_reason: state.stopReason,
-		stop_sequence: state.stopSequence,
-		usage: state.usage,
-	};
-}
-// ========== SSE 格式化 ==========
-
-function formatSSE(event: string, data: string): string {
-	return `event: ${event}\ndata: ${data}\n\n`;
-}
-
-/** Build a protocol-valid Anthropic keep-alive event. */
-export function formatAnthropicPingEvent(): string {
-	return formatSSE("ping", JSON.stringify({ type: "ping" }));
-}
-
-/**
- * 已经通过 Anthropic SSE 转发给客户端的上游错误。
- *
- * 这类错误发生在上游已经返回 HTTP 200 并开始流式响应之后。客户端可以根据
- * `error.type` 决定是否重新发起完整请求；代理不得把随后的正常 EOF 再解释成
- * `message_stop` 缺失，也不得因此触发 deployment 冷却。
- */
-class ForwardedAnthropicStreamError extends Error {
-	override readonly name = "ForwardedAnthropicStreamError";
-
-	constructor(
-		readonly errorType: string,
-		message: string,
-	) {
-		super(`${errorType}: ${message}`);
-	}
-}
-
-function buildForwardedAnthropicStreamError(payload: Record<string, unknown>): ForwardedAnthropicStreamError {
-	const error = payload["error"];
-	const errorRecord = typeof error === "object" && error !== null ? (error as Record<string, unknown>) : undefined;
-	const errorType = typeof errorRecord?.["type"] === "string" ? errorRecord["type"] : "api_error";
-	const message = typeof errorRecord?.["message"] === "string" ? errorRecord["message"] : "Upstream streaming request failed";
-	return new ForwardedAnthropicStreamError(errorType, message);
 }
 
 // ========== Patch 11: deferred responses stream ==========
@@ -786,6 +345,7 @@ export function registerAnthropicMessagesEndpoints(
 	db?: DrizzleDb,
 ): void {
 	logger.info("注册 Anthropic Messages API 端点");
+	const spendUseCase = new SpendUseCase(db, litellmRouter);
 
 	// POST /v1/messages
 	registerRoute(router, { method: "post", path: "/v1/messages" }, async (req, res) => {
@@ -852,7 +412,6 @@ export function registerAnthropicMessagesEndpoints(
 		const stream = cleanBody.stream === true;
 		const requestApiKey = cleanBody["api_key"] as string | undefined;
 		const requestAnthropicVersion = cleanBody["anthropic_version"] as string | undefined;
-		const auth = req.auth;
 		const webSearchAbortController = new AbortController();
 		const abortWebSearch = (): void => {
 			// 正常写完响应后 close 也会触发；此时中止会把成功请求误记成 AbortError 失败。
@@ -864,20 +423,20 @@ export function registerAnthropicMessagesEndpoints(
 		};
 		req.once("aborted", abortWebSearch);
 		res.once("close", abortWebSearch);
-		const spendReservation = await reserveEndpointSpend(db, litellmRouter, req, model, cleanBody, {
+		const spend = await spendUseCase.begin(req, model, {
 			callType: CallType.AMessages,
+			requestBody: cleanBody,
 			// 在途行与最终 SpendLog 共用到达时刻，避免「进行中」与落账后的 TTFT 跳变。
 			startTime: startTime,
 		});
-		const spendRequestId = spendReservation?.requestId;
-		const spendLifecycle = createEndpointSpendLifecycle(spendReservation);
+		const spendRequestId = spend?.requestId;
 		const visionAudit = createVisionCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
 		const imageGenerationAudit = createImageGenerationCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
 		const webAudit = createWebCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
 		const modelResolutionTrace = createPublishedModelResolutionTrace();
 
 		try {
-			spendLifecycle.markProviderStarted();
+			spend?.markProviderStarted();
 			if (stream) {
 				const streamAccumulator: NativeStreamAccumulator = { content: new Map(), toolInputJson: new Map(), usage: {} };
 				// capability 分支（vision/web 等）会在 agent loop 每轮用新的 accumulator 流式累积，
@@ -886,13 +445,12 @@ export function registerAnthropicMessagesEndpoints(
 				// 上游上下文在流式过程中通过 _openAnthropicStream 回调设置；提前声明供 serialize 闭包读取，
 				// 使进行中请求的日志详情也能展示 Upstream 请求/响应。
 				let upstreamLogContext: UpstreamLogContext | undefined;
-				const checkpointRequestId = spendRequestId;
-				const checkpointDb = db;
 				let streamingCheckpointScheduler: StreamingCheckpointScheduler<StreamingCheckpoint> | undefined;
-				if (checkpointRequestId !== undefined && checkpointDb !== undefined) {
+				if (spend !== undefined) {
+					const checkpointSink = spend.checkpointSink("streaming_execution");
 					streamingCheckpointScheduler = new StreamingCheckpointScheduler<StreamingCheckpoint>(
 						bindLiveCheckpoint<StreamingCheckpoint>(
-							checkpointRequestId,
+							spend.requestId,
 							() => {
 								const response = buildNativeStreamResponse(currentAccumulator, requestedModel);
 								const inputTokens = currentAccumulator.usage["input_tokens"] ?? 0;
@@ -916,7 +474,7 @@ export function registerAnthropicMessagesEndpoints(
 									upstream_response: (upstreamLogContext?.response ?? null) as Record<string, unknown> | null,
 								};
 							},
-							(checkpoint) => checkpointActiveRequest(checkpointDb, checkpointRequestId, checkpoint, "streaming_execution"),
+							checkpointSink,
 						),
 					);
 				}
@@ -1023,73 +581,53 @@ export function registerAnthropicMessagesEndpoints(
 						res.end();
 						const streamEndTime = new Date();
 						await streamingCheckpointScheduler?.dispose();
-						if (db && auth && spendRequestId) {
-							const spendLog = await buildSpendLogFromRequest({
-								req: req,
-								auth: auth,
-								requestId: spendRequestId,
-								callType: CallType.AMessages,
-								model: requestedModel,
-								modelGroup: requestedModel,
-								modelId: spendInfo?.modelId,
-								customLlmProvider: spendInfo?.customLlmProvider,
-								apiBase: spendInfo?.apiBase,
-								customCostPerToken: spendInfo?.customCostPerToken,
-								deploymentModel: spendInfo?.deploymentModel,
-								litellmOverheadTimeMs: streamOverheadTimeMs,
-								litellmBodyReceivedMs: bodyReceivedMs,
-								attemptedRetries: streamFallbackStats.fallbackDepth,
-								maxRetries: litellmRouter.maxFallbacks,
-								fallbackModels: streamFallbackStats.fallbackModels,
-								modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-								routingTrace: copyRoutingTrace(modelResolutionTrace),
-								startTime: startTime,
-								endTime: streamEndTime,
-								completionStartTime: completionStartTime ?? null,
-								messages: originalMessages,
-								proxyServerRequestBody: originalRequestBody,
-								response: finalResponse,
-								upstreamLogContext: upstreamLogContext,
-								usage: finalResponse["usage"] as Record<string, unknown> | undefined,
-								status: SpendLogStatus.Success,
-							});
-							await spendLifecycle.finalize(() => queueSpendLog(db, spendLog).then(() => undefined));
-						}
+						await spend?.settle({
+							model: requestedModel,
+							modelGroup: requestedModel,
+							modelId: spendInfo?.modelId,
+							customLlmProvider: spendInfo?.customLlmProvider,
+							apiBase: spendInfo?.apiBase,
+							customCostPerToken: spendInfo?.customCostPerToken,
+							deploymentModel: spendInfo?.deploymentModel,
+							litellmOverheadTimeMs: streamOverheadTimeMs,
+							litellmBodyReceivedMs: bodyReceivedMs,
+							attemptedRetries: streamFallbackStats.fallbackDepth,
+							maxRetries: litellmRouter.maxFallbacks,
+							fallbackModels: streamFallbackStats.fallbackModels,
+							modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+							routingTrace: copyRoutingTrace(modelResolutionTrace),
+							endTime: streamEndTime,
+							completionStartTime: completionStartTime ?? null,
+							messages: originalMessages,
+							proxyServerRequestBody: originalRequestBody,
+							response: finalResponse,
+							upstreamLogContext: upstreamLogContext,
+							usage: finalResponse["usage"] as Record<string, unknown> | undefined,
+							status: SpendLogStatus.Success,
+						});
 						return;
 					} catch (error) {
 						await streamingCheckpointScheduler?.dispose();
-						if (db && auth && spendRequestId) {
-							await spendLifecycle.finalize(async () =>
-								queueSpendLog(
-									db,
-									await buildSpendLogFromRequest({
-										req: req,
-										auth: auth,
-										requestId: spendRequestId,
-										callType: CallType.AMessages,
-										model: requestedModel,
-										modelGroup: requestedModel,
-										startTime: startTime,
-										endTime: new Date(),
-										completionStartTime: completionStartTime ?? null,
-										response:
-											publicStream.publishedCount > 0
-												? publicStream.publicResponse({ type: "message", role: "assistant" })
-												: undefined,
-										messages: originalMessages,
-										proxyServerRequestBody: originalRequestBody,
-										error: error,
-										upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
-										status: SpendLogStatus.Failure,
-										attemptedRetries: streamFallbackStats.fallbackDepth,
-										maxRetries: litellmRouter.maxFallbacks,
-										fallbackModels: streamFallbackStats.fallbackModels,
-										modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-										routingTrace: copyRoutingTrace(modelResolutionTrace),
-									}),
-								).then(() => undefined),
-							);
-						}
+						await spend?.settle({
+							model: requestedModel,
+							modelGroup: requestedModel,
+							endTime: new Date(),
+							completionStartTime: completionStartTime ?? null,
+							response:
+								publicStream.publishedCount > 0
+									? publicStream.publicResponse({ type: "message", role: "assistant" })
+									: undefined,
+							messages: originalMessages,
+							proxyServerRequestBody: originalRequestBody,
+							error: error,
+							upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
+							status: SpendLogStatus.Failure,
+							attemptedRetries: streamFallbackStats.fallbackDepth,
+							maxRetries: litellmRouter.maxFallbacks,
+							fallbackModels: streamFallbackStats.fallbackModels,
+							modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+							routingTrace: copyRoutingTrace(modelResolutionTrace),
+						});
 						throw error;
 					}
 				}
@@ -1126,48 +664,21 @@ export function registerAnthropicMessagesEndpoints(
 						{ stats: streamFallbackStats },
 					);
 				} catch (error) {
-					if (db && auth && spendRequestId) {
-						try {
-							await spendLifecycle.finalize(async () =>
-								queueSpendLog(
-									db,
-									await buildSpendLogFromRequest({
-										req: req,
-										auth: auth,
-										requestId: spendRequestId,
-										callType: CallType.AMessages,
-										model: requestedModel,
-										modelGroup: requestedModel,
-										startTime: startTime,
-										endTime: new Date(),
-										messages: originalMessages,
-										proxyServerRequestBody: originalRequestBody,
-										error: error,
-										upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
-										status: SpendLogStatus.Failure,
-										modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-										routingTrace: copyRoutingTrace(modelResolutionTrace),
-										attemptedRetries: streamFallbackStats.fallbackDepth,
-										maxRetries: litellmRouter.maxFallbacks,
-										fallbackModels: streamFallbackStats.fallbackModels,
-									}),
-								).then(() => undefined),
-							);
-						} catch (accountingError) {
-							logger.error("Anthropic 上游连接失败后的花费账务提交失败", {
-								accountingError: accountingError,
-								requestId: spendRequestId,
-							});
-							try {
-								await releaseSpend(db, spendRequestId);
-							} catch (releaseError) {
-								logger.error("Anthropic 上游连接失败后释放 reservation 失败", {
-									error: releaseError,
-									requestId: spendRequestId,
-								});
-							}
-						}
-					}
+					await spend?.fail({
+						model: requestedModel,
+						modelGroup: requestedModel,
+						endTime: new Date(),
+						messages: originalMessages,
+						proxyServerRequestBody: originalRequestBody,
+						error: error,
+						upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
+						status: SpendLogStatus.Failure,
+						modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+						routingTrace: copyRoutingTrace(modelResolutionTrace),
+						attemptedRetries: streamFallbackStats.fallbackDepth,
+						maxRetries: litellmRouter.maxFallbacks,
+						fallbackModels: streamFallbackStats.fallbackModels,
+					});
 					throw error;
 				}
 
@@ -1261,58 +772,49 @@ export function registerAnthropicMessagesEndpoints(
 					await streamingCheckpointScheduler?.dispose();
 
 					// 即使无 usage 也提交零费用失败/成功日志，确保 reservation 不会遗留。
-					if (db && auth && spendRequestId) {
+					if (spend !== undefined) {
 						const response = buildNativeStreamResponse(streamAccumulator, requestedModel);
 						// 批次 9: 实际执行 deployment 的 spend 归因（provider/api_base/model_id/model_info 价格）
 						const spendInfo: DeploymentSpendInfo | undefined = executedAttempt
 							? buildDeploymentSpendInfo(executedAttempt.deployment, executedAttempt.upstreamUrl)
 							: undefined;
-						const spendLog = await buildSpendLogFromRequest({
-							req: req,
-							auth: auth,
-							requestId: spendRequestId,
-							callType: CallType.AMessages,
-							model: requestedModel,
-							// PY: model_group=原请求逻辑模型名（fallback 时仍为原请求名）
-							modelGroup: requestedModel,
-							modelId: spendInfo?.modelId,
-							customLlmProvider: spendInfo?.customLlmProvider,
-							apiBase: spendInfo?.apiBase,
-							customCostPerToken: spendInfo?.customCostPerToken,
-							deploymentModel: spendInfo?.deploymentModel,
-							litellmOverheadTimeMs: streamOverheadTimeMs,
-							litellmBodyReceivedMs: bodyReceivedMs,
-							attemptedRetries: streamFallbackStats.fallbackDepth,
-							maxRetries: litellmRouter.maxFallbacks,
-							fallbackModels: streamFallbackStats.fallbackModels,
-							modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-							routingTrace: copyRoutingTrace(modelResolutionTrace),
-							startTime: startTime,
-							endTime: streamEndTime,
-							completionStartTime: completionStartTime ?? null,
-							messages: originalMessages,
-							proxyServerRequestBody: originalRequestBody,
-							response: response,
-							upstreamLogContext: upstreamLogContext,
-							usage: streamAccumulator.usage,
-							error: streamError,
-							status: streamError === undefined ? SpendLogStatus.Success : SpendLogStatus.Failure,
-						});
 						try {
-							await spendLifecycle.finalize(() => queueSpendLog(db, spendLog).then(() => undefined));
+							await spend.settle({
+								model: requestedModel,
+								// PY: model_group=原请求逻辑模型名（fallback 时仍为原请求名）
+								modelGroup: requestedModel,
+								modelId: spendInfo?.modelId,
+								customLlmProvider: spendInfo?.customLlmProvider,
+								apiBase: spendInfo?.apiBase,
+								customCostPerToken: spendInfo?.customCostPerToken,
+								deploymentModel: spendInfo?.deploymentModel,
+								litellmOverheadTimeMs: streamOverheadTimeMs,
+								litellmBodyReceivedMs: bodyReceivedMs,
+								attemptedRetries: streamFallbackStats.fallbackDepth,
+								maxRetries: litellmRouter.maxFallbacks,
+								fallbackModels: streamFallbackStats.fallbackModels,
+								modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+								routingTrace: copyRoutingTrace(modelResolutionTrace),
+								endTime: streamEndTime,
+								completionStartTime: completionStartTime ?? null,
+								messages: originalMessages,
+								proxyServerRequestBody: originalRequestBody,
+								response: response,
+								upstreamLogContext: upstreamLogContext,
+								usage: streamAccumulator.usage,
+								error: streamError,
+								status: streamError === undefined ? SpendLogStatus.Success : SpendLogStatus.Failure,
+							});
 						} catch (accountingError) {
 							// SSE headers 已发送，无法改写为 503；记录错误供账务补偿处理。
 							logger.error("Anthropic 流式花费账务提交失败", {
 								error: accountingError,
 								requestId: spendRequestId,
 							});
+							// Provider 已失败时这条请求不会再有成功账务，预留必须立刻释放，
+							// 否则预算槽位要占到租约过期。
 							if (streamError !== undefined) {
-								await releaseSpend(db, spendRequestId).catch((releaseError: unknown) => {
-									logger.error("Anthropic 流式 Provider 失败后释放 reservation 失败", {
-										error: releaseError,
-										requestId: spendRequestId,
-									});
-								});
+								await spend.release();
 							}
 						}
 					}
@@ -1536,50 +1038,23 @@ export function registerAnthropicMessagesEndpoints(
 					}
 				}
 			} catch (error) {
-				if (db && auth && spendRequestId) {
-					try {
-						await spendLifecycle.finalize(async () =>
-							queueSpendLog(
-								db,
-								await buildSpendLogFromRequest({
-									req: req,
-									auth: auth,
-									requestId: spendRequestId,
-									callType: CallType.AMessages,
-									model: requestedModel,
-									modelGroup: requestedModel,
-									startTime: startTime,
-									endTime: new Date(),
-									messages: originalMessages,
-									proxyServerRequestBody: originalRequestBody,
-									response: initialNsResponse,
-									usage: initialNsResponse?.["usage"] as Record<string, unknown> | undefined,
-									error: error,
-									upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
-									status: SpendLogStatus.Failure,
-									modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-									routingTrace: copyRoutingTrace(modelResolutionTrace),
-									attemptedRetries: nsFallbackStats.fallbackDepth,
-									maxRetries: litellmRouter.maxFallbacks,
-									fallbackModels: nsFallbackStats.fallbackModels,
-								}),
-							).then(() => undefined),
-						);
-					} catch (accountingError) {
-						logger.error("Anthropic Provider 失败后的花费账务提交失败", {
-							accountingError: accountingError,
-							requestId: spendRequestId,
-						});
-						try {
-							await releaseSpend(db, spendRequestId);
-						} catch (releaseError) {
-							logger.error("Anthropic Provider 失败后释放 reservation 失败", {
-								error: releaseError,
-								requestId: spendRequestId,
-							});
-						}
-					}
-				}
+				await spend?.fail({
+					model: requestedModel,
+					modelGroup: requestedModel,
+					endTime: new Date(),
+					messages: originalMessages,
+					proxyServerRequestBody: originalRequestBody,
+					response: initialNsResponse,
+					usage: initialNsResponse?.["usage"] as Record<string, unknown> | undefined,
+					error: error,
+					upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
+					status: SpendLogStatus.Failure,
+					modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+					routingTrace: copyRoutingTrace(modelResolutionTrace),
+					attemptedRetries: nsFallbackStats.fallbackDepth,
+					maxRetries: litellmRouter.maxFallbacks,
+					fallbackModels: nsFallbackStats.fallbackModels,
+				});
 				throw error;
 			}
 			const nonStreamingEndTime = new Date();
@@ -1600,46 +1075,38 @@ export function registerAnthropicMessagesEndpoints(
 			}
 
 			// 非流式 spend 追踪（model 记原请求 model，对齐 Python SpendLogs 行为）
-			if (db && auth && spendRequestId) {
-				const spendLog = await buildSpendLogFromRequest({
-					req: req,
-					auth: auth,
-					requestId: spendRequestId,
-					callType: CallType.AMessages,
-					model: requestedModel,
-					// PY: model_group=原请求逻辑模型名（fallback 时仍为原请求名）
-					modelGroup: requestedModel,
-					modelId: nsSpendInfo?.modelId,
-					customLlmProvider: nsSpendInfo?.customLlmProvider,
-					apiBase: nsSpendInfo?.apiBase,
-					customCostPerToken: nsSpendInfo?.customCostPerToken,
-					deploymentModel: nsSpendInfo?.deploymentModel,
-					litellmOverheadTimeMs: nsOverheadTimeMs,
-					litellmBodyReceivedMs: bodyReceivedMs,
-					attemptedRetries: nsFallbackStats.fallbackDepth,
-					fallbackModels: nsFallbackStats.fallbackModels,
-					modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-					routingTrace: copyRoutingTrace(modelResolutionTrace),
-					maxRetries: litellmRouter.maxFallbacks,
-					startTime: startTime,
-					endTime: nonStreamingEndTime,
-					completionStartTime: nsCompletionStartTime,
-					messages: originalMessages,
-					proxyServerRequestBody: originalRequestBody,
-					response: responseData,
-					usage: responseData["usage"] as Record<string, unknown> | undefined,
-					upstreamLogContext: upstreamLogContext,
-					status: SpendLogStatus.Success,
-				});
-				await spendLifecycle.finalize(() => queueSpendLog(db, spendLog).then(() => undefined));
-			}
+			await spend?.settle({
+				model: requestedModel,
+				// PY: model_group=原请求逻辑模型名（fallback 时仍为原请求名）
+				modelGroup: requestedModel,
+				modelId: nsSpendInfo?.modelId,
+				customLlmProvider: nsSpendInfo?.customLlmProvider,
+				apiBase: nsSpendInfo?.apiBase,
+				customCostPerToken: nsSpendInfo?.customCostPerToken,
+				deploymentModel: nsSpendInfo?.deploymentModel,
+				litellmOverheadTimeMs: nsOverheadTimeMs,
+				litellmBodyReceivedMs: bodyReceivedMs,
+				attemptedRetries: nsFallbackStats.fallbackDepth,
+				fallbackModels: nsFallbackStats.fallbackModels,
+				modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+				routingTrace: copyRoutingTrace(modelResolutionTrace),
+				maxRetries: litellmRouter.maxFallbacks,
+				endTime: nonStreamingEndTime,
+				completionStartTime: nsCompletionStartTime,
+				messages: originalMessages,
+				proxyServerRequestBody: originalRequestBody,
+				response: responseData,
+				usage: responseData["usage"] as Record<string, unknown> | undefined,
+				upstreamLogContext: upstreamLogContext,
+				status: SpendLogStatus.Success,
+			});
 
 			await imageHistory?.bind(responseData);
 			return responseData;
 		} finally {
 			req.removeListener("aborted", abortWebSearch);
 			res.removeListener("close", abortWebSearch);
-			spendLifecycle.stop();
+			spend?.stop();
 		}
 	});
 
@@ -1891,3 +1358,4 @@ export function registerAnthropicMessagesEndpoints(
 
 // ========== 导出测试用函数 ==========
 export { _isWebSearchTool, _applyWebSearchOverrideTargetModel, _ensureBlockForItem, _openAnthropicStream };
+export { formatAnthropicPingEvent };

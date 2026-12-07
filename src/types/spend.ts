@@ -383,7 +383,7 @@ export interface SpendLogBuildContext {
 	readonly maxRetries?: number;
 	/** fallback 链经过的模型名列表（按尝试顺序） */
 	readonly fallbackModels?: string[];
-	/** alias 解析轨迹；SpendTracker 会过滤无 alias/坏条目并防御性复制。 */
+	/** alias 解析轨迹；SpendLogBuilder 会过滤无 alias/坏条目并防御性复制。 */
 	readonly modelResolutionChain?: readonly ModelResolutionChainEntry[];
 	/** 跨模型 fallback 的逐跳决策轨迹。 */
 	readonly routingTrace?: readonly RoutingTraceEntry[];

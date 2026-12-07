@@ -2,7 +2,7 @@ import express from "express";
 import request from "supertest";
 import { formatAnthropicPingEvent, registerAnthropicMessagesEndpoints } from "./AnthropicMessagesEndpoint";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
-import * as SpendTracker from "../spend/SpendTracker";
+import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { SpendLogStatus } from "../types/spend";
 import * as VisionCapability from "../capabilities/VisionCapability";
 import * as WebCapability from "../capabilities/WebCapability";
@@ -124,7 +124,9 @@ describe("native Anthropic streaming SpendLog", () => {
 	beforeEach(() => {
 		previousStorePrompts = process.env["STORE_PROMPTS_IN_SPEND_LOGS"];
 		process.env["STORE_PROMPTS_IN_SPEND_LOGS"] = "true";
-		spendSpy = jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		spendSpy = jest
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
+			.mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
 	});
 
 	afterEach(() => {
@@ -1169,7 +1171,7 @@ describe("Anthropic web-search target model override", () => {
 });
 
 it("does not forward routing tags inside native Anthropic metadata", async () => {
-	jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+	jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
 	const fetch = jest.spyOn(global, "fetch").mockResolvedValue(
 		new Response(
 			JSON.stringify({
@@ -1204,7 +1206,7 @@ describe("Anthropic private web tool call recovery", () => {
 	});
 
 	it("returns the model answer instead of a 400 when a private web call has invalid arguments", async () => {
-		jest.spyOn(SpendTracker, "trackSpendLog").mockResolvedValue(undefined as never);
+		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue(undefined as never);
 		jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param: string) =>
 			param === "builtin_capabilities"
 				? {

@@ -37,11 +37,9 @@ import type { DrizzleDb } from "../core/db/Database";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
 import { getConfig } from "../core/config";
 import { createModuleLogger } from "../core/utils/logger";
-import {
-	SPEND_LOG_BLOCK_INSERT_CHUNK_SIZE as BLOCK_INSERT_CHUNK_SIZE,
-	spendLogBlockRepositoryFor,
-} from "../repositories/SpendLogBlockRepository";
+import { SPEND_LOG_BLOCK_INSERT_CHUNK_SIZE as BLOCK_INSERT_CHUNK_SIZE } from "../repositories/SpendLogBlockRepository";
 import type { SpendLogBlockExecutor } from "../repositories/SpendLogBlockRepository";
+import { spendRepositoryFor } from "../repositories/SpendRepository";
 
 const logger = createModuleLogger("Spend:SpendLogBlocks");
 
@@ -1112,15 +1110,15 @@ export function clearSpendLogBlockCacheForTests(): void {
 }
 
 /**
- * 取得块仓库。
+ * 取得记账聚合仓储。
  *
  * 仓储单例按连接绑定；这里可能拿到事务句柄（结算/回收事务），它只作为取用键，
- * 真正的语句由调用方传入的 executor 执行，因此不会出现「事务里用了连接」的串用。
+ * 真正的块语句由调用方传入的 executor 执行，因此不会出现「事务里用了连接」的串用。
  * @param executor - 数据库或事务句柄
- * @returns 块仓库
+ * @returns 记账聚合仓储
  */
 function blockRepositoryFor(executor: SpendLogBlockExecutor) {
-	return spendLogBlockRepositoryFor(executor as unknown as DrizzleDb);
+	return spendRepositoryFor(executor as unknown as DrizzleDb);
 }
 
 /**
@@ -1141,7 +1139,7 @@ async function loadSpendLogBlocks(executor: SpendLogBlockExecutor, ids: readonly
 		payloads.set(blockId, cached.payload);
 	}
 	if (pending.length > 0) {
-		const rows = await blockRepositoryFor(executor).findPayloads(pending, executor);
+		const rows = await blockRepositoryFor(executor).findSpendLogBlockPayloads(pending, executor);
 		for (const row of rows) {
 			payloads.set(row.blockId, row.payload);
 			spendLogBlockCache.remember(row.blockId, row.payload, row.byteSize);
@@ -1156,7 +1154,7 @@ async function loadSpendLogBlocks(executor: SpendLogBlockExecutor, ids: readonly
  * @param ids - 待查询的块 id
  */
 async function loadExistingBlockIds(executor: SpendLogBlockExecutor, ids: readonly string[]): Promise<Set<string>> {
-	return await blockRepositoryFor(executor).findExistingIds(ids, executor);
+	return await blockRepositoryFor(executor).findExistingSpendLogBlockIds(ids, executor);
 }
 
 /**
@@ -1219,7 +1217,7 @@ export async function writeSpendLogBlocks(executor: SpendLogBlockExecutor, block
 	if (blocks.length === 0) {
 		return;
 	}
-	await blockRepositoryFor(executor).insertIgnore(blocks, executor);
+	await blockRepositoryFor(executor).insertSpendLogBlocks(blocks, executor);
 }
 
 /**

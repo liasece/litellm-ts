@@ -10,8 +10,8 @@ import type { UpstreamLogContext } from "../types/upstreamLog";
 import { buildActiveRequestRoutingPatch, buildActiveRequestUpstreamPatch, createActiveRequestJournal } from "./ActiveRequestJournal";
 import { noteAppliedFeature, runWithAppliedFeatures, snapshotAppliedFeatures as snapshotForTest } from "../router/AppliedFeatures";
 
-jest.mock("./SpendTracker", () => {
-	const actual = jest.requireActual("./SpendTracker");
+jest.mock("./log/SpendLogPrivacy", () => {
+	const actual = jest.requireActual("./log/SpendLogPrivacy");
 	return {
 		...actual,
 		shouldStoreUpstreamLogsInSpendLogs: jest.fn(async () => true),
@@ -180,10 +180,10 @@ describe("Active request journal", () => {
 	});
 
 	it("keeps the in-progress row small when upstream logging is disabled", async () => {
-		const spendTracker = jest.requireMock("./SpendTracker") as {
+		const spendPrivacy = jest.requireMock("./log/SpendLogPrivacy") as {
 			shouldStoreUpstreamLogsInSpendLogs: jest.Mock;
 		};
-		spendTracker.shouldStoreUpstreamLogsInSpendLogs.mockResolvedValueOnce(false);
+		spendPrivacy.shouldStoreUpstreamLogsInSpendLogs.mockResolvedValueOnce(false);
 		const capture = createUpdateCapture();
 		await runWithUpstreamExchangeScope(async () => {
 			const journal = createActiveRequestJournal(capture.db as never, "req-2", "public-model");

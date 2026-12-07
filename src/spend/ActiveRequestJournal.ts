@@ -31,8 +31,8 @@ declare global {
 
 import type { DrizzleDb } from "../core/db/Database";
 import { createModuleLogger } from "../core/utils/logger";
-import { activeRequestRepositoryFor } from "../repositories/ActiveRequestRepository";
 import type { ActiveRequestUpstreamUpdate } from "../repositories/ActiveRequestRepository";
+import { spendRepositoryFor } from "../repositories/SpendRepository";
 import type { ModelResolutionTraceCollector } from "../router/ModelResolutionTrace";
 import { copyModelResolutionChain, copyRoutingTrace } from "../router/ModelResolutionTrace";
 import { mergeAppliedFeatures, snapshotAppliedFeatures } from "../router/AppliedFeatures";
@@ -40,14 +40,13 @@ import type { UpstreamAccountRef } from "../router/UpstreamKeyIdentity";
 import type { AppliedFeatureRecord } from "../types/spend";
 import { getRecordedModelResolutionTrace, observeUpstreamExchange, type UpstreamExchangeObserver } from "../router/UpstreamExchange";
 import type { UpstreamLogContext } from "../types/upstreamLog";
+import { buildSpendModelMapInformation, reconstructModelName } from "./log/SpendLogBuilder";
 import {
-	buildSpendModelMapInformation,
-	reconstructModelName,
 	sanitizeSpendLogHeaders,
 	sanitizeSpendLogPayload,
 	sanitizeSpendLogResponsePayload,
 	shouldStoreUpstreamLogsInSpendLogs,
-} from "./SpendTracker";
+} from "./log/SpendLogPrivacy";
 import {
 	ACTIVE_REQUEST_BLOCK_BUDGET_BYTES,
 	encodeActiveRequestPayload,
@@ -270,7 +269,7 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 		if (Object.keys(routingPatch).length > 0) {
 			update.metadataPatch = routingPatch;
 		}
-		const written = await activeRequestRepositoryFor(db).appendUpstreamExchange(db, requestId, update);
+		const written = await spendRepositoryFor(db).appendActiveRequestUpstreamExchange(db, requestId, update);
 		if (written) {
 			publishSpendLogChange();
 		}
@@ -302,7 +301,7 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 		const patch = (await shouldDeduplicateSpendLogBlocks())
 			? await encodeAndStoreActiveRequestPatch(db, proxyServerRequestPatch)
 			: proxyServerRequestPatch;
-		const written = await activeRequestRepositoryFor(db).appendUpstreamExchange(db, requestId, {
+		const written = await spendRepositoryFor(db).appendActiveRequestUpstreamExchange(db, requestId, {
 			proxyServerRequestPatch: patch,
 			updatedAt: new Date(),
 		});
@@ -322,7 +321,7 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 			}
 			completionStartRequested = true;
 			enqueue(async (): Promise<void> => {
-				await activeRequestRepositoryFor(db).markCompletionStart(db, requestId, at);
+				await spendRepositoryFor(db).markActiveRequestCompletionStart(db, requestId, at);
 				publishSpendLogChange();
 			});
 		},

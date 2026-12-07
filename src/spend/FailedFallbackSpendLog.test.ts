@@ -2,7 +2,7 @@ import type { Request } from "express";
 import { Router } from "../router/Router";
 import { RoutingStrategyName } from "../types/router";
 import { runWithUpstreamExchangeScope } from "../router/UpstreamExchange";
-import { buildSpendLogFromRequest } from "./SpendTracker";
+import { buildSpendLogFromRequest } from "./log/SpendLogBuilder";
 import { CallType, SpendLogStatus } from "../types/spend";
 
 const request = {
