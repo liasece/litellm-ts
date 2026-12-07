@@ -15,10 +15,12 @@
 | 文档                                                | 用途                                                                                |
 | --------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | [持久层](persistence.md)                            | 每张表一个仓储、三类缓存形态与写穿/失效矩阵、单实例前提与一致性窗口                 |
+| [前端契约](dashboard-ui-contracts.md)               | Dashboard 目录分层、页面与导航模型、界面与交互约定、验证与截图证据规范              |
 | [订阅运行时](agent-guides/subscription-runtime.md)  | 进程内订阅 Provider 的账号、调度、协议桥与排查方法                                  |
 | [隐私脱敏](privacy-redaction.md)                    | 请求发出前的占位符替换与响应还原、生效范围、已知边界                                |
 | [日志能力标记](logs-applied-features.md)            | Logs 列表 Feature 列的 id 契约、记录点、fallback 派生与前端呈现                     |
 | [Session 时间线](session-timeline.md)               | Session 模拟的只读事件模型、工具结果与内部调用聚合、增量协议                        |
+| [实时通道](realtime-notifications.md)               | Dashboard 各 WebSocket 通道的帧、结算收尾、连接上限与待收敛项                       |
 | [公司 Key 只读成本 API](cost-read-api.md)           | 普通虚拟密钥按 request_id / 时间窗口核对费用；鉴权、字段、错误与 cc-server 消费方式 |
 | [观测性](observability.md)                          | 指标目录、请求阶段划分、日志分级、排查顺序；`/metrics` 三端点的语义                 |
 | [启动链路](startup.md)                              | 启动关键路径与预热划分、一次冷启动的时间线；其中 CLIProxy 子进程段落已过期          |
@@ -33,8 +35,8 @@
 
 ## 其他事实源
 
-- `AGENTS.md`：协作方式、授权边界、完成定义与文档入口。不复制三份文档正文。
-- `ui/litellm-dashboard/AGENTS.md`：前端范围的工作方法与契约。
+- `AGENTS.md`：项目简介、工作方式、文档入口、授权边界与名词概念；实现细节留在专题文档。
+- `ui/litellm-dashboard/AGENTS.md`：前端范围的工作方式；目录、页面与界面契约见 [前端契约](dashboard-ui-contracts.md)。
 - `.agents/skills/deploy-litellm-ts/`：生产拓扑、发布与诊断的真源（含 `references/troubleshooting.md`）。
 - 用户级 `~/.agents/skills/commit-changes/`：提交改动的两种模式（普通提交 / 仅提交暂存），用户要求提交时使用；不含 push 或部署授权。项目层不再保留副本。
 - `.artifacts/frontend-vue/`：前端迁移与手机端排版的原始截图、差异与验收记录，不进入镜像。

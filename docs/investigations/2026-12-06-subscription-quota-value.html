@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>订阅额度与性价比：CommandCode GOAT 与 OpenCode Go</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: #f6f7f9; color: #171a21;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+               "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  line-height: 1.8; font-size: 16px; -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 34px 110px; }
+.hero { padding: 74px 0 44px; border-bottom: 1px solid #e2e5ea; }
+.kicker { margin: 0 0 18px; font-size: 12.5px; letter-spacing: .16em; text-transform: uppercase; color: #6b7280; font-weight: 600; }
+h1 { margin: 0 0 20px; font-size: 41px; line-height: 1.26; letter-spacing: -.015em; font-weight: 700; }
+.dek { margin: 0 0 26px; font-size: 19px; color: #40485a; max-width: 880px; }
+.meta { font-size: 13.5px; color: #6b7280; }
+.meta span + span::before { content: "·"; margin: 0 9px; color: #c3c8d2; }
+.stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 34px; }
+.stat { background: #fff; border: 1px solid #e4e7ec; border-radius: 14px; padding: 22px 24px 20px; }
+.stat .num { font-size: 31px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.stat .lbl { margin-top: 10px; font-size: 13.5px; color: #5f6878; line-height: 1.65; }
+.stat.a .num { color: #b45309; }
+.stat.b .num { color: #0f766e; }
+.stat.c .num { color: #1f2937; font-size: 25px; }
+section { padding-top: 62px; }
+h2 { margin: 0 0 22px; font-size: 15px; letter-spacing: .13em; text-transform: uppercase; color: #6b7280; font-weight: 700; display: flex; align-items: center; gap: 14px; }
+h2::after { content: ""; flex: 1; height: 1px; background: #e2e5ea; }
+h3 { margin: 34px 0 12px; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+p { margin: 0 0 16px; }
+.lead { font-size: 18px; color: #262d3a; }
+strong { font-weight: 650; }
+em { font-style: normal; background: linear-gradient(transparent 62%, #fde9c8 62%); }
+code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: .88em; background: #eff1f5; border-radius: 4px; padding: 1px 5px; color: #38404f; }
+.table-wrap { overflow-x: auto; margin: 24px 0 10px; border: 1px solid #e4e7ec; border-radius: 14px; background: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th, td { padding: 12px 18px; text-align: left; vertical-align: top; }
+thead th { font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; font-weight: 650; background: #fafbfc; border-bottom: 1px solid #e4e7ec; white-space: nowrap; }
+tbody tr + tr td { border-top: 1px solid #eef0f4; }
+tbody th { font-weight: 600; color: #333b49; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.cc-cell { color: #b45309; }
+.oc-cell { color: #0f766e; }
+.chart { background: #fff; border: 1px solid #e4e7ec; border-radius: 14px; padding: 26px 26px 18px; margin: 26px 0 12px; }
+.chart-title { font-size: 14px; font-weight: 650; color: #333b49; margin: 0 0 10px; }
+.chart-note { font-size: 13px; color: #6b7280; margin: 10px 0 0; line-height: 1.75; }
+.chart-svg { width: 100%; height: auto; display: block; }
+.bar-label { font-size: 13.5px; fill: #3b4353; }
+.bar-value { font-size: 13.5px; fill: #1f2530; font-weight: 600; font-variant-numeric: tabular-nums; }
+.axis { font-size: 11px; fill: #8b93a1; }
+.axis-note { font-size: 11.5px; fill: #b45309; }
+.callout { border-left: 3px solid #d97706; background: #fffbf4; border-radius: 0 12px 12px 0; padding: 20px 24px; margin: 26px 0; font-size: 15.5px; }
+.callout.teal { border-left-color: #0d9488; background: #f3fbfa; }
+.callout p:last-child { margin-bottom: 0; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 26px 0; }
+.panel { background: #fff; border: 1px solid #e4e7ec; border-radius: 14px; padding: 22px 24px; }
+.panel h4 { margin: 0 0 8px; font-size: 16px; letter-spacing: .01em; }
+.panel .tag { font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: #6b7280; font-weight: 650; margin: 0 0 4px; }
+.panel.cc { border-top: 3px solid #d97706; }
+.panel.oc { border-top: 3px solid #0d9488; }
+.panel ul { margin: 10px 0 0; padding-left: 20px; }
+.panel li { margin-bottom: 8px; font-size: 14.5px; color: #3b4353; }
+ul.plain { padding-left: 22px; }
+ul.plain li { margin-bottom: 10px; }
+ol.steps { padding-left: 22px; }
+ol.steps li { margin-bottom: 12px; }
+footer { margin-top: 74px; padding-top: 26px; border-top: 1px solid #e2e5ea; font-size: 13px; color: #6b7280; line-height: 1.8; }
+@media (max-width: 820px) {
+  h1 { font-size: 30px; }
+  .wrap { padding: 0 20px 80px; }
+  .stat-grid, .duo { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+<header class="hero">
+  <p class="kicker">订阅额度与性价比调查</p>
+  <h1>每张 10 美元的订阅，在我们的流量里到底装得下多少</h1>
+  <p class="dek">
+    不看剩余额度，只看一张订阅在一个月里能吃下多少真实用量，折成每百万 token 多少钱，再和按量付费比。
+    两张订阅都是 10 美元，但它们的额度不是同一种东西：一张是实打实的平价额度，另一张的额度会被时段和流量结构吃掉一部分。
+  </p>
+  <div class="meta">
+    <span>数据快照 2026-12-06 11:50（UTC+8）</span>
+    <span>只读调查</span>
+    <span>上游额度接口 + 生产库 SpendLogs</span>
+  </div>
+  <div class="stat-grid">
+    <div class="stat a">
+      <div class="num">7× / 8.9×</div>
+      <div class="lbl">额度杠杆。GOAT 用 10 美元买到 70 美元额度；Go 名义上是 100 美元，扣掉高峰加价约合 89 美元。</div>
+    </div>
+    <div class="stat b">
+      <div class="num">43 亿 / 32 亿</div>
+      <div class="lbl">一张订阅一个月装下的 token。GOAT 反而更多，因为压在 Go 上的流量更重。</div>
+    </div>
+    <div class="stat c">
+      <div class="num">$0.0023 / $0.0031</div>
+      <div class="lbl">每百万 token 的实付价，按量付费是 0.0161 美元，两张订阅分别便宜 7 倍和 5 倍。</div>
+    </div>
+  </div>
+</header>
+
+<section id="conclusion">
+  <h2>01　结论</h2>
+  <p class="lead">
+    <strong>两张订阅都远好于按量付费，但它们的额度含金量不一样。</strong>
+    CommandCode 的 GOAT 是 10 美元换 70 美元额度，扣费全程平价，所以 70 美元就是 70 美元；
+    OpenCode 的 Go 是 10 美元换 100 美元额度，名义杠杆更高，可是它的模型目录带了一条工作日高峰两倍计价的规则，
+    我们又有三成六的请求正好落在那个窗口里，于是这 100 美元在我们手里大约只值 89 美元。
+  </p>
+  <p>
+    把额度折成 token：GOAT 一张订阅一个月装下 44.3 亿 token，每百万 token 折合 0.0023 美元；
+    Go 一张订阅一个月装下 32.0 亿 token，每百万 token 折合 0.0031 美元。
+    Go 装得少，除了高峰加价，还因为打在上面的那批请求本身更重：缓存命中率 92.5%，而 CommandCode 那边是 95%，
+    新鲜输入多出来的两个多点让每一百万 token 的计价贵了大约三成。
+  </p>
+  <p>
+    所以两张订阅的差别不是「谁更便宜」，而是「额度的确定性」。GOAT 的额度不受时段影响，任何时候花都是一样的价；
+    Go 的额度在白天打七折，把批量任务挪到晚上就能把折扣拿回来。如果 Go 上跑的是和 GOAT 同样轻的流量，
+    它一个月能装 56.3 亿 token，反超 GOAT 两成。
+  </p>
+  <div class="callout teal">
+    <p>
+      我们现在的 9 张订阅每月花 90 美元，买到的额度面值是 720 美元，
+      折算容量约 361.8 亿 token。最近一周实际用掉 89.4 亿 token，
+      折成一个月 385.0 亿，容量已经比需求少 6%，所以才会一边有账号还有余额、一边已经清零。
+      真正贵的是溢出：12 月 5 日订阅顶不住以后，按量付费一天花了 40.37 美元，折月一千二百美元。
+    </p>
+  </div>
+</section>
+
+<section id="method">
+  <h2>02　这些数字怎么来的</h2>
+  <p>
+    我没有用「剩余额度」这个口径，因为它只说明当下还能跑多久，不说明这张订阅值不值。
+    我改用「一段完整计费周期里，上游扣掉多少额度，我们因此跑了多少活」来算单价。
+    两边的数据来源不同，所以先做了一次对账，确认两边的美元是同一个美元。
+  </p>
+  <ol class="steps">
+    <li>
+      <strong>分母取上游自己的账。</strong>
+      CommandCode 的 <code>/alpha/billing/credits</code> 直接给出月度剩余信用点与窗口用量，单位就是美元；
+      OpenCode 的 <code>/usage</code> 只给三个百分比，所以我把百分比当成额度消耗进度，再乘官方公布的月度上限还原成金额。
+    </li>
+    <li>
+      <strong>分子取我们自己的日志。</strong>
+      每条 SpendLogs 都能通过 <code>upstream_key_hash</code> 归到具体订阅账号，
+      我按账号把整段计费周期里的请求数、prompt、缓存命中、输出 token 加起来。
+    </li>
+    <li>
+      <strong>用同一份价目表做桥。</strong>
+      两家对 deepseek-v4.1-flash 的报价相同：输入每百万 0.15 美元、缓存读 0.003 美元、输出 0.60 美元。
+      按这份表算出来的金额，和 CommandCode 实际扣掉的信用点相差 5.1% 与 2.3%，方向还不一致，
+      说明它确实按同一份价目表扣费，既没有加价也没有补贴。
+    </li>
+  </ol>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>账号</th>
+          <th>计费周期</th>
+          <th class="num">上游扣掉</th>
+          <th class="num">按价目表算</th>
+          <th class="num">差额</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><th>CommandCode 2522c804</th><td>12-01 起</td><td class="num">$35.01</td><td class="num">$36.78</td><td class="num">+5.1%</td></tr>
+        <tr><th>CommandCode 1f956b71</th><td>11-23 起</td><td class="num">$69.93</td><td class="num">$68.35</td><td class="num">−2.3%</td></tr>
+        <tr><th>OpenCode 126ad63a</th><td>11-19 起</td><td class="num">100%</td><td class="num">$71.19</td><td class="num">−29%</td></tr>
+        <tr><th>OpenCode 7f2c5aee</th><td>11-26 起</td><td class="num">87%</td><td class="num">$77.11</td><td class="num">外推 100% 为 $88.6</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="chart-note">
+    前两行说明 CommandCode 的信用点和价目表一比一。后两行说明 OpenCode 的百分比换算成平价金额要少一到三成，
+    少掉的部分就是下一节要解释的高峰加价。
+  </p>
+</section>
+
+<section id="capacity">
+  <h2>03　一张订阅能装多少</h2>
+  <p>
+    下面的 token 数不是理论值，而是用我们真实的 token 结构折算出来的。我们的请求平均八万多 token，
+    九成以上是缓存命中，输出只占百分之一到二，所以一美元额度能买到很多 token。
+    这个结论对缓存命中率非常敏感，第六节会给出敏感性。
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>项目</th>
+          <th class="num cc-cell">CommandCode GOAT</th>
+          <th class="num oc-cell">OpenCode Go</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><th>月费</th><td class="num">$10</td><td class="num">$10</td></tr>
+        <tr><th>月度额度面值</th><td class="num">$70 信用点</td><td class="num">$100（DeepSeek V4.1 Flash）</td></tr>
+        <tr><th>五小时与周窗口</th><td class="num">$14 / $35</td><td class="num">约 $20 / $50</td></tr>
+        <tr><th>高峰加价后的有效额度</th><td class="num">$70（平价，无加价）</td><td class="num">约 $89</td></tr>
+        <tr><th>我们在这条线上的 token 单价</th><td class="num">6,330 万 / 美元</td><td class="num">4,100 万 / 美元</td></tr>
+        <tr><th>实测月容量</th><td class="num">44.3 亿 token</td><td class="num">32.0 亿 token</td></tr>
+        <tr><th>折算请求数</th><td class="num">4.8 万次</td><td class="num">3.7 万次</td></tr>
+        <tr><th>每订阅美元买到的 token</th><td class="num">4.43 亿</td><td class="num">3.20 亿</td></tr>
+        <tr><th>每百万 token 实付</th><td class="num">$0.0023</td><td class="num">$0.0031</td></tr>
+        <tr><th>同口径折算（都按 GOAT 的流量结构）</th><td class="num">44.3 亿</td><td class="num">56.3 亿</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="chart">
+    <p class="chart-title">每 1 美元订阅费买到的 token</p>
+    <svg viewBox="0 0 980 248" role="img" class="chart-svg"><text x="0" y="34.0" class="bar-label">CommandCode GOAT</text><rect x="250" y="8" width="540" height="40" rx="6" fill="#eef0f4"/><rect x="250" y="8" width="398.7" height="40" rx="6" fill="#d97706"/><text x="662.7" y="34.0" class="bar-value">4.43 亿 token</text><text x="0" y="98.0" class="bar-label">OpenCode Go（实测）</text><rect x="250" y="72" width="540" height="40" rx="6" fill="#eef0f4"/><rect x="250" y="72" width="288.0" height="40" rx="6" fill="#0d9488"/><text x="552.0" y="98.0" class="bar-value">3.20 亿 token</text><text x="0" y="162.0" class="bar-label">OpenCode Go（同口径）</text><rect x="250" y="136" width="540" height="40" rx="6" fill="#eef0f4"/><rect x="250" y="136" width="506.7" height="40" rx="6" fill="#5eead4"/><text x="770.7" y="162.0" class="bar-value">5.63 亿 token</text><text x="0" y="226.0" class="bar-label">按量付费</text><rect x="250" y="200" width="540" height="40" rx="6" fill="#eef0f4"/><rect x="250" y="200" width="55.9" height="40" rx="6" fill="#8b93a1"/><text x="319.9" y="226.0" class="bar-value">6,210 万 token</text></svg>
+    <p class="chart-note">
+      浅色那根是假设 OpenCode 上跑同样轻的流量。灰色的按量付费只有两家的零头，
+      所以只要能把额度用满，省下来的钱就是五到七倍。
+    </p>
+  </div>
+
+  <div class="duo">
+    <div class="panel cc">
+      <p class="tag">CommandCode GOAT</p>
+      <h4>10 美元买 70 美元，全程平价</h4>
+      <ul>
+        <li>扣费不分时段，实测两个完整周期的偏差是 +5.1% 和 −2.3%，方向相反，说明没有系统性加价。</li>
+        <li>官方现在把 deepseek-v4.1-flash 在 GOAT 上的促销额度写成 100 美元，我们这 6 个账号是 70 美元，新开账号可能更高。</li>
+        <li>模型面更宽，官方目录 112 个模型，Claude、GPT、Gemini 只在它这里。</li>
+      </ul>
+    </div>
+    <div class="panel oc">
+      <p class="tag">OpenCode Go</p>
+      <h4>10 美元买 100 美元，但白天打七折</h4>
+      <ul>
+        <li>面值最高，名义十倍杠杆，是两张里最便宜的按美元算的额度。</li>
+        <li>模型目录带两倍高峰系数，工作日 UTC 01:00 至 04:00、06:00 至 10:00 生效，我们 36% 的请求落在里面。</li>
+        <li>换算成本地时间是上午九点到十二点、下午两点到六点，正好是一天里最忙的时段。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="peak">
+  <h2>04　十倍杠杆是怎么变成八点九倍的</h2>
+  <p>
+    OpenCode 的模型目录里，deepseek-v4.1-flash 这一条除了 0.15 和 0.60 的单价，还带了一个倍率字段：
+    工作日 UTC 01:00 到 04:00、06:00 到 10:00 按两倍计价。我把最近十天的日志按 UTC 小时切开，
+    比较「实际扣费」和「按平价算出来」的比值，结论很干净：落在加价时段的那些小时，比值是 1.27 到 1.63，
+    其余小时都在 0.94 到 0.99 之间。加价是真的在扣，不是目录里的装饰字段。
+  </p>
+  <div class="chart">
+    <p class="chart-title">按 UTC 小时的计价系数（OpenCode，1.0 表示平价）</p>
+    <svg viewBox="0 0 980 230" role="img" class="chart-svg"><rect x="80.1" y="18" width="38.1" height="168" fill="#fdf1e3"/><rect x="118.2" y="18" width="38.1" height="168" fill="#fdf1e3"/><rect x="156.2" y="18" width="38.1" height="168" fill="#fdf1e3"/><rect x="270.5" y="18" width="38.1" height="168" fill="#fdf1e3"/><rect x="308.6" y="18" width="38.1" height="168" fill="#fdf1e3"/><rect x="346.7" y="18" width="38.1" height="168" fill="#fdf1e3"/><rect x="384.8" y="18" width="38.1" height="168" fill="#fdf1e3"/><line x1="42" y1="90.0" x2="968" y2="90.0" stroke="#c3c8d2" stroke-dasharray="4 4"/><text x="34" y="94.0" class="axis" text-anchor="end">1.0×</text><rect x="48.1" y="95.8" width="25.9" height="90.2" rx="3" fill="#9aa2b1"/><text x="61.0" y="206" class="axis" text-anchor="middle">0</text><rect x="86.2" y="33.4" width="25.9" height="152.6" rx="3" fill="#d97706"/><text x="99.1" y="206" class="axis" text-anchor="middle">1</text><rect x="124.3" y="64.1" width="25.9" height="121.9" rx="3" fill="#d97706"/><text x="137.2" y="206" class="axis" text-anchor="middle">2</text><rect x="162.3" y="42.0" width="25.9" height="144.0" rx="3" fill="#d97706"/><text x="175.3" y="206" class="axis" text-anchor="middle">3</text><rect x="200.4" y="97.7" width="25.9" height="88.3" rx="3" fill="#9aa2b1"/><text x="213.4" y="206" class="axis" text-anchor="middle">4</text><rect x="238.5" y="105.4" width="25.9" height="80.6" rx="3" fill="#9aa2b1"/><text x="251.5" y="206" class="axis" text-anchor="middle">5</text><rect x="276.6" y="61.2" width="25.9" height="124.8" rx="3" fill="#d97706"/><text x="289.5" y="206" class="axis" text-anchor="middle">6</text><rect x="314.7" y="75.6" width="25.9" height="110.4" rx="3" fill="#d97706"/><text x="327.6" y="206" class="axis" text-anchor="middle">7</text><rect x="352.8" y="29.5" width="25.9" height="156.5" rx="3" fill="#d97706"/><text x="365.7" y="206" class="axis" text-anchor="middle">8</text><rect x="390.8" y="35.3" width="25.9" height="150.7" rx="3" fill="#d97706"/><text x="403.8" y="206" class="axis" text-anchor="middle">9</text><rect x="428.9" y="91.0" width="25.9" height="95.0" rx="3" fill="#9aa2b1"/><text x="441.9" y="206" class="axis" text-anchor="middle">10</text><rect x="467.0" y="91.9" width="25.9" height="94.1" rx="3" fill="#9aa2b1"/><text x="480.0" y="206" class="axis" text-anchor="middle">11</text><rect x="505.1" y="91.0" width="25.9" height="95.0" rx="3" fill="#9aa2b1"/><text x="518.0" y="206" class="axis" text-anchor="middle">12</text><rect x="543.2" y="91.9" width="25.9" height="94.1" rx="3" fill="#9aa2b1"/><text x="556.1" y="206" class="axis" text-anchor="middle">13</text><rect x="581.3" y="92.9" width="25.9" height="93.1" rx="3" fill="#9aa2b1"/><text x="594.2" y="206" class="axis" text-anchor="middle">14</text><rect x="619.3" y="92.9" width="25.9" height="93.1" rx="3" fill="#9aa2b1"/><text x="632.3" y="206" class="axis" text-anchor="middle">15</text><rect x="657.4" y="91.9" width="25.9" height="94.1" rx="3" fill="#9aa2b1"/><text x="670.4" y="206" class="axis" text-anchor="middle">16</text><rect x="695.5" y="91.9" width="25.9" height="94.1" rx="3" fill="#9aa2b1"/><text x="708.5" y="206" class="axis" text-anchor="middle">17</text><rect x="733.6" y="93.8" width="25.9" height="92.2" rx="3" fill="#9aa2b1"/><text x="746.5" y="206" class="axis" text-anchor="middle">18</text><rect x="771.7" y="97.7" width="25.9" height="88.3" rx="3" fill="#9aa2b1"/><text x="784.6" y="206" class="axis" text-anchor="middle">19</text><rect x="809.8" y="95.8" width="25.9" height="90.2" rx="3" fill="#9aa2b1"/><text x="822.7" y="206" class="axis" text-anchor="middle">20</text><rect x="847.8" y="92.9" width="25.9" height="93.1" rx="3" fill="#9aa2b1"/><text x="860.8" y="206" class="axis" text-anchor="middle">21</text><rect x="885.9" y="91.9" width="25.9" height="94.1" rx="3" fill="#9aa2b1"/><text x="898.9" y="206" class="axis" text-anchor="middle">22</text><rect x="924.0" y="96.7" width="25.9" height="89.3" rx="3" fill="#9aa2b1"/><text x="937.0" y="206" class="axis" text-anchor="middle">23</text><text x="42" y="224" class="axis">UTC 小时，本地时间加 8 小时</text><text x="422.8" y="32" class="axis-note">橙色时段按 2 倍计价</text></svg>
+    <p class="chart-note">
+      橙色柱子在两倍计价窗口内。按请求量加权，36% 的 OpenCode 请求落在这些窗口，整体计价系数因此是 1.12，
+      正好对应「100 美元面值折合约 89 美元平价用量」这个差额。
+    </p>
+  </div>
+  <p>
+    第二个原因是流量本身。同样是 deepseek-v4.1-flash，打在 CommandCode 上的请求缓存命中率 95%，
+    打在上 OpenCode 上的只有 92.5%，新鲜输入多出来的部分按 0.15 美元每百万计，是缓存读的五十倍，
+    所以每一百万 token 的实际计价贵了大约三成。这不是套餐的错，是两条路上的流量本来就不一样重。
+  </p>
+  <p>
+    CommandCode 没有这两层损耗。它的信用点扣减和平价价目表对得上，日志按小时切开的比值也始终在 1.0 附近。
+    所以我们看到的「70 美元装 43 亿 token、100 美元只装 32 亿 token」，一半是套餐结构，一半是流量结构。
+  </p>
+  <div class="callout">
+    <p>
+      这两层损耗都可以拿回来。把 OpenCode 的批量任务挪到本地时间 12:00 至 14:00、18:00 之后或者周末，
+      再把高缓存命中的长会话留在它上面，同样 100 美元的额度能装到 56 亿 token 量级，那时它就重新比 GOAT 划算。
+    </p>
+  </div>
+</section>
+
+<section id="fleet">
+  <h2>05　我们现在的组合与需求</h2>
+  <p>
+    六张 GOAT 加三张 Go，每月订阅支出 90 美元，额度面值 720 美元，
+    折算容量约 361.8 亿 token。最近一周的实际用量是 89.4 亿 token，
+    折成一个月 385.0 亿，需求已经超过容量 6%。
+    按金额算，这一周的用量如果全部按量付费要 173 美元，而九张订阅一个月才 90 美元。
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>口径</th><th class="num">数值</th><th>说明</th></tr>
+      </thead>
+      <tbody>
+        <tr><th>订阅月支出</th><td class="num">$90</td><td>6 张 GOAT 加 3 张 Go，每张 10 美元</td></tr>
+        <tr><th>额度面值</th><td class="num">$720</td><td>6 乘 70 加 3 乘 100</td></tr>
+        <tr><th>折算容量</th><td class="num">361.8 亿 token/月</td><td>按各自的实测 token 单价折算</td></tr>
+        <tr><th>每周实际用量</th><td class="num">89.4 亿 token</td><td>最近七天，两张订阅合计</td></tr>
+        <tr><th>折算月需求</th><td class="num">385.0 亿 token</td><td>按四周半折算</td></tr>
+        <tr><th>等量的按量付费成本</th><td class="num">约 $740</td><td>按各来源实际的 token 结构折算，不是简单乘 0.0161</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="chart">
+    <p class="chart-title">每月几百美元的用量，订阅和按量付费差多少</p>
+    <svg viewBox="0 0 980 184" role="img" class="chart-svg"><text x="0" y="34.0" class="bar-label">9 张订阅（现状）</text><rect x="250" y="8" width="540" height="40" rx="6" fill="#eef0f4"/><rect x="250" y="8" width="60.8" height="40" rx="6" fill="#0d9488"/><text x="324.8" y="34.0" class="bar-value">$90</text><text x="0" y="98.0" class="bar-label">等量走按量付费</text><rect x="250" y="72" width="540" height="40" rx="6" fill="#eef0f4"/><rect x="250" y="72" width="499.5" height="40" rx="6" fill="#8b93a1"/><text x="763.5" y="98.0" class="bar-value">约 $740</text><text x="0" y="162.0" class="bar-label">12-05 一天的溢出</text><rect x="250" y="136" width="540" height="40" rx="6" fill="#eef0f4"/><rect x="250" y="136" width="27.2" height="40" rx="6" fill="#b42318"/><text x="291.2" y="162.0" class="bar-value">$40/天，折月约 $1,200</text></svg>
+    <p class="chart-note">
+      第三行是 12 月 5 日一天的真实支出。订阅一旦顶不住，溢出的部分立刻按原价结算，
+      一天的溢出就抵得上四张订阅。
+    </p>
+  </div>
+</section>
+
+<section id="why">
+  <h2>06　为什么会同时见底</h2>
+  <p>
+    总量上看，容量和需求只差 6%，不该出现「所有账号一起不可用」。真正的原因是消耗的节奏极不均匀。
+    11 月 29 日一天，三个 OpenCode 账号跑掉 4.87B token、73,101 次请求，按平价折算 267 美元，
+    相当于三张订阅一个月的额度在二十四小时里烧光。第二天开始，周窗口和月窗口就轮流触发。
+  </p>
+  <p>
+    CommandCode 那边是另一种失衡。1f956b71 在八天里吃掉整月的 70 美元，2522c804 在两天里吃掉 35 美元，
+    另外几张早就耗到只剩几分钱。12 月 6 日上午 10:29 容器重启，内存里的冷却被清空，
+    三个零余额账号又各自吃了一次 429，等到 11:19 只剩 bf8d73db 一张还能用。
+    它当时的月度余额是 67.32 美元，但五小时窗口已经用掉 3.57 美元，按每小时四美元的速度，
+    两个半小时后也会撞上 14 美元的上限。
+  </p>
+  <p>
+    还有一个换算容易被忽略。OpenCode 官方按「DeepSeek V4.1 Flash 每五小时 43,300 次请求」描述容量，
+    这个估算假设每次请求只花 0.00046 美元。把 100 美元摊到我们实测的三万七千次请求上，每次是 0.0027 美元，
+    重了将近六倍。所以官方的「能跑多少次」对我们不成立，只有换算成美元额度才有意义。
+  </p>
+</section>
+
+<section id="advice">
+  <h2>07　建议</h2>
+  <ol class="steps">
+    <li>
+      <strong>先加账号，别急着换套餐。</strong>
+      每加一张 GOAT 花 10 美元，能顶掉大约 71 美元的按量付费用量；每加一张 Go 花 10 美元，能顶掉大约 52 美元。
+      两张的边际收益都远高于成本，而现在的溢出一天就要三四十美元。
+    </li>
+    <li>
+      <strong>加购优先 GOAT。</strong>
+      同样 10 美元，GOAT 在我们这里能装 43 亿 token，Go 只有 32 亿，因为 Go 的高峰加价吃掉了三成额度，
+      而且它的五小时与周窗口更紧。除非我们能把 OpenCode 的流量挪到非高峰，否则它一直差一截。
+    </li>
+    <li>
+      <strong>把 OpenCode 的批量任务挪到非高峰。</strong>
+      本地时间 12:00 至 14:00、18:00 之后和周末都不在两倍窗口里，同样的额度在这些时段能多跑四成，
+      相当于白捡三分之一张订阅。
+    </li>
+    <li>
+      <strong>按峰值配账号，不要按均值。</strong>
+      一张订阅最多覆盖三分之一个月的满负荷流量，所以账号数要按「并发峰值除以单账号窗口容量」来配。
+      11 月 29 日那种一天 4.87B token 的突发，需要至少四张 OpenCode 同时在线才接得住。
+    </li>
+    <li>
+      <strong>顺便修一下我们自己的账。</strong>
+      计价引擎给 CommandCode 也套了两倍高峰系数，但上游按平价扣费，
+      所以 Dashboard 上 CommandCode 的支出比真实扣费高三成到四成（例如 2522c804 显示 47.25 美元，实际扣 35.01 美元）。
+      这会让人误判 CommandCode 更贵，进而做出错误的扩容决定。
+    </li>
+  </ol>
+</section>
+
+<section id="caveats">
+  <h2>08　口径与风险</h2>
+  <ul class="plain">
+    <li>
+      <strong>两张订阅都在补贴期，价格随时会变。</strong>
+      CommandCode 官方文档写的是 10 美元最多换 100 美元额度、最高十倍杠杆，
+      这类加量在官网上标着 while capacity lasts，意思是额度放完为止。
+      OpenCode 则把 DeepSeek V4.1 Flash 的月度上限单独标到 100 美元，同页的 GLM-5.3 只有 15 美元。
+      把这种结构当成长期成本基线是有风险的。
+    </li>
+    <li>
+      <strong>我们这 6 张 GOAT 只有 70 美元月度额度。</strong>
+      官方现在对 deepseek-v4.1-flash 写的是 100 美元促销额度，我们这批账号是 70 美元。
+      如果新开账号能拿到 100 美元，GOAT 的性价比还会再高四成。
+    </li>
+    <li>
+      <strong>token 数高度依赖缓存命中率。</strong>
+      我们的负载九成以上命中缓存，缓存读只按 0.003 美元每百万计，所以一美元能买 6300 万 token。
+      如果命中率掉到一半，同样的额度只能买到五分之一的 token，这份报告里的 token 数会整体缩水。
+    </li>
+    <li>
+      <strong>OpenCode 的月度上限按模型分开。</strong>
+      官方页面一边说所有 Go 模型共用同一份额度，一边给每个模型单独标上限，
+      DeepSeek V4.1 Flash 是 100 美元，GLM-5.3 只有 15 美元。换模型会立刻撞上更小的上限。
+    </li>
+  </ul>
+</section>
+
+<footer>
+  <p>
+    数据快照 2026-12-06 11:50（UTC+8）。额度来自 CommandCode <code>/alpha/billing/credits</code>
+    与 OpenCode <code>/zen/go/v1/usage</code>；用量来自生产库 <code>LiteLLM_SpendLogs</code>，
+    按 <code>upstream_key_hash</code> 归到 <code>LiteLLM_UpstreamKeyAccount</code> 的订阅账号。
+    价格口径为每百万 token：输入 0.15 美元、缓存读 0.003 美元、输出 0.60 美元。
+    本次调查只读，没有改动生产配置。
+  </p>
+  <p>
+    涉及 10 个账号：Codex 1 个、CommandCode 6 个、OpenCode Go 3 个。
+    套餐价格以两家官网当前页面为准，额度以我们账号的实际返回值为准，两者不一致的地方已在正文标注。
+  </p>
+</footer>
+</div>
+
+</body>
+</html>

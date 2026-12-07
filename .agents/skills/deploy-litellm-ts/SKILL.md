@@ -50,9 +50,9 @@ description: 只读检查 LiteLLM TS 生产状态及故障；已有明确部署�
 
 仅在“部署变更”模式执行：
 
-1. 从当前 `package.json` 和受影响目录的 `AGENTS.md` 选择发布门禁；至少执行 `git diff --check`、
+1. 从当前 `package.json`、`Makefile` 与受影响目录的规则（前端见 `docs/dashboard-ui-contracts.md`）选择发布门禁；至少执行 `git diff --check`、
    后端 TypeScript 检查以及覆盖改动的测试。根据风险补充完整后端 build/test 和前端 ESLint、
-   Vitest、TypeScript 检查、Next.js production build。
+   Vitest、TypeScript 检查、前端 production build。
 2. 测试只验证可观察行为和真实契约。不要新增复述静态配置、类名或实现细节的断言。
 3. 若依赖发生平台错配，按根 AGENTS.md 在已核实的开发容器内定位并运行检查；不要删除锁文件或整个依赖目录。
 4. 任何必需门禁失败时，先诊断。只有失败修复属于当前授权范围时才修复并重跑；否则停止部署并报告。

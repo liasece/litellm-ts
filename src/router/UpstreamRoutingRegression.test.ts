@@ -143,6 +143,37 @@ describe("upstream Router regressions and strategy additions", () => {
 		}
 		expect(measured.ttft).toBe(400);
 	});
+	it("drops one unparseable Responses frame instead of failing the whole stream", async () => {
+		// 生产回归（请求 c07e7787 的同类链路）：原生 Responses 上游在 200 的流里夹了半截 JSON，
+		// 旧实现让 JSON.parse 的异常冒到 wrapStreamWithTtft，被兜成终结整条流的 { error } 块，
+		// 客户端于是丢掉整段已经产出的答案。现在只丢这一帧，正常事件照旧下行。
+		const provider = new OpenAICompatProvider("test-key", "https://example.invalid/v1");
+		const body = [
+			'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_1","model":"deepseek-v4-flash"}}',
+			'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"你',
+			'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"好"}',
+			'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1","status":"completed"}}',
+			"data: [DONE]",
+			"",
+		].join("\n\n");
+		const measured = buildStreamWithTtft(new Response(body, { status: 200 }), Date.now(), provider, "responses");
+		const events: Record<string, unknown>[] = [];
+		for await (const chunk of measured.stream) events.push(chunk as Record<string, unknown>);
+		expect(events.some((event) => "error" in event)).toBe(false);
+		expect(events.map((event) => event["type"])).toEqual(["response.created", "response.output_text.delta", "response.completed"]);
+	});
+	it("never yields a non-object Responses payload as an event", async () => {
+		// 同一处的第二半：`data: []` 这类合法 JSON 但不是对象的数据，过去会被当成事件往下传，
+		// 下游接着按 record 读字段才炸，错误位置离真正的坏帧很远。
+		const provider = new OpenAICompatProvider("test-key", "https://example.invalid/v1");
+		const body = ["data: []", 'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1"}}', ""].join(
+			"\n\n",
+		);
+		const measured = buildStreamWithTtft(new Response(body, { status: 200 }), Date.now(), provider, "responses");
+		const events: unknown[] = [];
+		for await (const chunk of measured.stream) events.push(chunk);
+		expect(events).toEqual([{ type: "response.completed", response: { id: "resp_1" } }]);
+	});
 	it("uses percentile TTFT rather than last sample or total latency for streams", () => {
 		const a = deployment("group", "a");
 		const b = deployment("group", "b");

@@ -7,6 +7,7 @@
  * `undefined`——「上游没说不等于上游说没有」。
  */
 
+import type { PeakPricingConfig } from "../../../cost/CostCalculator";
 import type { SubscriptionAccount, SubscriptionSource, SubscriptionWireProtocol } from "../types";
 
 /** 归一化后的上游模型元信息；每个字段都可缺省。 */
@@ -55,6 +56,28 @@ export interface UpstreamModelMetadata {
 	 * 新模型判成不支持。
 	 */
 	readonly protocol?: SubscriptionWireProtocol;
+	/**
+	 * 上游声明的峰时倍价规则，已经归一化成部署 `peak_pricing` 的形状。
+	 *
+	 * 目前只有 OpenCode Go 的 `cost.multipliers` 提供它；上游没写规则时保持缺省。
+	 */
+	readonly peakPricing?: PeakPricingConfig;
+	/**
+	 * 这条记录是否已经按上游口径判断过峰时规则。
+	 *
+	 * `peakPricing` 缺省有两种含义：「上游确认没有加价」和「这份缓存产生时还没有解析
+	 * 这项字段」，二者对计费的影响相反。升级前落库的旧记录属于后者，如果当成前者，
+	 * 部署后到缓存过期之间（最长 4 小时）会白白免掉 OpenCode 的峰时加价。所以计费侧
+	 * 只认这里为 `true` 的记录，其余仍按部署配置兜底。
+	 */
+	readonly peakPricingEvaluated?: boolean;
+	/**
+	 * 上游声明的档位月度额度（美元），键是档位名（`go` / `go-plus` / `go-teams`）。
+	 *
+	 * 上游按「每个模型在自己的额度里能花多少钱」描述容量，所以这是模型级上限，
+	 * 不是账号级上限：一个账号可能同时跑多个模型，各自的额度互不相干。
+	 */
+	readonly monthlyUsage?: Readonly<Record<string, number>>;
 }
 
 /** 来源级状态行使用的模型 ID：不指向具体模型。 */
@@ -109,6 +132,14 @@ export interface UpstreamSourceAdapter {
 	readonly source: SubscriptionSource;
 	/** 是否存在可用的元信息接口。 */
 	readonly supported: boolean;
+	/**
+	 * 该来源的模型目录对峰时规则是否说了算。
+	 *
+	 * 置 true 表示「目录列出了倍率就是有峰时加价，没列出就是没有加价」，于是计费以目录为准，
+	 * 部署上手写的 `peak_pricing` 只在目录从未抓成功时兜底。缺省表示目录不表态，一切照旧按
+	 * 部署配置走——没有这项约定的来源不会被它悄悄改写计费规则。
+	 */
+	readonly peakPricingAuthority?: boolean;
 	/** 该账号是否具备调用所需的凭据。 */
 	hasCredential(account: SubscriptionAccount): boolean;
 	/** 拉取原始条目；返回 `null` 表示这次拉不到但接口本身存在。 */

@@ -7,6 +7,7 @@
  * 上游」的图标，而不是靠猜。
  */
 
+import type { PeakPricingConfig } from "../cost/CostCalculator";
 import type { Deployment } from "../types/router";
 import type { UpstreamModelMetaRecord, UpstreamModelMetadata } from "../subscriptions/native/upstream/types";
 import { upstreamRefForDeployment, type UpstreamModelRef } from "../subscriptions/native/upstream/lookup";
@@ -73,6 +74,10 @@ export interface UpstreamModelInfoPayload {
 	readonly model_info: Record<string, unknown> | null;
 	/** 归一化原始字段；给需要细节的界面用。 */
 	readonly raw: UpstreamModelMetadata | null;
+	/** 上游声明的峰时倍价规则；上游不提峰谷时缺省。 */
+	readonly peak_pricing?: PeakPricingConfig;
+	/** 上游声明的档位月度额度（美元）；按模型给出，不是账号级额度。 */
+	readonly monthly_usage?: Readonly<Record<string, number>>;
 	/** 本次合并中实际由上游补位的 model_info 字段。 */
 	readonly filled_fields: readonly string[];
 }
@@ -109,6 +114,8 @@ export function buildUpstreamPayload(
 		error: record.error,
 		model_info: Object.keys(modelInfo).length === 0 ? null : modelInfo,
 		raw: metadata ?? null,
+		...(metadata?.peakPricing === undefined ? {} : { peak_pricing: metadata.peakPricing }),
+		...(metadata?.monthlyUsage === undefined ? {} : { monthly_usage: metadata.monthlyUsage }),
 		filled_fields: filledFields,
 	};
 }

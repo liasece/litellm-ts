@@ -9,12 +9,15 @@
 import { get, noAuth, query } from "../core/api/decorators";
 import { ApiError, HTTP_STATUS } from "../core/api/ApiError";
 import type { DatabaseReadinessResult } from "../core/db/Database";
+import type { HealthCheckStore, LatestHealthCheck } from "../repositories/HealthCheckRepository";
+import { createModuleLogger } from "../core/utils/logger";
 import { DeploymentNotFoundError, type DeploymentProbeResult, type Router } from "../router/Router";
+
+const logger = createModuleLogger("HealthEndpoint");
 
 /**
  * /health 响应结构（对齐 Python health_endpoints.py health_endpoint 返回）。
- * TS 端暂无主动健康检查执行器，无检查结果时返回空列表 + 0 计数，
- * 保持与 Python 相同的顶层结构。
+ * 未执行检查时返回空列表 + 0 计数，保持与 Python 相同的顶层结构。
  */
 interface HealthCheckResponse {
 	/** 健康（通过检查）的 deployment 脱敏摘要 */
@@ -112,11 +115,17 @@ enum HealthCheckStatus {
  */
 export class HealthController {
 	private static readonly _probeConcurrency = 5;
-	private readonly _latestHealthChecks = new Map<string, HealthCheckEntry>();
+	private readonly _latestHealthChecks = new Map<string, LatestHealthCheck>();
 
+	/**
+	 * @param _router - Router；未注入时 /health 返回空清单
+	 * @param _database - 数据库 readiness 能力
+	 * @param _healthChecks - 最新检查状态的持久化入口；未注入时只保存在内存（测试与无数据库场景）
+	 */
 	constructor(
 		private readonly _router?: Router,
 		private readonly _database?: ReadinessDatabase,
+		private readonly _healthChecks?: HealthCheckStore,
 	) {}
 
 	/**
@@ -124,7 +133,8 @@ export class HealthController {
 	 *
 	 * 对齐 Python health_endpoint 的顶层响应结构
 	 * （litellm/proxy/health_endpoints/_health_endpoints.py:808）。
-	 * TS 端暂无主动健康检查执行器，未执行检查时返回空列表与 0 计数。
+	 * 每个结果写入内存并持久化到 `LiteLLM_HealthCheckLatest`，供页面刷新或重启后
+	 * 的 `/health/latest` 继续展示；持久化失败只记 warn，不影响检查响应。
 	 * 保持 @noAuth：容器 HEALTHCHECK 探针依赖本端点 200 响应。
 	 * @param modelId - 精确 deployment ID
 	 * @param model - 逻辑模型组或 alias
@@ -164,26 +174,33 @@ export class HealthController {
 			throw error;
 		}
 
+		const checks: LatestHealthCheck[] = [];
 		for (const result of results) {
-			this._latestHealthChecks.set(result.model_id, {
-				model_name: result.model_name,
-				status: result.status === "healthy" ? HealthCheckStatus.HEALTHY : HealthCheckStatus.UNHEALTHY,
-				checked_at: result.checked_at,
-				latency_ms: result.latency_ms,
-				error_message: result.error,
-			});
+			const check: LatestHealthCheck = {
+				modelKey: result.model_id,
+				modelName: result.model_name,
+				status: result.status === "healthy" ? "healthy" : "unhealthy",
+				checkedAt: result.checked_at,
+				latencyMs: result.latency_ms,
+				...(result.error === undefined ? {} : { errorMessage: result.error }),
+			};
+			this._latestHealthChecks.set(result.model_id, check);
+			checks.push(check);
 		}
 		if (model !== undefined && model.length > 0 && results.length > 0) {
 			const firstFailure = results.find((result) => result.status === "unhealthy");
-			const allHealthy = firstFailure === undefined;
-			this._latestHealthChecks.set(`alias:${model}`, {
-				model_name: model,
-				status: allHealthy ? HealthCheckStatus.HEALTHY : HealthCheckStatus.UNHEALTHY,
-				checked_at: new Date().toISOString(),
-				latency_ms: Math.max(...results.map((result) => result.latency_ms)),
-				error_message: firstFailure?.error,
-			});
+			const check: LatestHealthCheck = {
+				modelKey: `alias:${model}`,
+				modelName: model,
+				status: firstFailure === undefined ? "healthy" : "unhealthy",
+				checkedAt: new Date().toISOString(),
+				latencyMs: Math.max(...results.map((result) => result.latency_ms)),
+				...(firstFailure?.error === undefined ? {} : { errorMessage: firstFailure.error }),
+			};
+			this._latestHealthChecks.set(check.modelKey, check);
+			checks.push(check);
 		}
+		await this._persist(checks);
 		const healthyEndpoints = results.filter((result) => result.status === "healthy");
 		const unhealthyEndpoints = results.filter((result) => result.status === "unhealthy");
 		return {
@@ -282,17 +299,81 @@ export class HealthController {
 	/**
 	 * 最新健康检查结果 — 返回所有模型的最近一次健康检查状态
 	 *
-	 * WebUI Models 页面使用此端点展示各部署的健康状态。
-	 * 与其它 health 端点一致：免认证（@noAuth），便于 K8s probe 复用。
+	 * WebUI Models 页面使用此端点展示各部署的健康状态。结果优先从
+	 * `LiteLLM_HealthCheckLatest` 读取，因此页面刷新、容器重启或重新部署后仍然可用；
+	 * 本进程内存中的结果覆盖同 key 的持久化行，避免写入失败时看不到刚完成的一次检查。
 	 * @returns 各模型的健康检查结果映射
 	 */
 	@get("/health/latest")
 	async latestHealth(): Promise<LatestHealthChecksResponse> {
+		const checks = await this._loadLatest();
 		return {
-			latest_health_checks: Object.fromEntries(this._latestHealthChecks),
-			total_models: this._latestHealthChecks.size,
+			latest_health_checks: Object.fromEntries(checks.map((check) => [check.modelKey, toHealthCheckEntry(check)])),
+			total_models: checks.length,
 		};
 	}
+
+	/**
+	 * 把本轮检查结果写入持久化存储。
+	 *
+	 * 写库失败不能让健康检查本身失败：响应已经拿到，失败只意味着重启后看不到这一次结果。
+	 * @param checks - 本轮检查结果
+	 */
+	private async _persist(checks: readonly LatestHealthCheck[]): Promise<void> {
+		if (this._healthChecks === undefined || checks.length === 0) {
+			return;
+		}
+		try {
+			await this._healthChecks.saveLatest(checks);
+		} catch (error) {
+			logger.warn("健康检查结果持久化失败", {
+				count: checks.length,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/**
+	 * 读取最新检查结果：持久化行在前，本进程内存覆盖同 key 的旧行。
+	 * @returns 最新检查结果
+	 */
+	private async _loadLatest(): Promise<LatestHealthCheck[]> {
+		const merged = new Map<string, LatestHealthCheck>();
+		if (this._healthChecks !== undefined) {
+			try {
+				for (const check of await this._healthChecks.listLatest()) {
+					merged.set(check.modelKey, check);
+				}
+			} catch (error) {
+				logger.warn("读取持久化健康检查结果失败，回退到进程内存", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+		for (const [key, check] of this._latestHealthChecks) {
+			merged.set(key, check);
+		}
+		return [...merged.values()];
+	}
+}
+
+/**
+ * 持久化记录 → `/health/latest` 的兼容形状。
+ * @param check - 最新检查状态
+ */
+function toHealthCheckEntry(check: LatestHealthCheck): HealthCheckEntry {
+	return {
+		model_name: check.modelName,
+		status:
+			check.status === "healthy"
+				? HealthCheckStatus.HEALTHY
+				: check.status === "unhealthy"
+					? HealthCheckStatus.UNHEALTHY
+					: HealthCheckStatus.UNKNOWN,
+		checked_at: check.checkedAt,
+		...(check.latencyMs === undefined ? {} : { latency_ms: check.latencyMs }),
+		...(check.errorMessage === undefined ? {} : { error_message: check.errorMessage }),
+	};
 }
 
 /** 单个模型的健康检查记录 */

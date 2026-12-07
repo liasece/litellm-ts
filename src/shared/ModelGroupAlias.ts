@@ -101,6 +101,27 @@ export interface ModelGroupAliasSelection {
 	targets: string[];
 }
 
+/**
+ * 一条别名为模型列表提供的投影。
+ *
+ * 目标已经沿别名链解析到最终模型组，调用方只需要拿它去部署表里找元信息，
+ * 不必再实现一遍解析。`targets` 是全部候选而 `target` 只是当前主目标：
+ * 主目标可能没有对应部署（例如时段里另一侧的目标暂时下线），调用方可以顺着
+ * `targets` 换一个还能展示的候选，而不是整条别名都不列出。
+ */
+export interface ModelGroupAliasListing {
+	/** 别名本身，也就是客户端请求里写的模型名。 */
+	alias: string;
+	/** 配置里原本的值，供调用方判断写法或读取其它字段。 */
+	value: ModelGroupAliasValue;
+	/** 当前主目标，等于 `targets` 的第一项。 */
+	target: string;
+	/** 解析后去重的全部候选，主目标在首位。 */
+	targets: string[];
+	/** 该别名是否只路由不列出。 */
+	hidden: boolean;
+}
+
 function orderedTargets(value: ModelGroupAliasConfig): string[] {
 	if (value.targets !== undefined) {
 		return [...value.targets];
@@ -203,6 +224,20 @@ export function getModelGroupAliasAllocation(value: ModelGroupAliasValue | undef
 		return DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION;
 	}
 	return isModelGroupAliasAllocation(value.allocation) ? value.allocation : DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION;
+}
+
+/**
+ * 该 alias 是否要求从模型列表中隐藏。
+ *
+ * 隐藏只影响「列出什么」，不影响「能调用什么」：别名依然参与路由与鉴权，
+ * 否则调用方会看到模型却请求不到，比不列出更难排查。只有对象形态可以声明。
+ * @param value - alias 值
+ */
+export function isModelGroupAliasHidden(value: ModelGroupAliasValue | undefined): boolean {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return false;
+	}
+	return value.hidden === true;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

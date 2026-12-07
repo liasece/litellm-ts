@@ -19,6 +19,7 @@ import type { DeploymentSpendInfo } from "../types/spendInfo";
 
 import { type CustomCostPerToken, type PeakPricingConfig } from "../cost/CostCalculator";
 import { upstreamRefForDeployment } from "../subscriptions/native/upstream/lookup";
+import { upstreamAdapterFor } from "../subscriptions/native/upstream/registry";
 import { upstreamSnapshotForRef } from "../subscriptions/native/upstream/runtime";
 import type { Deployment } from "../types/router";
 import { getUpstreamIdentity } from "./UpstreamKeyIdentity";
@@ -130,11 +131,50 @@ export function extractDeploymentCustomCost(deployment: Deployment): CustomCostP
 }
 
 /**
+ * 上游目录对峰时规则的表态。
+ *
+ * - `authoritative`：目录说了算，`config` 就是结论（可能是 undefined，即上游确认没有加价）。
+ * - 其余情况：目录没表态（非订阅部署、来源不认这项约定、或目录从未抓成功），照旧用部署配置。
+ */
+interface UpstreamPeakPricing {
+	readonly authoritative: boolean;
+	readonly config?: PeakPricingConfig;
+}
+
+/**
+ * 取上游目录声明的峰时规则。
+ *
+ * 订阅部署的峰时加价是上游计费口径的一部分，和单价一样应该由目录决定：OpenCode 在
+ * `cost.multipliers` 里明确列出工作日的两倍时段，CommandCode 根本没有峰谷计价。手写在
+ * 部署上的窗口一旦抄错（把别家的规则套到不按峰谷计费的上游），账目会整体虚增，而且
+ * 上游改了时段我们也不会跟。因此目录抓成功时以目录为准，抓不到时退回配置。
+ * @param deployment - 实际执行的 deployment
+ */
+function upstreamPeakPricing(deployment: Deployment): UpstreamPeakPricing {
+	const ref = upstreamRefForDeployment(deployment);
+	if (ref === undefined || upstreamAdapterFor(ref.source)?.peakPricingAuthority !== true) {
+		return { authoritative: false };
+	}
+	const snapshot = upstreamSnapshotForRef(ref);
+	// 目录还没抓过或抓失败：这是资料缺失，不是「上游说没有加价」，不能据此免掉加价。
+	if (snapshot === undefined || snapshot.metadata.peakPricingEvaluated !== true) {
+		return { authoritative: false };
+	}
+	return { authoritative: true, config: snapshot.metadata.peakPricing };
+}
+
+/**
  * 提取 deployment 的峰谷定价配置。
- * 与价格字段一致：model_info 优先，其次 litellm_params 平铺字段。
+ *
+ * 订阅部署先看上游目录（见 {@link upstreamPeakPricing}），其余部署按配置取：
+ * model_info 优先，其次 litellm_params 平铺字段。
  * @param deployment - 实际执行的 deployment
  */
 export function extractDeploymentPeakPricing(deployment: Deployment): PeakPricingConfig | undefined {
+	const upstream = upstreamPeakPricing(deployment);
+	if (upstream.authoritative) {
+		return upstream.config;
+	}
 	const raw = deployment.model_info?.peak_pricing ?? deployment.litellm_params.peak_pricing;
 	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
 		return undefined;

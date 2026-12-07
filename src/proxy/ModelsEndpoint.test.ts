@@ -204,3 +204,95 @@ describe("OpenAI model shape and capacity extensions", () => {
 		});
 	});
 });
+
+/**
+ * 别名是一个可以独立调用的模型名，所以它必须出现在模型列表里。
+ * 修复前别名完全没有行：只授了别名的密钥拿到空列表，明明能调用却看不到任何模型。
+ */
+describe("别名出现在模型发现面", () => {
+	function makeAliasRouter(): Router {
+		return new Router({
+			model_list: [
+				{
+					model_name: "minimax",
+					litellm_params: { model: "openai/minimax", custom_llm_provider: "openai" },
+					model_info: { id: "deployment-minimax", max_input_tokens: 200_000, max_output_tokens: 8_000 },
+				},
+				{
+					model_name: "deepseek",
+					litellm_params: { model: "openai/deepseek", custom_llm_provider: "openai" },
+				},
+			],
+			model_group_alias: {
+				cheap: "minimax",
+				"cost-aware": { model: "deepseek" },
+				"hidden-one": { model: "minimax", hidden: true },
+				dangling: "no-such-group",
+			},
+			routing_strategy: RoutingStrategyName.SimpleShuffle,
+			num_retries: 0,
+		} as never);
+	}
+
+	it("列表按别名自己的名字给出一行，元信息照抄目标模型组", async () => {
+		const controller = new ModelsController(makeAliasRouter());
+		const list = await controller.listModels();
+
+		const aliasRow = list.data.find((model) => model.id === "cheap");
+		const targetRow = list.data.find((model) => model.id === "minimax");
+		expect(aliasRow).toBeDefined();
+		expect(targetRow).toBeDefined();
+		// 别名和它指向的模型组看起来完全一样，只有名字不同。
+		expect(aliasRow).toMatchObject({
+			object: "model",
+			owned_by: targetRow!.owned_by,
+			context_window: targetRow!.context_window,
+			max_output_tokens: targetRow!.max_output_tokens,
+			supports_vision: targetRow!.supports_vision,
+			input_modalities: targetRow!.input_modalities,
+		});
+		expect(aliasRow!.context_window).toBe(200_000);
+		// Codex 目录同步出现，否则 Codex 客户端拿不到别名的上下文窗口。
+		expect(list.models.find((model) => model.slug === "cheap")?.context_window).toBe(200_000);
+	});
+
+	it("隐藏别名只路由不列出，悬空别名不列出", async () => {
+		const controller = new ModelsController(makeAliasRouter());
+		const list = await controller.listModels();
+		const ids = list.data.map((model) => model.id);
+
+		expect(ids).toContain("cheap");
+		expect(ids).toContain("cost-aware");
+		expect(ids).not.toContain("hidden-one");
+		expect(ids).not.toContain("dangling");
+		expect(list.models.map((model) => model.slug)).not.toContain("hidden-one");
+	});
+
+	it("按别名查询详情返回它的目标部署，id 仍是别名", async () => {
+		const controller = new ModelsController(makeAliasRouter());
+		const detail = await controller.getModel({ params: { model_id: "cheap" } } as never);
+
+		expect(detail.id).toBe("cheap");
+		expect(detail.context_window).toBe(200_000);
+		expect(detail.litellm_params.model).toBe("openai/minimax");
+		// 隐藏别名可以按名字访问：隐藏只影响列表，不影响调用。
+		await expect(controller.getModel({ params: { model_id: "hidden-one" } } as never)).resolves.toMatchObject({
+			id: "hidden-one",
+		});
+	});
+
+	it("只授了别名的密钥能在列表里看到该别名", async () => {
+		const controller = new ModelsController(makeAliasRouter());
+		const request = { auth: { models: ["cheap"] } } as never;
+
+		const list = await controller.listModels(request);
+		expect(list.data.map((model) => model.id)).toEqual(["cheap"]);
+		await expect(controller.getModel({ params: { model_id: "cheap" }, auth: { models: ["cheap"] } } as never)).resolves.toMatchObject({
+			id: "cheap",
+		});
+		// 没有该别名权限的密钥查不到它。
+		await expect(controller.getModel({ params: { model_id: "cheap" }, auth: { models: ["minimax"] } } as never)).rejects.toMatchObject({
+			statusCode: 404,
+		});
+	});
+});

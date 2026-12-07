@@ -18,6 +18,14 @@ export interface UpstreamModelInfoPayload {
 	readonly error?: string;
 	readonly model_info: Record<string, unknown> | null;
 	readonly raw: Record<string, unknown> | null;
+	/** 上游声明的峰时倍价规则；上游不提峰谷时缺省。 */
+	readonly peak_pricing?: {
+		readonly multiplier: number;
+		readonly timezone?: string;
+		readonly windows: ReadonlyArray<{ readonly days: readonly number[]; readonly start: string; readonly end: string }>;
+	};
+	/** 上游声明的档位月度额度（美元）：这是模型级上限，不是账号级额度。 */
+	readonly monthly_usage?: Readonly<Record<string, number>>;
 	readonly filled_fields: readonly string[];
 }
 
@@ -97,6 +105,97 @@ export interface UpstreamFieldRow {
 	readonly value: string;
 }
 
+/** 档位名的展示顺序与中文标签；未列出的档位排在后面按名字排序。 */
+const PLAN_LABELS: ReadonlyArray<readonly [string, string]> = [
+	["go", "Go"],
+	["go-plus", "Go Plus"],
+	["go-teams", "Go Teams"],
+];
+
+/** ISO 星期号 → 中文。 */
+const WEEKDAY_LABELS: Readonly<Record<number, string>> = {
+	1: "周一",
+	2: "周二",
+	3: "周三",
+	4: "周四",
+	5: "周五",
+	6: "周六",
+	7: "周日",
+};
+
+/**
+ * 档位月度额度：`{go:100, "go-plus":200}` → `$100（Go）· $200（Go Plus）`。
+ * @param value - 上游 `go.monthly_usage`
+ */
+export function formatMonthlyUsage(value: unknown): string | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		return undefined;
+	}
+	const entries = Object.entries(value as Record<string, unknown>).filter(
+		(entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1]) && entry[1] > 0,
+	);
+	if (entries.length === 0) {
+		return undefined;
+	}
+	const rank = (plan: string): number => {
+		const index = PLAN_LABELS.findIndex(([key]) => key === plan);
+		return index === -1 ? PLAN_LABELS.length : index;
+	};
+	entries.sort((left, right) => rank(left[0]) - rank(right[0]) || left[0].localeCompare(right[0]));
+	return entries.map(([plan, amount]) => `$${amount}（${PLAN_LABELS.find(([key]) => key === plan)?.[1] ?? plan}）`).join("、");
+}
+
+/**
+ * 星期集合的展示：全员一周是「每天」，连续区间用「至」，其余逐个列。
+ * @param days - ISO 星期号
+ */
+function formatDays(days: readonly number[]): string {
+	const sorted = [...new Set(days)].sort((left, right) => left - right);
+	if (sorted.length === 7) {
+		return "每天";
+	}
+	if (sorted.length > 2 && sorted.every((day, index) => index === 0 || day === (sorted[index - 1] ?? 0) + 1)) {
+		return `${WEEKDAY_LABELS[sorted[0] ?? 0] ?? ""}至${WEEKDAY_LABELS[sorted[sorted.length - 1] ?? 0] ?? ""}`;
+	}
+	return sorted.map((day) => WEEKDAY_LABELS[day] ?? String(day)).join("、");
+}
+
+/**
+ * 峰时倍价：`×2 · 周一至周五 01:00-04:00、06:00-10:00（UTC）`。
+ *
+ * 时段一律按时区标注，避免和本地时间混看——上游用 UTC 描述，账务却按本地时区判定。
+ * @param value - 上游声明的峰时规则
+ */
+export function formatPeakPricing(value: unknown): string | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		return undefined;
+	}
+	const record = value as { multiplier?: unknown; timezone?: unknown; windows?: unknown };
+	const multiplier = record.multiplier;
+	if (typeof multiplier !== "number" || !Number.isFinite(multiplier) || multiplier <= 1 || !Array.isArray(record.windows)) {
+		return undefined;
+	}
+	const timezone = typeof record.timezone === "string" && record.timezone !== "" ? record.timezone : "Asia/Shanghai";
+	// 同一组星期下的多个时段合成一句，星期不同的另起一句。
+	const groups = new Map<string, string[]>();
+	for (const window of record.windows) {
+		const item = window as { days?: unknown; start?: unknown; end?: unknown };
+		if (typeof item.start !== "string" || typeof item.end !== "string") {
+			continue;
+		}
+		const days = Array.isArray(item.days) ? item.days.filter((day): day is number => typeof day === "number") : [1, 2, 3, 4, 5, 6, 7];
+		const key = formatDays(days);
+		const list = groups.get(key) ?? [];
+		list.push(`${item.start}-${item.end}`);
+		groups.set(key, list);
+	}
+	if (groups.size === 0) {
+		return undefined;
+	}
+	const parts = [...groups.entries()].map(([days, spans]) => `${days} ${spans.join("、")}`);
+	return `×${multiplier} · ${parts.join("；")}（${timezone}）`;
+}
+
 /**
  * 从载荷里挑出能展示的行；没有值的字段直接省略。
  * @param payload - 上游信息块
@@ -104,20 +203,28 @@ export interface UpstreamFieldRow {
  */
 export function upstreamFieldRows(payload: UpstreamModelInfoPayload, fields?: readonly string[]): UpstreamFieldRow[] {
 	const info = payload.model_info;
-	if (info === null) {
-		return [];
-	}
 	const allowed = fields === undefined ? undefined : new Set(fields);
 	const rows: UpstreamFieldRow[] = [];
 	for (const [field, label] of UPSTREAM_FIELD_LABELS) {
 		if (allowed !== undefined && !allowed.has(field)) {
 			continue;
 		}
-		const value = info[field];
+		const value = info?.[field];
 		if (value === undefined || value === null) {
 			continue;
 		}
 		rows.push({ field: field, label: label, value: formatUpstreamField(field, value) });
+	}
+	// 计价规则只进完整视图：单价气泡只看四个单价，混进额度和倍价会让人以为它们在计费字段里。
+	if (allowed === undefined) {
+		const monthly = formatMonthlyUsage(payload.monthly_usage);
+		if (monthly !== undefined) {
+			rows.push({ field: "monthly_usage", label: "月度额度", value: monthly });
+		}
+		const peak = formatPeakPricing(payload.peak_pricing);
+		if (peak !== undefined) {
+			rows.push({ field: "peak_pricing", label: "峰时倍价", value: peak });
+		}
 	}
 	return rows;
 }

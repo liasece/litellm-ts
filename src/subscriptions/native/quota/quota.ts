@@ -43,7 +43,14 @@ const OPENCODE_USAGE_PATH = "/usage";
 /** OpenCode Go 的额度窗口名，顺序即展示顺序。 */
 const OPENCODE_USAGE_WINDOWS: readonly string[] = ["rolling", "weekly", "monthly"];
 
-/** CommandCode 套餐表：planId → [展示名, 月度计划额度]。仅作展示分母。 */
+/**
+ * CommandCode 套餐表：planId → [展示名, 月度计划额度]。仅作展示分母。
+ *
+ * 上游 `/alpha/billing/subscriptions` 只回 `planId`，不回金额，`/alpha/billing/credits`
+ * 也只给 5 小时与每周的上限和剩余值，所以月度额度没有可自动获取的来源，这张表是唯一
+ * 的分母兜底。展示用的额度池取 `max(计划额度, 剩余 credits) + 已购`，所以上游改了套餐
+ * 额度、这张表还没跟上时，卡片只会把分母说小，不会把可用余额说多。
+ */
 const COMMANDCODE_PLANS: Readonly<Record<string, readonly [string, number]>> = {
 	"individual-goat": ["GOAT", 70],
 	"individual-pro": ["Pro", 30],

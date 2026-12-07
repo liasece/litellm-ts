@@ -1,3 +1,5 @@
+import type { ModelHealthStatus } from "../support/ModelModels";
+
 export interface ErrorPattern {
 	pattern: RegExp;
 	replacement: string;
@@ -139,3 +141,20 @@ export const extractMeaningfulHealthError = (error: unknown): string => {
 			? `${errorStr.substring(0, 97)}...`
 			: errorStr;
 };
+
+/**
+ * 模型列表健康徽标悬停时显示的原因。
+ *
+ * store 对一次失败会同时保留摘要（`error`，`extractMeaningfulHealthError` 的短标签）和原文
+ * （`fullError`，接口 errors 字段或前端异常栈）。摘要只是分类标签，例如 401 被概成
+ * 「AuthenticationError: 401」、前端请求异常被概成「HttpApiError」，都丢了真正的说明，
+ * 所以优先展示原文；原文若是异常栈，去掉调用栈帧只留消息行，避免悬停气泡被几十行路径撑满。
+ *
+ * 只有 `unhealthy` 才有原因：检查中、未知或健康状态返回空串，调用方据此决定不挂 tooltip。
+ * 失败却没有任何错误文本时给出一句明确说明，否则空的悬停气泡看起来像功能坏了。
+ */
+export function healthFailureReason(status: ModelHealthStatus | undefined): string {
+	if (status?.status !== "unhealthy") return "";
+	const lines = (status.fullError ?? status.error ?? "").split(/\r?\n/).filter((line) => line.trim() !== "" && !/^\s+at\s/.test(line));
+	return lines.join("\n").trim() || "No error message was recorded for this health check.";
+}

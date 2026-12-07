@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>流式 Responses 请求整条 503 的原因与根治</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: #f6f7f9; color: #171a21;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+               "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  line-height: 1.85; font-size: 16px; -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 34px 110px; }
+.hero { padding: 70px 0 40px; border-bottom: 1px solid #e2e5ea; }
+.kicker { margin: 0 0 16px; font-size: 12.5px; letter-spacing: .16em; text-transform: uppercase; color: #6b7280; font-weight: 600; }
+h1 { margin: 0 0 20px; font-size: 38px; line-height: 1.28; letter-spacing: -.015em; font-weight: 700; }
+.dek { margin: 0 0 24px; font-size: 18.5px; color: #40485a; max-width: 900px; }
+.meta { font-size: 13.5px; color: #6b7280; }
+.meta span + span::before { content: "·"; margin: 0 9px; color: #c3c8d2; }
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 32px; }
+.stat { background: #fff; border: 1px solid #e4e7ec; border-radius: 14px; padding: 20px 20px 18px; }
+.stat .num { font-size: 26px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.stat .lbl { margin-top: 8px; font-size: 13px; color: #5f6878; line-height: 1.6; }
+.stat.a .num { color: #b42318; }
+.stat.b .num { color: #b45309; }
+.stat.c .num { color: #0f766e; }
+.stat.d .num { color: #1f2937; }
+section { padding-top: 58px; }
+h2 { margin: 0 0 20px; font-size: 15px; letter-spacing: .13em; text-transform: uppercase; color: #6b7280; font-weight: 700; display: flex; align-items: center; gap: 14px; }
+h2::after { content: ""; flex: 1; height: 1px; background: #e2e5ea; }
+h3 { margin: 32px 0 12px; font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+p { margin: 0 0 16px; }
+strong { font-weight: 650; }
+code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: .87em; background: #eff1f5; border-radius: 4px; padding: 1px 5px; color: #38404f; }
+pre { margin: 16px 0 20px; padding: 18px 20px; background: #1c2230; color: #e6e9ef; border-radius: 12px; overflow-x: auto; font-size: 13.5px; line-height: 1.7; }
+pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
+.table-wrap { overflow-x: auto; margin: 22px 0 10px; border: 1px solid #e4e7ec; border-radius: 14px; background: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th, td { padding: 11px 18px; text-align: left; vertical-align: top; }
+thead th { font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; font-weight: 650; background: #fafbfc; border-bottom: 1px solid #e4e7ec; white-space: nowrap; }
+tbody tr + tr td { border-top: 1px solid #eef0f4; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.callout { border-left: 3px solid #d97706; background: #fffbf4; border-radius: 0 12px 12px 0; padding: 18px 22px; margin: 24px 0; font-size: 15.5px; }
+.callout.teal { border-left-color: #0d9488; background: #f3fbfa; }
+.callout.red { border-left-color: #b42318; background: #fef6f5; }
+.callout p:last-child { margin-bottom: 0; }
+.chain { background: #fff; border: 1px solid #e4e7ec; border-radius: 14px; padding: 24px 26px; margin: 24px 0; }
+.chain ol { margin: 0; padding-left: 22px; }
+.chain li + li { margin-top: 12px; }
+.tag { display: inline-block; font-size: 11.5px; font-weight: 650; letter-spacing: .04em; padding: 2px 8px; border-radius: 5px; vertical-align: 1px; }
+.tag.fact { background: #e7f6f2; color: #0f766e; }
+.tag.infer { background: #fdf2e2; color: #9a5b00; }
+.tag.todo { background: #eef0f4; color: #4b5563; }
+ul { margin: 0 0 16px; padding-left: 22px; }
+li + li { margin-top: 8px; }
+.footer { margin-top: 64px; padding-top: 22px; border-top: 1px solid #e2e5ea; font-size: 13.5px; color: #6b7280; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="kicker">故障复盘 · LiteLLM TS</p>
+  <h1>一帧读不出来的数据，让整条流式请求成了 503</h1>
+  <p class="dek">请求 <code>c07e7787-1344-4333-a585-1c9bbe2b77f4</code> 的上游返回了 200，SSE 已经开始下发，客户端却什么都没拿到。原因不在上游，也不在网络上，而在代理层把「一帧无法解释的数据」和「整条流失败」当成了同一件事。</p>
+  <p class="meta"><span>2026-12-06</span><span>生产已发布并核验</span><span>请求 c07e7787</span></p>
+  <div class="stat-grid">
+    <div class="stat a"><div class="num">503</div><div class="lbl">客户端最终收到<br>而上游返回 200</div></div>
+    <div class="stat b"><div class="num">31.6s</div><div class="lbl">请求总耗时<br>首字节在第 9 秒</div></div>
+    <div class="stat c"><div class="num">3 处</div><div class="lbl">同一类错误的独立出口<br>全部按整条流失败处理</div></div>
+    <div class="stat d"><div class="num">20 条</div><div class="lbl">40 天内同错误<br>全部未触发 fallback</div></div>
+  </div>
+</header>
+
+<section>
+  <h2>先回答：这是什么原因</h2>
+  <p class="lead">一句话，网关在流式转换时遇到一帧结构不符合预期的上游数据，把它升级成了 503，于是整条已经进行到一半的回答被丢弃。</p>
+
+  <p>这次请求走的是 <code>/v1/responses</code> 的流式路径，最终执行在 <code>deepseek/deepseek-v4-flash</code> 这个部署上，上游是 <code>https://api.deepseek.com/responses</code>。上游给了 200 和 <code>text/event-stream</code>，还带了 trace id <code>713d2d00…</code>，说明对端认为这次请求是成功的。第一个语义事件在第 9 秒到达，所以流确实开始过。</p>
+
+  <p>失败信息记在持久化的响应里，内容是 <code>{"code":"server_error","message":"Provider 返回 malformed stream event"}</code>，而这条消息在当时的代码里只有一个出处，就是 <code>consumeChatStreamChunk</code>。它原来的写法是：只要拿到的这一帧不是对象，或者它的 <code>choices</code> 不是数组，就立刻抛 503。同一段逻辑还把「上游在帧里明确写出 error」和「这一帧读不出来」放在同一个分支里处理，两者被当成同一种失败。</p>
+
+  <div class="callout red">
+    <p>关键区别被抹掉了：上游说「我这次失败了」是一次真实的语义失败，应该让客户端看到失败；而上游发来一帧格式看不懂的数据，只说明这一帧没用，后面的帧可能完全正常。旧代码对这两种情况做了同样的处置，而流式响应一旦开始，这个处置就等于让客户端白等半分钟再收一个错误。</p>
+  </div>
+</section>
+
+<section>
+  <h2>证据链</h2>
+  <p>下面每一条都能从生产数据库或容器里直接读出来，不是推测。</p>
+
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>观测点</th><th>值</th><th>它排除了什么</th></tr></thead>
+    <tbody>
+      <tr><td>上游 HTTP 状态</td><td><code>200</code>，<code>text/event-stream; charset=utf-8</code></td><td>排除上游拒绝请求、鉴权失败、上游 5xx</td></tr>
+      <tr><td><code>completionStartTime</code></td><td>比 <code>startTime</code> 晚 9.3 秒</td><td>排除「一次字节都没收到」，流确实开始过</td></tr>
+      <tr><td><code>response.resp_output_types</code></td><td><code>["reasoning:in_progress"]</code></td><td>说明只推进到推理开始，正文一个字都没能提交</td></tr>
+      <tr><td><code>metadata.routing_trace</code></td><td><code>null</code></td><td>排除「已切换到备用部署」；中途 fallback 从未运行</td></tr>
+      <tr><td><code>error_information.error_stage</code></td><td><code>proxy</code></td><td>失败发生在网关转换层，不在 Router 选路层</td></tr>
+      <tr><td>40 天内同错误行数</td><td>20 条，其中 19 条 <code>resp_model</code> 是同一个内部 worker 名</td><td>说明这是稳定的系统性缺陷，不是偶发</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="callout">
+    <p><span class="tag fact">已证实</span> 20 条同错误行的 <code>routing_trace</code> 全部为 <code>null</code>。这条事实的意义是：这种失败从来没有被 Router 的 fallback 接住过，因为它发生在流已经交给下游之后，Router 那一层根本不知道。</p>
+  </div>
+</section>
+
+<section>
+  <h2>三处同一个思路的缺陷</h2>
+  <p>顺着这条路径往下看，同样「一帧坏掉就整条失败」的写法不止一处。三处必须一起改，否则修好一处，另一处仍然会把同样的请求打回 503。</p>
+
+  <div class="chain">
+    <ol>
+      <li><strong>chat chunk 消费层</strong>（<code>src/proxy/ResponsesApiEndpoints.ts</code> 的 <code>consumeChatStreamChunk</code>）：非对象帧、缺 <code>choices</code> 数组的帧、<code>choices</code> 里某个元素不是对象，全部直接抛 <code>ApiError.unavailable</code>。生产上真正抛出的就是这里。</li>
+      <li><strong>原生 Responses SSE 解析层</strong>（<code>src/router/RouterStreamWrapper.ts</code> 的 <code>parseFrame</code>）：<code>JSON.parse</code> 没有兜住，解析失败就抛；解析出来不是对象也抛。这一层的抛出会被外层 <code>wrapStreamWithTtft</code> 的 <code>catch</code> 变成最后一个 <code>{ error }</code> 块，等于用一帧坏数据终结整条迭代器。这是完全独立于第一处的第二条路径。</li>
+      <li><strong>响应归属记录</strong>（同一文件的 <code>state.model</code>）：<code>state.model</code> 按每帧的 <code>model</code> 字段逐帧覆盖，而能力循环内部的主模型和各个 worker 可能被路由到不同部署，于是失败日志里记下的模型名既不是客户端请求的，也不是实际计费的。</li>
+    </ol>
+  </div>
+
+  <h3>为什么这类帧会出现</h3>
+  <p>流式 <code>/v1/responses</code> 请求在 <code>always_inject</code> 的内置能力配置下必然进入能力分支，能力循环内部把原生 Responses 事件转成 chat chunk 再交给同一个消费函数，中间还夹着心跳、注释帧和合成帧。层数越多，出现结构变体的机会就越多，而这条链上任何一层的一帧异常都会被最外层的消费函数放大成整条流失败。</p>
+
+  <h3>为什么没能自愈</h3>
+  <p>失败发生在 SSE 头已经下发之后。<code>handleResponsesStream</code> 的 <code>catch</code> 判断 <code>capabilitySseStarted &amp;&amp; res.headersSent</code> 成立，于是直接写一个终结性的 <code>response.failed</code> 然后返回，不再回到 Router。此时 Router 那一层的 <code>streamAttemptedModels</code> 去重和 <code>max_fallbacks</code> 都用不上，所以日志里必然没有路由轨迹。</p>
+</section>
+
+<section>
+  <h2>怎么处理</h2>
+  <p>修法不是「忽略错误」，而是把两种失败分开：<strong>读不出来的帧跳过并计数，一帧都读不出来的流才失败，上游明确报错仍然失败。</strong></p>
+
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>情况</th><th>修复前的行为</th><th>修复后的行为</th></tr></thead>
+    <tbody>
+      <tr><td>流里夹了一帧缺少 <code>choices</code> 的对象</td><td>整条流 503</td><td>跳过该帧，记 <code>logger.warn</code> 一次（带 200 字以内摘要），正文照常下发</td></tr>
+      <tr><td>整个流一帧都解释不出来</td><td>整条流 503</td><td>仍然 503，消息为 <code>Provider 未返回可解析的流式响应（N 帧不可读）</code></td></tr>
+      <tr><td>帧里有显式的 <code>error</code> 字段</td><td>503</td><td>仍然是 503，不做跳过（语义失败不等于坏帧）</td></tr>
+      <tr><td>原生 SSE 里有一段半截 JSON</td><td>抛错 → 整条流变成 <code>{ error }</code> 块</td><td>丢弃该帧，后续事件继续解析</td></tr>
+      <tr><td>原生 SSE 里出现 <code>data: []</code> 这类非对象</td><td>抛错</td><td>丢弃该帧</td></tr>
+      <tr><td>能力分支的响应 <code>model</code> 归因</td><td>被内部 worker 名覆盖</td><td>固定为客户端请求的模型名</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>第三个反方向的护栏值得单独说明。如果只做「跳过」，那么上游返回 200 却只给心跳时，客户端会收到一个 <code>status=completed</code> 的空回答，而且这次调用照常计费，这等于把「上游什么都没给」伪装成成功。所以新增了 <code>assertStreamReadable</code>，在消费循环结束后检查成功解释过的帧数，为零才失败。</p>
+
+  <p>模型归因的修正只作用在能力分支。普通链路仍然沿用上游 chunk 里的 <code>model</code>，因为中途换过候选时，最后产出的那个才是真正作答的部署，记它更贴近事实；能力分支的 chunk 来自多个不同的内部 worker，才需要固定成客户端请求的模型名。</p>
+
+  <div class="callout teal">
+    <p><span class="tag fact">已保留</span> 上游 Provider 层的 <code>OpenAICompatProvider.streamResponse</code> 仍然对坏 SSE 抛 <code>Provider 返回 malformed SSE event</code>，并由 <code>openai-compat.test.ts</code> 固定住。跳过坏帧是代理层的容错策略，不应该把 Provider 层的契约改松。</p>
+  </div>
+</section>
+
+<section>
+  <h2>验证</h2>
+  <p>每一条新增测试都先确认过它在修复前会失败，再确认修复后通过，因为只有这样它才守得住真实行为。</p>
+
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>测试</th><th>修复前的表现</th><th>现在守住什么</th></tr></thead>
+    <tbody>
+      <tr><td><code>流中夹一帧不可读数据时保留答案</code></td><td>终态是 <code>response.failed</code></td><td>坏帧不吞掉正文，终态为 <code>response.completed</code>，记账记 success</td></tr>
+      <tr><td><code>整条流不可读时只失败一次</code></td><td>此用例不成立（旧实现第一帧就抛）</td><td>不能把「上游什么都没给」伪装成 completed，记账记 failure</td></tr>
+      <tr><td><code>能力流响应模型为请求模型</code></td><td><code>model</code> 是 <code>MiniMax-M3.1-Flash</code></td><td>失败归因不再指向没参与请求的模型</td></tr>
+      <tr><td><code>原生 SSE 单帧不可解析时丢帧</code></td><td>整条流只剩 <code>{ error: "Provider 返回 malformed Responses SSE event" }</code></td><td>丢帧后后续事件仍正常产出</td></tr>
+      <tr><td><code>非对象负载不作为事件下发</code></td><td>抛错</td><td>下游不会收到一个连 record 都算不上的「事件」</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>门禁</h3>
+  <p><code>npm run typecheck</code>、<code>npm run lint</code>、<code>npm run test:types</code>、<code>make ci</code>、<code>make ci-full</code> 全部通过，<code>src/proxy</code> 与 <code>src/router</code> 两个目录共 54 个测试文件 767 条用例通过，全仓 247 个测试文件 3023 条用例通过。过程中 lint 抓到一处新增函数缺少 <code>@throws</code> 声明，prettier 抓到两个测试文件的格式问题，都已修正后重跑。</p>
+
+  <h3>线上核验</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>项目</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>镜像</td><td>构建成功，<code>source_commit=4d2f8d5</code>，镜像完整性校验通过</td></tr>
+      <tr><td>数据库预检</td><td><code>{"status":"ok","transaction":"read_only","migrationState":"managed"}</code></td></tr>
+      <tr><td>容器</td><td><code>Up (healthy)</code>，健康检查 6 秒通过，无 OOM、无异常重启</td></tr>
+      <tr><td><code>/health/liveliness</code></td><td>HTTP 200</td></tr>
+      <tr><td>Dashboard <code>/ui/?page=logs</code></td><td>HTTP 200</td></tr>
+      <tr><td>运行时产物</td><td><code>pinnedToRequestModel</code> 与 <code>assertStreamReadable</code> 存在于 <code>dist</code>；旧的 <code>malformed stream event</code> 与 <code>malformed Responses SSE event</code> 均已不再出现</td></tr>
+      <tr><td>真实流式请求（普通链路）</td><td>HTTP 200，9 个 SSE 事件，终态 <code>response.completed</code>，正文为「收到」，<code>model</code> 全部为 <code>deepseek-v4-flash</code></td></tr>
+      <tr><td>真实流式请求（能力分支，带 web）</td><td>HTTP 200，终态 <code>response.completed</code>，父行与 worker 子行都记账成功，<code>response.model</code> 为 <code>deepseek-v4-flash</code> 而不是 worker 名</td></tr>
+      <tr><td>发布后 137 条请求</td><td>同错误 0 条；3 条非 success 全部是 <code>SERVER_RESTART</code>，来自容器切换瞬间的在途请求，属预期</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>还没解决的部分</h2>
+  <p>这一轮修的是「一帧坏数据不该毁掉整条流」。还有一条相关的能力缺口没有动，因为动它要改流式失败的整体语义，不适合塞进这次根因修复。</p>
+
+  <p>能力分支在 SSE 头已经下发之后如果遇到真实失败（不是坏帧，而是上游真的断了或者报了错），现在的处置仍然是就地写一个 <code>response.failed</code> 然后返回，不会把控制权交回 Router 去尝试备用部署。要做到中途换部署，需要让 <code>catch</code> 在不写终结事件的情况下把错误抛回 <code>RouterExecution</code>，并依赖它已有的 <code>answerOutputCommitted</code> 判定：只有正文、拒答、工具调用增量才算已提交，信封事件和推理增量仍然可以安全切换。这个改动会影响 <code>StreamOutputVisibility.ts</code> 的既有语义，需要单独一轮设计和验证。</p>
+
+  <div class="callout">
+    <p><span class="tag todo">未取证</span> 当时那一帧坏数据的具体字节已经无法复原。生产容器的日志轮转已经越过 2026-12-03，也没有为这次请求留下原始帧。所以「上游到底发了什么」这一层只能靠代码路径和失败消息反推，不能再补实际内容。<span class="tag infer">高置信推断</span> 从失败位置和消息出处看，最可能是一帧不带 <code>choices</code> 数组的对象，例如心跳包装或转换中间产物。</p>
+  </div>
+</section>
+
+<footer class="footer">
+  <p>代码改动集中在 <code>src/proxy/ResponsesApiEndpoints.ts</code> 与 <code>src/router/RouterStreamWrapper.ts</code>，回归测试在 <code>src/proxy/ResponsesApiEndpoints.test.ts</code> 与 <code>src/router/UpstreamRoutingRegression.test.ts</code>。</p>
+</footer>
+
+</div>
+</body>
+</html>

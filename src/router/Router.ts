@@ -175,6 +175,25 @@ export class DeploymentNotFoundError extends Error {
 	}
 }
 
+/**
+ * 一条别名在模型列表里的呈现：它解析到的模型组，以及该组的部署。
+ *
+ * 模型列表要给别名生成和底层模型一样的元信息行，就必须知道「照抄哪一组部署」。
+ * 解析别名属于 FallbackHandler，匹配部署属于 Router，这个结构是两侧的接缝：
+ * 调用方拿到的已经是同属一个模型组的部署，不需要再实现一遍解析或通配匹配。
+ * 目标没有任何部署的别名（悬空配置）不会出现在结果里。
+ */
+export interface ModelGroupAliasTargetGroup {
+	/** 别名本身，也就是客户端请求里写的模型名。 */
+	alias: string;
+	/** 承载该别名的模型组名，即解析后的目标。 */
+	modelGroup: string;
+	/** 该模型组内的部署，按 Router 持有顺序排列。 */
+	deployments: Deployment[];
+	/** 该别名是否只参与路由、不出现在列表里。 */
+	hidden: boolean;
+}
+
 /** 主动健康探测的参数；不传时按 `/health` 的既有行为执行。 */
 export interface DeploymentProbeOptions {
 	/** 探针提示词；恢复探针用一个只要一个字符的短句，健康检查沿用 `health-check`。 */
@@ -362,7 +381,12 @@ export class Router {
 		return [...this._runtimeState().deployments];
 	}
 
-	/** 当前可供管理端选择的逻辑模型名与 alias key，不暴露 provider model 或 deployment id。 */
+	/**
+	 * 当前可供管理端选择的逻辑模型名与 alias key，不暴露 provider model 或 deployment id。
+	 *
+	 * 隐藏别名（`hidden: true`）不在这里出现：这个列表用于「可以选哪个模型」的界面，
+	 * 列出一个只在后台静默改投的名字只会造成误选。它仍然可以调用，只是不出现在候选里。
+	 */
 	getAvailableModelNames(): Array<{ model_name: string; type: "model" | "alias"; mode: string }> {
 		const names = new Map<string, { type: "model" | "alias"; mode: string }>();
 		const runtime = this._runtimeState();
@@ -371,16 +395,43 @@ export class Router {
 				names.set(deployment.model_name, { type: "model", mode: deployment.model_info?.mode ?? "chat" });
 			}
 		}
-		for (const alias of runtime.fallbackHandler.getModelGroupAliasKeys()) {
-			const resolvedModel = runtime.fallbackHandler.resolveModelGroup(alias);
-			const target = runtime.deployments.find((deployment) => this._matchDeploymentPattern(deployment, resolvedModel));
-			if (target) {
-				names.set(alias, { type: "alias", mode: target.model_info?.mode ?? "chat" });
+		for (const group of this.getModelGroupAliasTargets()) {
+			if (!group.hidden) {
+				names.set(group.alias, { type: "alias", mode: group.deployments[0]?.model_info?.mode ?? "chat" });
 			}
 		}
 		return [...names.entries()]
 			.sort(([left], [right]) => left.localeCompare(right))
 			.map(([model_name, candidate]) => ({ model_name: model_name, type: candidate.type, mode: candidate.mode }));
+	}
+
+	/**
+	 * 模型列表用的别名视图：每条别名连同它实际承载请求的那一组部署。
+	 *
+	 * 别名在列表里应当和它指向的模型组看起来一样——同样的费用、上下文窗口与能力，
+	 * 只有名字不同。所以这里一次把「解析目标」和「匹配部署」都做完，调用方直接拿
+	 * `deployments` 生成元信息，不必自己拼解析逻辑或通配匹配。
+	 *
+	 * 悬空别名（目标没有任何部署）不会出现在结果里：它在列表里没有可展示的元信息，
+	 * 列出来只会让人以为可以调用。`hidden` 的别名照样返回，由各个列表入口自己过滤——
+	 * 不同入口的可见性规则不一样，放在这里过滤会让调用方无从选择。
+	 */
+	getModelGroupAliasTargets(): ModelGroupAliasTargetGroup[] {
+		const runtime = this._runtimeState();
+		const deployments = runtime.deployments;
+		const groups: ModelGroupAliasTargetGroup[] = [];
+		for (const listing of runtime.fallbackHandler.getModelGroupAliasListings()) {
+			// 主目标没有部署时退到下一个候选：时段别名另一侧的目标可能暂时下线，
+			// 但这一侧仍然可用，没有理由因为它解析失败就把整条别名隐藏掉。
+			for (const target of listing.targets) {
+				const group = deployments.filter((deployment) => this._matchDeploymentPattern(deployment, target));
+				if (group.length > 0) {
+					groups.push({ alias: listing.alias, modelGroup: target, deployments: group, hidden: listing.hidden });
+					break;
+				}
+			}
+		}
+		return groups;
 	}
 
 	/**

@@ -19,10 +19,11 @@ import {
 	DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
 	getModelGroupAliasAllocation,
 	getModelGroupAliasRecurse,
+	isModelGroupAliasHidden,
 	selectModelGroupAliasTargets,
 	validateModelGroupAliases,
 } from "../shared/ModelGroupAlias";
-import type { ModelGroupAliases, ModelGroupAliasSelection } from "../shared/ModelGroupAlias";
+import type { ModelGroupAliasListing, ModelGroupAliases, ModelGroupAliasSelection } from "../shared/ModelGroupAlias";
 import { normalizeFallbackEntry } from "../shared/FallbackEntry";
 import type { FallbackEntriesSource, NormalizedFallbackEntry } from "../shared/FallbackEntry";
 
@@ -700,6 +701,42 @@ export class FallbackHandler {
 	/** 返回当前 alias key，隐藏 alias target，避免管理端泄漏底层 provider 模型。 */
 	getModelGroupAliasKeys(): string[] {
 		return Object.keys(this._modelGroupAlias);
+	}
+
+	/**
+	 * 模型列表用到的别名投影：每条别名解析出的底层模型组，以及它是否要求隐藏。
+	 *
+	 * 列表要回答的是「这个别名该照抄哪一组部署的元信息」，所以这里把目标解析到模型组名，
+	 * 部署的匹配留给持有 deployments 的 Router——FallbackHandler 不掌握部署表。
+	 * `targets` 保留配置顺序：某个目标没有对应部署时，调用方可以退到下一个候选，
+	 * 而不是把整条别名当成悬空配置丢弃。
+	 *
+	 * 使用 `_referenceTime` 而不是当前时间，保证同一进程内的列表结果稳定；
+	 * 没有请求作用域时 `_selectConfiguredAliasTarget` 按配置顺序取主目标，
+	 * 不会因为某个调用方的会话亲和把列表里的目标换掉。
+	 */
+	getModelGroupAliasListings(): ModelGroupAliasListing[] {
+		const at = this._referenceTime ?? new Date();
+		const redirects = this._redirects();
+		const listings: ModelGroupAliasListing[] = [];
+		for (const [alias, value] of Object.entries(this._modelGroupAlias)) {
+			let selection: ModelGroupAliasSelection | undefined;
+			let targets: string[];
+			try {
+				selection = this._selectConfiguredAliasTarget(alias, at);
+				targets = [...new Set((selection?.targets ?? []).map((target) => this._resolveAlias(target, redirects, at)))];
+			} catch {
+				// 配置写入时已校验过环，这里只防手工写坏的配置让整个模型列表 500：
+				// 解析失败的别名不列出，和悬空别名一样按「没有可展示的目标」处理。
+				continue;
+			}
+			const target = targets[0];
+			if (target === undefined) {
+				continue;
+			}
+			listings.push({ alias: alias, value: value, target: target, targets: targets, hidden: isModelGroupAliasHidden(value) });
+		}
+		return listings;
 	}
 
 	/**

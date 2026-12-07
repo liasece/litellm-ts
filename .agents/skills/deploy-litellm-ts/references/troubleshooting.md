@@ -57,7 +57,7 @@ npm test
 向 npm script 透传额外参数前先检查该 script 已包含的选项，避免把互斥参数叠加后误判为代码失败；
 例如 Jest 的 `--runInBand` 不能与 script 已有的 `--maxWorkers` 同时使用。
 
-前端验证前读取 `ui/litellm-dashboard/AGENTS.md`，再从其 `package.json` 选择相关 ESLint、Vitest、
+前端验证前读取 `ui/litellm-dashboard/AGENTS.md` 与 `docs/dashboard-ui-contracts.md`，再从其 `package.json` 选择相关 ESLint、Vitest、
 TypeScript 检查与 `npm run build`。独立检查若命中已知基线问题，必须区分本次回归与既有问题。
 
 在验证容器中运行命令时，先确认它仍挂载当前远端仓库，再以当前路径作为 `docker exec -w`；不要在

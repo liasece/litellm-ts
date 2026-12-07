@@ -42,7 +42,6 @@ const emit = defineEmits<{
 	delete: [model: DisplayProxyModel];
 	settings: [];
 	credential: [name: string];
-	healthDetail: [id: string];
 	refresh: [];
 }>();
 const rows = props.store.displayed(props.catalog);
@@ -500,7 +499,6 @@ async function all() {
 							:model-id="modelString(model.model_info.id)"
 							:status="health.state.statuses[modelString(model.model_info.id)]"
 							@check="health.one(modelString(model.model_info.id))"
-							@detail="emit('healthDetail', modelString(model.model_info.id))"
 						/>
 					</td>
 					<td>

@@ -1,0 +1,1153 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>代码架构与期望最佳实践之间的差别（2026-12-06）</title>
+		<style>
+			:root {
+				--ink: #102033;
+				--ink-2: #33465c;
+				--muted: #5f6f80;
+				--line: #dfe6ee;
+				--paper: #f4f6f9;
+				--card: #fff;
+				--blue: #1f5eff;
+				--blue-soft: #eef3ff;
+				--cyan: #0e7490;
+				--cyan-soft: #e8f6fa;
+				--orange: #c2410c;
+				--orange-soft: #fff3e8;
+				--red: #b42318;
+				--red-soft: #fff0ef;
+				--green: #067647;
+				--green-soft: #eaf8f0;
+				--violet: #5b3fd6;
+				--violet-soft: #f1eeff;
+				--shadow: 0 14px 40px rgba(16, 32, 51, 0.08);
+				--radius: 18px;
+				--mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+				--sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			html {
+				scroll-behavior: smooth;
+			}
+			body {
+				margin: 0;
+				background: var(--paper);
+				color: var(--ink);
+				font-family: var(--sans);
+				line-height: 1.75;
+				-webkit-font-smoothing: antialiased;
+			}
+			.wrap {
+				max-width: 1120px;
+				margin: 0 auto;
+				padding: 48px 24px 96px;
+			}
+			header.hero {
+				background: linear-gradient(135deg, #0f1b2d 0%, #16324f 55%, #1b4470 100%);
+				color: #eaf1fb;
+				border-radius: 26px;
+				padding: 44px 44px 36px;
+				box-shadow: var(--shadow);
+				position: relative;
+				overflow: hidden;
+			}
+			header.hero::after {
+				content: "";
+				position: absolute;
+				right: -120px;
+				top: -120px;
+				width: 360px;
+				height: 360px;
+				border-radius: 50%;
+				background: radial-gradient(circle, rgba(88, 166, 255, 0.28), transparent 65%);
+			}
+			.kicker {
+				font-size: 12px;
+				letter-spacing: 0.18em;
+				text-transform: uppercase;
+				color: #8fb8e8;
+				margin: 0 0 14px;
+			}
+			h1 {
+				font-size: 34px;
+				line-height: 1.3;
+				margin: 0 0 14px;
+				font-weight: 700;
+			}
+			.sub {
+				margin: 0;
+				color: #b7c9de;
+				font-size: 15px;
+				max-width: 780px;
+			}
+			.hero-meta {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 10px;
+				margin-top: 24px;
+			}
+			.chip {
+				font-size: 12.5px;
+				padding: 5px 12px;
+				border-radius: 999px;
+				background: rgba(255, 255, 255, 0.1);
+				border: 1px solid rgba(255, 255, 255, 0.16);
+				color: #d7e5f5;
+			}
+			main {
+				margin-top: 32px;
+			}
+			section {
+				margin-top: 40px;
+			}
+			h2 {
+				font-size: 22px;
+				margin: 0 0 6px;
+				letter-spacing: -0.01em;
+			}
+			h2 .num {
+				color: var(--blue);
+				font-family: var(--mono);
+				font-size: 15px;
+				margin-right: 10px;
+				vertical-align: 2px;
+			}
+			h3 {
+				font-size: 17px;
+				margin: 26px 0 8px;
+			}
+			p {
+				margin: 0 0 14px;
+			}
+			.lead {
+				color: var(--ink-2);
+			}
+			.section-head {
+				display: flex;
+				align-items: baseline;
+				justify-content: space-between;
+				gap: 20px;
+				border-bottom: 1px solid var(--line);
+				padding-bottom: 10px;
+				margin-bottom: 22px;
+			}
+			.section-head p {
+				margin: 0;
+				color: var(--muted);
+				font-size: 13.5px;
+				text-align: right;
+			}
+			.card {
+				background: var(--card);
+				border: 1px solid var(--line);
+				border-radius: var(--radius);
+				box-shadow: 0 6px 20px rgba(16, 32, 51, 0.04);
+				padding: 24px 26px;
+			}
+			.grid {
+				display: grid;
+				gap: 16px;
+			}
+			.g2 {
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+			}
+			.g3 {
+				grid-template-columns: repeat(3, minmax(0, 1fr));
+			}
+			.g4 {
+				grid-template-columns: repeat(4, minmax(0, 1fr));
+			}
+			@media (max-width: 860px) {
+				.g2,
+				.g3,
+				.g4 {
+					grid-template-columns: 1fr;
+				}
+				header.hero {
+					padding: 30px 24px;
+				}
+				h1 {
+					font-size: 26px;
+				}
+			}
+			.metric {
+				background: var(--card);
+				border: 1px solid var(--line);
+				border-radius: 14px;
+				padding: 16px 18px;
+			}
+			.metric .v {
+				font-family: var(--mono);
+				font-size: 24px;
+				font-weight: 650;
+				letter-spacing: -0.02em;
+				line-height: 1.2;
+			}
+			.metric .k {
+				font-size: 12.5px;
+				color: var(--muted);
+				margin-top: 4px;
+			}
+			.metric.good .v {
+				color: var(--green);
+			}
+			.metric.warn .v {
+				color: var(--orange);
+			}
+			.verdict {
+				border-left: 4px solid var(--blue);
+				background: var(--blue-soft);
+				padding: 18px 22px;
+				border-radius: 0 14px 14px 0;
+				font-size: 16px;
+				color: #142a4a;
+			}
+			ol.takeaways {
+				margin: 0;
+				padding-left: 22px;
+			}
+			ol.takeaways li {
+				margin: 10px 0;
+			}
+			code,
+			.mono {
+				font-family: var(--mono);
+				font-size: 0.9em;
+				background: #f2f5f9;
+				border: 1px solid #e3e9f1;
+				border-radius: 6px;
+				padding: 1px 6px;
+				color: #1c3a5e;
+				white-space: nowrap;
+			}
+			pre {
+				background: #0f1b2d;
+				color: #d5e3f3;
+				border-radius: 12px;
+				padding: 16px 18px;
+				overflow-x: auto;
+				font-family: var(--mono);
+				font-size: 12.5px;
+				line-height: 1.62;
+			}
+			pre code {
+				background: none;
+				border: 0;
+				padding: 0;
+				color: inherit;
+				white-space: pre;
+			}
+			.pill {
+				display: inline-block;
+				font-size: 11.5px;
+				font-weight: 600;
+				letter-spacing: 0.02em;
+				padding: 2px 10px;
+				border-radius: 999px;
+				vertical-align: 2px;
+			}
+			.pill.high {
+				background: var(--red-soft);
+				color: var(--red);
+				border: 1px solid #f5c9c4;
+			}
+			.pill.mid {
+				background: var(--orange-soft);
+				color: var(--orange);
+				border: 1px solid #f3d3bb;
+			}
+			.pill.low {
+				background: var(--cyan-soft);
+				color: var(--cyan);
+				border: 1px solid #bfe3ec;
+			}
+			.pill.ok {
+				background: var(--green-soft);
+				color: var(--green);
+				border: 1px solid #bfe6d2;
+			}
+			table {
+				width: 100%;
+				border-collapse: collapse;
+				font-size: 14px;
+				background: var(--card);
+				border: 1px solid var(--line);
+				border-radius: 14px;
+				overflow: hidden;
+			}
+			th,
+			td {
+				text-align: left;
+				padding: 11px 14px;
+				border-bottom: 1px solid var(--line);
+				vertical-align: top;
+			}
+			th {
+				background: #f8fafc;
+				font-size: 12.5px;
+				color: var(--muted);
+				font-weight: 650;
+				letter-spacing: 0.02em;
+			}
+			tr:last-child td {
+				border-bottom: 0;
+			}
+			td code {
+				white-space: normal;
+			}
+			.arch {
+				display: grid;
+				gap: 10px;
+			}
+			.layer {
+				border: 1px solid var(--line);
+				border-radius: 12px;
+				padding: 12px 16px;
+				background: #fbfdff;
+			}
+			.layer .t {
+				font-weight: 650;
+				font-size: 14.5px;
+			}
+			.layer .d {
+				color: var(--muted);
+				font-size: 12.5px;
+				margin-top: 2px;
+			}
+			.layer.target {
+				background: var(--green-soft);
+				border-color: #bfe6d2;
+			}
+			.layer.actual {
+				background: var(--orange-soft);
+				border-color: #f3d3bb;
+			}
+			.layer.dead {
+				background: #f4f6f9;
+				border-style: dashed;
+				color: var(--muted);
+			}
+			.arrow {
+				text-align: center;
+				color: #9fb0c3;
+				font-size: 12px;
+				line-height: 1;
+			}
+			.bars {
+				display: grid;
+				gap: 10px;
+			}
+			.bar-row {
+				display: grid;
+				grid-template-columns: 260px 1fr 74px;
+				gap: 12px;
+				align-items: center;
+				font-size: 13px;
+			}
+			@media (max-width: 700px) {
+				.bar-row {
+					grid-template-columns: 160px 1fr 62px;
+				}
+			}
+			.bar-track {
+				height: 18px;
+				background: #eef2f7;
+				border-radius: 6px;
+				overflow: hidden;
+			}
+			.bar-fill {
+				height: 100%;
+				border-radius: 6px;
+				background: linear-gradient(90deg, #7aa7ff, #1f5eff);
+			}
+			.bar-fill.warn {
+				background: linear-gradient(90deg, #f6b07a, #c2410c);
+			}
+			.bar-val {
+				font-family: var(--mono);
+				font-size: 12px;
+				text-align: right;
+				color: var(--muted);
+			}
+			.gap {
+				background: var(--card);
+				border: 1px solid var(--line);
+				border-radius: var(--radius);
+				box-shadow: 0 6px 20px rgba(16, 32, 51, 0.04);
+				margin-bottom: 18px;
+				overflow: hidden;
+			}
+			.gap > .head {
+				display: flex;
+				align-items: center;
+				gap: 12px;
+				padding: 18px 24px;
+				border-bottom: 1px solid var(--line);
+				background: #fcfdff;
+			}
+			.gap > .head .id {
+				font-family: var(--mono);
+				font-size: 12px;
+				color: #fff;
+				background: var(--ink);
+				border-radius: 8px;
+				padding: 3px 9px;
+			}
+			.gap > .head h3 {
+				margin: 0;
+				font-size: 17px;
+			}
+			.gap > .body {
+				padding: 6px 24px 22px;
+			}
+			.kv {
+				display: grid;
+				grid-template-columns: 74px 1fr;
+				gap: 6px 14px;
+				margin: 14px 0 0;
+				font-size: 14px;
+			}
+			.kv dt {
+				color: var(--muted);
+				font-size: 12.5px;
+				padding-top: 2px;
+			}
+			.kv dd {
+				margin: 0;
+			}
+			ul.tight {
+				margin: 4px 0 0;
+				padding-left: 20px;
+			}
+			ul.tight li {
+				margin: 5px 0;
+			}
+			.note {
+				font-size: 12.8px;
+				color: var(--muted);
+			}
+			.callout {
+				border: 1px solid var(--line);
+				border-left: 4px solid var(--green);
+				background: var(--green-soft);
+				border-radius: 0 12px 12px 0;
+				padding: 14px 18px;
+				font-size: 14px;
+			}
+			.callout.warn {
+				border-left-color: var(--orange);
+				background: var(--orange-soft);
+			}
+			footer {
+				margin-top: 54px;
+				padding-top: 18px;
+				border-top: 1px solid var(--line);
+				color: var(--muted);
+				font-size: 12.8px;
+			}
+			footer p {
+				margin: 6px 0;
+			}
+			.anchor-nav {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 8px;
+				margin: 18px 0 0;
+			}
+			.anchor-nav a {
+				font-size: 12.5px;
+				color: var(--ink-2);
+				text-decoration: none;
+				background: #fff;
+				border: 1px solid var(--line);
+				border-radius: 999px;
+				padding: 5px 12px;
+			}
+			.anchor-nav a:hover {
+				border-color: #b9cbe4;
+				color: var(--blue);
+			}
+		</style>
+	</head>
+	<body>
+		<div class="wrap">
+			<header class="hero">
+				<p class="kicker">Architecture Review · Read Only</p>
+				<h1>现在的代码架构，离我们期望的最佳实践还差哪些</h1>
+				<p class="sub">
+					这是一份只读审查。基准不是外部流行做法，而是这个项目自己在 <code style="background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.2); color: #dce9f8">AGENTS.md</code>、开发文档与产品文档里已经写下的规则，加上单实例部署这个真实约束下必须成立的分层。结论按「证据 → 代价 → 方向」组织，不做没有证据的偏好判断。
+				</p>
+				<div class="hero-meta">
+					<span class="chip">2026-12-06</span>
+					<span class="chip">后端 126,842 行 / 431 个生产模块</span>
+					<span class="chip">前端 66,745 行 / 319 个组件</span>
+					<span class="chip">测试 67,933 行 / 249 个文件</span>
+					<span class="chip">门禁 6 项全绿</span>
+				</div>
+			</header>
+
+			<main>
+				<section id="summary">
+					<div class="section-head">
+						<h2><span class="num">01</span>一句话结论</h2>
+						<p>先给判断，再给证据</p>
+					</div>
+					<div class="verdict">
+						横切面的卫生很好，纵向的所有权缺失。<strong>没有循环依赖，仓储边界有测试，错误形状统一，文档密度少见地高</strong>；但是同一条业务语义往往有两到四个所有者：请求生命周期散在四个端点，协议映射散在三处，账号健康散在三个对象，路由装配散在九个注册方法。这些副本靠人工保持同步，而其中已经出现了数值分叉和契约漂移。
+					</div>
+
+					<ol class="takeaways">
+						<li>
+							<strong>记账与结算没有单一所有者。</strong>27 处构造结算日志、19 处计算费用，分布在 10 个模块；四个推理端点各写一遍「预留 → 执行 → 结算」，其中 <code>CompletionsEndpoint</code> 干脆不走共享的结算生命周期。
+						</li>
+						<li>
+							<strong>协议映射多份实现，且数值已经不一样。</strong>同一个 <code>reasoning_effort</code>，订阅链路按 medium=8192、high=16384 换算思考预算，直连链路按 2048 和 4096；SSE 分帧有一份共享实现，另有七处手写，对多行 data、CRLF、注释的处理各不相同。
+						</li>
+						<li>
+							<strong>有状态对象没有 owner。</strong>部署冷却、账号冷却、最近错误分别归三个对象管，落盘表只有三列，重启后只恢复失败时间；测试因此只能整进程跑。
+						</li>
+						<li>
+							<strong>端点同时是传输层和用例层。</strong>七个文件超过 1800 行，其中五个是混了五到六种职责的 god module，改动一处要读懂整个文件，回归范围由文件边界决定。
+						</li>
+						<li>
+							<strong>门禁守住结构，守不住接线和跨端契约。</strong><code>main.ts</code> 是所有鉴权与脱敏中间件唯一的挂载点，却不在任何测试的可达图里；前端有三个字段没有后端生产者，其中一个让 MCP 费用那行永远不渲染。
+						</li>
+					</ol>
+
+					<div class="grid g4" style="margin-top: 20px">
+						<div class="metric good">
+							<div class="v">0</div>
+							<div class="k">循环依赖（673 个模块）</div>
+						</div>
+						<div class="metric good">
+							<div class="v">30</div>
+							<div class="k">仓储，9,747 行，边界有测试</div>
+						</div>
+						<div class="metric warn">
+							<div class="v">27</div>
+							<div class="k">构造结算日志的调用点（10 个模块）</div>
+						</div>
+						<div class="metric warn">
+							<div class="v">5</div>
+							<div class="k">混 5–6 种职责的 god module</div>
+						</div>
+					</div>
+
+					<div class="anchor-nav">
+						<a href="#baseline">期望基准</a>
+						<a href="#actual">现状实测</a>
+						<a href="#gaps">七个差别</a>
+						<a href="#matrix">差别矩阵</a>
+						<a href="#keep">做对的部分</a>
+						<a href="#plan">优先任务</a>
+						<a href="#method">方法与边界</a>
+					</div>
+				</section>
+
+				<section id="baseline">
+					<div class="section-head">
+						<h2><span class="num">02</span>基准：我们说过的架构长什么样</h2>
+						<p>来源是项目文档，不是外部范式</p>
+					</div>
+					<p class="lead">
+						期望的架构不需要另立一套标准，因为项目已经写清楚了：开发文档要求「持久层只有仓储一层」「写必须写穿」「同类东西只实现一次」，产品文档要求「展示层不造数据」「服务端日志只记自己的错」，公司约定要求实时通知与业务数据分离。把这些规则放进单进程、单实例、接受发布瞬间停机的真实约束里，可以得到六条可以逐项核对的性质。
+					</p>
+
+					<div class="grid g2">
+						<div class="card">
+							<h3 style="margin-top: 0">① 一条请求只有一个所有者</h3>
+							<p class="note">
+								一个用例模块拥有这次请求的完整生命周期：鉴权快照 → 选路 → 预留 → 执行 → 结算 → 收尾。端点只做协议适配，也就是解析入参、把上游增量编码成客户端协议、写收尾帧。新增第五个推理端点时，应该只写适配器，而不是照抄一遍结算。
+							</p>
+						</div>
+						<div class="card">
+							<h3 style="margin-top: 0">② 一条语义只有一份实现</h3>
+							<p class="note">
+								effort 到思考预算、stop_reason 映射、SSE 分帧、思考文本提取、用量归一化，这些是「同一件事」而不是「每个上游的私事」。多实现可以存在，但必须有一处是规范层，其余是适配，并且有跨路径的对照测试。
+							</p>
+						</div>
+						<div class="card">
+							<h3 style="margin-top: 0">③ 状态有明确 owner 和生命周期</h3>
+							<p class="note">
+								有状态对象由组合根构造、显式注入；重启后必须恢复的事实要落库；跨模块引用走接口，而不是模块级注册器。缓存的写入语义由仓储基元保证，业务代码不需要记住「这次该写穿还是该失效」。
+							</p>
+						</div>
+						<div class="card">
+							<h3 style="margin-top: 0">④ 依赖向内、接口窄到可替换</h3>
+							<p class="note">
+								传输层依赖用例，用例依赖领域与仓储，仓储不回头依赖业务模块。业务模块不 import Express 的请求类型，不取全局单例；测试可以用二十行桩替代上游，而不必造一个真实数据库。
+							</p>
+						</div>
+						<div class="card">
+							<h3 style="margin-top: 0">⑤ 边界处做运行时校验</h3>
+							<p class="note">
+								外部边界（HTTP 请求体、上游帧、脚本参数）用运行时校验；内部边界用类型。类型检查是内部契约，不应该被 <code>as unknown as</code> 变成注释。
+							</p>
+						</div>
+						<div class="card">
+							<h3 style="margin-top: 0">⑥ 门禁守住不变量</h3>
+							<p class="note">
+								门禁不只拦语法、类型和目录结构，还要守住「每个推理端点都挂在鉴权与脱敏栈上」「迁移必须登记」「前端 DTO 与后端一致」「关键业务结果有行为测试」这类不变量，因为人最容易在这些接缝处出错。
+							</p>
+						</div>
+					</div>
+
+					<h3>期望的分层（依赖只能向内）</h3>
+					<div class="arch">
+						<div class="layer target">
+							<div class="t">传输层 · HTTP / WebSocket 适配</div>
+							<div class="d">路由注册、鉴权中间件、请求体解析、协议帧编码。不写业务规则，不直接读写表。</div>
+						</div>
+						<div class="arrow">↓</div>
+						<div class="layer target">
+							<div class="t">用例层 · 一次请求一个用例</div>
+							<div class="d">推理请求生命周期、管理面写操作、订阅账号调度。拥有事务边界、记账、错误分类。</div>
+						</div>
+						<div class="arrow">↓</div>
+						<div class="layer target">
+							<div class="t">领域层 · 与传输无关的策略</div>
+							<div class="d">选路与 fallback、费用与预算、脱敏、协议转换规范层、账号健康。</div>
+						</div>
+						<div class="arrow">↓</div>
+						<div class="layer target">
+							<div class="t">持久层 · 一表一仓储</div>
+							<div class="d">SQL、事务、缓存写穿。业务模块只拿仓储对象，不拼查询。</div>
+						</div>
+					</div>
+				</section>
+
+				<section id="actual">
+					<div class="section-head">
+						<h2><span class="num">03</span>现状：实际的分层</h2>
+						<p>以源码、调用点和门禁输出为准</p>
+					</div>
+					<p class="lead">
+						实际结构不是四层，而是两层半：一层是 <code>src/proxy</code>、<code>src/spend</code> 里的端点与流程，另一层是 <code>src/repositories</code>，中间没有用例层。端点自己创建仓储、自己算费用、自己排队结算，路由器与订阅桥之间还用一个模块级回调解耦。下面这张图是按真实依赖画出来的，带虚线的是「名义上存在、实际没有调用方或没有挂载」的部分。
+					</p>
+
+					<div class="grid g2">
+						<div>
+							<div class="arch">
+								<div class="layer actual">
+									<div class="t">端点：同时是传输层和用例层</div>
+									<div class="d">
+										<code>ChatCompletionsEndpoint</code> 49 个 import、<code>AnthropicMessagesEndpoint</code> 51 个 import，自己完成鉴权后的编排、能力调用、流式 fallback、记账、收尾。
+									</div>
+								</div>
+								<div class="arrow">↓ 各自实现，语义靠人保持同步</div>
+								<div class="layer actual">
+									<div class="t">流程与策略混在同一个文件</div>
+									<div class="d">
+										<code>SpendTracker</code> 同时管主密钥保护、脱敏、在途登记、预算预留、结算写库；<code>Router</code> 同时管部署表、设置热更新、选路、恢复探针、失败统计。
+									</div>
+								</div>
+								<div class="arrow">↓</div>
+								<div class="layer actual">
+									<div class="t">仓储：这一层是成立的</div>
+									<div class="d">30 个仓储，表符号只出现在仓储里，边界由 <code>TableBoundary.test.ts</code> 强制。</div>
+								</div>
+								<div class="layer dead">
+									<div class="t">用例层：不存在</div>
+									<div class="d">没有模块拥有「一次推理请求」的完整生命周期，也没有模块拥有「账号健康」这个语义。</div>
+								</div>
+								<div class="layer dead">
+									<div class="t">协议规范层：存在但只被一半路径使用</div>
+									<div class="d"><code>subscriptions/native/protocol/convert</code> 6,123 行，只被订阅桥和 Gemini 适配器引用；直连 provider 与 proxy 各自另写。</div>
+								</div>
+							</div>
+						</div>
+						<div class="card">
+							<h3 style="margin-top: 0">实测数字</h3>
+							<table style="border: 0; box-shadow: none">
+								<tbody>
+									<tr>
+										<td>生产模块 / 源码行</td>
+										<td class="mono">431 / 126,842</td>
+									</tr>
+									<tr>
+										<td>测试文件 / 测试行</td>
+										<td class="mono">249 / 67,933</td>
+									</tr>
+									<tr>
+										<td>路由注册点</td>
+										<td class="mono">229 处 registerRoute + 67 处直挂</td>
+									</tr>
+									<tr>
+										<td>仓储 / 行数</td>
+										<td class="mono">30 / 9,747</td>
+									</tr>
+									<tr>
+										<td>模块级单例 / 可变全局</td>
+										<td class="mono">10 / 约 18</td>
+									</tr>
+									<tr>
+										<td>生产代码 <code>as unknown as</code></td>
+										<td class="mono">185 处</td>
+									</tr>
+									<tr>
+										<td>直接读 <code>process.env</code> 的模块</td>
+										<td class="mono">33 个</td>
+									</tr>
+									<tr>
+										<td>前端测试</td>
+										<td class="mono">23 个（logic 20 / ui 0 / api 0）</td>
+									</tr>
+								</tbody>
+							</table>
+							<p class="note" style="margin-bottom: 0">
+								模块数与行数都取自实际文件统计；测试行数包含 <code>src/**/*.test.ts</code> 与 <code>tests/</code>。前端 66,745 行是 <code>ui/litellm-dashboard/src</code> 下 <code>.vue</code> 与 <code>.ts</code> 之和。
+							</p>
+						</div>
+					</div>
+
+					<h3>最大的几个文件混了几种职责</h3>
+					<div class="bars">
+						<div class="bar-row">
+							<div><code>proxy/ResponsesApiEndpoints.ts</code></div>
+							<div class="bar-track"><div class="bar-fill warn" style="width: 100%"></div></div>
+							<div class="bar-val">2,765 行 · 6 种</div>
+						</div>
+						<div class="bar-row">
+							<div><code>providers/AnthropicProvider.ts</code></div>
+							<div class="bar-track"><div class="bar-fill warn" style="width: 99.7%"></div></div>
+							<div class="bar-val">2,756 行 · 4 种</div>
+						</div>
+						<div class="bar-row">
+							<div><code>proxy/WebUiSupportEndpoints.ts</code></div>
+							<div class="bar-track"><div class="bar-fill warn" style="width: 97.2%"></div></div>
+							<div class="bar-val">2,688 行 · 6 种</div>
+						</div>
+						<div class="bar-row">
+							<div><code>spend/sessionTimeline.ts</code></div>
+							<div class="bar-track"><div class="bar-fill" style="width: 89.4%"></div></div>
+							<div class="bar-val">2,472 行 · 3 种</div>
+						</div>
+						<div class="bar-row">
+							<div><code>spend/SpendTracker.ts</code></div>
+							<div class="bar-track"><div class="bar-fill warn" style="width: 83.4%"></div></div>
+							<div class="bar-val">2,305 行 · 6 种</div>
+						</div>
+						<div class="bar-row">
+							<div><code>proxy/AnthropicMessagesEndpoint.ts</code></div>
+							<div class="bar-track"><div class="bar-fill warn" style="width: 68.5%"></div></div>
+							<div class="bar-val">1,893 行 · 5 种</div>
+						</div>
+						<div class="bar-row">
+							<div><code>router/Router.ts</code></div>
+							<div class="bar-track"><div class="bar-fill warn" style="width: 67.1%"></div></div>
+							<div class="bar-val">1,855 行 · 8 种</div>
+						</div>
+						<div class="bar-row">
+							<div><code>subscriptions/native/bridge.ts</code></div>
+							<div class="bar-track"><div class="bar-fill warn" style="width: 53.3%"></div></div>
+							<div class="bar-val">1,473 行 · 5 种</div>
+						</div>
+					</div>
+					<p class="note">
+						蓝色表示职责相对集中，橙色表示同一文件内混了三类以上职责。「种」是按文件内实际段落统计的职能数，不是主观分类：以 <code>ResponsesApiEndpoints</code> 为例，类型定义、路由注册、chat↔responses 翻译、合成流写出、原生帧解析、记账各占一段。
+					</p>
+				</section>
+
+				<section id="gaps">
+					<div class="section-head">
+						<h2><span class="num">04</span>七个差别</h2>
+						<p>按「影响正确性 → 影响迭代速度 → 影响可读性」排序</p>
+					</div>
+
+					<!-- G1 -->
+					<article class="gap">
+						<div class="head">
+							<span class="id">G1</span>
+							<h3>请求生命周期没有单一所有者</h3>
+							<span class="pill high">高</span>
+						</div>
+						<div class="body">
+							<dl class="kv">
+								<dt>期望</dt>
+								<dd>一个用例模块拥有「预留 → 执行 → 结算 → 收尾」，端点只提供协议适配。</dd>
+								<dt>现状</dt>
+								<dd>
+									记账入口散在 10 个模块：<code>queueSpendLog</code> 27 处、<code>buildSpendLogFromRequest</code> 27 处、<code>calculateAndSetCost</code> 19 处。四个推理端点各自实现同一段流程；<code>CompletionsEndpoint</code> 没有使用 <code>createEndpointSpendLifecycle</code>，而是手写 <code>releaseSpend</code>，与另外三个端点的失败路径不同。<code>ChatCompletionsEndpoint</code> 内部还有两份：普通流式在 <code>handleStreamingResponse</code>，私有视觉流在 <code>handlePrivateVisionStreamingResponse</code>。
+								</dd>
+							</dl>
+							<pre><code># 同一段结算流程的调用点分布
+src/proxy/ChatCompletionsEndpoint.ts       buildSpendLog 6 · queue 6 · cost 5
+src/proxy/AnthropicMessagesEndpoint.ts     buildSpendLog 6 · queue 6 · cost 4
+src/proxy/CompletionsEndpoint.ts           buildSpendLog 3 · queue 3 · cost 1   ← 不走 lifecycle
+src/proxy/ResponsesApiEndpoints.ts         buildSpendLog 1 · queue 1 · cost 2
+src/subscriptions/native/*                  buildSpendLog 4 · queue 4 · cost 3</code></pre>
+							<p><strong>代价。</strong>新增端点要照抄一遍结算，漏一步就是少账、重复结算或在途行不释放；改一次结算语义要同时改十个文件，而且没有测试能证明这些副本行为一致。这不是理论风险：流式与失败路径在不同端点上已经出现了分支差异。</p>
+							<p><strong>方向。</strong>抽出与协议无关的 <code>InferenceRequestLifecycle</code>，输入是「已解析的请求 + 路由结果 + 用量提取器」，输出是结算记录与收尾动作；端点只实现帧编码与 usage 提取。先让四个端点走同一入口，再删掉各自的分支。</p>
+							<p><strong>验证。</strong>同一请求体分别打四个端点，断言产生的 SpendLog 形状与费用一致；失败路径断言在途行被释放、预留被退回。这类测试现在不存在，因为流程没有共同入口可测。</p>
+						</div>
+					</article>
+
+					<!-- G2 -->
+					<article class="gap">
+						<div class="head">
+							<span class="id">G2</span>
+							<h3>同一协议语义多份实现，数值已经分叉</h3>
+							<span class="pill high">高</span>
+						</div>
+						<div class="body">
+							<dl class="kv">
+								<dt>期望</dt>
+								<dd>一台转换器是规范层，其余是薄适配；不同路径对同一输入产生同一输出，并有对照测试。</dd>
+								<dt>现状</dt>
+								<dd>
+									<code>subscriptions/native/protocol/convert</code> 有 6,123 行，但 <code>proxy/</code>、<code>spend/</code>、<code>capabilities/</code> 对它的引用数为 0，providers 只有 <code>GeminiProvider</code> 用。同一个 <code>reasoning_effort</code> 在两条链路上换算出不同的思考预算，差 2 到 4 倍。
+								</dd>
+							</dl>
+							<pre><code>// convert/shared.ts:326  effortToBudget
+minimal 1024 · low 2048 · medium 8192 · high 16384 · xhigh 24576
+
+// AnthropicThinkingCompatibility.ts:51
+minimal 1024 · low 1024 · medium 2048 · high  4096 · xhigh 8192
+
+// AnthropicProvider.ts:23
+medium 2048 · high 4096</code></pre>
+							<p>
+								同类分叉还有三处：<code>thinking.budget_tokens &lt; max_tokens</code> 有三条互斥的修补规则（抬高 max_tokens、取 min 后减一、把 thinking 置 disabled）；Anthropic SSE 解码有三份；SSE 分帧有一份共享实现加七处手写，其中只有共享实现处理多行 data 与 CRLF 拼接。
+							</p>
+							<p><strong>代价。</strong>同一个模型组走直连和走订阅，客户端拿到的思考深度、费用和截断行为不同，而现象很难归因。上游对齐一次要改三到五处；没有测试同时引用规范层与旁路实现，所以分叉不会被发现。</p>
+							<p><strong>方向。</strong>把 convert 提升为唯一规范层，直连 provider 与 proxy 端点改为调用它；差异先落成一张对照表，再逐条决定保留哪一版。</p>
+							<p><strong>验证。</strong>用同一批原始请求与响应样本做跨路径黄金用例：同一输入经直连与订阅两条路径，归一化后的输出必须逐字段相等。</p>
+						</div>
+					</article>
+
+					<!-- G3 -->
+					<article class="gap">
+						<div class="head">
+							<span class="id">G3</span>
+							<h3>有状态对象没有单一 owner，关键事实重启即丢</h3>
+							<span class="pill mid">中高</span>
+						</div>
+						<div class="body">
+							<dl class="kv">
+								<dt>期望</dt>
+								<dd>有状态对象由组合根构造并注入；重启要恢复的事实落库；跨模块引用走接口而不是模块级注册器。</dd>
+								<dt>现状</dt>
+								<dd>
+									账号健康这个语义有三个 owner：<code>CooldownManager</code> 管部署级冷却，<code>scheduler.ts</code> 管账号级冷却与观察期，<code>bridge.ts</code> 管最近一次错误与限流快照。落盘表只有三列，只恢复失败时间；部署级冷却只有内存副本，Redis 后端存在但没有接线。另有三个模块级注册器（<code>SubscriptionDispatch</code>、<code>upstream/runtime</code>、<code>core/config</code>）和十个模块级单例。
+								</dd>
+							</dl>
+							<p><strong>代价。</strong>2026-11-19 的 TTFT 事件就是这条的直接后果：周额度耗尽的 429 被当成 30 秒限流，冷却只活在内存，重启即忘，每个请求先失败一次再换号。测试侧也受影响：模块级单例不随容器重建，两个测试实例共享同一份状态，只能靠整进程串行规避。</p>
+							<p><strong>方向。</strong>把「账号健康」合成一个 owner（一个仓储 + 一个内存状态对象 + 一次落库），Router 只查询不持有；把三个注册器改成构造注入，或者至少收敛到组合根一处装配并显式声明生命周期。</p>
+							<p><strong>验证。</strong>用临时库做重启测试：写入冷却与观察期，重建容器，断言状态仍在；两个独立容器实例互不干扰。</p>
+						</div>
+					</article>
+
+					<!-- G4 -->
+					<article class="gap">
+						<div class="head">
+							<span class="id">G4</span>
+							<h3>端点同时是传输层和用例层</h3>
+							<span class="pill mid">中高</span>
+						</div>
+						<div class="body">
+							<dl class="kv">
+								<dt>期望</dt>
+								<dd>端点薄、用例深；一个文件一种职责，改动范围由职责边界决定。</dd>
+								<dt>现状</dt>
+								<dd>
+									七个文件超过 1800 行，其中五个混了五到六种职责。<code>WebUiSupportEndpoints</code> 在 2,688 行里包含 1,229 行用量聚合读模型，这段本该在仓储或独立 query module 里。<code>proxy/</code> 合计 16,063 行源码承载路由 + 业务规则 + 展示组装。文件还在长：近三个月 <code>WebUiSupportEndpoints</code> 净增 935 行，<code>sessionTimeline</code> 净增 1,188 行，<code>bridge.ts</code> 净增 1,473 行。
+								</dd>
+							</dl>
+							<p><strong>代价。</strong>改一处要读懂两千多行；并行改动在同一文件里冲突；回归范围按文件边界而不是职责边界放大；新同学找不到「这条规则应该改哪里」。</p>
+							<p><strong>方向。</strong>不要先按行数拆文件，那样只搬代码不改依赖。先按 G1 抽出请求生命周期，端点自然会瘦一半；再按真实接缝拆：用量聚合下沉到仓储或 query module，协议翻译并入规范层，展示组装进 presenter。<code>sessionTimeline</code> 只是协议解析加聚合，没有 HTTP 与持久化，可以留到后面。</p>
+							<p><strong>验证。</strong>拆分只搬代码不改行为：同一请求体与上游响应，拆分前后 HTTP 响应字节一致；现有测试不回退。</p>
+						</div>
+					</article>
+
+					<!-- G5 -->
+					<article class="gap">
+						<div class="head">
+							<span class="id">G5</span>
+							<h3>持久层的规则成立，语义有偏差</h3>
+							<span class="pill mid">中</span>
+						</div>
+						<div class="body">
+							<dl class="kv">
+								<dt>期望</dt>
+								<dd>写必须写穿；一张表一个写入口；仓储不回头依赖业务模块。</dd>
+								<dt>现状</dt>
+								<dd>
+									边界本身是真的：<code>TableBoundary.test.ts</code> 三条用例通过，待收敛清单为空，<code>src/</code> 里没有绕过仓储的裸 SQL。偏差在语义和范围上：<code>ModelRepository</code> 与 <code>CredentialRepository</code> 拿到 <code>returning()</code> 的新行之后仍然调用 <code>invalidate()</code>，把整表副本置空等下次重载，而同层的 <code>ConfigRepository</code> 用 <code>mutate</code> 写穿；<code>entryCacheFor</code> 没有任何调用方；边界测试只扫 <code>src/</code>，<code>scripts/</code> 下五个脚本直接写 <code>LiteLLM_SpendLogs</code>。
+								</dd>
+							</dl>
+							<p>
+								依赖方向也有两处反向：<code>SpendReportingRepository</code> 从 <code>spend/</code> 引了六个符号，<code>db/schema/activeRequests.ts</code> 引 <code>router/UpstreamKeyIdentity</code>，<code>types/spend.ts</code> 引 Express 的 <code>Request</code> 并用 <code>declare global</code> 扩了请求类型。它们恰好没有闭合成环，但仓储的编译依赖里带上了 Express 与业务类型。
+							</p>
+							<p><strong>代价。</strong>「配置改动下一个请求生效」靠的是写穿，而写穿目前取决于每个仓储作者有没有记住；漏掉的地方要靠 TTL 兜底，最长五分钟。文档 <code>persistence.md</code> 说记账后清缓存，代码实际是原地改缓存里的共享行对象，读侧不能假设拿到的行不可变。</p>
+							<p><strong>方向。</strong>把写穿变成仓储基元的默认行为（<code>update</code> 必须 <code>mutate</code>，<code>invalidate</code> 只用于「不知道新行」的场景），让作者不需要记住；脚本复用块编码模块或改走仓储；把反向依赖抽成叶子类型。</p>
+							<p><strong>验证。</strong>写后立即读、不 sleep 的用例覆盖三类仓储；删除 <code>entryCacheFor</code> 或接上调用方，避免死抽象误导后来者。</p>
+						</div>
+					</article>
+
+					<!-- G6 -->
+					<article class="gap">
+						<div class="head">
+							<span class="id">G6</span>
+							<h3>门禁守住结构，守不住接线与跨端契约</h3>
+							<span class="pill mid">中</span>
+						</div>
+						<div class="body">
+							<dl class="kv">
+								<dt>期望</dt>
+								<dd>门禁覆盖架构不变量：每个推理端点挂对中间件、迁移已登记、前后端 DTO 一致、关键业务结果有行为测试。</dd>
+								<dt>现状</dt>
+								<dd>
+									<code>make ci</code> 六项全绿：247 个套件、3,031 个用例、无循环依赖、29 个迁移全部登记。但是 <code>main.ts</code>（527 行，所有鉴权与脱敏中间件唯一的挂载点）不在任何测试的可达图里；<code>tests/</code> 不参与 lint，只在发布档做类型检查；<code>ui/**</code> 被 eslint 全局忽略，导致配置里那段 UI 规则是死代码；依赖 <code>TEST_DATABASE_URL</code> 的两个真实 Postgres 契约默认跳过。
+								</dd>
+							</dl>
+							<p>
+								跨端契约已经有实际漂移：前端 <code>LogsSchemas</code> 声明了 <code>session_total_spend</code>、<code>mcp_tool_call_count</code>、<code>mcp_tool_call_spend</code>，后端与迁移里都找不到生产者；<code>LogsTableCellComponent</code> 用后两个字段渲染「含 MCP 费用」，条件恒假，那一行永远不会出现，而 <code>session_total_spend</code> 没有任何消费者。前端 65,174 行源码只有 23 个测试文件，其中 20 个在 <code>logic/</code>，<code>ui/</code> 与 <code>api/</code> 是零。每次跑测试还会出现「worker 未能优雅退出」的警告，说明有套件没有释放句柄。
+							</p>
+							<p><strong>代价。</strong>接线错误、漏挂中间件、DTO 漂移、死字段都能全绿通过。再加上 185 处生产代码 <code>as unknown as</code>，类型检查在协议边界上也退化成注释：改了被转换的接口不会报错。</p>
+							<p><strong>方向。</strong>把路由装配做成可断言的数据结构（路由表 + 每组声明的中间件与授权能力），用一个测试遍历所有推理端点，断言都在 inference 栈上；前端 api 层对响应做运行时校验，让缺字段立刻失败；把 <code>tests/</code> 纳入 lint，恢复 <code>ui</code> 的 lint 作用域。</p>
+							<p><strong>验证。</strong>故意删掉一个 <code>privacyMaskingMiddleware</code>，或者改一个后端 DTO 字段名，门禁应当变红。这是对门禁本身的反向验收，目前没有任何一条能做到。</p>
+						</div>
+					</article>
+
+					<!-- G7 -->
+					<article class="gap">
+						<div class="head">
+							<span class="id">G7</span>
+							<h3>文档与命名和代码漂移</h3>
+							<span class="pill low">低</span>
+						</div>
+						<div class="body">
+							<dl class="kv">
+								<dt>期望</dt>
+								<dd>文档是入口而不是考古现场：目录职责、关键入口、命名规则都能和代码对上。</dd>
+								<dt>现状</dt>
+								<dd>
+									开发文档的目录表列了 15 个目录，磁盘上有 23 个，漏掉的 7 个合计约 8,165 行（<code>cliproxy</code> 1,516、<code>types</code> 1,953、<code>db</code> 1,295、<code>providerusage</code> 974、<code>credentials</code> 931、<code>websearch</code> 796、<code>middleware</code> 700）。<code>persistence.md</code> 描述的失效方式与代码相反。<code>main.ts</code> 里的 <code>_registerStubRoutes</code> 实际注册七组真实端点，名字与内容不符。Google 搜索有两套实现：<code>websearch/WebSearchInterceptor</code> 与 <code>proxy/SearchToolsEndpoints</code>，超时与错误类型都不同。
+								</dd>
+							</dl>
+							<p><strong>代价。</strong>接手的人无法从文档判断该改哪一份；同一功能存在两个入口时，改动落在不被使用的那一份上，测试也不会失败。</p>
+							<p><strong>方向。</strong>目录表补全，并把「一个语义一个入口」写成可核对的条目；<code>_registerStubRoutes</code> 改名；websearch 收敛成一份。每条入口都留一个 grep 能核对的锚点，文档才不会再次漂移。</p>
+							<p><strong>验证。</strong>文档里每个入口路径都能在代码里搜到；删掉一个入口时，文档检查（可以是脚本）应该失败。</p>
+						</div>
+					</article>
+				</section>
+
+				<section id="matrix">
+					<div class="section-head">
+						<h2><span class="num">05</span>差别矩阵</h2>
+						<p>一行一个维度，差别性质决定修复顺序</p>
+					</div>
+					<table>
+						<thead>
+							<tr>
+								<th style="width: 16%">维度</th>
+								<th style="width: 24%">期望</th>
+								<th style="width: 36%">现状</th>
+								<th style="width: 12%">性质</th>
+								<th style="width: 12%">等级</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>请求生命周期</td>
+								<td>一个用例拥有预留到结算的全过程</td>
+								<td>27 处构造、10 个模块、4 套端各写一遍；有一个端点不走共享生命周期</td>
+								<td>缺口</td>
+								<td><span class="pill high">高</span></td>
+							</tr>
+							<tr>
+								<td>协议语义</td>
+								<td>一份规范层，其余是薄适配</td>
+								<td>规范层只被一半路径使用；effort 预算差 2–4 倍；SSE 分帧 1 份共享 + 7 处手写</td>
+								<td>分叉</td>
+								<td><span class="pill high">高</span></td>
+							</tr>
+							<tr>
+								<td>状态归属</td>
+								<td>单一 owner、显式注入、必要事实落库</td>
+								<td>健康语义三个 owner，落盘三列；三个模块级注册器</td>
+								<td>缺口</td>
+								<td><span class="pill mid">中高</span></td>
+							</tr>
+							<tr>
+								<td>模块内聚</td>
+								<td>端点薄，用例深，一文件一职责</td>
+								<td>7 个文件超 1800 行，其中 5 个混 5–6 种职责，且在继续变长</td>
+								<td>缺口</td>
+								<td><span class="pill mid">中高</span></td>
+							</tr>
+							<tr>
+								<td>持久层</td>
+								<td>写穿、单写入口、仓储不依赖业务</td>
+								<td>边界成立；写穿靠自觉，两处仓储退回 invalidate；脚本绕过；两处反向依赖</td>
+								<td>语义偏差</td>
+								<td><span class="pill mid">中</span></td>
+							</tr>
+							<tr>
+								<td>门禁与测试</td>
+								<td>守住接线、契约与关键业务结果</td>
+								<td>结构与类型全绿；装配点不可测，跨端字段漂移无人发现，前端 23 个测试</td>
+								<td>覆盖缺口</td>
+								<td><span class="pill mid">中</span></td>
+							</tr>
+							<tr>
+								<td>文档与命名</td>
+								<td>文档即入口，命名即语义</td>
+								<td>目录表漏 7 个目录约 8,165 行；命名三套并存；一处文档与实现相反</td>
+								<td>漂移</td>
+								<td><span class="pill low">低</span></td>
+							</tr>
+						</tbody>
+					</table>
+				</section>
+
+				<section id="keep">
+					<div class="section-head">
+						<h2><span class="num">06</span>做对的部分，不要顺手改掉</h2>
+						<p>这些是资产，重构时容易被当成旧包袱</p>
+					</div>
+					<div class="grid g2">
+						<div class="card">
+							<h3 style="margin-top: 0">结构卫生</h3>
+							<ul class="tight">
+								<li>673 个模块零循环依赖，而且是门禁在跑，不是运气。</li>
+								<li>仓储边界有测试、待收敛清单为空，这条规则是真执行的。</li>
+								<li>错误响应只有一种形状（<code>ApiError</code> + <code>errorHandler</code>），全库只有 21 处直接写状态码。</li>
+								<li>WebSocket 升级辅助、缓存基元、仓储工厂、SSE 共享实现都已经存在，问题是没有用满，而不是没有。</li>
+							</ul>
+						</div>
+						<div class="card">
+							<h3 style="margin-top: 0">工程习惯</h3>
+							<ul class="tight">
+								<li>生产代码零 <code>as any</code>、零 <code>@ts-ignore</code>；严格项开到了 <code>noUncheckedIndexedAccess</code>。</li>
+								<li>测试 67,933 行对源码 126,842 行，比例 0.54，而且只有 23 处 <code>jest.mock</code>，不是靠 mock 堆出来的绿。</li>
+								<li>前端 319 个组件里只有 1 个 <code>ui</code> 文件直接 fetch，平台层有真实复用。</li>
+								<li>文档密度罕见地高，而且会记录已知缺口（启动文档过期、目录里悬空的 Ollama），这种诚实度要保留。</li>
+							</ul>
+						</div>
+					</div>
+					<div class="callout" style="margin-top: 16px">
+						<strong>什么不算差别。</strong>单进程、内存缓存、单体部署都是产品约束下的正确选择，不是技术债；大文件多不等于必须拆成微服务；手写 SQL 在这里是刻意的选型。真正要修的是「同一语义多个所有者」，而不是「文件太大」本身。
+					</div>
+				</section>
+
+				<section id="plan">
+					<div class="section-head">
+						<h2><span class="num">07</span>如果要动手，按这个顺序</h2>
+						<p>先修共享根因，再拆表面积</p>
+					</div>
+					<p class="lead">
+						排序原则是：先做能同时消掉多个症状的根因。抽出一个请求生命周期，既解决 G1，又让 G4 的端点瘦一半；统一协议规范层，既解决 G2，又让 G5 的仓储不再被协议细节污染。工作量是粗估，只用于排序，不是承诺。
+					</p>
+					<table>
+						<thead>
+							<tr>
+								<th style="width: 8%">优先级</th>
+								<th style="width: 30%">任务</th>
+								<th style="width: 10%">粗估</th>
+								<th style="width: 28%">受影响者</th>
+								<th style="width: 24%">验收方式</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td><span class="pill high">P0</span></td>
+								<td>抽出 <code>InferenceRequestLifecycle</code>，四个端点改为共用；<code>CompletionsEndpoint</code> 补齐 failure 路径</td>
+								<td>4–6 人日</td>
+								<td>推理端点、记账、在途回收、预算预留</td>
+								<td>四端点同请求产生同形 SpendLog；失败路径在途行释放</td>
+							</tr>
+							<tr>
+								<td><span class="pill high">P0</span></td>
+								<td>把 convert 提升为唯一协议规范层，直连 provider 与 proxy 改为调用；先统一 effort 预算与 SSE 分帧</td>
+								<td>5–8 人日</td>
+								<td>直连供应商、订阅桥、思考预算、费用</td>
+								<td>跨路径黄金用例逐字段相等</td>
+							</tr>
+							<tr>
+								<td><span class="pill mid">P1</span></td>
+								<td>合并账号健康 owner，状态落库，去掉三个模块级注册器</td>
+								<td>3–5 人日</td>
+								<td>调度器、桥、Router、订阅页</td>
+								<td>重启后冷却与观察期仍在；两容器互不干扰</td>
+							</tr>
+							<tr>
+								<td><span class="pill mid">P1</span></td>
+								<td>按 G1 之后的接缝拆 god module：用量聚合下沉、组装进 presenter</td>
+								<td>8–12 人日</td>
+								<td><code>Responses</code>、<code>WebUiSupport</code>、<code>SpendTracker</code>、<code>Router</code></td>
+								<td>拆分前后 HTTP 响应字节一致；文件小于 800 行</td>
+							</tr>
+							<tr>
+								<td><span class="pill mid">P2</span></td>
+								<td>仓储写穿变成基元默认；脚本复用块编码；清掉零调用的缓存工厂与反向依赖</td>
+								<td>2–3 人日</td>
+								<td>仓储、回填脚本、schema 类型</td>
+								<td>写后即读用例；依赖方向检查</td>
+							</tr>
+							<tr>
+								<td><span class="pill mid">P2</span></td>
+								<td>路由表可断言、推理端点中间件测试、前端响应运行时校验、tests 纳入 lint</td>
+								<td>3–5 人日</td>
+								<td>装配、前端 api 层、CI</td>
+								<td>故意删中间件或改字段，门禁变红</td>
+							</tr>
+							<tr>
+								<td><span class="pill low">P3</span></td>
+								<td>文档目录表补全、命名收敛、websearch 合一</td>
+								<td>1–2 人日</td>
+								<td>开发文档、入口清单、搜索能力</td>
+								<td>文档入口可 grep 核对</td>
+							</tr>
+						</tbody>
+					</table>
+					<p class="note">
+						不建议的做法：先按行数把大文件切碎。切碎不改依赖，只会把「一个两千行文件」变成「五个互相 import 的文件」，G1 和 G2 的症状一个都不会消失。
+					</p>
+				</section>
+
+				<section id="method">
+					<div class="section-head">
+						<h2><span class="num">08</span>方法与边界</h2>
+						<p>哪些是核实过的，哪些没有</p>
+					</div>
+					<div class="grid g2">
+						<div class="card">
+							<h3 style="margin-top: 0">核实方式</h3>
+							<ul class="tight">
+								<li>只读审查，没有修改任何源码、配置或数据库，没有部署。</li>
+								<li>数字来自 <code>find</code>、<code>wc</code>、<code>grep</code> 的实际输出；关键结论逐条回到文件行号复核。</li>
+								<li><code>make ci</code> 六项、<code>madge</code>、<code>tsc</code> 的实际输出作为门禁结论依据。</li>
+								<li>四个方向并行核查：分层与持久层、请求链路、前端、测试与门禁，汇总时去掉重复项并复核了分歧。</li>
+							</ul>
+						</div>
+						<div class="card">
+							<h3 style="margin-top: 0">没有验证的部分</h3>
+							<ul class="tight">
+								<li>没有连生产或真实数据库，性能与线上行为没有实测。</li>
+								<li>文件内的「职责种数」按段落人工判读，用于比较相对复杂度，不是精确指标。</li>
+								<li>人日估算是按改动面与现有测试覆盖推的，没有排期约束输入。</li>
+								<li>没有评估前端视觉与交互质量，只看了结构与契约一致性。</li>
+								<li>审查时工作区已有未提交的在途改动（例如模型健康检查持久化的 <code>0028</code> 迁移与对应仓储），本报告描述的是审查这一刻的树；在途改动我没有修改，个别结论可能在它合入后变化。</li>
+							</ul>
+						</div>
+					</div>
+					<div class="callout warn" style="margin-top: 16px">
+						<strong>这是一份审查，不是实施授权。</strong>报告只描述差别、代价与验证方式。任何一项进入实施前，都要单独确认范围、门禁与部署边界。
+					</div>
+				</section>
+			</main>
+
+			<footer>
+				<p>LiteLLM TS · 架构差异审查 · 2026-12-06 · 只读</p>
+				<p>基准来源：<code>AGENTS.md</code>、<code>docs/development.md</code>、<code>docs/product.md</code>、<code>docs/persistence.md</code>、公司共同工作约定；现状来源：当前源码与门禁实际输出。</p>
+			</footer>
+		</div>
+	</body>
+</html>

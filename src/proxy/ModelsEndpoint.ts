@@ -2,7 +2,10 @@
  * Models 端点 — 列出可用模型和查询单个模型信息
  *
  * 对应 LiteLLM Python 的 /v1/models 和 /models 路由。
- * 模型数据来源于 Router 配置中的 deployment 列表。
+ * 模型数据来源于 Router 的 deployment 列表，以及配置在 `model_group_alias` 里的别名：
+ * 别名是一个独立的可调用名字，指向某组部署，所以列表里它单独占一行，元信息照抄目标模型组，
+ * 只有名字不同。这样只被授权了别名的调用方也能在列表里看到自己真正能请求的模型。
+ * `hidden: true` 的别名只路由不列出，但仍然可以按名字调用。
  */
 
 import { get, noAuth, req } from "../core/api/decorators";
@@ -204,6 +207,9 @@ export class ModelsController {
 
 	/**
 	 * 构建模型列表响应
+	 *
+	 * 别名和模型组走同一套元信息推导：别名不参与成本表查询（成本表里没有它的名字），
+	 * 它照抄目标模型组的部署，因此费用、上下文窗口与能力都和直接请求目标模型一致。
 	 * @param request
 	 */
 	private async _buildModelList(request?: Request): Promise<ModelListResponse> {
@@ -225,6 +231,20 @@ export class ModelsController {
 			} else {
 				deploymentsByModel.set(deployment.model_name, [deployment]);
 			}
+		}
+
+		// 别名单独成行：它以自己的名字被调用，元信息取自它指向的模型组。
+		// 目标模型组本身可能因 discoverable/鉴权被过滤掉，但别名只要调用方有权限就照常列出——
+		// 别名是独立授权单元，不能因为底层模型名没被列出就把它一起藏起来。
+		for (const alias of this._router.getModelGroupAliasTargets?.() ?? []) {
+			if (alias.hidden || (request?.auth && !canAuthAccessModel(request.auth, alias.alias))) {
+				continue;
+			}
+			const visibleGroup = alias.deployments.filter((dep) => dep.model_info?.["discoverable"] !== false);
+			if (visibleGroup.length === 0 || deploymentsByModel.has(alias.alias)) {
+				continue;
+			}
+			deploymentsByModel.set(alias.alias, visibleGroup);
 		}
 
 		// 从 Router 的 deployment 列表中提取唯一模型名
@@ -262,7 +282,11 @@ export class ModelsController {
 
 	/**
 	 * 根据 model_id 查找模型详情
-	 * @param modelId - 模型 ID（逻辑模型名称）
+	 *
+	 * 名字可以是模型组、部署的 `litellm_params.model`，也可以是别名：按别名查询时，
+	 * 返回的是目标模型组的部署详情，但 `id` 仍然是调用方写的别名，
+	 * 因为客户端只认这个名字。
+	 * @param modelId - 模型 ID（逻辑模型名称或别名）
 	 * @param request
 	 * @throws {ApiError} 模型不存在时抛出 404 错误
 	 */
@@ -270,16 +294,22 @@ export class ModelsController {
 		const deployments = this._router.getDeployments?.() ?? [];
 		const builtinCapabilities = await this._loadBuiltinCapabilities();
 
+		// 别名按它自己的名字鉴权：只授了别名的密钥拿不到底层模型名，反过来也一样。
+		// 隐藏别名在这里照常可查——隐藏只表示不出现在列表里，按名字访问仍然成立。
+		const alias = this._router.getModelGroupAliasTargets?.().find((candidate) => candidate.alias === modelId);
 		// 允许通过完整的 model_name 或 litellm_params.model 匹配
-		const dep = deployments.find((d) => d.model_name === modelId || d.litellm_params.model === modelId);
+		const dep = alias?.deployments[0] ?? deployments.find((d) => d.model_name === modelId || d.litellm_params.model === modelId);
 
-		if (!dep || (request?.auth && !canAuthAccessModel(request.auth, dep.model_name))) {
+		if (!dep) {
+			throw ApiError.notFound(`模型 "${modelId}" 不存在`);
+		}
+		if (request?.auth && !canAuthAccessModel(request.auth, alias?.alias ?? dep.model_name)) {
 			throw ApiError.notFound(`模型 "${modelId}" 不存在`);
 		}
 
-		const matchingDeployments = deployments.filter(
-			(candidate) => candidate.model_name === dep.model_name || candidate.litellm_params.model === modelId,
-		);
+		const matchingDeployments = alias
+			? alias.deployments
+			: deployments.filter((candidate) => candidate.model_name === dep.model_name || candidate.litellm_params.model === modelId);
 		const enrichedGroup = matchingDeployments.map((candidate) => this._enrichedModelInfo(candidate, builtinCapabilities));
 		const supportsVision = enrichedGroup.some((info) => info["supports_vision"] === true);
 		const publicModelInfo = sanitizeSensitiveValues(dep.model_info) as Deployment["model_info"];

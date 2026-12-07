@@ -87,6 +87,11 @@ function wrapStreamWithTtft(inner: AsyncGenerator<unknown>, fetchStart: number):
 /**
  * 解析 OpenAI Responses 语义 SSE。`event:` 仅用于 framing，真实事件类型以
  * JSON payload 的 `type` 为准；DeepSeek keep-alive 注释会被忽略。
+ *
+ * 单帧解析失败时丢弃这一帧而不是抛错：上游把心跳、注释或半截 JSON 混进 200 的流里
+ * 属于常见现象，而这里抛出的错误会被 `wrapStreamWithTtft` 变成终结整条流的
+ * `{ error }` 块，让一次本来还在正常输出的回答整体失败（生产请求 c07e7787 的同类链路）。
+ * 整条流都解析不出终态事件时，下游仍会以「未返回终态事件」失败，不会静默成功。
  * @param response - 上游 fetch Response
  * @yields 解析后的 Responses 语义事件
  */
@@ -110,9 +115,14 @@ async function* streamResponsesSse(response: Response): AsyncGenerator<Record<st
 		if (payload.length === 0 || payload === "[DONE]") {
 			return undefined;
 		}
-		const parsed = JSON.parse(payload) as unknown;
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(payload) as unknown;
+		} catch {
+			return undefined;
+		}
 		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-			throw new Error("Provider 返回 malformed Responses SSE event");
+			return undefined;
 		}
 		return parsed as Record<string, unknown>;
 	};

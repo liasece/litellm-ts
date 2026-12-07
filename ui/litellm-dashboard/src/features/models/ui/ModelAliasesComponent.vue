@@ -314,7 +314,8 @@ onBeforeUnmount(() => {
 									v-if="
 										aliasTargets(value).length > 1 ||
 										!getModelGroupAliasRecurse(value) ||
-										getModelGroupAliasAllocation(value) !== 'ordered'
+										getModelGroupAliasAllocation(value) !== 'ordered' ||
+										objectAlias(value)?.hidden === true
 									"
 									class="model-alias-then"
 								>
@@ -344,6 +345,12 @@ onBeforeUnmount(() => {
 										title="A failed target stops here: its own fallback chain is not used."
 									>
 										<span class="model-alias-final"><UiHeroIcon name="BanIcon" :size="12" />No recursion</span>
+									</UiTooltip>
+									<UiTooltip
+										v-if="objectAlias(value)?.hidden === true"
+										title="Kept out of model discovery, the model list and the model group listing; requests naming it still reach the target."
+									>
+										<span class="model-alias-final"><UiHeroIcon name="EyeOffIcon" :size="12" />Hidden</span>
 									</UiTooltip>
 								</div>
 								<p v-if="resolutions[name].error" class="model-error model-small">{{ resolutions[name].error }}</p>

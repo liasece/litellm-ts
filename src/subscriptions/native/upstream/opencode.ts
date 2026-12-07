@@ -12,6 +12,7 @@ import { OPENCODE_API_BASE } from "../catalog/dynamicCatalog";
 import { openCodeWireProtocol } from "../opencodeProtocol";
 import type { SubscriptionAccount } from "../types";
 import { asNumber, asRecord, asText, asTextArray, compactMetadata, extractEntries, firstDefined, perMillionToPerToken } from "./normalize";
+import { parseCostMultipliers, parseMonthlyUsage } from "./peakPricing";
 import { fetchUpstreamJson } from "./http";
 import type { UpstreamModelMetadata, UpstreamModelMetadataMap, UpstreamSourceAdapter, UpstreamSourceFetchContext } from "./types";
 
@@ -71,6 +72,11 @@ function parseEntry(entry: unknown): { id: string; metadata: UpstreamModelMetada
 		protocol: openCodeWireProtocol(record),
 		canonicalId: asText(record["canonical_id"]),
 		releaseDate: asText(record["release_date"]),
+		// 峰时加价与月度额度都是「计价规则」，和单价一样属于上游说了算的部分：
+		// 只写进模型元信息，由计费侧与额度展示按来源决定是否采纳。
+		peakPricing: parseCostMultipliers(cost?.["multipliers"]),
+		peakPricingEvaluated: true,
+		monthlyUsage: parseMonthlyUsage(asRecord(record["go"])?.["monthly_usage"]),
 	});
 	return metadata === undefined ? undefined : { id: id, metadata: metadata };
 }
@@ -79,6 +85,9 @@ function parseEntry(entry: unknown): { id: string; metadata: UpstreamModelMetada
 export const opencodeUpstreamAdapter: UpstreamSourceAdapter = {
 	source: "opencode-go",
 	supported: true,
+	// 目录里没有倍率的模型就是没有峰时加价（免费模型、非主力模型都这样），所以这里的
+	// 「没列出」是真事实而不是缺资料，可以拿来覆盖部署上手写的峰时配置。
+	peakPricingAuthority: true,
 
 	hasCredential: function (account: SubscriptionAccount): boolean {
 		return asText(asRecord(account.raw)?.["api_key"]) !== undefined;

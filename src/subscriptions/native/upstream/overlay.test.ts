@@ -6,7 +6,7 @@
  */
 
 import { buildEnrichedModelInfo } from "../../../proxy/modelGroupBuilder";
-import { extractDeploymentCustomCost } from "../../../router/RouterSpendInfo";
+import { extractDeploymentCustomCost, extractDeploymentPeakPricing } from "../../../router/RouterSpendInfo";
 import { applyUpstreamFills, buildUpstreamPayload } from "../../../proxy/upstreamModelOverlay";
 import { clampUpstreamOutputLimit } from "./limits";
 import type { UpstreamModelMetaRecord } from "./types";
@@ -254,5 +254,70 @@ describe("费用来源标记", () => {
 		stubService("opencode-go", "unknown-model", { inputCostPerToken: 1.4e-6, outputCostPerToken: 4.4e-6 });
 		const cost = extractDeploymentCustomCost(deployment({ input_cost_per_token: 1e-6 }));
 		expect(cost?.upstream_priced_fields).toEqual(["output_cost_per_token"]);
+	});
+});
+
+describe("峰时规则的上游优先", () => {
+	afterEach(() => {
+		resetUpstreamModelInfoService();
+	});
+
+	/** 造一个带手写峰时配置的订阅部署。 */
+	function deploymentWithPeak(
+		provider: string,
+		model: string,
+		peak: Record<string, unknown> | undefined,
+	): Parameters<typeof extractDeploymentPeakPricing>[0] {
+		return {
+			model_name: model,
+			litellm_params: { model: model, custom_llm_provider: provider },
+			model_info: peak === undefined ? {} : { peak_pricing: peak },
+		} as unknown as Parameters<typeof extractDeploymentPeakPricing>[0];
+	}
+
+	/** 手写的两倍窗口，与 OpenCode 目录里的规则同形但时区写法不同。 */
+	const HANDWRITTEN = {
+		timezone: "Asia/Shanghai",
+		windows: [
+			{ days: [1, 2, 3, 4, 5], start: "09:00", end: "12:00" },
+			{ days: [1, 2, 3, 4, 5], start: "14:00", end: "18:00" },
+		],
+		multiplier: 2,
+	};
+
+	it("OpenCode 目录有声明的倍率时以目录为准", () => {
+		const fromCatalog = {
+			timezone: "UTC",
+			windows: [{ days: [1, 2, 3, 4, 5], start: "01:00", end: "04:00" }],
+			multiplier: 2,
+		};
+		stubService("opencode-go", "deepseek-v4.1-flash", { peakPricing: fromCatalog, peakPricingEvaluated: true });
+		const peak = extractDeploymentPeakPricing(deploymentWithPeak("opencode-go", "deepseek-v4.1-flash", HANDWRITTEN));
+		expect(peak).toEqual(fromCatalog);
+	});
+
+	it("目录明确没有倍率时不再套用抄来的峰时窗口", () => {
+		// CommandCode 不按峰谷计费，目录里也没有倍率；手写配置若被沿用，支出会虚增。
+		stubService("commandcode", "deepseek-v4.1-flash", { contextWindow: 1_000_000, peakPricingEvaluated: true });
+		const peak = extractDeploymentPeakPricing(deploymentWithPeak("commandcode", "deepseek-v4.1-flash", HANDWRITTEN));
+		expect(peak).toBeUndefined();
+	});
+
+	it("目录还没抓到时按配置兜底，不能凭空免掉加价", () => {
+		const peak = extractDeploymentPeakPricing(deploymentWithPeak("opencode-go", "never-fetched", HANDWRITTEN));
+		expect(peak).toEqual(HANDWRITTEN);
+	});
+
+	it("升级前落库的旧记录没解析过峰时字段，仍按配置兜底", () => {
+		// 旧记录里没有 peakPricingEvaluated，不能当成「上游确认没有加价」。
+		stubService("opencode-go", "deepseek-v4.1-flash", { inputCostPerToken: 1.5e-7 });
+		const peak = extractDeploymentPeakPricing(deploymentWithPeak("opencode-go", "deepseek-v4.1-flash", HANDWRITTEN));
+		expect(peak).toEqual(HANDWRITTEN);
+	});
+
+	it("目录不表态这项约定的来源仍按配置计费", () => {
+		// Codex 的目录没有倍率字段，也没有授权接管峰时规则。
+		const peak = extractDeploymentPeakPricing(deploymentWithPeak("codex", "gpt-6-luna", HANDWRITTEN));
+		expect(peak).toEqual(HANDWRITTEN);
 	});
 });

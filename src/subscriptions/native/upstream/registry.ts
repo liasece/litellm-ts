@@ -28,3 +28,13 @@ export const upstreamSourceAdapters: readonly UpstreamSourceAdapter[] = [
 	commandcodeUpstreamAdapter,
 	opencodeUpstreamAdapter,
 ];
+
+/**
+ * 按来源取适配器。
+ *
+ * 计费侧需要知道「这家上游的目录对峰时规则说不说话」，因此不能只靠遍历适配器列表。
+ * @param source - 订阅来源
+ */
+export function upstreamAdapterFor(source: string): UpstreamSourceAdapter | undefined {
+	return upstreamSourceAdapters.find((adapter) => adapter.source === source);
+}

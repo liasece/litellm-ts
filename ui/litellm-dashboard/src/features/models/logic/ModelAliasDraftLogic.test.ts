@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { aliasDraft, aliasValueFromDraft, conversionAliasDraft } from "./ModelAliasDraftLogic";
-import { DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION, getModelGroupAliasAllocation, validateModelGroupAliases } from "./ModelGroupAliasLogic";
+import {
+	DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
+	getModelGroupAliasAllocation,
+	validateModelGroupAliases,
+	type ModelGroupAliasValue,
+} from "./ModelGroupAliasLogic";
 
 const DRAFT_BASE = {
 	name: "free-model",
 	targets: ["upstream-a", "upstream-b"],
 	recurse: true,
 	allocation: DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
+	hidden: false,
 	timezone: "Asia/Shanghai",
 	schedule: [],
 };
@@ -32,11 +38,23 @@ describe("alias draft allocation round-trip", () => {
 	});
 
 	it("preserves fields the editor does not understand", () => {
-		const value = aliasValueFromDraft(
-			{ ...DRAFT_BASE, allocation: "balanced" },
-			{ targets: ["upstream-a", "upstream-b"], hidden: true },
-		);
-		expect(value).toEqual({ targets: ["upstream-a", "upstream-b"], hidden: true, allocation: "balanced" });
+		// 配置来自服务端 JSON，可能出现前端还没建模的字段；保存时不能顺手丢掉。
+		const original = { targets: ["upstream-a", "upstream-b"], owner: "team-a" } as unknown as ModelGroupAliasValue;
+		const value = aliasValueFromDraft({ ...DRAFT_BASE, allocation: "balanced" }, original);
+		expect(value).toEqual({ targets: ["upstream-a", "upstream-b"], owner: "team-a", allocation: "balanced" });
+	});
+
+	it("writes the hidden switch into the object form that can express it", () => {
+		const draft = aliasDraft("quiet", "upstream-a");
+		expect(draft.hidden).toBe(false);
+		// 字符串形态表达不了 hidden，打开开关后必须换成对象
+		expect(aliasValueFromDraft({ ...draft, hidden: true })).toEqual({ targets: ["upstream-a"], hidden: true });
+	});
+
+	it("clears the hidden switch when it is turned back off", () => {
+		const value = aliasValueFromDraft({ ...DRAFT_BASE, hidden: false }, { targets: ["upstream-a", "upstream-b"], hidden: true });
+		expect(value).toEqual({ targets: ["upstream-a", "upstream-b"] });
+		expect(aliasDraft("quiet", value as never).hidden).toBe(false);
 	});
 
 	it("starts converted overrides on the historical default", () => {

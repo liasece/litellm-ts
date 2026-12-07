@@ -14,6 +14,7 @@ import { kimiUpstreamAdapter } from "./kimi";
 import { opencodeUpstreamAdapter } from "./opencode";
 import { xaiUpstreamAdapter } from "./xai";
 import { extractEntries } from "./normalize";
+import { parseCostMultipliers } from "./peakPricing";
 
 describe("上游模型元信息解析器", () => {
 	it("OpenCode：limit/cost/capabilities 归一化，价格从百万 token 换算为 per-token", () => {
@@ -74,7 +75,8 @@ describe("上游模型元信息解析器", () => {
 		const metadata = commandcodeUpstreamAdapter
 			.parse([{ id: "gpt-6-luna", name: "GPT-6 Luna", context_length: 400_000, supported_endpoints: ["responses"] }])
 			.get("gpt-6-luna");
-		expect(metadata).toEqual({ displayName: "GPT-6 Luna", contextWindow: 400_000 });
+		// 目录里没有倍率也要记下「看过并且没有」，计费侧据此才敢接管峰时规则。
+		expect(metadata).toEqual({ displayName: "GPT-6 Luna", contextWindow: 400_000, peakPricingEvaluated: true });
 		expect(metadata?.maxOutputTokens).toBeUndefined();
 		expect(metadata?.inputCostPerToken).toBeUndefined();
 	});
@@ -203,5 +205,84 @@ describe("上游模型元信息解析器", () => {
 		expect(metadata?.cacheReadCostPerToken).toBeCloseTo(2e-7, 12);
 		expect(metadata?.outputCostPerToken).toBeCloseTo(8e-6, 12);
 		expect(metadata?.reasoningLevels).toEqual(["low", "medium", "high", "xhigh"]);
+	});
+});
+
+describe("上游声明的计价规则", () => {
+	it("OpenCode：cost.multipliers 翻成 UTC 峰时窗口", () => {
+		const metadata = opencodeUpstreamAdapter
+			.parse([
+				{
+					id: "deepseek-v4.1-flash",
+					cost: {
+						text: { input: { price: 0.15, cache: { read: 0.003 } }, output: { price: 0.6 } },
+						multipliers: [
+							{
+								when: {
+									utc_days: { in: ["mon", "tue", "wed", "thu", "fri"] },
+									any: [
+										{ all: [{ utc_hours: { gte: "01:00" } }, { utc_hours: { lt: "04:00" } }] },
+										{ all: [{ utc_hours: { gte: "06:00" } }, { utc_hours: { lt: "10:00" } }] },
+									],
+								},
+								factor: 2,
+							},
+						],
+					},
+					go: { monthly_usage: { go: 100, "go-plus": 200, "go-teams": 105 } },
+				},
+			])
+			.get("deepseek-v4.1-flash");
+		expect(metadata?.peakPricing).toEqual({
+			timezone: "UTC",
+			windows: [
+				{ days: [1, 2, 3, 4, 5], start: "01:00", end: "04:00" },
+				{ days: [1, 2, 3, 4, 5], start: "06:00", end: "10:00" },
+			],
+			multiplier: 2,
+		});
+		expect(metadata?.monthlyUsage).toEqual({ go: 100, "go-plus": 200, "go-teams": 105 });
+	});
+
+	it("OpenCode：没有 multipliers 与 monthly_usage 时不编造规则", () => {
+		const metadata = opencodeUpstreamAdapter
+			.parse([{ id: "hungerg-free", cost: { text: { input: { price: 0 } } } }])
+			.get("hungerg-free");
+		expect(metadata?.peakPricing).toBeUndefined();
+		expect(metadata?.monthlyUsage).toBeUndefined();
+	});
+
+	it("CommandCode：目录只有上下文，不产出价格与峰时规则", () => {
+		const metadata = commandcodeUpstreamAdapter
+			.parse([{ id: "deepseek-v4.1-flash", context_length: 1_000_000 }])
+			.get("deepseek-v4.1-flash");
+		expect(metadata?.peakPricing).toBeUndefined();
+		expect(metadata?.monthlyUsage).toBeUndefined();
+	});
+});
+
+describe("峰时 DSL 的翻译边界", () => {
+	it("两种不同倍率无法用单倍率的计费配置表达时放弃翻译", () => {
+		// 放弃的意思是交回部署配置兜底，而不是当成没有加价。
+		expect(
+			parseCostMultipliers([
+				{ when: { all: [{ utc_hours: { gte: "01:00" } }, { utc_hours: { lt: "04:00" } }] }, factor: 2 },
+				{ when: { all: [{ utc_hours: { gte: "06:00" } }, { utc_hours: { lt: "10:00" } }] }, factor: 3 },
+			]),
+		).toBeUndefined();
+	});
+
+	it("出现不认识的节点时放弃翻译", () => {
+		expect(parseCostMultipliers([{ when: { any: [{ all: [{ utc_months: { in: ["dec"] } }] }] }, factor: 2 }])).toBeUndefined();
+		// 只有上界没有下界，说明不是一段区间。
+		expect(parseCostMultipliers([{ when: { all: [{ utc_hours: { lt: "04:00" } }] }, factor: 2 }])).toBeUndefined();
+	});
+
+	it("扁平写法与缺省星期都能翻成窗口", () => {
+		expect(parseCostMultipliers([{ when: { utc_hours: { gte: "09:00", lt: "12:00" } }, factor: 2 }])).toEqual({
+			timezone: "UTC",
+			windows: [{ days: [1, 2, 3, 4, 5, 6, 7], start: "09:00", end: "12:00" }],
+			multiplier: 2,
+		});
 	});
 });

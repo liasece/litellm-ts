@@ -30,6 +30,7 @@ const draft = ref<ModelAliasDraft>({
 		targets: [""],
 		recurse: true,
 		allocation: DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
+		hidden: false,
 		timezone: "Asia/Shanghai",
 		schedule: [],
 	}),

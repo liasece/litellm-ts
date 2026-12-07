@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>私有消息正文变成 x：上游生成侧占位符，修复落在消费方</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: #f6f7f9; color: #171a21;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+               "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  line-height: 1.85; font-size: 16px; -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 34px 110px; }
+.hero { padding: 70px 0 40px; border-bottom: 1px solid #e2e5ea; }
+.kicker { margin: 0 0 16px; font-size: 12.5px; letter-spacing: .16em; text-transform: uppercase; color: #6b7280; font-weight: 600; }
+h1 { margin: 0 0 20px; font-size: 38px; line-height: 1.28; letter-spacing: -.015em; font-weight: 700; }
+.dek { margin: 0 0 24px; font-size: 18.5px; color: #40485a; max-width: 900px; }
+.meta { font-size: 13.5px; color: #6b7280; }
+.meta span + span::before { content: "·"; margin: 0 9px; color: #c3c8d2; }
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 32px; }
+.stat { background: #fff; border: 1px solid #e4e7ec; border-radius: 14px; padding: 20px 20px 18px; }
+.stat .num { font-size: 26px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.stat .lbl { margin-top: 8px; font-size: 13px; color: #5f6878; line-height: 1.6; }
+.stat.a .num { color: #b42318; }
+.stat.b .num { color: #b45309; }
+.stat.c .num { color: #0f766e; }
+.stat.d .num { color: #1f2937; }
+section { padding-top: 58px; }
+h2 { margin: 0 0 20px; font-size: 15px; letter-spacing: .13em; text-transform: uppercase; color: #6b7280; font-weight: 700; display: flex; align-items: center; gap: 14px; }
+h2::after { content: ""; flex: 1; height: 1px; background: #e2e5ea; }
+h3 { margin: 32px 0 12px; font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+p { margin: 0 0 16px; }
+strong { font-weight: 650; }
+code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: .87em; background: #eff1f5; border-radius: 4px; padding: 1px 5px; color: #38404f; }
+pre { margin: 16px 0 20px; padding: 18px 20px; background: #1c2230; color: #e6e9ef; border-radius: 12px; overflow-x: auto; font-size: 13.5px; line-height: 1.7; }
+pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
+pre .dim { color: #8b93a7; }
+pre .bad { color: #ff9c8a; }
+pre .ok { color: #7ee0c0; }
+.table-wrap { overflow-x: auto; margin: 22px 0 10px; border: 1px solid #e4e7ec; border-radius: 14px; background: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th, td { padding: 11px 18px; text-align: left; vertical-align: top; }
+thead th { font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; font-weight: 650; background: #fafbfc; border-bottom: 1px solid #e4e7ec; white-space: nowrap; }
+tbody tr + tr td { border-top: 1px solid #eef0f4; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.callout { border-left: 3px solid #d97706; background: #fffbf4; border-radius: 0 12px 12px 0; padding: 18px 22px; margin: 24px 0; font-size: 15.5px; }
+.callout.teal { border-left-color: #0d9488; background: #f3fbfa; }
+.callout.red { border-left-color: #b42318; background: #fef6f5; }
+.callout p:last-child { margin-bottom: 0; }
+.chain { background: #fff; border: 1px solid #e4e7ec; border-radius: 14px; padding: 24px 26px; margin: 24px 0; }
+.chain ol { margin: 0; padding-left: 22px; }
+.chain li + li { margin-top: 12px; }
+.tag { display: inline-block; font-size: 11.5px; font-weight: 650; letter-spacing: .04em; padding: 2px 8px; border-radius: 5px; vertical-align: 1px; }
+.tag.fact { background: #e7f6f2; color: #0f766e; }
+.tag.infer { background: #fdf2e2; color: #9a5b00; }
+ul { margin: 0 0 16px; padding-left: 22px; }
+li + li { margin-top: 8px; }
+.footer { margin-top: 64px; padding-top: 22px; border-top: 1px solid #e2e5ea; font-size: 13.5px; color: #6b7280; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="kicker">故障复盘 · LiteLLM TS</p>
+  <h1>私有消息正文变成 <code>x</code>：上游生成侧占位符，修复落在消费方</h1>
+  <p class="dek">员工在私聊里收到只有「x」「placeholder」「占位」的正文。网关没有改写响应，流式拼接也没有截断参数；模型自己在长上下文里把写好的正文留在了思考块，工具参数只放了一个指代用的占位符。因此这次修复不落在网关，也不落在路由，而落在消息投递方的边界上。</p>
+  <p class="meta"><span>2026-12-06 首次出现</span><span>2026-12-07 定位完成</span><span>网关与本仓库零改动</span></p>
+  <div class="stat-grid">
+    <div class="stat a"><div class="num">119</div><div class="lbl">占位正文条数<br>10 天窗口，119 个请求</div></div>
+    <div class="stat b"><div class="num">13.0%</div><div class="lbl">占位发送占比<br>916 次发送里 119 次</div></div>
+    <div class="stat c"><div class="num">1 个字段</div><div class="lbl">只坏 <code>message_send.content</code><br>同一对象的 ID 全部完好</div></div>
+    <div class="stat d"><div class="num">0 例</div><div class="lbl">其它 provider<br>同窗口 8.2 万次请求</div></div>
+  </div>
+</header>
+
+<section>
+  <h2>先回答：这是什么原因</h2>
+  <div class="callout">
+    <p>这是上游模型的一种生成侧行为：它把完整的私有消息正文写进了 <code>thinking</code> 块，然后用一个占位符去填 <code>tool_use.input.content</code>，意思是「正文我上面已经写好了」。客户端把这个占位符当成真正文发了出去，员工就收到一条只有 <code>x</code> 的私聊。</p>
+  </div>
+  <p>这件事要拆成两半看。生成侧那一半是上游模型的偶发退化，网关既不能改写模型已经产出的内容，也不能在流式响应已经下发之后重试，所以这一半在网关无解。投递侧那一半是消费方缺少一道校验：工具 schema 对 <code>content</code> 只要求 <code>minLength: 1</code>，<code>x</code> 完全合法，从上游到客户端没有任何一层会拦它。</p>
+  <p>结论经过两次自我修正。最初的假设是「请求体被网关改坏」或「流式拼接把参数截断了」，两者都被证伪：占位请求里同一个 JSON 的 <code>replyToId</code>、<code>conversationId</code>、<code>idempotencyKey</code> 全部完好，同一条路径上平均 9,508 字符的工具参数也完全正常。第二个假设是「CommandCode 的 <code>/messages</code> 兼容层处理超长工具参数有问题」，它能解释为什么只有一家 provider 复现，但解释不了为什么同一家 provider 内部还有一半账号零复现。</p>
+</section>
+
+<section>
+  <h2>现象与影响范围</h2>
+  <p>下面所有数字都从生产 <code>LiteLLM_SpendLogs</code> 的落库记录还原，窗口从 2026-11-27T00:00Z 起算，只看 <code>call_type='amessages'</code>。占位判定用「<code>message_send.input.content</code> 整段等于某个占位字面量」，不用「包含某个字面量」这种宽口径，因为宽口径会把合法工具参数里的空串误判成占位。</p>
+
+  <h3>按上游路径看</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>上游路径</th><th class="num">请求数</th><th class="num">发送调用</th><th class="num">占位</th><th>占位占比</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>commandcode/messages</code></td><td class="num">39,465</td><td class="num">916</td><td class="num">119</td><td><strong>13.0%</strong></td></tr>
+        <tr><td><code>opencode-go/messages</code></td><td class="num">44,649</td><td class="num">1,570</td><td class="num">0</td><td>0</td></tr>
+        <tr><td><code>api.deepseek.com/…/messages</code></td><td class="num">12,207</td><td class="num">610</td><td class="num">0</td><td>0</td></tr>
+        <tr><td><code>api.minimaxi.com/…/messages</code></td><td class="num">21,869</td><td class="num">323</td><td class="num">0</td><td>0</td></tr>
+        <tr><td><code>codex/messages</code></td><td class="num">2,821</td><td class="num">0</td><td class="num">0</td><td>0</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>这一层是有效的差分证据，因为四个 provider 上跑的是同一个客户端、同一套工具、同一份网关代码。<code>opencode-go</code> 的 1,570 次发送和 <code>api.deepseek.com</code> 的 610 次发送都是零占位，说明占位不是「任何模型在长上下文里都会这样」，而是跟着 CommandCode 这一条服务路径出现的。</p>
+  <p>这里要说明一条曾被误用的对照：不能说「<code>/responses</code> 入口零占位，所以协议没问题」。那批客户端的工具集里根本没有 <code>mcp__company__message_send</code>，零次是因为没这个工具，不是因为没这个毛病。只有带上同一套工具的 <code>amessages</code> 流量才能互相比较。</p>
+
+  <h3>按账号与出口机房切一层</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>CommandCode 账号</th><th>Cloudflare 出口</th><th class="num">发送调用</th><th class="num">占位</th><th>占比</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>3ffd189a…</code>（12-06 新建）</td><td>FRA</td><td class="num">644</td><td class="num">99</td><td><strong>15.4%</strong></td></tr>
+        <tr><td><code>6eb0cf7f…</code>（12-06 新建）</td><td>FRA</td><td class="num">172</td><td class="num">20</td><td><strong>11.6%</strong></td></tr>
+        <tr><td><code>e53d168d…</code></td><td>LAX</td><td class="num">90</td><td class="num">0</td><td>0</td></tr>
+        <tr><td><code>e46c63f8…</code></td><td>LAX</td><td class="num">10</td><td class="num">0</td><td>0</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>按响应头 <code>cf-ray</code> 后缀分组之后，FRA 出口 119 条，KIX、LAX、SJC 三个出口都是零。老账号在同一时期也处理过 150k 以上上下文的发送（17 次和 1 次，全部干净），所以「上下文大」只是放大因素，不是充分条件。这两个因素在这批数据里高度重合，没有做过重放对照，因此本文不对「是出口机房在退化还是新账号所在的资源池在退化」下判断。</p>
+
+  <h3>按时间看</h3>
+  <p>首次 2026-12-06T02:59:56Z，末条 2026-12-07T00:11:29Z（UTC），其中 12-07 有 7 条。12-06 每个有发送的小时都在产生占位，最高的一个小时是 19:00Z（56 次发送里 14 次，25.0%），其次是 04:00Z（22.4%）和 15:00Z（22.2%）。没有集中爆发的单点窗口，形态是持续存在的概率性行为。</p>
+
+  <h3>占位长什么样</h3>
+  <p>119 条的字面量分布是 <code>placeholder</code> 68、<code>x</code> 43、空串 4、<code>占位</code> 3、<code>place</code> 1。响应结构高度一致，这本身就是证据：</p>
+  <ul>
+    <li>118 条恰好是两个内容块，一个 <code>thinking</code> 加一个 <code>tool_use</code>；正常发送也是同样的形状。</li>
+    <li>119 条 <code>stop_reason</code> 全是 <code>tool_use</code>，<code>idempotencyKey</code> 全部非空，118 条带 <code>conversationId</code>，109 条带 <code>replyToId</code>。</li>
+    <li>平均输出 1,645 tokens，103 条的思考正文超过 200 字符，平均 3,277 字符。</li>
+    <li>4 条空串都出现在 FRA 出口，<code>content</code> 键存在但长度为 0，说明不是字段缺失。</li>
+  </ul>
+  <div class="callout teal">
+    <p>如果坏掉的是网关的流式拼接或 JSON 重组，不可能只坏这一个字符串、却让同一个对象里的三个 ID 字段全部完好。占位是上游一次性给出的完整 JSON，结构完全合法，所以「结构合法」正是它难被自动发现的原因。</p>
+  </div>
+</section>
+
+<section>
+  <h2>证据链：怎么排除网关与请求形状</h2>
+  <div class="chain">
+    <ol>
+      <li><strong>重放得不到坏结果。</strong> 从块表还原 2026-12-06T11:02:06Z 那条占位请求的完整客户端请求体（370KB、7 条消息、189 个工具、3 段 system），从网关内部重放到 CommandCode，模型行为正常，继续调 <code>writing-style_score</code> 并写出完整正文。请求体在我们这边没有被改坏。</li>
+      <li><strong>坏的范围只有一格字段。</strong> 10 天内 119 条占位全部精确落在 <code>mcp__company__message_send.content</code>，其它工具、以及 <code>message_send</code> 自己的其余字段一次都没有同类退化。</li>
+      <li><strong>同路径的长参数完全正常。</strong> <code>introspection_remember</code> 平均参数 9,508 字符、<code>writing-style_score</code> 690 字符、<code>inspection_review</code> 322 字符，全部结构完整。若问题在流式参数拼接，这些会先坏。</li>
+      <li><strong>请求形状没有区分度。</strong> 把 119 条占位与 789 条正常发送逐项对比：<code>max_tokens</code> 都是 32000，<code>thinking.type=adaptive</code> 都是 100%，<code>output_config</code> 都是 100%，<code>context_management</code> 都是 100%，system 块数都是 4，工具数 205.3 对 202.4。没有一个请求侧特征能分开两个桶。</li>
+      <li><strong>工具 schema 拦不住。</strong> <code>content</code> 声明为 <code>minLength: 1</code>、<code>maxLength: 100000</code>，两个桶的 schema 字节一致，所以服务端校验不会拒绝 <code>x</code>。</li>
+      <li><strong>占位响应明显更慢。</strong> 正常发送耗时中位数 14.0 秒，占位响应 29.7 秒；按账号分开看方向一致（16.7 对 29.7、12.1 对 28.6）。这与「生成压力更大时更容易走捷径」的解释一致。</li>
+      <li><strong>上下文越大越容易出。</strong> 60k–85k 的 3 次发送零占位，85k–100k 是 18.1%，100k–120k 是 11.6%，120k–150k 是 13.3%，150k 以上是 12.4%。</li>
+    </ol>
+  </div>
+  <p>还有一条只作侧面线索的观察：按重试链深度分组，<code>attempted_retries=0</code> 的 26,385 个请求里有 100 次发送、0 条占位；<code>=1</code> 的 1,454 个请求里 0 次发送；<code>=2</code> 的 11,481 个请求里有 815 次发送、119 条占位。占位 100% 落在最深这一层，但它与「新账号 + FRA 出口」在同批请求里完全重合，不能单独归因。</p>
+</section>
+
+<section>
+  <h2>为什么不在网关修</h2>
+  <p>网关能做的三种修法，每一种的代价都比问题本身大：</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th style="width:28%">方案</th><th>为什么不做</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>把思考块里的正文回填进工具参数</td>
+          <td>要判断「这段思考里的哪一段才是想发出去的正文」，等于在网关里再做一次语义理解。填错就是把别人的话当成回复发出去，比发一个 <code>x</code> 严重得多。</td>
+        </tr>
+        <tr>
+          <td>流式检测到退化参数就中止并重试</td>
+          <td>流式内容已经逐帧下发，客户端在网关察觉之前就可能把工具调用拼完并执行。重试还会让同一轮对话出现两条消息，破坏幂等语义。</td>
+        </tr>
+        <tr>
+          <td>在网关强校验正文不是占位符</td>
+          <td>网关不知道业务上什么叫占位。实测里的合法短正文包括 <code>未回</code>(2 字)、<code>测试</code>(2 字)、<code>skip</code>、<code>测试连通</code>、<code>（不发送）</code>、<code>ignore</code>、<code>（占位忽略）</code>、<code>口径已定，详述随后。</code>(10 字)、<code>（通道自检，无正文）</code>(10 字)。按长度或按包含关系判都会误伤，按整段相等判则只有投递方知道哪些短正文在业务上成立。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p>更根本的一点是：这是一个「要不要把这条消息发出去」的业务决定。网关负责协议、路由、计费与可观测性，它不需要也不应该知道「占位」这个词在这个业务里意味着什么。</p>
+</section>
+
+<section>
+  <h2>为什么不动路由</h2>
+  <p>曾考虑的办法是把 CommandCode 从 <code>cheap</code> 别名的候选里摘掉、或把两份 FRA 账号降权，让占位流量转移到别处。评估之后没有做，理由都是容量事实：</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>观测项</th><th class="num">数值</th><th>含义</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>近 24 小时 <code>cheap</code> 请求</td><td class="num">16,336</td><td>这是当前的主力模型组，动它就是动全部内部客户端的默认路径</td></tr>
+        <tr><td>其中落 <code>commandcode/messages</code></td><td class="num">11,490（70.3%）</td><td>摘掉之后这七成流量必须立刻有人接</td></tr>
+        <tr><td>其中落 <code>api.minimaxi.com</code></td><td class="num">3,958（24.2%）</td><td>这是唯一的另一个大池子，但它本身已经在限流</td></tr>
+        <tr><td>其中落 <code>opencode-go/messages</code></td><td class="num">838（5.1%）</td><td>额度小，接不住</td></tr>
+        <tr><td><code>cheap</code> 的错误码（24h）</td><td class="num">20×138 / 400×58 / SERVER_RESTART×48 / 429×4 / 500×1</td><td>MiniMax 侧返回 400 与 429 说明它并非空闲容量</td></tr>
+        <tr><td>CommandCode 账号池</td><td class="num">6 个，1 个已耗尽</td><td>最大的那份账号周额度已打满到 2026-12-08T21:10Z，池子本身很紧</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>取舍是清楚的：减产路由能让占位率归零，但会在 MiniMax 限流时让员工直接没有可用模型，问题就从「偶尔收到一条垃圾消息」变成「整段时间发不出话」。前者是一成的脏投递，后者是全部不可用，后者严重得多。</p>
+  <p>顺带说明另一个不成立的理由：<code>attempted_retries=2</code> 与占位完全相关，看起来像「fallback 链路本身有问题」，值得改链。但按深度分组看错误率，<code>depth2</code> 是 1.9%，<code>depth1</code> 是 0.4%，<code>alias only</code> 是 0.4%，深度只带来有限的成功率差异，并没有证据表明链路本身会制造占位。占位跟着账号与出口走，链路只是把请求送达到那两份账号的通道。</p>
+</section>
+
+<section>
+  <h2>修复落点与线上核验</h2>
+  <p>修复落在 cc-server 的 <code>message.send</code>：在幂等回执之后、文风门禁之前按整段相等拒投，命中时返回 400 并点名命中的值，员工补全正文重发。判定收窄到整段相等，所以句子里含这些词的正常正文、以及上面那批合法短回复都不受影响。</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>项目</th><th>结果</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>拒投字面量</td><td><code>x</code>、<code>xx</code>、<code>placeholder</code>、<code>place</code>、<code>占位</code>、<code>占位符</code>、<code>todo</code>、<code>tbd</code>，另含空串</td></tr>
+        <tr><td>与生产记录的覆盖率</td><td>按本文口径统计的 119 条占位字面量全部落在名单内（<code>placeholder</code> 68、<code>x</code> 43、空串 4、<code>占位</code> 3、<code>place</code> 1）</td></tr>
+        <tr><td>部署</td><td>镜像 <code>20261206-2052-d5c1af1</code>，<code>/health</code> 报 commit <code>d5c1af1e…</code>、<code>runtime.ready=true</code></td></tr>
+        <tr><td>生产首次命中</td><td>2026-12-06 21:01:30（CST）：员工收到「400 正文是占位符「placeholder」」，21:02:01 补全 312 字正文投递成功，收件人没有收到垃圾消息</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>这条命中在网关日志里能对上：13:01:05Z 那条请求的 <code>message_send.content</code> 正好是 11 字符的 <code>placeholder</code>，落在 <code>3ffd189a…</code> 这份 FRA 账号上；13:01:31Z 的相邻请求正文 312 字符且投递正常。两侧记录在时间、账号与长度上都一致，可以确认是同一件事的两个视角。</p>
+  <div class="callout">
+    <p>本文只做结论留档。本次排查与修复没有改动 litellm-ts 的任何代码，没有改路由配置，也没有做生产部署；网关侧不新增占位检测与告警。</p>
+  </div>
+</section>
+
+<section>
+  <h2>仍然存在的风险</h2>
+  <ul>
+    <li>拒投只是把垃圾消息挡在门外，上游的生成行为没有改变。占位仍在产生，最近一条是 2026-12-07T00:11Z，占比没有下降趋势。</li>
+    <li>员工的体感会从「收到一条 x」变成「这条消息没发出去」。拒投必须带明确提示与命中值，否则会变成静默丢消息。</li>
+    <li>占位字面量不是封闭集合。这次看到 5 种，未来可能出现新变体，名单需要定期回看生产记录。</li>
+    <li>「账号」与「出口机房」这两个因素在当前数据里完全重合，没有做重放对照，所以根因究竟落在出口机房的推理集群还是新账号所在的资源池，仍然开放。要回答它需要额外的上游调用，本次没有做。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>证据摘要</h2>
+<pre><span class="dim"># 占位判定口径：只匹配 message_send 的 content 整段相等</span>
+btrim(coalesce(e-&gt;'input'-&gt;&gt;'content',''))
+  = any(array['','x','xx','placeholder','place','占位','占位符','todo','tbd'])
+  and e-&gt;&gt;'type' = 'tool_use'
+  and e-&gt;&gt;'name' = 'mcp__company__message_send'
+
+<span class="dim"># 10 天窗口</span>
+占位 119 条 全部落在 commandcode/messages
+首条 2026-12-06T02:59:56.043Z   末条 2026-12-07T00:11:29.094Z
+字面量 placeholder 68 / x 43 / "" 4 / 占位 3 / place 1
+出口机房 FRA <span class="bad">119</span>   KIX 0   LAX 0   SJC 0
+
+<span class="dim"># 一条占位响应的形状（ID 只标完好，不展开）</span>
+{"content":[
+   {"type":"thinking","thinking":"…要发到 &lt;会话&gt;，回复 &lt;消息&gt;…<span class="dim">（构思完整）</span>"},
+   {"type":"tool_use","name":"mcp__company__message_send",
+    "input":{"content":<span class="bad">"x"</span>,"conversationId":"&lt;完好&gt;",
+             "replyToId":"&lt;完好&gt;","idempotencyKey":"&lt;完好&gt;"}}],
+ "stop_reason":"tool_use","usage":{"output_tokens":<span class="dim">1645 均值</span>}}</pre>
+  <p>查询全部是只读的 <code>select</code>，通过生产容器内的临时脚本执行，没有写入任何数据，也没有输出凭据。</p>
+</section>
+
+<div class="footer">
+  <p>相关记录：<a href="responses-stream-placeholder-leak.html">Responses 流式占位符泄漏</a>（2026-11-15，隐私脱敏路径，占位符来源与本例不同）、<a href="2026-12-06-responses-stream-malformed-frame.html">流式 Responses 请求整条 503</a>（2026-12-06）。</p>
+</div>
+
+</div>
+</body>
+</html>

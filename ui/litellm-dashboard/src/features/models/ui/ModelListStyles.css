@@ -301,6 +301,24 @@
 	padding: 0;
 	color: #6b7280;
 }
+/* 失败原因常是接口返回的一整行错误或带堆栈的异常，默认 250px 的深色气泡读起来太挤；
+   限高滚动，避免一条长错误把气泡撑出屏幕顶部。 */
+.ui-popover--dark.model-health-tooltip {
+	max-width: 380px;
+}
+.model-health-tooltip__title {
+	margin: 0 0 2px;
+	font-size: 12px;
+	line-height: 18px;
+	font-weight: 600;
+}
+.model-health-tooltip__reason {
+	max-height: 168px;
+	overflow: auto;
+	font: 11px/16px var(--ui-font-mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
 .model-sort-menu {
 	padding: 4px;
 	min-width: 155px;

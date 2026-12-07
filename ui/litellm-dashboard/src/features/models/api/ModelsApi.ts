@@ -181,8 +181,12 @@ export function fetchRoutableModels(): Promise<{ model_name: string; type: strin
 		(payload) => z.object({ data: z.array(z.object({ model_name: z.string(), type: z.string() }).passthrough()) }).parse(payload).data,
 	);
 }
-export function checkModelGroupHealth(name: string): Promise<Record<string, unknown>> {
-	return requestJson("/health?model=" + encodeURIComponent(name), {}, (payload) => recordSchema.parse(payload));
+/**
+ * 按模型名或别名探测：网关把这个名字解析到的全部部署一起检查，并额外写一条
+ * `alias:<name>` 的聚合快照。别名自身没有部署 id，所以别名行只能走这条路。
+ */
+export function checkModelGroupHealth(name: string): Promise<ModelHealthResponse> {
+	return requestJson("/health?model=" + encodeURIComponent(name), {}, (payload) => healthSchema.parse(payload));
 }
 export function fetchPriceReloadStatus(): Promise<Record<string, unknown>> {
 	return requestJson("/schedule/model_cost_map_reload/status", {}, (payload) => recordSchema.parse(payload));

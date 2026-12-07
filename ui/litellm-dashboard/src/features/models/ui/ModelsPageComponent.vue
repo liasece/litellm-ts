@@ -18,7 +18,7 @@ import ModelPriceData from "./ModelPriceDataComponent.vue";
 import ModelActionsDialog from "./ModelActionsDialogComponent.vue";
 import ModelAliasConvertDialog from "./ModelAliasConvertDialogComponent.vue";
 import ModelDetailsDrawer from "./ModelDetailsDrawerComponent.vue";
-import { emptyModelCatalog, type DisplayProxyModel } from "../support/ModelModels";
+import { emptyModelCatalog, modelRecord, type DisplayProxyModel } from "../support/ModelModels";
 import { loadModelCatalog } from "../data/ModelCatalogData";
 import { modelsApi } from "../api/ModelsApi";
 import { createModelsStore } from "../stores/ModelsStore";
@@ -109,13 +109,15 @@ function created() {
 	addOpen.value = false;
 	void refresh();
 }
-watch(
-	() => store.state.rows.map((model) => model.model_info.id ?? "").join("|"),
-	() => {
-		health.initialize(store.state.rows.map((model) => model.model_info.id ?? ""));
-		void health.hydrate();
-	},
-);
+/** 列表里哪些行是别名：别名行没有部署 id，健康检查要按名字探测它解析到的全部目标。 */
+const aliasNames = computed(() => Object.keys(modelRecord(catalog.router.model_group_alias)));
+watch([() => store.state.rows.map((model) => model.model_info.id ?? "").join("|"), () => aliasNames.value.join("|")], () => {
+	health.initialize(
+		store.state.rows.map((model) => model.model_info.id ?? ""),
+		aliasNames.value,
+	);
+	void health.hydrate();
+});
 /**
  * 冷却只在 All Models 可见时轮询：页面组件切分区不会重建，但其他分区不需要模型运行态；
  * 首次列表加载完成后再启动，避免空列表先发一次重复请求。

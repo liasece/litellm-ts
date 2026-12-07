@@ -168,13 +168,23 @@ describe("Router.probeDeployment", () => {
 		});
 	});
 
-	it.each([401, 403, 429, 500])("HTTP %i 返回 unhealthy 且不重试", async (status) => {
+	it.each([401, 403, 429, 500])("HTTP %i 返回 unhealthy、带上游错误体且不重试", async (status) => {
 		mockFetch.mockResolvedValueOnce(errorResponse(status));
-		await expect(createRouter().probeDeployment("first")).resolves.toMatchObject({
-			status: "unhealthy",
-			error: `Provider returned HTTP ${status}`,
-		});
+		const result = await createRouter().probeDeployment("first");
+		expect(result).toMatchObject({ status: "unhealthy" });
+		expect(result.error).toMatch(new RegExp(`^Provider returned HTTP ${status}: `));
+		expect(result.error).toContain('"error":"err"');
 		expect(mockFetch).toHaveBeenCalledTimes(1);
+	});
+
+	it("上游错误体回显的部署 api key 不会进入探测结果", async () => {
+		mockFetch.mockResolvedValueOnce(errorResponse(401, { error: "Incorrect API key provided: second-secret" }));
+		const result = await createRouter().probeDeployment("second");
+		expect(result.status).toBe("unhealthy");
+		expect(result.error).toContain("Provider returned HTTP 401");
+		expect(JSON.stringify(result)).not.toContain("second-secret");
+		// 悬停与落库共用这条文本，不能把上游回显的凭据带出去。
+		expect(result.error).toContain("********");
 	});
 
 	it("网络错误和 unsupported mode 均返回 unhealthy 且不重试", async () => {
@@ -182,7 +192,7 @@ describe("Router.probeDeployment", () => {
 		mockFetch.mockRejectedValueOnce(new TypeError("getaddrinfo ENOTFOUND secret.example"));
 		await expect(router.probeDeployment("second")).resolves.toMatchObject({
 			status: "unhealthy",
-			error: "Health check failed: TypeError",
+			error: "Health check failed: TypeError: getaddrinfo ENOTFOUND secret.example",
 		});
 		await expect(router.probeDeployment("image")).resolves.toMatchObject({
 			status: "unhealthy",

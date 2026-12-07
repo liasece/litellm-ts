@@ -4,6 +4,10 @@
  * 上游 `GET /models` 只给很薄的一层：`context_length`、`display_name`、描述与
  * `supported_endpoints`，**没有**输出上限、价格或能力字段。解析器据此只填上下文，
  * 其余保持缺省——不要用静态目录的旧值冒充「上游说的」。
+ *
+ * 价格与峰时加价都不在目录里：这家按「信用点 = 平价美元」扣费，不分时段，实测两个完整
+ * 计费周期的扣减与平价价目表只差 5.1% 和 2.3%，方向还相反。所以计费侧的峰时规则由
+ * `peakPricingAuthority` 显式接管：目录没有倍率就是没有加价，不再沿用别家抄过来的配置。
  */
 
 import { COMMANDCODE_API_BASE } from "../catalog/dynamicCatalog";
@@ -19,6 +23,9 @@ const MODELS_PATH = "/models";
 export const commandcodeUpstreamAdapter: UpstreamSourceAdapter = {
 	source: "commandcode",
 	supported: true,
+	// 目录不列倍率，因为这家根本不按峰谷计费；授权它接管，才能把「从别处抄来」的
+	// 峰时窗口挡住——那层加价上游并不收，写进账里就是虚增三到四成支出。
+	peakPricingAuthority: true,
 
 	hasCredential: function (account: SubscriptionAccount): boolean {
 		return asText(asRecord(account.raw)?.["api_key"]) !== undefined;
@@ -54,6 +61,9 @@ export const commandcodeUpstreamAdapter: UpstreamSourceAdapter = {
 				description: asText(record["description"]),
 				contextWindow: asNumber(record["context_length"]) ?? asNumber(record["contextLength"]),
 				maxOutputTokens: asNumber(record["max_completion_tokens"]) ?? asNumber(record["max_output_tokens"]),
+				// 目录里永远没有倍率，但「看过并且没有」要显式记下来，否则和没解析过这项的
+				// 旧缓存分不开，计费侧就不敢接管峰时规则。
+				peakPricingEvaluated: true,
 			});
 			if (metadata !== undefined) {
 				map.set(id, metadata);
