@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
+import { currentRequestTrace } from "../../observability/RequestTrace";
 import type { ApiError } from "./ApiError";
 
 function isAnthropicProtocolRequest(req: Request): boolean {
@@ -9,12 +10,21 @@ function isAnthropicProtocolRequest(req: Request): boolean {
 	return req.path.startsWith("/v1/files") && typeof req.headers["anthropic-version"] === "string";
 }
 
+/**
+ * 取或写入本次响应的 request id。
+ *
+ * 优先复用请求轨迹的 trace id：访问日志、慢请求明细和错误行都按它关联，
+ * 错误响应另生成一个 id 会让「用户截图里的 id」在日志里查不到。
+ * 没有轨迹时（例如未开启观测）才退回随机 id。
+ * @param res - 响应对象，id 写入它的 request-id 头
+ */
 function ensureAnthropicRequestId(res: Response): string {
 	const existing = res.getHeader("request-id");
 	if (typeof existing === "string" && existing.length > 0) {
 		return existing;
 	}
-	const requestId = `req_${randomUUID().replaceAll("-", "")}`;
+	const traceId = currentRequestTrace()?.id;
+	const requestId = traceId === undefined ? `req_${randomUUID().replaceAll("-", "")}` : `req_${traceId.replaceAll("-", "")}`;
 	res.setHeader("request-id", requestId);
 	return requestId;
 }

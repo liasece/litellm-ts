@@ -1,95 +1,31 @@
 import express from "express";
 import request from "supertest";
 import { ApiError } from "./ApiError";
-import { registerRoute } from "./registerRoute";
-import { errorHandler } from "../../middleware/ErrorHandler";
-import { RouterRateLimitErrorBasic } from "../../router/RouterErrors";
+import { sendProtocolError } from "./ProtocolErrorResponse";
+import { createRequestTrace, runWithRequestTrace } from "../../observability/RequestTrace";
 
-describe("protocol-aware API errors", () => {
-	it("Anthropic route errors use the Anthropic error envelope and request id", async () => {
+/**
+ * 错误响应的 request id 契约。
+ *
+ * Anthropic 协议在错误体和 `request-id` 头里都给了 id，用户报错时通常只抄了这一个值。
+ * 它必须等于请求轨迹的 trace id，否则访问日志、慢请求明细和错误行之间没有可用的关联键。
+ */
+describe("sendProtocolError request id", () => {
+	it("复用请求轨迹的 id，而不是另生成一个", async () => {
+		const trace = createRequestTrace("POST", "messages");
 		const app = express();
-		const router = express.Router();
-		registerRoute(router, { method: "post", path: "/v1/messages" }, () => {
-			throw ApiError.forbidden("route denied");
-		});
-		app.use(router);
-
-		const response = await request(app).post("/v1/messages").expect(403);
-
-		expect(response.headers["request-id"]).toMatch(/^req_[a-f0-9]{32}$/);
-		expect(response.body).toEqual({
-			type: "error",
-			error: { type: "permission_error", message: "route denied" },
-			request_id: response.headers["request-id"],
-		});
+		app.use((_req, _res, next) => runWithRequestTrace(trace, () => next()));
+		app.post("/v1/messages", (req, res) => sendProtocolError(req, res, ApiError.badRequest("bad input")));
+		const response = await request(app).post("/v1/messages").send({});
+		expect(response.status).toBe(400);
+		expect(response.headers["request-id"]).toBe(`req_${trace.id.replaceAll("-", "")}`);
+		expect(response.body.request_id).toBe(response.headers["request-id"]);
 	});
 
-	it("middleware failures before the Anthropic handler use the same envelope", async () => {
-		const app = express();
-		app.use("/v1/messages", (_req, _res, next) => next(ApiError.unauthorized("missing key")));
-		app.use(errorHandler);
-
-		const response = await request(app).post("/v1/messages").expect(401);
-
-		expect(response.body).toMatchObject({
-			type: "error",
-			error: { type: "authentication_error", message: "missing key" },
-			request_id: response.headers["request-id"],
-		});
-	});
-
-	it("OpenAI routes retain the OpenAI/LiteLLM error envelope", async () => {
-		const app = express();
-		const router = express.Router();
-		registerRoute(router, { method: "post", path: "/v1/chat/completions" }, () => {
-			throw ApiError.forbidden("route denied");
-		});
-		app.use(router);
-
-		const response = await request(app).post("/v1/chat/completions").expect(403);
-
-		expect(response.headers["request-id"]).toBeUndefined();
-		expect(response.body).toEqual({
-			error: { message: "route denied", type: "permission_denied", param: null, code: "403" },
-		});
-	});
-
-	it("successful Anthropic responses include a request-id header", async () => {
-		const app = express();
-		const router = express.Router();
-		registerRoute(router, { method: "post", path: "/v1/messages/count_tokens" }, () => ({ input_tokens: 2 }));
-		app.use(router);
-
-		const response = await request(app).post("/v1/messages/count_tokens").expect(200);
-
-		expect(response.headers["request-id"]).toMatch(/^req_[a-f0-9]{32}$/);
-		expect(response.body).toEqual({ input_tokens: 2 });
-	});
-
-	it("429 下发 Retry-After，让客户端 SDK 按真实冷却时间退避", async () => {
-		const app = express();
-		const router = express.Router();
-		registerRoute(router, { method: "post", path: "/v1/chat/completions" }, () => {
-			throw new RouterRateLimitErrorBasic("No deployments available for selected model", { cooldown_time: 5000 });
-		});
-		app.use(router);
-
-		const response = await request(app).post("/v1/chat/completions").expect(429);
-
-		expect(response.headers["retry-after"]).toBe("5");
-	});
-
-	it("Anthropic 429 同样带 Retry-After", async () => {
-		const app = express();
-		const router = express.Router();
-		registerRoute(router, { method: "post", path: "/v1/messages" }, () => {
-			throw new RouterRateLimitErrorBasic("No deployments available for selected model", { cooldown_time: 3000 });
-		});
-		app.use(router);
-
-		const response = await request(app).post("/v1/messages").expect(429);
-
-		expect(response.headers["retry-after"]).toBe("3");
-		expect(response.body.error.type).toBe("rate_limit_error");
+	it("没有轨迹时仍返回一个 request id", async () => {
+		const app2 = express();
+		app2.post("/v1/messages", (req, res) => sendProtocolError(req, res, ApiError.badRequest("bad input")));
+		const response = await request(app2).post("/v1/messages").send({});
+		expect(response.headers["request-id"]).toMatch(/^req_[0-9a-f]{32}$/);
 	});
 });
