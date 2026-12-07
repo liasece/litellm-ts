@@ -29,6 +29,7 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 | `alias` | 请求的模型名经 alias 展开后执行 | 同上 |
 | `alias:scheduled` | alias 按每日时段选中目标（峰谷价路由） | 同上 |
 | `reasoning_effort:forced` | 强制覆盖调用方的推理档位 | `src/router/ReasoningEffortOverride.ts` |
+| `reasoning_effort:disabled` | 调用方要求关闭思考但上游不支持，按 `disabled_reasoning_effort` 改写 | 同上 |
 | `reasoning_effort:default` | 调用方没有指定档位时补默认值 | 同上 |
 | `output_limit:clamped` | 请求声明的输出上限超过上游上限，发往上游的值被压到上限 | `src/subscriptions/native/bridge.ts` |
 | `tag_routing` | 按 `metadata.tags` 过滤候选 deployment | `src/router/TagRouting.ts` |

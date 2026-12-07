@@ -166,6 +166,8 @@ export type AppliedFeatureId =
 	| "alias:scheduled"
 	/** force_reasoning_effort 覆盖调用方档位 */
 	| "reasoning_effort:forced"
+	/** 调用方要求关闭思考，但上游不支持，按 disabled_reasoning_effort 改写 */
+	| "reasoning_effort:disabled"
 	/** 调用方未选档位时补 override_reasoning_effort */
 	| "reasoning_effort:default"
 	/** 按 metadata.tags 过滤候选 deployment */

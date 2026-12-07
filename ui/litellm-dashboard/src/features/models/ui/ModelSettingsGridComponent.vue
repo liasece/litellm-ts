@@ -94,7 +94,7 @@ function inherited(field: ModelBasicField) {
 	return !!field.source && credential.value !== undefined && Object.prototype.hasOwnProperty.call(credential.value, field.source);
 }
 function modelInfoField(key: string) {
-	return key.startsWith("override_") || key === "force_reasoning_effort";
+	return key.startsWith("override_") || key === "force_reasoning_effort" || key === "disabled_reasoning_effort";
 }
 function display(field: ModelBasicField): unknown {
 	const source = field.source ?? field.key,

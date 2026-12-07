@@ -7,10 +7,11 @@ import {
 import type { Deployment } from "../types/router";
 import { runWithAppliedFeatures, snapshotAppliedFeatures } from "./AppliedFeatures";
 
-function deployment(settings: { defaultEffort?: unknown; forcedEffort?: unknown } = {}): Deployment {
+function deployment(settings: { defaultEffort?: unknown; forcedEffort?: unknown; disabledEffort?: unknown } = {}): Deployment {
 	const modelInfo: Record<string, unknown> = {};
 	if (settings.defaultEffort !== undefined) modelInfo["override_reasoning_effort"] = settings.defaultEffort;
 	if (settings.forcedEffort !== undefined) modelInfo["force_reasoning_effort"] = settings.forcedEffort;
+	if (settings.disabledEffort !== undefined) modelInfo["disabled_reasoning_effort"] = settings.disabledEffort;
 	return {
 		model_name: "public-model",
 		litellm_params: { model: "provider/model" },
@@ -160,5 +161,66 @@ describe("reasoning effort override", () => {
 				return snapshotAppliedFeatures();
 			}),
 		).toBeUndefined();
+	});
+
+	it("rewrites an explicit thinking-off request to the configured disabled effort", () => {
+		const configured = deployment({ disabledEffort: "low" });
+
+		expect(applyReasoningEffortOverride({ reasoning_effort: "none" }, configured, "chat")).toEqual({ reasoning_effort: "low" });
+		expect(applyReasoningEffortOverride({ reasoning_effort: "off" }, configured, "chat")).toEqual({ reasoning_effort: "low" });
+		expect(applyReasoningEffortOverride({ reasoning: { effort: "none", summary: "auto" } }, configured, "responses")).toEqual({
+			reasoning: { effort: "low", summary: "auto" },
+		});
+		expect(
+			applyReasoningEffortOverride({ output_config: { effort: "none", format: { type: "json_schema" } } }, configured, "anthropic"),
+		).toEqual({
+			output_config: { effort: "low", format: { type: "json_schema" } },
+		});
+	});
+
+	it("drops a disabled thinking block so the replacement effort can enable thinking", () => {
+		const configured = deployment({ disabledEffort: "medium" });
+
+		expect(applyReasoningEffortOverride({ thinking: { type: "disabled" }, messages: [] }, configured, "chat")).toEqual({
+			messages: [],
+			reasoning_effort: "medium",
+		});
+		expect(applyReasoningEffortOverride({ thinking: { type: "disabled" }, input: "hi" }, configured, "responses")).toEqual({
+			input: "hi",
+			reasoning: { effort: "medium" },
+		});
+	});
+
+	it("leaves a thinking-off request untouched when no disabled effort is configured", () => {
+		const body = { reasoning_effort: "none" };
+		expect(applyReasoningEffortOverride(body, deployment({ defaultEffort: "high" }), "chat")).toBe(body);
+		expect(applyReasoningEffortOverride(body, deployment(), "chat")).toBe(body);
+	});
+
+	it("keeps the caller's real effort when a disabled thinking block accompanies it", () => {
+		const configured = deployment({ disabledEffort: "low" });
+
+		expect(applyReasoningEffortOverride({ reasoning_effort: "high", thinking: { type: "disabled" } }, configured, "chat")).toEqual({
+			reasoning_effort: "high",
+			thinking: { type: "disabled" },
+		});
+	});
+
+	it("lets the forced setting win over the disabled replacement and records which one applied", () => {
+		const configured = deployment({ forcedEffort: "max", disabledEffort: "low" });
+
+		expect(applyReasoningEffortOverride({ reasoning_effort: "none" }, configured, "chat")).toEqual({ reasoning_effort: "max" });
+		expect(
+			runWithAppliedFeatures(() => {
+				applyReasoningEffortOverride({ reasoning_effort: "none" }, configured, "chat");
+				return snapshotAppliedFeatures();
+			}),
+		).toEqual([{ id: "reasoning_effort:forced", detail: "max" }]);
+		expect(
+			runWithAppliedFeatures(() => {
+				applyReasoningEffortOverride({ reasoning_effort: "none" }, deployment({ disabledEffort: "low" }), "chat");
+				return snapshotAppliedFeatures();
+			}),
+		).toEqual([{ id: "reasoning_effort:disabled", detail: "low" }]);
 	});
 });

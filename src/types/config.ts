@@ -15,6 +15,11 @@ export interface ModelInfo {
 	override_reasoning_effort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 	/** 强制思考强度：无论请求是否指定思考强度，都替换为这里的值。 */
 	force_reasoning_effort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+	/**
+	 * 关闭思考时的替代强度：请求显式要求关闭思考（effort 为 none/off 或 thinking.type
+	 * 为 disabled）但上游不支持关闭时，改写成这里的强度。
+	 */
+	disabled_reasoning_effort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 	/** 模型模式： "chat" | "completion" | "embedding" | "image_generation" | "audio_transcription" | "responses" */
 	mode?: string;
 	/**

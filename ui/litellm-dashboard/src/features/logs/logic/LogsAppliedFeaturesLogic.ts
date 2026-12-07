@@ -87,19 +87,26 @@ const definitions: Record<string, AppliedFeatureDefinition> = {
 		description: "强制覆盖调用方的推理档位",
 		priority: 50,
 	},
+	"reasoning_effort:disabled": {
+		icon: "Zap",
+		tone: "params",
+		label: "Reasoning effort when disabled",
+		description: "调用方要求关闭思考但上游不支持，按配置的强度改写",
+		priority: 51,
+	},
 	"reasoning_effort:default": {
 		icon: "Brain",
 		tone: "params",
 		label: "Default reasoning effort",
 		description: "调用方没有指定档位时补上默认值",
-		priority: 51,
+		priority: 52,
 	},
 	"output_limit:clamped": {
 		icon: "Scale",
 		tone: "params",
 		label: "Output limit clamped",
 		description: "请求声明的输出上限超过上游上限，发往上游的值被压到上限",
-		priority: 52,
+		priority: 53,
 	},
 	tag_routing: {
 		icon: "Tags",

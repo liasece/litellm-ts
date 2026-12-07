@@ -5,6 +5,14 @@ import { noteAppliedFeature } from "./AppliedFeatures";
 export const REASONING_EFFORT_OVERRIDE_FIELD = "override_reasoning_effort";
 /** Model-level forced effort; replaces the caller's effort whether or not it is set. */
 export const FORCE_REASONING_EFFORT_FIELD = "force_reasoning_effort";
+/**
+ * Model-level effort used in place of an explicit "turn thinking off" request.
+ *
+ * Some models cannot disable thinking at all: an off request is either rejected
+ * upstream or silently ignored. When this is configured, the gateway rewrites the
+ * off markers (effort none/off, thinking disabled) to this effort instead.
+ */
+export const DISABLED_REASONING_EFFORT_FIELD = "disabled_reasoning_effort";
 
 export const REASONING_EFFORT_OVERRIDE_VALUES = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
@@ -14,6 +22,26 @@ export type ReasoningEffortOverride = (typeof REASONING_EFFORT_OVERRIDE_VALUES)[
 export type ReasoningEffortProtocol = "chat" | "responses" | "anthropic";
 
 const REASONING_EFFORT_OVERRIDE_VALUE_SET = new Set<string>(REASONING_EFFORT_OVERRIDE_VALUES);
+
+/** Effort spellings that mean "do not think"; some upstreams cannot honor them. */
+const DISABLED_EFFORT_VALUES = new Set(["none", "off"]);
+
+function isDisabledEffort(value: string): boolean {
+	return DISABLED_EFFORT_VALUES.has(value.trim().toLowerCase());
+}
+
+/**
+ * `thinking` shapes that explicitly turn thinking off.
+ * @param thinking - Caller or outbound thinking block.
+ */
+function isDisabledThinking(thinking: Record<string, unknown>): boolean {
+	const type = thinking["type"];
+	if (typeof type !== "string") {
+		return false;
+	}
+	const normalized = type.toLowerCase();
+	return normalized === "disabled" || normalized === "none";
+}
 
 /**
  * Read and validate one deployment-level reasoning effort setting.
@@ -52,12 +80,74 @@ export function getForcedReasoningEffort(deployment: Deployment): ReasoningEffor
 	return readReasoningEffort(deployment, FORCE_REASONING_EFFORT_FIELD);
 }
 
+/**
+ * Read the effort used when the caller explicitly asks to turn thinking off.
+ * @param deployment - Deployment whose model_info contains the optional replacement.
+ * @throws {Error} If the configured value is not one of the accepted values.
+ */
+export function getDisabledReasoningEffort(deployment: Deployment): ReasoningEffortOverride | undefined {
+	return readReasoningEffort(deployment, DISABLED_REASONING_EFFORT_FIELD);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isNonEmptyString(value: unknown): value is string {
 	return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Effort fields on the caller request that can spell an explicit "do not think".
+ * @param request - Caller-level request params.
+ */
+function requestEffortValues(request: Record<string, unknown>): unknown[] {
+	const reasoning = request["reasoning"];
+	const outputConfig = request["output_config"];
+	return [
+		request["reasoning_effort"],
+		isRecord(reasoning) ? reasoning["effort"] : undefined,
+		isRecord(outputConfig) ? outputConfig["effort"] : undefined,
+	];
+}
+
+/**
+ * Whether the caller explicitly asked for no thinking at all.
+ *
+ * Effort spellings `none` / `off` and a disabled thinking block all mean the
+ * same thing to the caller; deployments whose upstream cannot honor it can
+ * replace it with a concrete effort instead. A disabled thinking block next to
+ * a real effort is mixed input: the caller did state a depth, so it is kept.
+ * @param request - Caller-level request params (before deployment params are merged).
+ */
+function requestDisablesReasoningEffort(request: Record<string, unknown>): boolean {
+	const efforts = requestEffortValues(request).filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+	if (efforts.some((value) => isDisabledEffort(value))) {
+		return true;
+	}
+	if (efforts.length > 0) {
+		return false;
+	}
+	const thinking = request["thinking"];
+	return isRecord(thinking) && isDisabledThinking(thinking);
+}
+
+/**
+ * Drop a thinking block that only says "disabled".
+ *
+ * It is removed rather than rewritten because enabling thinking needs a budget
+ * that this layer does not own; without the block the provider adapters map the
+ * effort we write into their own thinking shape.
+ * @param body - Outbound request body.
+ */
+function withoutDisabledThinking(body: Record<string, unknown>): Record<string, unknown> {
+	const thinking = body["thinking"];
+	if (!isRecord(thinking) || !isDisabledThinking(thinking)) {
+		return body;
+	}
+	const rest = { ...body };
+	delete rest["thinking"];
+	return rest;
 }
 
 /**
@@ -91,7 +181,7 @@ function requestChoosesReasoningEffort(request: Record<string, unknown>): boolea
 export function validateReasoningEffortOverride(deployment: Deployment): void {
 	const provider = deployment.litellm_params.custom_llm_provider?.toLowerCase();
 	const model = deployment.litellm_params.model.toLowerCase();
-	for (const field of [FORCE_REASONING_EFFORT_FIELD, REASONING_EFFORT_OVERRIDE_FIELD]) {
+	for (const field of [FORCE_REASONING_EFFORT_FIELD, REASONING_EFFORT_OVERRIDE_FIELD, DISABLED_REASONING_EFFORT_FIELD]) {
 		if (readReasoningEffort(deployment, field) !== "minimal") {
 			continue;
 		}
@@ -106,9 +196,13 @@ export function validateReasoningEffortOverride(deployment: Deployment): void {
  * sibling protocol settings such as Responses reasoning summaries and
  * Anthropic output schemas.
  *
- * The forced setting always replaces the caller's effort. The default setting
- * only fills requests that carry no effort choice of their own, so a caller
- * that already picked a depth keeps it.
+ * The forced setting always replaces the caller's effort. An explicit
+ * "turn thinking off" request is replaced by the disabled setting when one is
+ * configured, because some upstreams cannot honor it. The default setting only
+ * fills requests that carry no effort choice of their own, so a caller that
+ * already picked a depth keeps it.
+ *
+ * Priority is forced > disabled replacement > default.
  * @param body - Outbound request body; sibling protocol settings are preserved.
  * @param deployment - Deployment supplying the optional reasoning effort settings.
  * @param protocol - Protocol used by the outbound provider request.
@@ -124,33 +218,44 @@ export function applyReasoningEffortOverride(
 	request: Record<string, unknown> = body,
 ): Record<string, unknown> {
 	const forced = getForcedReasoningEffort(deployment);
-	const effort = forced ?? (requestChoosesReasoningEffort(request) ? undefined : getReasoningEffortOverride(deployment));
+	const disabledReplacement = requestDisablesReasoningEffort(request) ? getDisabledReasoningEffort(deployment) : undefined;
+	const effort =
+		forced ?? disabledReplacement ?? (requestChoosesReasoningEffort(request) ? undefined : getReasoningEffortOverride(deployment));
 	if (effort === undefined) {
 		return body;
 	}
 	// 改写发生在发往上游前的唯一出口，日志里没有别的痕迹：在这里记账，被拒绝的请求
 	// （例如 Anthropic 不支持 minimal）也已经说明这次能力生效过。
 	noteAppliedFeature({
-		id: forced === undefined ? "reasoning_effort:default" : "reasoning_effort:forced",
+		id:
+			forced !== undefined
+				? "reasoning_effort:forced"
+				: disabledReplacement !== undefined
+					? "reasoning_effort:disabled"
+					: "reasoning_effort:default",
 		detail: effort,
 	});
 
+	// 关闭思考的标记可能同时存在于 effort 与 thinking 两处；被替换后必须一起清掉，
+	// 否则上游仍会看到 none/disabled，覆写等于没做。
+	const cleaned = disabledReplacement === undefined ? body : withoutDisabledThinking(body);
+
 	if (protocol === "responses") {
-		const reasoning = isRecord(body["reasoning"]) ? body["reasoning"] : {};
-		return { ...body, reasoning: { ...reasoning, effort: effort } };
+		const reasoning = isRecord(cleaned["reasoning"]) ? cleaned["reasoning"] : {};
+		return { ...cleaned, reasoning: { ...reasoning, effort: effort } };
 	}
 
 	if (protocol === "anthropic") {
 		if (effort === "minimal") {
 			throw new Error("Anthropic reasoning effort override does not support minimal");
 		}
-		const outputConfig = isRecord(body["output_config"]) ? body["output_config"] : {};
-		return { ...body, output_config: { ...outputConfig, effort: effort } };
+		const outputConfig = isRecord(cleaned["output_config"]) ? cleaned["output_config"] : {};
+		return { ...cleaned, output_config: { ...outputConfig, effort: effort } };
 	}
 
-	const chatReasoning = isRecord(body["reasoning"]) ? body["reasoning"] : undefined;
+	const chatReasoning = isRecord(cleaned["reasoning"]) ? cleaned["reasoning"] : undefined;
 	return {
-		...body,
+		...cleaned,
 		reasoning_effort: effort,
 		...(chatReasoning ? { reasoning: { ...chatReasoning, effort: effort } } : {}),
 	};

@@ -20,6 +20,7 @@ export function createModelEditDraft(model: ProxyModel): ModelEditDraft {
 		override_model_name: info.override_model_name ?? undefined,
 		override_reasoning_effort: info.override_reasoning_effort ?? undefined,
 		force_reasoning_effort: info.force_reasoning_effort ?? undefined,
+		disabled_reasoning_effort: info.disabled_reasoning_effort ?? undefined,
 		api_base: params.api_base,
 		custom_llm_provider: params.custom_llm_provider,
 		organization: params.organization,
@@ -131,6 +132,7 @@ export function prepareModelUpdate(values: ModelEditDraft, current: ProxyModel):
 		override_model_name: values.override_model_name || null,
 		override_reasoning_effort: values.override_reasoning_effort || null,
 		force_reasoning_effort: values.force_reasoning_effort || null,
+		disabled_reasoning_effort: values.disabled_reasoning_effort || null,
 		enabled_builtin_capabilities: Array.isArray(values.enabled_builtin_capabilities) ? values.enabled_builtin_capabilities : [],
 	};
 	return { model_name: modelString(values.model_name), litellm_params: params, model_info: info };
@@ -189,6 +191,14 @@ export const basicModelFields: readonly ModelBasicField[] = [
 		placeholder: "Preserve request value",
 		tooltip:
 			"Applies to the final request sent to the model server only when the request does not set a reasoning effort; a caller that chose an effort keeps it.",
+	},
+	{
+		key: "disabled_reasoning_effort",
+		label: "Reasoning Effort When Disabled",
+		kind: "effort",
+		placeholder: "Honor the request to turn thinking off",
+		tooltip:
+			"Used when the request explicitly turns thinking off (effort none/off or thinking disabled) but the model cannot disable it: the off request is rewritten to this effort. Leave empty to forward the off request unchanged.",
 	},
 	{
 		key: "input_cost",

@@ -19,4 +19,18 @@ describe("appliedFeatures", () => {
 		expect(badge?.label).toBe("Output limit clamped");
 		expect(appliedFeatureTooltip(badge!)).toContain("max_tokens: 384000 → 131072");
 	});
+
+	it("关闭思考被改写的行显示对应徽标与目标强度", () => {
+		const log: LogEntry = {
+			request_id: "req-disabled-effort",
+			startTime: "2026-12-07T00:00:00.000Z",
+			metadata: {
+				applied_features: [{ id: "reasoning_effort:disabled", detail: "low" }],
+			},
+		};
+
+		const [badge] = appliedFeatures(log);
+		expect(badge?.label).toBe("Reasoning effort when disabled");
+		expect(appliedFeatureTooltip(badge!)).toContain("low");
+	});
 });
