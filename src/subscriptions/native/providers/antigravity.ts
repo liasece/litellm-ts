@@ -18,7 +18,7 @@ import type { CliProxyAccountQuota } from "../../../cliproxy/CliProxyTypes";
 import { createAntigravityAuth } from "../auth/antigravity";
 import { sanitizeAntigravityClaudeSignatures, sanitizeGeminiRequestSignatures } from "../../../protocol/signature/targets";
 import { normalizeToolNames } from "../toolNames";
-import type { SubscriptionAuthHandler } from "../types";
+import type { SubscriptionAuthHandler, SubscriptionDialect } from "../types";
 import { ANTIGRAVITY_API_VERSION, ANTIGRAVITY_CLOUDCODE_ENDPOINT, ANTIGRAVITY_USER_AGENT } from "../auth/antigravityConstants";
 import { catalogForSource } from "../catalog/catalog";
 import { quotaForAccount } from "../quota/quota";
@@ -35,8 +35,7 @@ import type {
 } from "../types";
 import { asBodyRecord, asNumber, asString, joinUrl } from "./shared";
 import type { SubscriptionProviderDependencies } from "./types";
-import type { WireDialect } from "../../../protocol/dialect";
-import { providerDialect } from "./dialects";
+import { providerDialect, type SubscriptionDialectHooks } from "./dialects";
 
 /** 信封里的 `userAgent` 固定值。 */
 const ENVELOPE_USER_AGENT = "antigravity";
@@ -942,8 +941,8 @@ class AntigravitySubscriptionProvider implements SubscriptionProviderAdapter {
 	 * 选择上游协议：Antigravity 使用 Google 私有 gemini 信封。
 	 * @param _context - 请求上下文
 	 */
-	route(_context: SubscriptionRequestContext): WireDialect {
-		return providerDialect("antigravity", "gemini");
+	route(_context: SubscriptionRequestContext): SubscriptionDialect {
+		return providerDialect("antigravity", "gemini", ANTIGRAVITY_DIALECT_HOOKS);
 	}
 
 	/**
@@ -1005,29 +1004,6 @@ class AntigravitySubscriptionProvider implements SubscriptionProviderAdapter {
 	}
 
 	/**
-	 * 上游响应在翻译前的特化：拆掉 Cloud Code 的 `response` 信封。
-	 * @param context - 请求上下文
-	 * @param body - 上游 JSON
-	 */
-	transformUpstreamBody(context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> {
-		if (context.operation === "count_tokens") {
-			return countTokensResult(context, body);
-		}
-		const inner = asRecord(body["response"]);
-		return inner ?? body;
-	}
-
-	/**
-	 * 上游 SSE 事件在翻译前的特化：逐条拆掉 `response` 信封。
-	 * @param _context - 请求上下文
-	 * @param event - 上游事件
-	 */
-	transformUpstreamEvent(_context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> | null {
-		const inner = asRecord(event["response"]);
-		return inner ?? event;
-	}
-
-	/**
 	 * 拉取模型目录。
 	 */
 	async catalog(): Promise<readonly SubscriptionCatalogModel[]> {
@@ -1044,6 +1020,36 @@ class AntigravitySubscriptionProvider implements SubscriptionProviderAdapter {
 		return quotaSnapshot(quota);
 	}
 }
+
+/**
+ * Antigravity 的响应方向特化。
+ *
+ * Cloud Code 在官方 Gemini 报文外面套了一层 `response` 信封，非流式与流式都要先拆；
+ * 计数端点返回的不是对话，翻译前先换成计费口径的结果。
+ */
+const ANTIGRAVITY_DIALECT_HOOKS: SubscriptionDialectHooks = {
+	/**
+	 * 上游 JSON 拆掉 `response` 信封；计数端点换成计数结果。
+	 * @param context - 请求上下文
+	 * @param body - 上游 JSON
+	 */
+	unwrapResponse: (context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> => {
+		if (context.operation === "count_tokens") {
+			return countTokensResult(context, body);
+		}
+		const inner = asRecord(body["response"]);
+		return inner ?? body;
+	},
+	/**
+	 * 上游 SSE 事件逐条拆掉 `response` 信封。
+	 * @param _context - 请求上下文
+	 * @param event - 上游事件
+	 */
+	unwrapEvent: (_context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> | null => {
+		const inner = asRecord(event["response"]);
+		return inner ?? event;
+	},
+};
 
 /**
  * 创建 Antigravity 订阅 Provider 适配器。

@@ -655,7 +655,7 @@ describe("Responses 工具标识还原", () => {
 				{ type: "function_call", id: "item-2", call_id: "call-2", name: "shell", arguments: '{"input":"ls"}' },
 			],
 		};
-		const restored = requireHook(adapter.transformUpstreamBody)(context, upstreamResponse);
+		const restored = requireHook(adapter.route(context).unwrapResponse)(context, upstreamResponse);
 		const output = list(restored["output"]).map((item) => record(item));
 		expect(output[0]).toEqual({
 			type: "function_call",
@@ -676,7 +676,7 @@ describe("Responses 工具标识还原", () => {
 				{ type: "function_call", name: "shell", arguments: '{"input":"ls"}' },
 			],
 		};
-		const restored = requireHook(adapter.transformUpstreamBody)(context, upstreamResponse);
+		const restored = requireHook(adapter.route(context).unwrapResponse)(context, upstreamResponse);
 		const output = list(restored["output"]).map((item) => record(item));
 		expect(output[0]).toMatchObject({ type: "function_call", name: "spawn_agent", namespace: "subagents" });
 		expect(output[1]).toMatchObject({ type: "function_call", name: "shell", arguments: '{"input":"ls"}' });
@@ -685,7 +685,7 @@ describe("Responses 工具标识还原", () => {
 
 	it("流式事件逐个还原，custom 参数完成事件改写形状", async () => {
 		const context = await preparedContext("responses");
-		const transform = requireHook(adapter.transformUpstreamEvent);
+		const transform = requireHook(adapter.route(context).unwrapEvent);
 		const added = requireEvent(
 			transform(context, {
 				type: "response.output_item.added",
@@ -748,9 +748,9 @@ describe("Responses 工具标识还原", () => {
 		const context = await preparedContext("responses");
 		const gptContext = { ...context, model: "gpt-6-luna" };
 		const response = { output: [{ type: "function_call", name: "subagents__spawn_agent", arguments: "{}" }] };
-		expect(requireHook(adapter.transformUpstreamBody)(gptContext, response)).toBe(response);
+		expect(requireHook(adapter.route(gptContext).unwrapResponse)(gptContext, response)).toBe(response);
 		const event = { type: "response.output_item.done", item: { type: "function_call", name: "subagents__spawn_agent" } };
-		expect(requireHook(adapter.transformUpstreamEvent)(gptContext, event)).toBe(event);
+		expect(requireHook(adapter.route(gptContext).unwrapEvent)(gptContext, event)).toBe(event);
 	});
 });
 

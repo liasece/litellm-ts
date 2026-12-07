@@ -20,6 +20,7 @@ import { normalizeToolNames } from "../toolNames";
 import type {
 	SubscriptionAccount,
 	SubscriptionCatalogModel,
+	SubscriptionDialect,
 	SubscriptionOperation,
 	SubscriptionProviderAdapter,
 	SubscriptionQuotaSnapshot,
@@ -32,7 +33,6 @@ import type {
 import type { SubscriptionProviderDependencies } from "./types";
 import { JSON_HEADERS, SSE_HEADERS, asBodyRecord, asString, bearerHeaders, joinUrl, jsonPlan } from "./shared";
 import { normalizeResponsesRequest, restoreResponsesBody, restoreResponsesEvent, type ResponseToolRegistry } from "./opencodeResponses";
-import type { WireDialect } from "../../../protocol/dialect";
 import { providerDialect } from "./dialects";
 
 /** 账号来源。 */
@@ -96,12 +96,15 @@ export function createOpenCodeProvider(dependencies: SubscriptionProviderDepende
 	 * @returns 上游协议
 	 * @throws ApiError 模型家族未知时抛出
 	 */
-	function route(context: SubscriptionRequestContext): WireDialect {
+	function route(context: SubscriptionRequestContext): SubscriptionDialect {
 		const matched = routeOfModel(context.model);
 		if (matched === undefined) {
 			throw ApiError.badRequest(`${OPENCODE_DISPLAY_NAME} 不支持模型：${context.model}`);
 		}
-		return providerDialect(OPENCODE_SOURCE, matched);
+		return providerDialect(OPENCODE_SOURCE, matched, {
+			unwrapResponse: unwrapResponse,
+			unwrapEvent: unwrapEvent,
+		});
 	}
 
 	/**
@@ -156,7 +159,7 @@ export function createOpenCodeProvider(dependencies: SubscriptionProviderDepende
 	 * @param body - 上游响应体
 	 * @returns 同一个响应体；没有需要还原的条目时原样返回
 	 */
-	function transformUpstreamBody(context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> {
+	function unwrapResponse(context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> {
 		const registry = registries.get(context.body);
 		if (!registry || registry.identities.size === 0 || routeOfModel(context.model) !== "responses") {
 			return body;
@@ -170,7 +173,7 @@ export function createOpenCodeProvider(dependencies: SubscriptionProviderDepende
 	 * @param event - 上游事件数据
 	 * @returns 原事件或改写后的事件
 	 */
-	function transformUpstreamEvent(context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> {
+	function unwrapEvent(context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> {
 		const registry = registries.get(context.body);
 		if (!registry || registry.identities.size === 0 || routeOfModel(context.model) !== "responses") {
 			return event;
@@ -254,8 +257,6 @@ export function createOpenCodeProvider(dependencies: SubscriptionProviderDepende
 		route: route,
 		resolveModel: resolveModel,
 		build: build,
-		transformUpstreamBody: transformUpstreamBody,
-		transformUpstreamEvent: transformUpstreamEvent,
 		catalog: catalog,
 		quota: quota,
 	};

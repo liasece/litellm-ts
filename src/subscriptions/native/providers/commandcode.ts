@@ -30,6 +30,7 @@ import type {
 	SubscriptionAccount,
 	SubscriptionAuthHandler,
 	SubscriptionCatalogModel,
+	SubscriptionDialect,
 	SubscriptionOperation,
 	SubscriptionProviderAdapter,
 	SubscriptionQuotaSnapshot,
@@ -60,8 +61,7 @@ import {
 } from "./commandcodeProtocol";
 import type { SubscriptionProviderDependencies } from "./types";
 import { JSON_HEADERS, SSE_HEADERS, asBodyRecord, joinUrl, jsonPlan } from "./shared";
-import type { WireDialect } from "../../../protocol/dialect";
-import { providerDialect } from "./dialects";
+import { providerDialect, type SubscriptionDialectHooks } from "./dialects";
 
 /** 账号来源。 */
 export const COMMANDCODE_SOURCE: SubscriptionSource = "commandcode";
@@ -200,8 +200,8 @@ class CommandCodeProvider implements SubscriptionProviderAdapter {
 	 * 选择上游协议。
 	 * @param context - 请求上下文
 	 */
-	route(context: SubscriptionRequestContext): WireDialect {
-		return providerDialect("commandcode", commandCodeRouteForModel(context.model));
+	route(context: SubscriptionRequestContext): SubscriptionDialect {
+		return providerDialect("commandcode", commandCodeRouteForModel(context.model), COMMANDCODE_DIALECT_HOOKS);
 	}
 
 	/**
@@ -267,56 +267,6 @@ class CommandCodeProvider implements SubscriptionProviderAdapter {
 	}
 
 	/**
-	 * 上游非流式响应：把供应商的思考文本补齐到 `reasoning_content`。
-	 * @param _context - 请求上下文
-	 * @param body - 上游响应体
-	 */
-	transformUpstreamBody(_context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> {
-		return backfillChatReasoning(body) ?? body;
-	}
-
-	/**
-	 * 上游流式事件：chat chunk 里的思考文本补齐到 `reasoning_content`。
-	 * @param _context - 请求上下文
-	 * @param event - 上游事件载荷
-	 */
-	transformUpstreamEvent(_context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> {
-		return backfillChatReasoning(event) ?? event;
-	}
-
-	/**
-	 * 入口协议响应：还原被拍平的 namespace 工具，并补齐 chat 的思考字段。
-	 * @param context - 请求上下文
-	 * @param body - 已翻译回入口协议的响应体
-	 */
-	transformInboundBody(context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> {
-		let result = body;
-		if (context.inbound === "chat") {
-			result = backfillChatReasoning(result) ?? result;
-		}
-		if (context.inbound === "responses") {
-			result = restoreResponsesToolNamespaces(result, commandCodeToolNamespaces(context.body)) ?? result;
-		}
-		return result;
-	}
-
-	/**
-	 * 入口协议流式事件：`function_call` 输出项还原 namespace。
-	 * @param context - 请求上下文
-	 * @param event - 已翻译回入口协议的事件载荷
-	 */
-	transformInboundEvent(context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> {
-		let result = event;
-		if (context.inbound === "chat") {
-			result = backfillChatReasoning(result) ?? result;
-		}
-		if (context.inbound === "responses") {
-			result = restoreResponsesEventNamespaces(result, commandCodeToolNamespaces(context.body)) ?? result;
-		}
-		return result;
-	}
-
-	/**
 	 * 读取模型目录：优先用第一个可用账号的 key 拉上游 `/models`，失败回退内置目录。
 	 */
 	async catalog(): Promise<readonly SubscriptionCatalogModel[]> {
@@ -364,6 +314,62 @@ class CommandCodeProvider implements SubscriptionProviderAdapter {
 		return undefined;
 	}
 }
+
+/**
+ * CommandCode 的响应方向特化。
+ *
+ * 供应商把思考文本放在自己的字段上，而 namespace 工具在请求方向被拍平过，
+ * 所以响应要做两件事：上游来的报文先补 `reasoning_content`，翻译回入口协议后
+ * 再还原 namespace。非流式与流式各用一个钩子，共用同一套还原函数。
+ */
+const COMMANDCODE_DIALECT_HOOKS: SubscriptionDialectHooks = {
+	/**
+	 * 上游响应与事件：把供应商的思考文本补齐到 `reasoning_content`。
+	 * @param _context - 请求上下文
+	 * @param body - 上游响应体或事件载荷
+	 */
+	unwrapResponse: (_context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> => {
+		return backfillChatReasoning(body) ?? body;
+	},
+	/**
+	 * 上游 SSE 事件同样要补思考文本：chat chunk 的 `delta` 走同一套回填。
+	 * @param _context - 请求上下文
+	 * @param event - 上游事件载荷
+	 */
+	unwrapEvent: (_context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> => {
+		return backfillChatReasoning(event) ?? event;
+	},
+	/**
+	 * 入口协议响应：还原被拍平的 namespace 工具，并补齐 chat 的思考字段。
+	 * @param context - 请求上下文
+	 * @param body - 已翻译回入口协议的响应体
+	 */
+	patchResponse: (context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> => {
+		let result = body;
+		if (context.inbound === "chat") {
+			result = backfillChatReasoning(result) ?? result;
+		}
+		if (context.inbound === "responses") {
+			result = restoreResponsesToolNamespaces(result, commandCodeToolNamespaces(context.body)) ?? result;
+		}
+		return result;
+	},
+	/**
+	 * 入口协议流式事件：`function_call` 输出项还原 namespace。
+	 * @param context - 请求上下文
+	 * @param event - 已翻译回入口协议的事件载荷
+	 */
+	patchEvent: (context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> => {
+		let result = event;
+		if (context.inbound === "chat") {
+			result = backfillChatReasoning(result) ?? result;
+		}
+		if (context.inbound === "responses") {
+			result = restoreResponsesEventNamespaces(result, commandCodeToolNamespaces(context.body)) ?? result;
+		}
+		return result;
+	},
+};
 
 /**
  * 创建 CommandCode 适配器。

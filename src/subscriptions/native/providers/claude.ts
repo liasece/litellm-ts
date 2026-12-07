@@ -33,6 +33,7 @@ import { quotaForAccount } from "../quota/quota";
 import type {
 	SubscriptionAccount,
 	SubscriptionCatalogModel,
+	SubscriptionDialect,
 	SubscriptionOperation,
 	SubscriptionProviderAdapter,
 	SubscriptionQuotaSnapshot,
@@ -43,8 +44,7 @@ import type {
 } from "../types";
 import type { SubscriptionProviderDependencies } from "./types";
 import { asBodyRecord } from "./shared";
-import type { WireDialect } from "../../../protocol/dialect";
-import { providerDialect } from "./dialects";
+import { providerDialect, type SubscriptionDialectHooks } from "./dialects";
 import {
 	buildClaudeCompactionRequest,
 	buildClaudeCompactionResponse,
@@ -75,6 +75,26 @@ export interface ClaudeProviderOptions {
 	/** 请求特化设置；缺省启用 Cloaking 与 CCH 签名。 */
 	readonly settings?: ClaudeRequestSettings;
 }
+
+/**
+ * Claude 的响应方向特化。
+ *
+ * 对话响应就是官方 Messages 报文；只有 compact 例外，它的上游是摘要，要换成
+ * Responses 的压缩结果，否则下游拿到的是 Messages 形状却按 Responses 解读。
+ */
+const CLAUDE_DIALECT_HOOKS: SubscriptionDialectHooks = {
+	/**
+	 * compact 的上游 Messages 摘要响应转换成 Responses 压缩结果。
+	 * @param context - 请求上下文
+	 * @param body - 上游 JSON
+	 */
+	unwrapResponse: (context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> => {
+		if (context.operation !== "compact") {
+			return body;
+		}
+		return buildClaudeCompactionResponse(body, resolveClaudeModel(context.model));
+	},
+};
 
 /**
  * 创建 Claude 订阅 Provider 适配器。
@@ -231,11 +251,11 @@ export function createClaudeProvider(
 		 * 对话类请求固定走 Messages；count_tokens / compact 的入口语义是 Responses。
 		 * @param context - 请求上下文
 		 */
-		route: (context: SubscriptionRequestContext): WireDialect => {
+		route: (context: SubscriptionRequestContext): SubscriptionDialect => {
 			if (context.operation === "count_tokens" || context.operation === "compact") {
-				return providerDialect("claude", context.inbound);
+				return providerDialect("claude", context.inbound, CLAUDE_DIALECT_HOOKS);
 			}
-			return providerDialect("claude", "messages");
+			return providerDialect("claude", "messages", CLAUDE_DIALECT_HOOKS);
 		},
 		/**
 		 * 去掉 provider 前缀、`[1m]` 标记与 thinking 后缀；其余模型 ID 原样使用。
@@ -261,17 +281,6 @@ export function createClaudeProvider(
 				default:
 					throw ApiError.badRequest(`Claude 不支持该操作：${context.operation}`);
 			}
-		},
-		/**
-		 * compact 的上游是 Messages 摘要响应，这里转换成 Responses 的压缩结果。
-		 * @param context - 请求上下文
-		 * @param body - 上游 JSON
-		 */
-		transformUpstreamBody: (context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> => {
-			if (context.operation !== "compact") {
-				return body;
-			}
-			return buildClaudeCompactionResponse(body, resolveClaudeModel(context.model));
 		},
 		/**
 		 * 模型目录：Claude 静态目录。

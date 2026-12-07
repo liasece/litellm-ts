@@ -34,11 +34,11 @@
 
 三条规则：
 
-- 适配器的 `route()` 返回 `WireDialect`，不直接返回协议名。方言由 `src/subscriptions/native/providers/dialects.ts` 的 `providerDialect(source, base)` 生成，名字固定成 `<source>.<base>`，同一家供应商的多种路由（OpenCode 按模型分别走 chat、messages、responses）在日志与测试里可以分辨。
-- 方言只做一个方向的特化，都留在适配器里：请求方向由 `build()` 改写上游请求体（工具表单化、再包一层信封、加会话头）；响应方向由 `transformUpstreamBody` / `transformUpstreamEvent` 拆信封或改字段，`transformInboundBody` 在翻译回入口协议之后补字段。
+- 适配器的 `route()` 返回 `SubscriptionDialect`，不直接返回协议名。方言由 `src/subscriptions/native/providers/dialects.ts` 的 `providerDialect(source, base, hooks)` 生成，名字固定成 `<source>.<base>`，同一家供应商的多种路由（OpenCode 按模型分别走 chat、messages、responses）在日志与测试里可以分辨。
+- 方言只做一个方向的特化，方向写在类型上：请求方向由适配器的计划构造负责（`build()` 及其 `*Plan` 助手），因为 URL、请求头与凭据绑在一起，单独抽出来只会多一层间接；响应方向作为方言的钩子声明，桥接层在按 `base` 翻译之前调 `unwrapResponse` / `unwrapEvent` 拆信封或改字段，翻译之后调 `patchResponse` / `patchEvent` 还原被拍平的工具名、补思考文本。
 - 方言不新增 `pairs` 有向边，也不许协议层认识供应商。`src/protocol/ProtocolBoundary.test.ts` 保证 `src/protocol/**` 只引用自己目录内的模块。
 
-桥接层按 `dialect.base` 选转换器，并把 `dialect.name` 写进上游计划的 `dialect` 字段；`plan.protocol` 与 `dialect.base` 不一致时记一条告警，因为响应方向已经按 base 定好，此时再换协议只会把错误推得更远。
+桥接层按 `dialect.base` 选转换器，并把整个方言对象写进上游计划的 `dialect` 字段，响应方向的四个钩子都从计划里取，因此没有钩子的方言在协议相同时可以直接透传；`plan.protocol` 与 `dialect.base` 不一致时记一条告警，因为响应方向已经按 base 定好，此时再换协议只会把错误推得更远。
 
 | Provider    | 方言名                                                                | base                 | 该方言的特化                                                                        |
 | ----------- | --------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------- |

@@ -411,7 +411,7 @@ describe("createXaiProvider", () => {
 		const { account } = await seedAccount({});
 		const provider = createXaiProvider({ accounts: new SubscriptionAccountStore({ authDir: authDir }) });
 		const context = contextOf({ account: account, operation: "compact", model: "grok-4.7" });
-		const result = provider.transformUpstreamBody?.(context, {
+		const result = provider.route(context).unwrapResponse?.(context, {
 			object: "response.compaction",
 			id: "cmp_abc",
 			output: [{ text: "摘要" }],

@@ -711,7 +711,7 @@ describe("Responses compact", () => {
 			content: [{ type: "text", text: "the summary" }],
 			usage: { input_tokens: 120, output_tokens: 30 },
 		};
-		const transformed = provider.transformUpstreamBody?.(context, upstream);
+		const transformed = provider.route(context).unwrapResponse?.(context, upstream);
 		expect(transformed?.["object"]).toBe("response.compaction");
 		expect(transformed?.["model"]).toBe("claude-sonnet-4-5");
 		const output = transformed?.["output"] as Record<string, unknown>[];
@@ -723,12 +723,12 @@ describe("Responses compact", () => {
 	test("非 compact 操作的上游响应原样返回", () => {
 		const context = makeContext({ operation: "messages" });
 		const upstream = { id: "msg_1", content: [] };
-		expect(provider.transformUpstreamBody?.(context, upstream)).toBe(upstream);
+		expect(provider.route(context).unwrapResponse?.(context, upstream)).toBe(upstream);
 	});
 
 	test("摘要响应缺少文本时抛出", () => {
 		const context = makeContext({ operation: "compact", inbound: "responses" });
-		expect(() => provider.transformUpstreamBody?.(context, { content: [] })).toThrow(/摘要/);
+		expect(() => provider.route(context).unwrapResponse?.(context, { content: [] })).toThrow(/摘要/);
 	});
 });
 

@@ -23,6 +23,7 @@ import { normalizeToolNames } from "../toolNames";
 import type {
 	SubscriptionAccount,
 	SubscriptionCatalogModel,
+	SubscriptionDialect,
 	SubscriptionOperation,
 	SubscriptionProviderAdapter,
 	SubscriptionQuotaSnapshot,
@@ -33,8 +34,7 @@ import type {
 } from "../types";
 import { asBodyRecord, asNumber, asString, joinUrl } from "./shared";
 import type { SubscriptionProviderDependencies } from "./types";
-import type { WireDialect } from "../../../protocol/dialect";
-import { providerDialect } from "./dialects";
+import { providerDialect, type SubscriptionDialectHooks } from "./dialects";
 
 /** 官方 xAI API 基础地址。 */
 const DEFAULT_API_BASE_URL = "https://api.x.ai/v1";
@@ -1118,8 +1118,8 @@ class XaiSubscriptionProvider implements SubscriptionProviderAdapter {
 	 * 选择上游协议：xAI 统一使用 Responses 语义。
 	 * @param _context - 请求上下文
 	 */
-	route(_context: SubscriptionRequestContext): WireDialect {
-		return providerDialect("xai", "responses");
+	route(_context: SubscriptionRequestContext): SubscriptionDialect {
+		return providerDialect("xai", "responses", XAI_DIALECT_HOOKS);
 	}
 
 	/**
@@ -1158,18 +1158,6 @@ class XaiSubscriptionProvider implements SubscriptionProviderAdapter {
 			default:
 				throw ApiError.badRequest(`xAI 不支持该操作：${context.operation}`);
 		}
-	}
-
-	/**
-	 * 上游响应在翻译前的特化：compact 需要补全 Responses 形状。
-	 * @param context - 请求上下文
-	 * @param body - 上游 JSON
-	 */
-	transformUpstreamBody(context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> {
-		if (context.operation !== "compact") {
-			return body;
-		}
-		return convertCompaction(body);
 	}
 
 	/**
@@ -1341,6 +1329,26 @@ class XaiSubscriptionProvider implements SubscriptionProviderAdapter {
 		};
 	}
 }
+
+/**
+ * xAI 的响应方向特化。
+ *
+ * compact 的上游是 Responses 压缩结果，缺了 Responses 的外形，翻译前先补全；
+ * 其余响应就是官方 Responses 报文，不需要拆信封。
+ */
+const XAI_DIALECT_HOOKS: SubscriptionDialectHooks = {
+	/**
+	 * 上游 JSON 在 compact 时补全 Responses 形状。
+	 * @param context - 请求上下文
+	 * @param body - 上游 JSON
+	 */
+	unwrapResponse: (context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> => {
+		if (context.operation !== "compact") {
+			return body;
+		}
+		return convertCompaction(body);
+	},
+};
 
 /**
  * 创建 xAI 订阅 Provider 适配器。

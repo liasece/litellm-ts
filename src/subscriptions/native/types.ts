@@ -103,6 +103,40 @@ export interface SubscriptionRequestContext {
 	readonly sessionKey: string;
 }
 
+/**
+ * 订阅上游方言。
+ *
+ * 方言是官方协议加该供应商在响应方向的特化。特化只做一个方向：请求侧由适配器
+ * 的计划构造负责（URL、请求头与凭据绑在一起，拆不出来），响应侧在这里声明拆
+ * 信封与修补，桥接层按 `base` 翻译前后各调一次。方言不进 `src/protocol/pairs`。
+ */
+export interface SubscriptionDialect extends WireDialect {
+	/**
+	 * 上游 JSON 在翻译回入口协议前拆信封。
+	 * @param context - 请求上下文
+	 * @param body - 上游响应体
+	 */
+	unwrapResponse?(context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown>;
+	/**
+	 * 上游 SSE 事件在翻译前拆信封；返回 null 表示丢弃该事件。
+	 * @param context - 请求上下文
+	 * @param event - 上游事件载荷
+	 */
+	unwrapEvent?(context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> | null;
+	/**
+	 * 翻译回入口协议后的整体修补。
+	 * @param context - 请求上下文
+	 * @param body - 入口协议响应体
+	 */
+	patchResponse?(context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown>;
+	/**
+	 * 翻译回入口协议后的单事件修补；返回 null 表示丢弃。
+	 * @param context - 请求上下文
+	 * @param event - 入口协议事件载荷
+	 */
+	patchEvent?(context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> | null;
+}
+
 /** 上游请求计划。 */
 export interface SubscriptionUpstreamPlan {
 	/** 上游 URL。 */
@@ -123,8 +157,8 @@ export interface SubscriptionUpstreamPlan {
 	readonly stream: boolean;
 	/** 上游协议。 */
 	readonly protocol: SubscriptionWireProtocol;
-	/** 上游方言名，由桥接层按路由结果补上，形如 `codex.responses`。 */
-	readonly dialect?: string;
+	/** 上游方言，由桥接层按路由结果补上；响应方向的拆信封与修补从这里取。 */
+	readonly dialect?: SubscriptionDialect;
 	/** 上游模型 ID。 */
 	readonly model: string;
 	/** 安全工具名到客户端名称的映射；桥接层在响应/SSE 回到客户端前还原。 */
@@ -274,10 +308,11 @@ export interface SubscriptionProviderAdapter {
 	 */
 	supports(operation: SubscriptionOperation, model: string): boolean;
 	/**
-	 * 选择该请求的上游方言。方言的 `base` 是上线使用的官方协议，桥接层按它翻译请求。
+	 * 选择该请求的上游方言。方言的 `base` 是上线使用的官方协议，桥接层按它翻译请求；
+	 * 方言自带的响应钩子决定上游报文怎么拆信封、翻译后怎么修补。
 	 * @param context - 请求上下文
 	 */
-	route(context: SubscriptionRequestContext): WireDialect;
+	route(context: SubscriptionRequestContext): SubscriptionDialect;
 	/**
 	 * 把公开模型映射为上游模型；缺省原样返回。
 	 * @param model - 公开模型 ID
@@ -288,30 +323,6 @@ export interface SubscriptionProviderAdapter {
 	 * @param context - 含凭据与已翻译请求体的上下文
 	 */
 	build(context: SubscriptionUpstreamContext): Promise<SubscriptionUpstreamPlan>;
-	/**
-	 * 上游响应体在翻译回入口协议前的特化处理。
-	 * @param context - 请求上下文
-	 * @param body - 上游 JSON
-	 */
-	transformUpstreamBody?(context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown>;
-	/**
-	 * 上游 SSE 事件在翻译前的特化处理；返回 null 表示丢弃该事件。
-	 * @param context - 请求上下文
-	 * @param event - 上游事件
-	 */
-	transformUpstreamEvent?(context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> | null;
-	/**
-	 * 翻译回入口协议后的最终修饰。
-	 * @param context - 请求上下文
-	 * @param body - 入口协议 JSON
-	 */
-	transformInboundBody?(context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown>;
-	/**
-	 * 翻译回入口协议后的 SSE 事件修饰；返回 null 表示丢弃。
-	 * @param context - 请求上下文
-	 * @param event - 入口协议事件
-	 */
-	transformInboundEvent?(context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> | null;
 	/**
 	 * 本地计算 count_tokens；实现后桥接层不再访问上游。
 	 * @param context - 请求上下文

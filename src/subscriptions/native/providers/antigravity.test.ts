@@ -555,8 +555,10 @@ describe("createAntigravityProvider", () => {
 		expect(Object.keys(body)).toEqual(["request"]);
 		expect(body["request"]).toEqual({ contents: [{ role: "user", parts: [{ text: "hi" }] }] });
 
-		expect(provider.transformUpstreamBody?.(context, { totalTokens: 42 })).toEqual({ input_tokens: 42 });
-		expect(provider.transformUpstreamBody?.({ ...context, inbound: "chat" }, { totalTokens: 42 })).toEqual({
+		expect(provider.route(context).unwrapResponse?.(context, { totalTokens: 42 })).toEqual({ input_tokens: 42 });
+		expect(
+			provider.route({ ...context, inbound: "chat" }).unwrapResponse?.({ ...context, inbound: "chat" }, { totalTokens: 42 }),
+		).toEqual({
 			input_tokens: 42,
 			total_tokens: 42,
 		});
@@ -568,15 +570,15 @@ describe("createAntigravityProvider", () => {
 		const context = contextOf({ account: account, operation: "chat", model: "gemini-3-flash" });
 
 		expect(
-			provider.transformUpstreamBody?.(context, {
+			provider.route(context).unwrapResponse?.(context, {
 				response: { candidates: [{ content: { parts: [{ text: "hi" }] } }] },
 				traceId: "t-1",
 			}),
 		).toEqual({ candidates: [{ content: { parts: [{ text: "hi" }] } }] });
 		// 没有信封时原样返回，兼容部分上游直接回 Gemini 响应体。
-		expect(provider.transformUpstreamBody?.(context, { candidates: [] })).toEqual({ candidates: [] });
-		expect(provider.transformUpstreamEvent?.(context, { response: { candidates: [] } })).toEqual({ candidates: [] });
-		expect(provider.transformUpstreamEvent?.(context, { candidates: [] })).toEqual({ candidates: [] });
+		expect(provider.route(context).unwrapResponse?.(context, { candidates: [] })).toEqual({ candidates: [] });
+		expect(provider.route(context).unwrapEvent?.(context, { response: { candidates: [] } })).toEqual({ candidates: [] });
+		expect(provider.route(context).unwrapEvent?.(context, { candidates: [] })).toEqual({ candidates: [] });
 	});
 
 	it("Antigravity Claude 模型保留 Claude 签名且不补 Gemini bypass", async () => {

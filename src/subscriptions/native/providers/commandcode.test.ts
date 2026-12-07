@@ -575,7 +575,7 @@ describe("CommandCode reasoning 回填", () => {
 			],
 			usage: usage,
 		};
-		const transformed = provider.transformUpstreamBody?.(makeContext(), body);
+		const transformed = provider.route(makeContext()).unwrapResponse?.(makeContext(), body);
 
 		expect(transformed).toEqual({
 			choices: [
@@ -597,7 +597,7 @@ describe("CommandCode reasoning 回填", () => {
 
 	it("reasoning 字段作为次选来源，已有 reasoning_content 不被覆盖", async () => {
 		const provider = makeProvider();
-		const fromReasoning = provider.transformUpstreamBody?.(makeContext(), {
+		const fromReasoning = provider.route(makeContext()).unwrapResponse?.(makeContext(), {
 			choices: [{ message: { reasoning: "供应商思考" } }],
 		});
 		expect((fromReasoning?.["choices"] as Record<string, unknown>[])[0]).toEqual({
@@ -605,7 +605,7 @@ describe("CommandCode reasoning 回填", () => {
 		});
 
 		const existing = { choices: [{ message: { reasoning: "旧", reasoning_content: "已标准" } }] };
-		expect(provider.transformUpstreamBody?.(makeContext(), existing)).toBe(existing);
+		expect(provider.route(makeContext()).unwrapResponse?.(makeContext(), existing)).toBe(existing);
 	});
 
 	it("非 chat 形状（Responses 上一跳、错误体）保持原引用", () => {
@@ -613,18 +613,18 @@ describe("CommandCode reasoning 回填", () => {
 		const responsesBody = { output: [{ type: "message", content: [] }], id: "resp_1" };
 		const errorBody = { error: { message: "upstream failed", type: "upstream_error" } };
 
-		expect(provider.transformUpstreamBody?.(makeContext(), responsesBody)).toBe(responsesBody);
-		expect(provider.transformUpstreamBody?.(makeContext(), errorBody)).toBe(errorBody);
-		expect(provider.transformUpstreamEvent?.(makeContext(), errorBody)).toBe(errorBody);
+		expect(provider.route(makeContext()).unwrapResponse?.(makeContext(), responsesBody)).toBe(responsesBody);
+		expect(provider.route(makeContext()).unwrapResponse?.(makeContext(), errorBody)).toBe(errorBody);
+		expect(provider.route(makeContext()).unwrapEvent?.(makeContext(), errorBody)).toBe(errorBody);
 	});
 
 	it("流式 chunk 的 delta 同样回填，且不吞掉事件", () => {
 		const provider = makeProvider();
 		const chunk = { choices: [{ index: 0, delta: { reasoning: "半句" } }] };
-		const transformed = provider.transformUpstreamEvent?.(makeContext(), chunk);
+		const transformed = provider.route(makeContext()).unwrapEvent?.(makeContext(), chunk);
 
 		expect(transformed).toEqual({ choices: [{ index: 0, delta: { reasoning: "半句", reasoning_content: "半句" } }] });
-		expect(provider.transformUpstreamEvent?.(makeContext(), { choices: [{ delta: { content: "hi" } }] })).toEqual({
+		expect(provider.route(makeContext()).unwrapEvent?.(makeContext(), { choices: [{ delta: { content: "hi" } }] })).toEqual({
 			choices: [{ delta: { content: "hi" } }],
 		});
 	});
@@ -633,7 +633,7 @@ describe("CommandCode reasoning 回填", () => {
 		const provider = makeProvider();
 		const translated = { choices: [{ message: { role: "assistant", reasoning: "思考", content: "答案" } }] };
 
-		expect(provider.transformInboundBody?.(makeContext({ inbound: "chat" }), translated)).toEqual({
+		expect(provider.route(makeContext({ inbound: "chat" })).patchResponse?.(makeContext({ inbound: "chat" }), translated)).toEqual({
 			choices: [{ message: { role: "assistant", reasoning: "思考", content: "答案", reasoning_content: "思考" } }],
 		});
 	});
@@ -665,7 +665,7 @@ describe("CommandCode namespace 工具还原", () => {
 				{ type: "message", role: "assistant", content: [] },
 			],
 		};
-		const transformed = provider.transformInboundBody?.(context, upstream);
+		const transformed = provider.route(context).patchResponse?.(context, upstream);
 
 		expect(transformed?.["output"]).toEqual([
 			{ type: "function_call", call_id: "call_1", name: "run", namespace: "mcp__node_repl", arguments: "{}" },
@@ -682,12 +682,12 @@ describe("CommandCode namespace 工具还原", () => {
 
 	it("流式事件在 output_item.added 与终态 response.output 上都还原", () => {
 		const provider = makeProvider();
-		const added = provider.transformInboundEvent?.(context, {
+		const added = provider.route(context).patchEvent?.(context, {
 			type: "response.output_item.added",
 			output_index: 0,
 			item: { type: "function_call", name: "mcp__node_repl__stop", call_id: "call_1" },
 		});
-		const completed = provider.transformInboundEvent?.(context, {
+		const completed = provider.route(context).patchEvent?.(context, {
 			type: "response.completed",
 			response: {
 				id: "resp_1",
@@ -712,9 +712,9 @@ describe("CommandCode namespace 工具还原", () => {
 		const output = { output: [{ type: "function_call", name: "mcp__node_repl__run", call_id: "c" }] };
 		const chatContext = makeContext({ inbound: "chat" });
 
-		expect(provider.transformInboundBody?.(plainContext, output)).toBe(output);
-		expect(provider.transformInboundEvent?.(plainContext, output)).toBe(output);
-		expect(provider.transformInboundBody?.(chatContext, output)).toBe(output);
+		expect(provider.route(plainContext).patchResponse?.(plainContext, output)).toBe(output);
+		expect(provider.route(plainContext).patchEvent?.(plainContext, output)).toBe(output);
+		expect(provider.route(chatContext).patchResponse?.(chatContext, output)).toBe(output);
 	});
 });
 
@@ -911,9 +911,9 @@ describe("CommandCode 端到端往返（真实协议转换）", () => {
 			],
 			usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
 		};
-		const upstream = provider.transformUpstreamBody?.(context, chatResponse) ?? chatResponse;
+		const upstream = provider.route(context).unwrapResponse?.(context, chatResponse) ?? chatResponse;
 		const back = translateResponse("responses", "chat", upstream, options);
-		const final = provider.transformInboundBody?.(context, back) ?? back;
+		const final = provider.route(context).patchResponse?.(context, back) ?? back;
 		const output = final["output"] as readonly Record<string, unknown>[];
 
 		expect(output).toEqual(
@@ -958,7 +958,7 @@ describe("CommandCode 端到端往返（真实协议转换）", () => {
 		];
 		const emitted: ProtocolEvent[] = [];
 		for (const chunk of chunks) {
-			const upstreamBody = provider.transformUpstreamEvent?.(context, { ...chunk }) ?? chunk;
+			const upstreamBody = provider.route(context).unwrapEvent?.(context, { ...chunk }) ?? chunk;
 			emitted.push(...translator.push({ data: upstreamBody }));
 		}
 		emitted.push(...translator.flush());
@@ -966,7 +966,7 @@ describe("CommandCode 端到端往返（真实协议转换）", () => {
 			.filter((event) => typeof event.data === "object")
 			.map((event) => {
 				const body = event.data as Record<string, unknown>;
-				const transformed = provider.transformInboundEvent?.(context, body) ?? body;
+				const transformed = provider.route(context).patchEvent?.(context, body) ?? body;
 				return { event: event.event, data: transformed };
 			});
 		const done = inbound.find(

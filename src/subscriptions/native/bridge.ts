@@ -888,7 +888,7 @@ export class SubscriptionBridge {
 				account: { kind: "subscription", id: latest.id, provider: adapter.source },
 			});
 		}
-		return { ...plan, dialect: dialect.name };
+		return { ...plan, dialect: dialect };
 	}
 
 	private _planRequest(plan: SubscriptionUpstreamPlan): ProviderRequest {
@@ -1183,7 +1183,7 @@ export class SubscriptionBridge {
 		plan: SubscriptionUpstreamPlan,
 		startedAtMs: number,
 	): Promise<ProviderRequestExecutionResult> {
-		const { adapter, context } = execution;
+		const { context } = execution;
 		let response = dispatched.response;
 		let aggregatedBody: Record<string, unknown> | undefined;
 		if (!response.ok) {
@@ -1207,11 +1207,12 @@ export class SubscriptionBridge {
 			response = new Response(JSON.stringify(aggregatedBody), { status: response.status, headers: headers });
 		}
 		const sameProtocol = plan.protocol === context.inbound;
+		const hooks = plan.dialect;
 		const hasHooks =
-			adapter.transformUpstreamBody !== undefined ||
-			adapter.transformUpstreamEvent !== undefined ||
-			adapter.transformInboundBody !== undefined ||
-			adapter.transformInboundEvent !== undefined;
+			hooks?.unwrapResponse !== undefined ||
+			hooks?.unwrapEvent !== undefined ||
+			hooks?.patchResponse !== undefined ||
+			hooks?.patchEvent !== undefined;
 		if (sameProtocol && !hasHooks) {
 			const preserved = aggregatedBody ?? dispatched.body;
 			if (plan.toolNames === undefined || preserved === undefined) {
@@ -1264,7 +1265,8 @@ export class SubscriptionBridge {
 				startedAtMs: startedAtMs,
 			};
 		}
-		const transformedUpstream = adapter.transformUpstreamBody ? adapter.transformUpstreamBody(context, upstreamBody) : upstreamBody;
+		const unwrap = plan.dialect?.unwrapResponse;
+		const transformedUpstream = unwrap === undefined ? upstreamBody : unwrap(context, upstreamBody);
 		restoreToolNames(plan.toolNames, transformedUpstream);
 		const translated =
 			plan.protocol === context.inbound
@@ -1273,7 +1275,8 @@ export class SubscriptionBridge {
 						model: context.model,
 						upstreamModel: plan.model,
 					});
-		const finalBody = adapter.transformInboundBody ? adapter.transformInboundBody(context, translated) : translated;
+		const patch = plan.dialect?.patchResponse;
+		const finalBody = patch === undefined ? translated : patch(context, translated);
 		const headers = new Headers(response.headers);
 		headers.set("content-type", "application/json");
 		headers.delete("content-length");
@@ -1287,7 +1290,9 @@ export class SubscriptionBridge {
 	}
 
 	private _wrapStream(response: Response, execution: ExecutionContext, plan: SubscriptionUpstreamPlan): Response {
-		const { adapter, context } = execution;
+		const { context } = execution;
+		const unwrapEvent = plan.dialect?.unwrapEvent;
+		const patchEvent = plan.dialect?.patchEvent;
 		const sameProtocol = plan.protocol === context.inbound;
 		const translator = sameProtocol
 			? undefined
@@ -1306,8 +1311,8 @@ export class SubscriptionBridge {
 				const encoder = new TextEncoder();
 				const emit = (event: ProtocolEvent): void => {
 					const payload = asRecord(event.data);
-					if (adapter.transformInboundEvent && payload) {
-						const transformed = adapter.transformInboundEvent(context, payload);
+					if (patchEvent !== undefined && payload) {
+						const transformed = patchEvent(context, payload);
 						if (transformed === null) {
 							return;
 						}
@@ -1321,10 +1326,10 @@ export class SubscriptionBridge {
 				try {
 					for await (const rawEvent of readSseEvents(source)) {
 						let event: ProtocolEvent = rawEvent;
-						if (adapter.transformUpstreamEvent) {
+						if (unwrapEvent !== undefined) {
 							const payload = asRecord(event.data);
 							if (payload) {
-								const transformed = adapter.transformUpstreamEvent(context, payload);
+								const transformed = unwrapEvent(context, payload);
 								if (transformed === null) {
 									continue;
 								}
