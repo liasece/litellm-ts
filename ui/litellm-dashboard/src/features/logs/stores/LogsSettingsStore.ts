@@ -1,5 +1,6 @@
 import { reactive, ref } from "vue";
 import { proxyConfigApi, type ProxyConfigField } from "../../proxy-config/api/ProxyConfigApi";
+import notificationManager from "../../notifications/logic/NotificationManager";
 import { LOGS_OPTIONAL_COLUMNS, type LogsOptionalColumnId } from "../support/LogsModels";
 const known = new Set<string>(LOGS_OPTIONAL_COLUMNS.map((column) => column.id));
 export function parseColumnPreferences(raw: string | null): LogsOptionalColumnId[] {
@@ -82,12 +83,7 @@ export function createLogsSettingsStore(api: Pick<typeof proxyConfigApi, "list" 
 				},
 			});
 			if (!disposed) {
-				if (typeof window !== "undefined")
-					window.dispatchEvent(
-						new CustomEvent("litellm-notification", {
-							detail: { type: "success", message: "Spend logs settings updated successfully" },
-						}),
-					);
+				notificationManager.success("Spend logs settings updated successfully");
 				state.open = false;
 				await load();
 			}

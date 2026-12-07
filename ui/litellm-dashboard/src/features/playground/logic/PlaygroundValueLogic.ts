@@ -1,3 +1,5 @@
+import notificationManager from "../../notifications/logic/NotificationManager";
+
 export const asRecord = (value: unknown): Record<string, unknown> | null =>
 	value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 export const records = (value: unknown): Record<string, unknown>[] =>
@@ -17,5 +19,5 @@ export function json(value: unknown, pretty = false): string {
 	}
 }
 export function notify(type: "error" | "success" | "info", message: string) {
-	window.dispatchEvent(new CustomEvent("litellm-notification", { detail: { type, message } }));
+	notificationManager[type](message);
 }

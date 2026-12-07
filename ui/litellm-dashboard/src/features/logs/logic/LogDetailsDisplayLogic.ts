@@ -1,5 +1,6 @@
 import type { LogEntry } from "../support/LogsModels";
 import { copyText } from "../../content/logic/ClipboardLogic";
+import notificationManager from "../../notifications/logic/NotificationManager";
 import { asRecord } from "./PrettyMessagesBlocksLogic";
 export function formatData(input: unknown): unknown {
 	if (typeof input === "string") {
@@ -197,5 +198,5 @@ export async function copyDetail(value: string, message = "Copied!") {
 	} catch {
 		return;
 	}
-	window.dispatchEvent(new CustomEvent("litellm-notification", { detail: { type: "success", message } }));
+	notificationManager.success(message);
 }

@@ -1,5 +1,6 @@
 import { reactive } from "vue";
 import { logsApi } from "../../logs/api/LogsApi";
+import notificationManager from "../../notifications/logic/NotificationManager";
 import type { LogEntry } from "../../logs/support/LogsModels";
 import { cliProxyApi } from "../api/CliProxyApi";
 import type {
@@ -35,7 +36,6 @@ export function createCliProxyStore() {
 		oauthSession: null as OAuthSession | null,
 		oauthInput: "",
 		quotaStates: {} as Record<string, AccountQuotaState>,
-		notice: null as { type: "error" | "success"; message: string } | null,
 	});
 	let disposed = false;
 	let timer: ReturnType<typeof setInterval> | undefined;
@@ -44,8 +44,7 @@ export function createCliProxyStore() {
 	let logsRequestGeneration = 0;
 	const notify = (type: "error" | "success", message: string) => {
 		if (disposed) return;
-		state.notice = { type, message };
-		window.dispatchEvent(new CustomEvent("litellm-notification", { detail: { type, message } }));
+		notificationManager[type](message);
 	};
 	const fail = (error: unknown) => notify("error", error instanceof Error ? error.message : String(error));
 	const refreshStatus = async () => {

@@ -37,20 +37,19 @@ export function createBrowserPreferencesStore(
 		} catch {
 			/* Keep preferences usable when browser storage is unavailable. */
 		}
-		events?.dispatchEvent(new CustomEvent("local-storage-change", { detail: { key } }));
 	}
 	function start() {
 		if (consumers++ === 0) {
 			refresh();
+			// 只订阅浏览器自己的 storage 事件（同一标签页不触发它，跨标签页才触发）；
+			// 本页的写入已经同步改过 preferences，不需要再自发一个同名事件转一圈。
 			events?.addEventListener("storage", changed);
-			events?.addEventListener("local-storage-change", changed);
 		}
 	}
 	function stop() {
 		if (consumers === 0) return;
 		if (--consumers === 0) {
 			events?.removeEventListener("storage", changed);
-			events?.removeEventListener("local-storage-change", changed);
 		}
 	}
 	refresh();

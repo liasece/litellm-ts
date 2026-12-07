@@ -27,6 +27,7 @@ import LogsInProgressBadgeComponent from "./LogsInProgressBadgeComponent.vue";
 import LogsSettingsDialogComponent from "./LogsSettingsDialogComponent.vue";
 import KeyDetailDrawerComponent from "../../virtual-keys/ui/KeyDetailDrawerComponent.vue";
 import { keyInfo } from "../../virtual-keys/api/VirtualKeysApi";
+import notificationManager from "../../notifications/logic/NotificationManager";
 import type { VirtualKey } from "../../virtual-keys/support/VirtualKeyModels";
 import "./LogsStyles.css";
 const auth = useAuthenticationStore(),
@@ -73,12 +74,7 @@ async function openKey(hash: string) {
 			keyDrawerOpen.value = true;
 		}
 	} catch (error: unknown) {
-		if (current === keyGeneration)
-			window.dispatchEvent(
-				new CustomEvent("litellm-notification", {
-					detail: { type: "error", message: error instanceof Error ? error.message : "Failed to load key" },
-				}),
-			);
+		if (current === keyGeneration) notificationManager.error(error instanceof Error ? error.message : "Failed to load key");
 	}
 }
 function closeKey() {

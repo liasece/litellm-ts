@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, type VNode } from "vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import { notificationStore } from "../stores/NotificationStore";
-import { receiveNotificationEvent } from "../logic/NotificationManager";
 import {
 	notificationPlacements,
 	type NotificationContent,
@@ -59,11 +58,9 @@ onMounted(() => {
 		updateTarget();
 	});
 	observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
-	window.addEventListener("litellm-notification", receiveNotificationEvent);
 });
 onBeforeUnmount(() => {
 	observer?.disconnect();
-	window.removeEventListener("litellm-notification", receiveNotificationEvent);
 	notificationStore.clear();
 });
 </script>

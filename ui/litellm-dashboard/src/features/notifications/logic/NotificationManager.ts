@@ -1,12 +1,7 @@
 import { isVNode } from "vue";
 import { titleFor, classifyGeneralMessage } from "./NotificationClassificationLogic";
 import { notificationStore } from "../stores/NotificationStore";
-import {
-	notificationPlacements,
-	type NotificationConfig,
-	type NotificationContent,
-	type NotificationKind,
-} from "../support/NotificationModels";
+import { type NotificationConfig, type NotificationContent, type NotificationKind } from "../support/NotificationModels";
 const defaults: Record<NotificationKind, { title: string; duration: number }> = {
 	error: { title: "Error", duration: 6 },
 	warning: { title: "Warning", duration: 5 },
@@ -95,22 +90,4 @@ export const notificationManager = {
 	},
 	clear: () => notificationStore.clear(),
 };
-export function receiveNotificationEvent(event: Event): void {
-	const value = object((event as CustomEvent<unknown>).detail);
-	if (!["error", "warning", "info", "success"].includes(String(value.type))) return;
-	const type = value.type as NotificationKind;
-	const config: NotificationConfig = {};
-	if (typeof value.duration === "number") config.duration = value.duration;
-	if (typeof value.key === "string") config.key = value.key;
-	if (notificationPlacements.includes(value.placement as NotificationConfig["placement"] & string))
-		config.placement = value.placement as NotificationConfig["placement"];
-	if (typeof value.description === "string" || isVNode(value.description)) {
-		config.message = typeof value.message === "string" || isVNode(value.message) ? value.message : undefined;
-		config.description = value.description;
-	} else {
-		config.message = typeof value.title === "string" ? value.title : undefined;
-		config.description = typeof value.message === "string" || isVNode(value.message) ? value.message : "";
-	}
-	send(type, config);
-}
 export default notificationManager;
