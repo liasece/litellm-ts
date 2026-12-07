@@ -32,9 +32,7 @@ import { configRepositoryFor } from "../repositories/ConfigRepository";
 import type { UserAPIKeyAuth } from "../types/auth";
 import type { Deployment } from "../types/router";
 import { PROXY_ADMIN_ROLE } from "../types/webUiSession";
-import type { ModelGroupAliasTargetGroup } from "../router/Router";
 import type { RouterDeploymentsAccessor } from "./ModelsPageSupportEndpoints";
-import { appendModelGroupAliasRows, resolveAliasGroups } from "./modelGroupAliasListing";
 import { buildModelGroupInfoResponse } from "./modelGroupBuilder";
 
 const LITELLM_SETTINGS_PARAM = "litellm_settings";
@@ -122,17 +120,13 @@ function resolveDeployments(accessor: RouterDeploymentsAccessor | undefined): De
  * 其次 model_cost_map），因此 WebUI 模型下拉里看到的价格就是估算用的价格。
  * @param deployments - 当前 deployments
  * @param model - 模型组名（或完整 deployment 模型名）
- * @param aliasGroups - 别名及其解析到的部署；别名与目标模型组同价
  * @throws {ApiError} 找不到该模型的任何价格时抛出 404
  */
 function resolveEstimatePricing(
 	deployments: Deployment[],
 	model: string,
-	aliasGroups: readonly ModelGroupAliasTargetGroup[] = [],
 ): { inputCostPerToken: number; outputCostPerToken: number; provider: string | null } {
-	// 别名和它指向的模型组同价：别名行由目标行复制而来，所以按别名名字查到的价格
-	// 与直接请求目标模型一致，不会因为客户端选了别名就没有估算结果。
-	const groups = appendModelGroupAliasRows(buildModelGroupInfoResponse(deployments).data, aliasGroups);
+	const groups = buildModelGroupInfoResponse(deployments).data;
 	const group = groups.find((item) => item.model_group === model);
 	const deploymentMatch = deployments.find((dep) => dep.litellm_params.model === model || dep.model_name === model);
 	const inputCostPerToken = group?.input_cost_per_token ?? null;
@@ -204,7 +198,7 @@ export function registerCostTrackingRoutes(router: ExpressRouter, db: DrizzleDb,
 		const requestsPerDay = parseOptionalNonNegativeNumber(body["num_requests_per_day"], "num_requests_per_day") ?? null;
 		const requestsPerMonth = parseOptionalNonNegativeNumber(body["num_requests_per_month"], "num_requests_per_month") ?? null;
 
-		const pricing = resolveEstimatePricing(resolveDeployments(deploymentsAccessor), model, resolveAliasGroups(deploymentsAccessor));
+		const pricing = resolveEstimatePricing(resolveDeployments(deploymentsAccessor), model);
 		const inputCostPerRequest = inputTokens * pricing.inputCostPerToken;
 		const outputCostPerRequest = outputTokens * pricing.outputCostPerToken;
 		// 与真实计费同口径：先折扣、后保证金（见 CostTrackingConfig.adjustCost）

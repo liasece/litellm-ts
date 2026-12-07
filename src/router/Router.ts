@@ -384,8 +384,8 @@ export class Router {
 	/**
 	 * 当前可供管理端选择的逻辑模型名与 alias key，不暴露 provider model 或 deployment id。
 	 *
-	 * 隐藏别名（`hidden: true`）不在这里出现：这个列表用于「可以选哪个模型」的界面，
-	 * 列出一个只在后台静默改投的名字只会造成误选。它仍然可以调用，只是不出现在候选里。
+	 * 这里不按 `hidden` 过滤：该列表供管理端的「选一个模型」控件使用，隐藏只作用于
+	 * 模型发现接口（`/v1/models`），不影响管理端能否把某个别名选为配置目标。
 	 */
 	getAvailableModelNames(): Array<{ model_name: string; type: "model" | "alias"; mode: string }> {
 		const names = new Map<string, { type: "model" | "alias"; mode: string }>();
@@ -396,9 +396,7 @@ export class Router {
 			}
 		}
 		for (const group of this.getModelGroupAliasTargets()) {
-			if (!group.hidden) {
-				names.set(group.alias, { type: "alias", mode: group.deployments[0]?.model_info?.mode ?? "chat" });
-			}
+			names.set(group.alias, { type: "alias", mode: group.deployments[0]?.model_info?.mode ?? "chat" });
 		}
 		return [...names.entries()]
 			.sort(([left], [right]) => left.localeCompare(right))

@@ -23,8 +23,6 @@ export interface ModelAliasDraft {
 	recurse: boolean;
 	/** 多个等价目标之间的分配规则；`ordered` 是历史行为。 */
 	allocation: ModelGroupAliasAllocation;
-	/** 是否从模型列表里隐去；隐去只影响「列出来」，请求仍然可以写到这个名字。 */
-	hidden: boolean;
 	timezone: string;
 	schedule: ModelGroupAliasWindow[];
 }
@@ -49,7 +47,6 @@ export function aliasDraft(name: string, value?: ModelGroupAliasValue): ModelAli
 		targets: aliasDraftTargets(value),
 		recurse: config?.recurse !== false,
 		allocation: getModelGroupAliasAllocation(value),
-		hidden: config?.hidden === true,
 		timezone: config?.timezone ?? DEFAULT_ALIAS_TIMEZONE,
 		schedule: config?.schedule?.map((window) => ({ ...window })) ?? [],
 	};
@@ -60,7 +57,7 @@ export function aliasDraft(name: string, value?: ModelGroupAliasValue): ModelAli
  *
  * 单项目标且未关闭递归、使用默认分配规则、没有时段时仍写字符串，保持既有配置的可读形态；
  * 其余情况写对象，因为旧形态既表达不了多个同级目标，也表达不了 recurse。
- * 原条目上的其它字段原样保留。
+ * 原条目上的其它字段（hidden 等）原样保留。
  * @param draft - 编辑结果
  * @param original - 被编辑的原始值，用于保留草稿不表达的保护性字段
  */
@@ -72,11 +69,8 @@ export function aliasValueFromDraft(draft: ModelAliasDraft, original?: ModelGrou
 	delete rest["schedule"];
 	delete rest["timezone"];
 	delete rest["allocation"];
-	delete rest["hidden"];
 	if (draft.recurse) delete rest["recurse"];
 	else rest["recurse"] = false;
-	// 隐去要显式写出来：字符串与数组形态表达不了这个开关，所以有此字段时只能写对象。
-	if (draft.hidden) rest["hidden"] = true;
 	if (draft.allocation !== DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION) rest["allocation"] = draft.allocation;
 	if (draft.schedule.length) {
 		return {
@@ -104,7 +98,6 @@ export function conversionAliasDraft(model: DisplayProxyModel): ModelAliasDraft 
 		targets: [target],
 		recurse: true,
 		allocation: DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
-		hidden: false,
 		timezone: DEFAULT_ALIAS_TIMEZONE,
 		schedule: [],
 	};

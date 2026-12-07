@@ -127,13 +127,6 @@ function options(exclude?: string) {
 					description="Off keeps these targets as the final answer, so an unavailable model cannot drift to a different provider."
 					@update:model-value="patch({ recurse: $event })"
 				/>
-				<UiSwitchRow
-					:model-value="draft.hidden"
-					:disabled="disabled"
-					label="Hide from model lists"
-					description="Clients that ask for this name still reach the target; it just stops appearing in model discovery, model lists and the model group listing."
-					@update:model-value="patch({ hidden: $event })"
-				/>
 				<div class="model-alias-allocation">
 					<div class="model-alias-allocation__text">
 						<span class="model-alias-allocation__label">Target allocation</span>

@@ -23,13 +23,12 @@ import type { ServiceConfig } from "../core/config";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
 import type { Deployment, LitellmParams } from "../types/router";
 import type { ModelInfo } from "../types/config";
-import type { DeploymentCooldownSnapshot, ModelGroupAliasTargetGroup, Router } from "../router/Router";
+import type { DeploymentCooldownSnapshot, Router } from "../router/Router";
 import { getDeploymentKey } from "../router/RouterModelGroupCache";
 import type { UserAPIKeyAuth } from "../types/auth";
 import { PROXY_ADMIN_ROLE } from "../types/webUiSession";
 import { modelCostMapService, type ModelCostMapService } from "../cost/ModelCostMapService";
 import { buildEnrichedModelInfo, buildModelGroupInfoResponse } from "./modelGroupBuilder";
-import { appendModelGroupAliasRows, buildAliasDeployment, resolveAliasGroups, type RouterAliasAccessor } from "./modelGroupAliasListing";
 import { upstreamPayloadForDeployment, type UpstreamModelInfoPayload } from "./upstreamModelOverlay";
 import {
 	BUILTIN_CAPABILITIES_CONFIG_PARAM,
@@ -572,7 +571,7 @@ const DEFAULT_MODEL_INFO_SORT_BY = ModelInfoSortField.MODEL_NAME;
  * Router 部署访问器抽象。
  * 允许测试用最简实现注入；主流程用 container.router.getDeployments()。
  */
-export interface RouterDeploymentsAccessor extends RouterAliasAccessor {
+export interface RouterDeploymentsAccessor {
 	/** 返回 Router 当前持有的所有 deployments */
 	getDeployments(): Deployment[];
 	/** 可选：返回当前 fallback 配置（Router.getFallbacks）；缺省时 /v2/model/info 注入空 fallbacks */
@@ -786,44 +785,22 @@ function sortItems<T extends { model_name: string; model_info: { id?: string } }
 }
 
 /**
- * /v2/model/info 的运行时上下文：除请求参数之外的其余数据源。
- *
- * 这些值都来自 Router 与配置，和分页参数无关，所以收在一个对象里传入，
- * 避免构造函数参数继续膨胀。
- */
-interface V2ModelInfoContext {
-	/** model_group → fallback 链 */
-	readonly fallbacksByGroup: Record<string, string[]>;
-	/** 价格表快照 */
-	readonly modelCostMap: ReturnType<ModelCostMapService["getSnapshot"]>["map"];
-	/** 用于补充各部署内置能力的配置 */
-	readonly builtinCapabilities?: BuiltinCapabilitiesConfig;
-	/** deployment key（model_info.id 或 model_name）→ 活跃冷却快照 */
-	readonly cooldownsByDeployment?: ReadonlyMap<string, DeploymentCooldownSnapshot>;
-	/** 别名及其解析到的部署 */
-	readonly aliasGroups: readonly ModelGroupAliasTargetGroup[];
-}
-
-/**
  * 构造 /v2/model/info 分页响应
- *
- * 每个模型组会额外得到若干别名行：别名是独立可调用的名字，管理面必须能看到它，
- * 否则只授了别名的密钥在列表里什么也没有。别名行是目标部署的浅拷贝加上改名，
- * 所以费用、上下文窗口与能力都和直接请求目标模型一致，只有 `model_name` 与 id 不同。
- * 每行仍然恰好包含 73 个 model_info 键，只是别名行把 `db_model` 置为 false（详见
- * `buildAliasDeployment`）。这里与上游的差异是刻意的：Python 的 /v2/model/info 只读
- * `router.model_list`，别名行只出现在 /v1/models 与 /model_group/info；控制台若照抄
- * 上游，别名在模型管理页就完全不出现，编辑与排障都无从下手。
  * @param deployments - Router 全部 deployment
  * @param query - 原始 query
- * @param context - 价格、fallback、冷却、内置能力与别名视图
+ * @param fallbacksByGroup - model_group → fallback 链（Router 当前配置）
+ * @param modelCostMap
+ * @param builtinCapabilities - 用于补充各部署内置能力的配置。
+ * @param cooldownsByDeployment - deployment key（model_info.id 或 model_name）→ 活跃冷却快照。
  */
 function buildV2ModelInfoResponse(
 	deployments: Deployment[],
 	query: V2ModelInfoQuery,
-	context: V2ModelInfoContext,
+	fallbacksByGroup: Record<string, string[]>,
+	modelCostMap: ReturnType<ModelCostMapService["getSnapshot"]>["map"],
+	builtinCapabilities?: BuiltinCapabilitiesConfig,
+	cooldownsByDeployment?: ReadonlyMap<string, DeploymentCooldownSnapshot>,
 ): PaginatedModelInfoResponse {
-	const { fallbacksByGroup, modelCostMap, builtinCapabilities, cooldownsByDeployment, aliasGroups } = context;
 	const page = parsePositiveInt(query.page, DEFAULT_MODEL_INFO_PAGE);
 	const size = parsePositiveInt(query.size, DEFAULT_MODEL_INFO_PAGE_SIZE);
 	const search = (query.search ?? "").trim().toLowerCase();
@@ -856,19 +833,6 @@ function buildV2ModelInfoResponse(
 				),
 			);
 		});
-	}
-
-	// 别名行：每条别名一条，跟在所有模型组行之后。别名没有部署级的冷却与上游元信息，
-	// 因为冷却属于部署，而别名本身不持有部署；目标部署的冷却已经在它自己的行上。
-	for (const aliasGroup of aliasGroups) {
-		if (aliasGroup.hidden || grouped.has(aliasGroup.alias)) {
-			continue;
-		}
-		const aliasDeployment = buildAliasDeployment(aliasGroup);
-		// fallback 链按别名自己的名字查：别名的失败改投和它指向的模型组是两回事，
-		// 页面上的 Fallback 列要显示的是「请求这个别名失败后会去哪儿」。
-		const aliasFallbacks = fallbacksByGroup[aliasGroup.alias] ?? [];
-		items.push(buildModelInfoV2Item(aliasDeployment, 0, aliasDeployment.model_info, aliasFallbacks, modelCostMap, builtinCapabilities));
 	}
 
 	// 过滤：search 命中 model_name / litellm_params.model / model_info.id
@@ -1004,13 +968,14 @@ export function registerModelsPageSupportRoutes(
 			dbConfigProvider.getParam(BUILTIN_CAPABILITIES_CONFIG_PARAM).then(normalizeBuiltinCapabilitiesConfig),
 			resolveActiveCooldowns(routerOrAccessor),
 		]);
-		return buildV2ModelInfoResponse(deployments, parseModelInfoQuery(req.query as Record<string, unknown>), {
-			fallbacksByGroup: resolveFallbacks(routerOrAccessor),
-			modelCostMap: costMapService.getSnapshot().map,
-			builtinCapabilities: builtinCapabilities,
-			cooldownsByDeployment: cooldowns,
-			aliasGroups: resolveAliasGroups(routerOrAccessor),
-		});
+		return buildV2ModelInfoResponse(
+			deployments,
+			parseModelInfoQuery(req.query as Record<string, unknown>),
+			resolveFallbacks(routerOrAccessor),
+			costMapService.getSnapshot().map,
+			builtinCapabilities,
+			cooldowns,
+		);
 	});
 
 	registerRoute(router, { method: "get", path: "/v2/model/info" }, async (req) => {
@@ -1020,13 +985,14 @@ export function registerModelsPageSupportRoutes(
 			resolveActiveCooldowns(routerOrAccessor),
 		]);
 		// 无部署时按 Python 空态返回 total_pages = 0
-		return buildV2ModelInfoResponse(deployments, parseModelInfoQuery(req.query as Record<string, unknown>), {
-			fallbacksByGroup: resolveFallbacks(routerOrAccessor),
-			modelCostMap: costMapService.getSnapshot().map,
-			builtinCapabilities: builtinCapabilities,
-			cooldownsByDeployment: cooldowns,
-			aliasGroups: resolveAliasGroups(routerOrAccessor),
-		});
+		return buildV2ModelInfoResponse(
+			deployments,
+			parseModelInfoQuery(req.query as Record<string, unknown>),
+			resolveFallbacks(routerOrAccessor),
+			costMapService.getSnapshot().map,
+			builtinCapabilities,
+			cooldowns,
+		);
 	});
 
 	// ── /v1/model/info ──────────────────────────────────────
@@ -1044,31 +1010,7 @@ export function registerModelsPageSupportRoutes(
 			deployments.find((d) => d.model_name === modelId) ??
 			deployments.find((d) => d.litellm_params.model === modelId);
 		if (!dep) {
-			// 别名也用它自己的名字当 id（见 buildAliasDeployment），所以按 id 编辑别名模型时
-			// 要落到别名投影上：返回的 model_info 里 id 是别名、db_model 是 false，
-			// 前端据此知道这不是一条数据库模型记录。真实部署的匹配在前，名字撞车时以部署为准。
-			// 隐藏别名同样按 id 可取：`hidden` 只影响「列出来」，不影响按名字精确读取。
-			const aliasGroup = resolveAliasGroups(routerOrAccessor).find((group) => group.alias === modelId);
-			if (aliasGroup === undefined) {
-				throw new ApiError(HTTP_STATUS.NOT_FOUND, `Model "${modelId}" not found`);
-			}
-			const aliasDeployment = buildAliasDeployment(aliasGroup);
-			const aliasFallbacks = resolveFallbacks(routerOrAccessor)[modelId] ?? [];
-			const aliasCapabilities = normalizeBuiltinCapabilitiesConfig(
-				await dbConfigProvider.getParam(BUILTIN_CAPABILITIES_CONFIG_PARAM),
-			);
-			return {
-				data: [
-					buildModelInfoV2Item(
-						aliasDeployment,
-						0,
-						aliasDeployment.model_info,
-						aliasFallbacks,
-						costMapService.getSnapshot().map,
-						aliasCapabilities,
-					),
-				],
-			};
+			throw new ApiError(HTTP_STATUS.NOT_FOUND, `Model "${modelId}" not found`);
 		}
 		// 同一 model_name 内按出现顺序分配 stableIndex
 		const sameGroup = deployments.filter((d) => d.model_name === dep.model_name);
@@ -1128,15 +1070,12 @@ export function registerModelsPageSupportRoutes(
 	registerRoute(router, { method: "get", path: "/model_group/info" }, async (req) => {
 		const deployments = resolveDeployments(routerOrAccessor);
 		const builtinCapabilities = normalizeBuiltinCapabilitiesConfig(await dbConfigProvider.getParam(BUILTIN_CAPABILITIES_CONFIG_PARAM));
-		const response = buildModelGroupInfoResponse(
+		return buildModelGroupInfoResponse(
 			deployments,
 			costMapService.getSnapshot().map,
 			builtinCapabilities,
 			req.query.include_model_identity === "true",
 		);
-		// 别名也是模型组：下拉、图表与费用估算都要能按它的名字查到同一组费用与容量，
-		// 否则客户端用别名请求时报「找不到该模型的定价」，而它其实和直接请求目标模型同价。
-		return { data: appendModelGroupAliasRows(response.data, resolveAliasGroups(routerOrAccessor)) };
 	});
 
 	// ── /config/field/info ──────────────────────────────────
