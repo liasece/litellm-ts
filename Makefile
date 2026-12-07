@@ -54,6 +54,10 @@ check-circular: ## 检查循环导入
 check-drizzle-journal: ## 检查迁移文件是否在 journal 中注册
 	@bash scripts/check-drizzle-journal.sh
 
+.PHONY: smoke
+smoke: ## 部署后 smoke：/healthz 版本、/health/readiness、带鉴权的 /v1/models
+	@bash scripts/smoke.sh
+
 .PHONY: check-format
 check-format: ## 检查代码格式
 	@npx prettier --check "src/**/*.ts"

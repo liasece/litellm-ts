@@ -62,6 +62,37 @@ const HEALTH_CHECKABLE_SERVICES: readonly string[] = [
 const SERVICES_TYPE_REPR =
 	"typing.Union[typing.Literal['slack_budget_alerts', 'langfuse', 'langfuse_otel', 'slack', 'openmeter', 'webhook', 'email', 'braintrust', 'datadog', 'datadog_llm_observability', 'generic_api', 'arize', 'sqs'], str]";
 
+/**
+ * 进程身份：版本与构建时注入的提交号。
+ *
+ * 部署后最先要回答的问题是「现在跑的是哪个构建」。版本来自 package.json
+ * （`npm_package_version` 只在 npm 脚本里存在，容器直接 `node dist/main.js`
+ * 时没有它，所以回退读启动配置），提交号由构建时写入环境变量，不在运行时算路径。
+ */
+export interface ProcessIdentity {
+	/** 服务版本。 */
+	readonly version: string;
+	/** 构建对应的提交号；没有注入时为 null。 */
+	readonly commit: string | null;
+	/** 进程启动时刻（ISO）。 */
+	readonly startedAt: string;
+	/** 已运行秒数。 */
+	readonly uptimeSeconds: number;
+}
+
+/** 读取进程身份；每次调用都取当前 uptime。 */
+export function processIdentity(): ProcessIdentity {
+	const version = process.env["LITELLM_VERSION"] ?? process.env["npm_package_version"] ?? "unknown";
+	const commit = process.env["LITELLM_COMMIT"] ?? null;
+	const uptimeSeconds = Math.round(process.uptime());
+	return {
+		version: version,
+		commit: commit,
+		startedAt: new Date(Date.now() - uptimeSeconds * 1000).toISOString(),
+		uptimeSeconds: uptimeSeconds,
+	};
+}
+
 /** HealthController 需要的最小数据库 readiness 能力。 */
 export interface ReadinessDatabase {
 	/** 执行脱敏数据库就绪探测。 */
@@ -234,7 +265,7 @@ export class HealthController {
 			status: "healthy",
 			db: "connected",
 			cache: null,
-			litellm_version: process.env.npm_package_version ?? "unknown",
+			litellm_version: processIdentity().version,
 			success_callbacks: [],
 			use_aiohttp_transport: false,
 			log_level: process.env.LOG_LEVEL ?? "info",
