@@ -32,6 +32,7 @@ import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, Translat
 import { asRecord, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId, toResponsesId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
+import { hasGeminiMedia, readGeminiFinish } from "../../codec/gemini";
 
 /** 归一化后的结束原因；与 Responses 终止帧的分支一一对应。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "error";
@@ -86,37 +87,6 @@ interface UsageTotals {
 	cachedTokens: number;
 	/** 思考 token。 */
 	reasoningTokens: number;
-}
-
-/**
- * 把 Gemini finishReason 归一化为入口结束原因。
- * @param reason - Gemini finishReason
- */
-function finishFromGemini(reason: string): FinishReason {
-	switch (reason) {
-		case "MAX_TOKENS":
-			return "length";
-		case "SAFETY":
-		case "RECITATION":
-		case "BLOCKLIST":
-		case "PROHIBITED_CONTENT":
-		case "SPII":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
-
-/**
- * 判断 part 是否承载 Gemini 媒体；流式 Responses 没有媒体输出项，直接跳过。
- * @param part - Gemini part
- */
-function hasMedia(part: Record<string, unknown>): boolean {
-	if (recordAt(part, "inlineData") !== undefined) {
-		return true;
-	}
-	const fileData = recordAt(part, "fileData");
-	return fileData !== undefined && stringAt(fileData, "fileUri") !== undefined;
 }
 
 /**
@@ -257,7 +227,7 @@ class GeminiToResponsesStream implements StreamTranslator {
 		const finishReasonRaw = stringAt(candidate, "finishReason");
 		if (finishReasonRaw !== undefined && !this._decoderFinished) {
 			this._decoderFinished = true;
-			frames.push(...this._finish(sawToolCall && finishReasonRaw === "STOP" ? "tool_calls" : finishFromGemini(finishReasonRaw)));
+			frames.push(...this._finish(sawToolCall && finishReasonRaw === "STOP" ? "tool_calls" : readGeminiFinish(finishReasonRaw)));
 		}
 	}
 
@@ -284,7 +254,7 @@ class GeminiToResponsesStream implements StreamTranslator {
 			}
 			return false;
 		}
-		if (hasMedia(part)) {
+		if (hasGeminiMedia(part)) {
 			return false;
 		}
 		const functionCall = recordAt(part, "functionCall");

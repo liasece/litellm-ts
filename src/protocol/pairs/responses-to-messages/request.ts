@@ -35,6 +35,9 @@ import type { RequestTranslator } from "../../types";
 import { asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId, sanitizeToolId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
+import { anthropicImageBlock } from "../../codec/anthropic";
+import { reasoningItemText } from "../../codec/responses";
+import { effortToBudget } from "../../shared/effort";
 
 /** 从 Responses 输入解出的片段；落成目标侧内容块之前先保留语义。 */
 type Piece =
@@ -64,27 +67,6 @@ interface DecodedRequest {
 
 /** 默认 max_tokens；Anthropic 要求该字段必填、且必须大于 thinking 预算。 */
 const DEFAULT_MAX_TOKENS = 32000;
-
-/**
- * 把思考档位换算成 token 预算。
- * @param effort - Responses 的 reasoning.effort，已转小写
- */
-function effortToBudget(effort: string): number | undefined {
-	switch (effort) {
-		case "minimal":
-			return 1024;
-		case "low":
-			return 2048;
-		case "medium":
-			return 8192;
-		case "high":
-			return 16384;
-		case "xhigh":
-			return 24576;
-		default:
-			return undefined;
-	}
-}
 
 /**
  * 解码 Responses 的内容数组。
@@ -161,32 +143,6 @@ function decodeContent(content: unknown): Piece[] {
 		}
 	}
 	return pieces;
-}
-
-/**
- * 汇总推理项里的思考文本。
- *
- * 优先用摘要，摘要为空时退回 content；两者都可能是多个片段，按顺序拼接。空字符串被过滤，
- * 因为下游要判断「有没有可回放的思考」。
- * @param item - reasoning 输入项
- */
-function reasoningText(item: Record<string, unknown>): string {
-	const texts: string[] = [];
-	for (const part of asRecordArray(item["summary"])) {
-		const text = stringAt(part, "text");
-		if (text !== undefined && text.length > 0) {
-			texts.push(text);
-		}
-	}
-	if (texts.length === 0) {
-		for (const part of asRecordArray(item["content"])) {
-			const text = stringAt(part, "text");
-			if (text !== undefined && text.length > 0) {
-				texts.push(text);
-			}
-		}
-	}
-	return texts.join("");
 }
 
 /**
@@ -287,7 +243,7 @@ function decodeRequest(body: Record<string, unknown>): DecodedRequest {
 				break;
 			}
 			case "reasoning": {
-				const text = reasoningText(item);
+				const text = reasoningItemText(item);
 				const encrypted = stringAt(item, "encrypted_content");
 				pendingAssistant.push({
 					kind: "thinking",
@@ -429,27 +385,6 @@ function mergeAdjacentText(pieces: readonly Piece[]): Piece[] {
 }
 
 /**
- * 把图片片段落成 Messages 图片块。
- *
- * data URL 要拆成 base64 + media_type，普通地址走 url 来源。参数段（如 charset）在 media_type
- * 之前被截掉，因为 Anthropic 只接受裸 MIME 类型。
- * @param url - 图片地址
- */
-function imageBlock(url: string): Record<string, unknown> {
-	const comma = url.indexOf(",");
-	const prefix = url.slice(0, comma);
-	if (url.startsWith("data:") && prefix.endsWith(";base64")) {
-		const mediaType = url.slice(5, prefix.length - 7) || "image/png";
-		return { type: "image", source: { type: "base64", media_type: mediaType, data: url.slice(comma + 1) } };
-	}
-	if (url.startsWith("data:")) {
-		const mediaType = url.slice(5, comma).split(";")[0] || "image/png";
-		return { type: "image", source: { type: "base64", media_type: mediaType, data: url.slice(comma + 1) } };
-	}
-	return { type: "image", source: { type: "url", url: url } };
-}
-
-/**
  * 把文件片段落成 Messages 文档块。
  *
  * file_id 走 Anthropic 的 file 来源；内联数据按其是否为 data URL 分成 base64 与 url 两种来源。
@@ -496,7 +431,7 @@ function contentBlocks(pieces: readonly Piece[]): Record<string, unknown>[] {
 				blocks.push(textBlock(piece.text));
 				break;
 			case "image":
-				blocks.push(imageBlock(piece.url));
+				blocks.push(anthropicImageBlock(piece.url));
 				break;
 			case "document": {
 				const block = documentBlock(piece);
@@ -537,7 +472,7 @@ function messageBlocks(
 				blocks.push(textBlock(piece.text));
 				break;
 			case "image":
-				blocks.push(imageBlock(piece.url));
+				blocks.push(anthropicImageBlock(piece.url));
 				break;
 			case "document": {
 				const block = documentBlock(piece);
@@ -619,7 +554,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 			continue;
 		}
 		if (piece.kind === "image") {
-			systemBlocks.push(imageBlock(piece.url));
+			systemBlocks.push(anthropicImageBlock(piece.url));
 			continue;
 		}
 		if (piece.kind === "document") {

@@ -30,65 +30,13 @@ import { asRecord, asRecordArray, numberAt, recordAt, stringAt } from "../../sha
 import { generateId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
 import type { ResponseTranslator, TranslationContext } from "../../types";
+import { reasoningItemText } from "../../codec/responses";
+import { isErrorBody } from "../../shared/errors";
+import { encodeChatError } from "../../codec/chat";
 
 /** 当前时间（秒）。 */
 function nowSeconds(): number {
 	return Math.floor(Date.now() / 1000);
-}
-
-/**
- * 判断响应体是否为错误载荷。
- *
- * 有的上游用 {type:"error"}，有的用 {error:{...}}，还有的只给 {error:"字符串"}；三种都要
- * 走错误分支，而不是当成正常响应去解析空 choices。
- * @param body - 响应体
- */
-function isErrorBody(body: Record<string, unknown>): boolean {
-	if (stringAt(body, "type") === "error") {
-		return true;
-	}
-	const error = body["error"];
-	if (error === undefined || error === null) {
-		return false;
-	}
-	return typeof error === "string" || asRecord(error) !== undefined;
-}
-
-/**
- * 把 Google 风格的状态码归一到 OpenAI 的错误类型。
- * @param type - 上游错误类型
- */
-function normalizeErrorType(type: string): string {
-	switch (type.toUpperCase()) {
-		case "RESOURCE_EXHAUSTED":
-			return "rate_limit_error";
-		case "UNAUTHENTICATED":
-			return "authentication_error";
-		case "PERMISSION_DENIED":
-			return "permission_error";
-		case "INVALID_ARGUMENT":
-			return "invalid_request_error";
-		case "NOT_FOUND":
-			return "not_found_error";
-		case "UNAVAILABLE":
-			return "overloaded_error";
-		case "INTERNAL":
-		case "UNKNOWN":
-			return "api_error";
-		default:
-			return type;
-	}
-}
-
-/**
- * 把错误载荷翻译成 chat 的错误结构。
- * @param body - 错误载荷
- */
-function convertError(body: Record<string, unknown>): Record<string, unknown> {
-	const record = asRecord(body["error"]) ?? body;
-	const message = stringAt(record, "message") ?? stringAt(body, "message") ?? "上游请求失败";
-	const type = stringAt(record, "type") ?? stringAt(record, "status") ?? stringAt(record, "code") ?? "upstream_error";
-	return { error: { message: message, type: normalizeErrorType(type), param: null, code: null } };
 }
 
 /**
@@ -112,32 +60,6 @@ export function chatUsageFromResponsesUsage(usage: Record<string, unknown> | und
 		...(cached === undefined ? {} : { prompt_tokens_details: { cached_tokens: cached } }),
 		...(reasoning === undefined ? {} : { completion_tokens_details: { reasoning_tokens: reasoning } }),
 	};
-}
-
-/**
- * 汇总 reasoning 项的文本。
- *
- * 优先取 summary 里的 summary_text，摘要为空时退回 content 里的推理正文，多段之间直接
- * 拼接（旧管线如此，不加分隔），这样只发 content 的兼容上游也不会丢思考。
- * @param item - reasoning 输出项
- */
-function reasoningItemText(item: Record<string, unknown>): string {
-	const texts: string[] = [];
-	for (const part of asRecordArray(item["summary"])) {
-		const text = stringAt(part, "text");
-		if (text !== undefined && text.length > 0) {
-			texts.push(text);
-		}
-	}
-	if (texts.length === 0) {
-		for (const part of asRecordArray(item["content"])) {
-			const text = stringAt(part, "text");
-			if (text !== undefined && text.length > 0) {
-				texts.push(text);
-			}
-		}
-	}
-	return texts.join("");
 }
 
 /** chat 响应消息的拼装过程状态。 */
@@ -335,7 +257,7 @@ function convert(body: Record<string, unknown>, context: TranslationContext): Re
  */
 export const convertResponse: ResponseTranslator = (body: Record<string, unknown>, context: TranslationContext) => {
 	if (isErrorBody(body)) {
-		return convertError(body);
+		return encodeChatError(body);
 	}
 	return convert(body, context);
 };

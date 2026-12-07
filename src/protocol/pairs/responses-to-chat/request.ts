@@ -26,6 +26,7 @@ import type { RequestTranslator } from "../../types";
 import { arrayAt, asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
+import { reasoningItemText } from "../../codec/responses";
 
 /** Responses 文本内容在 chat 里的形态。 */
 interface ChatTextPiece {
@@ -422,32 +423,6 @@ function convertResponseFormat(value: unknown): Record<string, unknown> | undefi
 		default:
 			return undefined;
 	}
-}
-
-/**
- * 汇总 responses reasoning 条目的思考文本。
- *
- * 上游通常只给 summary；没有 summary 时才退回 content，两者都缺就返回空串，调用方据此
- * 决定是否创建空助手消息（旧管线会保留这条空消息，这里保持一致）。
- * @param item - reasoning 条目
- */
-function reasoningItemText(item: Record<string, unknown>): string {
-	const texts: string[] = [];
-	for (const part of asRecordArray(item["summary"])) {
-		const text = stringAt(part, "text");
-		if (text !== undefined && text.length > 0) {
-			texts.push(text);
-		}
-	}
-	if (texts.length === 0) {
-		for (const part of asRecordArray(item["content"])) {
-			const text = stringAt(part, "text");
-			if (text !== undefined && text.length > 0) {
-				texts.push(text);
-			}
-		}
-	}
-	return texts.join("");
 }
 
 /**

@@ -25,7 +25,8 @@
 import type { RequestTranslator } from "../../types";
 import { asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
-import { isStrictJsonSchemaCompatible, stringifyArguments } from "../../shared/json";
+import { isStrictJsonSchemaCompatible, safeJsonParse, stringifyArguments } from "../../shared/json";
+import { budgetToEffort } from "../../shared/effort";
 
 /** Gemini 的 inlineData/fileData 归一成 Responses 能写的地址与类别。 */
 interface GeminiMediaPiece {
@@ -342,18 +343,6 @@ function systemInstructionTexts(body: Record<string, unknown>): string[] {
 }
 
 /**
- * 安全解析 JSON 字符串。
- * @param text - JSON 文本
- */
-function safeJsonParse(text: string): unknown {
-	try {
-		return JSON.parse(text);
-	} catch {
-		return undefined;
-	}
-}
-
-/**
  * 把 Gemini functionDeclarations 写成 Responses tools。
  * @param value - tools 字段
  */
@@ -428,23 +417,6 @@ function convertToolChoice(value: unknown): unknown {
 				};
 	}
 	return undefined;
-}
-
-/**
- * 把 token 预算换算成 Responses 的 effort 档位。
- * @param budget - Gemini thinkingBudget
- */
-function budgetToEffort(budget: number): string {
-	if (budget <= 1024) {
-		return "minimal";
-	}
-	if (budget <= 2048) {
-		return "low";
-	}
-	if (budget <= 8192) {
-		return "medium";
-	}
-	return "high";
 }
 
 /**

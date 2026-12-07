@@ -27,6 +27,7 @@ import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, Translat
 import { asRecord, asRecordArray, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId, toResponsesId } from "../../shared/ids";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
+import { chatReasoningText, decodeChatUsage, readChatFinish } from "../../codec/chat";
 
 /** chat 流里工具调用分片的累计状态。 */
 interface ChatToolState {
@@ -94,48 +95,6 @@ interface ChatUsageNumbers {
 type StreamFinishReason = "stop" | "length" | "tool_calls" | "content_filter";
 
 /**
- * 把 chat 的 finish_reason 归一为结束原因。
- * @param reason - chat finish_reason
- */
-function finishReasonOf(reason: string | undefined): StreamFinishReason {
-	switch (reason) {
-		case "length":
-			return "length";
-		case "tool_calls":
-		case "function_call":
-			return "tool_calls";
-		case "content_filter":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
-
-/**
- * 解码 chat 增量里的思考文本。
- * @param delta - choices[].delta
- */
-function reasoningTextOf(delta: Record<string, unknown>): string {
-	const direct = stringAt(delta, "reasoning_content", "reasoning", "thinking");
-	if (direct !== undefined && direct.length > 0) {
-		return direct;
-	}
-	const details = delta["reasoning_details"];
-	if (!Array.isArray(details)) {
-		return "";
-	}
-	const texts: string[] = [];
-	for (const item of details) {
-		const record = asRecord(item);
-		const text = stringAt(record, "text", "content");
-		if (text !== undefined && text.length > 0) {
-			texts.push(text);
-		}
-	}
-	return texts.join("");
-}
-
-/**
  * 把内容数组里的文本片段按顺序取出。
  * @param content - delta.content 数组
  */
@@ -178,26 +137,6 @@ function contentTexts(content: readonly unknown[]): string[] {
 		}
 	}
 	return texts;
-}
-
-/**
- * 解码 chat 用量。
- * @param usage - usage 字段
- */
-function decodeUsage(usage: Record<string, unknown> | undefined): ChatUsageNumbers {
-	const promptDetails = recordAt(usage, "prompt_tokens_details", "input_tokens_details");
-	const completionDetails = recordAt(usage, "completion_tokens_details", "output_tokens_details");
-	const inputTokens = numberAt(usage, "prompt_tokens", "input_tokens") ?? 0;
-	const outputTokens = numberAt(usage, "completion_tokens", "output_tokens") ?? 0;
-	const cachedTokens = numberAt(promptDetails, "cached_tokens") ?? numberAt(usage, "cache_read_input_tokens");
-	const reasoningTokens = numberAt(completionDetails, "reasoning_tokens") ?? numberAt(usage, "reasoning_tokens");
-	return {
-		inputTokens: inputTokens,
-		outputTokens: outputTokens,
-		totalTokens: numberAt(usage, "total_tokens") ?? inputTokens + outputTokens,
-		...(cachedTokens === undefined ? {} : { cachedTokens: cachedTokens }),
-		...(reasoningTokens === undefined ? {} : { reasoningTokens: reasoningTokens }),
-	};
 }
 
 /**
@@ -252,7 +191,7 @@ class ChatToResponsesStream implements StreamTranslator {
 		}
 		const usage = recordAt(payload, "usage");
 		if (usage !== undefined) {
-			this._usage = decodeUsage(usage);
+			this._usage = decodeChatUsage(usage);
 		}
 		for (const choice of asRecordArray(payload["choices"])) {
 			const delta = recordAt(choice, "delta") ?? {};
@@ -266,7 +205,7 @@ class ChatToResponsesStream implements StreamTranslator {
 					frames.push(...this._applyTextDelta(text));
 				}
 			}
-			const reasoning = reasoningTextOf(delta);
+			const reasoning = chatReasoningText(delta);
 			if (reasoning.length > 0) {
 				frames.push(...this._applyThinkingDelta(reasoning));
 			}
@@ -281,7 +220,7 @@ class ChatToResponsesStream implements StreamTranslator {
 			if (finish !== undefined && finish.length > 0 && !this._decoderFinished) {
 				frames.push(...this._closeChatTools());
 				this._decoderFinished = true;
-				frames.push(...this._applyFinish(finishReasonOf(finish)));
+				frames.push(...this._applyFinish(readChatFinish(finish)));
 			}
 		}
 		return frames;

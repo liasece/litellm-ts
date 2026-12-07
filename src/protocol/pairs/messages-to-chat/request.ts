@@ -24,6 +24,9 @@ import type { RequestTranslator } from "../../types";
 import { asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
+import { budgetToEffort } from "../../shared/effort";
+import { stopSequences } from "../../shared/sampling";
+import { anthropicContentParts } from "../../codec/anthropic";
 
 /** Anthropic 的 cache_control；chat 主要靠消息形态表达缓存点，这里只在文本块上原样搬运。 */
 interface CacheControl {
@@ -94,17 +97,6 @@ function cacheControlJson(cacheControl: CacheControl | undefined): Record<string
 }
 
 /**
- * 把 content 归一为待遍历的元素序列；字符串内容等价于单个文本元素。
- * @param content - messages 内容
- */
-function contentElements(content: unknown): readonly unknown[] {
-	if (typeof content === "string") {
-		return content.length === 0 ? [] : [content];
-	}
-	return Array.isArray(content) ? content : [];
-}
-
-/**
  * 扫描 messages 内容块，一次性得到写 chat 所需的全部字段。
  * @param content - messages 内容
  */
@@ -115,7 +107,7 @@ function scanContent(content: unknown): ScannedContent {
 	let hasCachedText = false;
 	let parts = 0;
 	let contentParts = 0;
-	for (const element of contentElements(content)) {
+	for (const element of anthropicContentParts(content)) {
 		if (typeof element === "string") {
 			if (element.length === 0) {
 				continue;
@@ -265,7 +257,7 @@ function chatContent(scan: ScannedContent, role: "system" | "user" | "assistant"
  */
 function toolResultBlocks(content: unknown): Record<string, unknown>[] {
 	const blocks: Record<string, unknown>[] = [];
-	for (const element of contentElements(content)) {
+	for (const element of anthropicContentParts(content)) {
 		const block = asRecord(element);
 		if (block !== undefined && stringAt(block, "type") === "tool_result") {
 			blocks.push(block);
@@ -300,7 +292,7 @@ function toolUseId(block: Record<string, unknown>, cache: WeakMap<Record<string,
  */
 function chatToolCalls(content: unknown, cache: WeakMap<Record<string, unknown>, string>): Record<string, unknown>[] {
 	const calls: Record<string, unknown>[] = [];
-	for (const element of contentElements(content)) {
+	for (const element of anthropicContentParts(content)) {
 		const block = asRecord(element);
 		if (block === undefined || stringAt(block, "type") !== "tool_use") {
 			continue;
@@ -320,7 +312,7 @@ function chatToolCalls(content: unknown, cache: WeakMap<Record<string, unknown>,
  */
 function reasoningText(content: unknown): string {
 	const texts: string[] = [];
-	for (const element of contentElements(content)) {
+	for (const element of anthropicContentParts(content)) {
 		const block = asRecord(element);
 		if (block === undefined || stringAt(block, "type") !== "thinking") {
 			continue;
@@ -382,43 +374,6 @@ function appendChatMessage(messages: ChatMessage[], message: ChatMessage): void 
 		return;
 	}
 	messages.push(message);
-}
-
-/**
- * 归一化停止序列。
- * @param value - 源字段值
- */
-function stopSequences(value: unknown): string[] {
-	if (typeof value === "string") {
-		return value.length > 0 ? [value] : [];
-	}
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	const stops: string[] = [];
-	for (const item of value) {
-		if (typeof item === "string" && item.length > 0) {
-			stops.push(item);
-		}
-	}
-	return stops;
-}
-
-/**
- * 按预算档位折算 chat 的 reasoning_effort。
- * @param budget - 思考预算 token 数
- */
-function budgetToEffort(budget: number): string {
-	if (budget <= 1024) {
-		return "minimal";
-	}
-	if (budget <= 2048) {
-		return "low";
-	}
-	if (budget <= 8192) {
-		return "medium";
-	}
-	return "high";
 }
 
 /**
@@ -555,7 +510,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 		if (stringAt(raw, "role") !== "assistant") {
 			continue;
 		}
-		for (const element of contentElements(raw["content"])) {
+		for (const element of anthropicContentParts(raw["content"])) {
 			const block = asRecord(element);
 			if (block !== undefined && stringAt(block, "type") === "tool_use") {
 				seenToolIds.add(toolUseId(block, toolIdCache));

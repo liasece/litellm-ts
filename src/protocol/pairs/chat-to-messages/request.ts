@@ -22,33 +22,20 @@
  */
 
 import type { RequestTranslator } from "../../types";
-import { arrayAt, asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
+import { asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId, sanitizeToolId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
+import { readAnthropicCacheControl } from "../../codec/anthropic";
+import { stopSequences } from "../../shared/sampling";
+import { chatReasoningText } from "../../codec/chat";
+import { effortToBudget } from "../../shared/effort";
 
 /** Anthropic 要求 max_tokens 必填；调用方没给时使用这个默认值。 */
 const DEFAULT_MAX_TOKENS = 32000;
 
 /** 思考预算的下限，Anthropic 不接受更小的预算。 */
 const MIN_THINKING_BUDGET = 1024;
-
-/**
- * 读取 Anthropic 形状的 cache_control；type 缺失时视为没有标记。
- * @param record - 含 cache_control 的对象
- */
-function readCacheControl(record: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-	const raw = asRecord(record?.["cache_control"]);
-	if (raw === undefined) {
-		return undefined;
-	}
-	const type = stringAt(raw, "type");
-	if (type === undefined) {
-		return undefined;
-	}
-	const ttl = stringAt(raw, "ttl");
-	return ttl === undefined ? { type: type } : { type: type, ttl: ttl };
-}
 
 /**
  * 构造 messages 文本块。
@@ -77,7 +64,7 @@ function imageBlock(item: Record<string, unknown>): Record<string, unknown> | un
 	if (url === undefined || url.length === 0) {
 		return undefined;
 	}
-	const cacheControl = readCacheControl(item);
+	const cacheControl = readAnthropicCacheControl(item);
 	const cache = cacheControl === undefined ? {} : { cache_control: cacheControl };
 	const comma = url.indexOf(",");
 	const prefix = url.slice(0, comma);
@@ -133,32 +120,6 @@ function fileBlock(item: Record<string, unknown>): Record<string, unknown> | und
 }
 
 /**
- * 取出 chat 助手消息里的思考文本。
- *
- * reasoning_content/reasoning/thinking 是同一份内容的三个常见字段名，reasoning_details
- * 则是分片数组；两者同时出现时前者优先，和客户端回放历史时的习惯一致。
- * @param message - chat 助手消息
- */
-function reasoningText(message: Record<string, unknown>): string {
-	const direct = stringAt(message, "reasoning_content", "reasoning", "thinking");
-	if (direct !== undefined && direct.length > 0) {
-		return direct;
-	}
-	const details = arrayAt(message, "reasoning_details");
-	if (details === undefined) {
-		return "";
-	}
-	const texts: string[] = [];
-	for (const item of details) {
-		const text = stringAt(asRecord(item), "text", "content");
-		if (text) {
-			texts.push(text);
-		}
-	}
-	return texts.join("");
-}
-
-/**
  * 生成 assistant 消息开头的 thinking 块。
  *
  * chat 的 thinking_blocks 是结构化历史，可能和 reasoning_content 重复，重复项不再回放，
@@ -168,7 +129,7 @@ function reasoningText(message: Record<string, unknown>): string {
 function thinkingBlocks(message: Record<string, unknown>): Record<string, unknown>[] {
 	const blocks: Record<string, unknown>[] = [];
 	const seen = new Set<string>();
-	const reasoning = reasoningText(message);
+	const reasoning = chatReasoningText(message);
 	if (reasoning.length > 0) {
 		seen.add(reasoning);
 		blocks.push({ type: "thinking", thinking: reasoning });
@@ -243,7 +204,7 @@ function appendContentBlocks(blocks: Record<string, unknown>[], content: unknown
 			case "output_text": {
 				const text = stringAt(item, "text");
 				if (text !== undefined && text.length > 0) {
-					appendText(text, readCacheControl(item));
+					appendText(text, readAnthropicCacheControl(item));
 				}
 				break;
 			}
@@ -483,7 +444,7 @@ function appendSystemBlocks(systemBlocks: Record<string, unknown>[], content: un
 			case "output_text": {
 				const text = stringAt(item, "text");
 				if (text !== undefined && text.length > 0) {
-					systemBlocks.push(textBlock(text, readCacheControl(item)));
+					systemBlocks.push(textBlock(text, readAnthropicCacheControl(item)));
 				}
 				break;
 			}
@@ -529,7 +490,7 @@ function convertTools(value: unknown): Record<string, unknown>[] {
 		const parameters = recordAt(fn, "parameters", "parametersJsonSchema", "input_schema");
 		const description = stringAt(fn, "description");
 		const strict = booleanAt(fn, "strict") ?? booleanAt(raw, "strict");
-		const cacheControl = readCacheControl(raw) ?? readCacheControl(fn);
+		const cacheControl = readAnthropicCacheControl(raw) ?? readAnthropicCacheControl(fn);
 		tools.push({
 			name: name,
 			...(description === undefined ? {} : { description: description }),
@@ -583,47 +544,6 @@ function convertToolChoice(value: unknown): Record<string, unknown> | undefined 
 			const mode = stringAt(allowed, "mode");
 			return mode === "required" || mode === "any" ? { type: "any" } : { type: "auto" };
 		}
-		default:
-			return undefined;
-	}
-}
-
-/**
- * 归一化停止序列；空字符串不构成有效停止条件。
- * @param value - chat 请求的 stop 字段
- */
-function stopSequences(value: unknown): string[] {
-	if (typeof value === "string") {
-		return value.length > 0 ? [value] : [];
-	}
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	const stops: string[] = [];
-	for (const item of value) {
-		if (typeof item === "string" && item.length > 0) {
-			stops.push(item);
-		}
-	}
-	return stops;
-}
-
-/**
- * 把 reasoning_effort 档位换算成 Anthropic 的思考预算。
- * @param effort - 归一化后的档位
- */
-function budgetForEffort(effort: string): number | undefined {
-	switch (effort) {
-		case "minimal":
-			return 1024;
-		case "low":
-			return 2048;
-		case "medium":
-			return 8192;
-		case "high":
-			return 16384;
-		case "xhigh":
-			return 24576;
 		default:
 			return undefined;
 	}
@@ -701,7 +621,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 	const emittedToolResults = new Set<string>();
 	for (const message of chatMessages) {
 		const role = stringAt(message, "role") ?? "user";
-		const cacheControl = readCacheControl(message);
+		const cacheControl = readAnthropicCacheControl(message);
 		if (role === "system" || role === "developer") {
 			appendSystemBlocks(systemBlocks, message["content"]);
 			continue;
@@ -794,7 +714,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 			encoded["top_p"] = numberAt(body, "top_p");
 		}
 	} else if (thinkingEnabled) {
-		const budget = budgetTokens ?? (effort === undefined ? undefined : budgetForEffort(effort)) ?? 8192;
+		const budget = budgetTokens ?? (effort === undefined ? undefined : effortToBudget(effort)) ?? 8192;
 		const effectiveMax = maxTokens ?? DEFAULT_MAX_TOKENS;
 		const safeBudget = Math.min(
 			Math.max(budget, MIN_THINKING_BUDGET),

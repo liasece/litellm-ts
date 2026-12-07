@@ -23,67 +23,12 @@ import type { ResponseTranslator } from "../../types";
 import { asRecord, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
+import { readAnthropicCacheControl, readAnthropicFinish } from "../../codec/anthropic";
+import { writeChatFinish } from "../../codec/chat";
+import { isErrorBody, normalizeErrorType } from "../../shared/errors";
 
 /** 归一化后的结束原因；只在本文件内使用。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter";
-
-/**
- * 读取 Anthropic 形状的 cache_control；type 缺失时视为没有标记。
- * @param record - 含 cache_control 的对象
- */
-function readCacheControl(record: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-	const raw = asRecord(record?.["cache_control"]);
-	if (raw === undefined) {
-		return undefined;
-	}
-	const type = stringAt(raw, "type");
-	if (type === undefined) {
-		return undefined;
-	}
-	const ttl = stringAt(raw, "ttl");
-	return ttl === undefined ? { type: type } : { type: type, ttl: ttl };
-}
-
-/**
- * 判断响应体是否为错误载荷。
- * @param body - 上游响应体
- */
-function isErrorBody(body: Record<string, unknown>): boolean {
-	if (stringAt(body, "type") === "error") {
-		return true;
-	}
-	const error = body["error"];
-	if (error === undefined || error === null) {
-		return false;
-	}
-	return typeof error === "string" || asRecord(error) !== undefined;
-}
-
-/**
- * 把 Google 风格的状态码归一到 Anthropic/OpenAI 的错误类型。
- * @param type - 上游错误类型
- */
-function normalizeErrorType(type: string): string {
-	switch (type.toUpperCase()) {
-		case "RESOURCE_EXHAUSTED":
-			return "rate_limit_error";
-		case "UNAUTHENTICATED":
-			return "authentication_error";
-		case "PERMISSION_DENIED":
-			return "permission_error";
-		case "INVALID_ARGUMENT":
-			return "invalid_request_error";
-		case "NOT_FOUND":
-			return "not_found_error";
-		case "UNAVAILABLE":
-			return "overloaded_error";
-		case "INTERNAL":
-		case "UNKNOWN":
-			return "api_error";
-		default:
-			return type;
-	}
-}
 
 /**
  * 把上游错误载荷翻译成 chat 错误结构。
@@ -101,46 +46,6 @@ function translateError(body: Record<string, unknown>): Record<string, unknown> 
 			code: null,
 		},
 	};
-}
-
-/**
- * Anthropic stop_reason 转归一化结束原因。
- * @param reason - stop_reason
- */
-function finishFromAnthropic(reason: string | undefined): FinishReason {
-	switch (reason) {
-		case "max_tokens":
-		case "model_context_window_exceeded":
-			return "length";
-		case "tool_use":
-			return "tool_calls";
-		case "refusal":
-		case "sensitive":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
-
-/**
- * 归一化结束原因转 chat finish_reason。
- * @param reason - 归一化原因
- * @param hasToolCalls - 是否带工具调用
- */
-function finishToChat(reason: FinishReason, hasToolCalls: boolean): string {
-	if (hasToolCalls && reason !== "length" && reason !== "content_filter") {
-		return "tool_calls";
-	}
-	switch (reason) {
-		case "length":
-			return "length";
-		case "tool_calls":
-			return "tool_calls";
-		case "content_filter":
-			return "content_filter";
-		default:
-			return "stop";
-	}
 }
 
 /**
@@ -238,7 +143,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 			switch (stringAt(block, "type") ?? "text") {
 				case "text": {
 					const text = stringAt(block, "text") ?? "";
-					const cacheControl = readCacheControl(block);
+					const cacheControl = readAnthropicCacheControl(block);
 					if (text.length > 0 || cacheControl !== undefined) {
 						appendText(text, cacheControl);
 					}
@@ -301,7 +206,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 	const chatContent: unknown = !hasMedia && !hasTextCache ? (joinedText.length === 0 ? null : joinedText) : entries;
 	const thinking = thinkingTexts.filter((text) => text.length > 0).join("\n");
 	const hasToolCalls = toolCalls.length > 0;
-	const baseFinish = finishFromAnthropic(stringAt(body, "stop_reason"));
+	const baseFinish = readAnthropicFinish(stringAt(body, "stop_reason"));
 	const finishReason: FinishReason =
 		baseFinish === "length" || baseFinish === "content_filter" ? baseFinish : hasToolCalls ? "tool_calls" : baseFinish;
 	const usageRecord = recordAt(body, "usage");
@@ -332,7 +237,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 					...(thinking.length === 0 ? {} : { reasoning_content: thinking }),
 					...(toolCalls.length === 0 ? {} : { tool_calls: toolCalls }),
 				},
-				finish_reason: finishToChat(finishReason, hasToolCalls),
+				finish_reason: writeChatFinish(finishReason, hasToolCalls),
 			},
 		],
 		usage: usage,

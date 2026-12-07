@@ -31,34 +31,11 @@ import { numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, TranslationContext } from "../../types";
 import { chatUsageFromResponsesUsage } from "./response";
+import { writeChatFinish } from "../../codec/chat";
 
 /** 当前时间（秒）。 */
 function nowSeconds(): number {
 	return Math.floor(Date.now() / 1000);
-}
-
-/**
- * 把协议内的结束原因翻译成 chat 的 finish_reason。
- *
- * chat 没有独立的「错误」结束原因；出现过工具调用时统一报 tool_calls，长度截断与内容
- * 过滤保持各自的值，其余都归到 stop。
- * @param reason - 协议内结束原因
- * @param hasToolCalls - 这次流里是否出现过工具调用
- */
-function chatFinishReason(reason: string, hasToolCalls: boolean): string {
-	if (hasToolCalls && reason !== "length" && reason !== "content_filter") {
-		return "tool_calls";
-	}
-	switch (reason) {
-		case "length":
-			return "length";
-		case "tool_calls":
-			return "tool_calls";
-		case "content_filter":
-			return "content_filter";
-		default:
-			return "stop";
-	}
 }
 
 /**
@@ -140,7 +117,7 @@ class ChatStreamFromResponses implements StreamTranslator {
 		const frames: ProtocolEvent[] = [];
 		if (!this._chatFinished) {
 			frames.push(...this._startFrames());
-			frames.push(this._chunkFrame({}, chatFinishReason("stop", false)));
+			frames.push(this._chunkFrame({}, writeChatFinish("stop", false)));
 			this._chatFinished = true;
 		}
 		frames.push(...this._usageFrames());
@@ -317,7 +294,7 @@ class ChatStreamFromResponses implements StreamTranslator {
 		}
 		this._chatFinished = true;
 		frames.push(...this._startFrames());
-		frames.push(this._chunkFrame({}, chatFinishReason(reason, this._emittedToolCall)));
+		frames.push(this._chunkFrame({}, writeChatFinish(reason, this._emittedToolCall)));
 		frames.push(...this._usageFrames());
 		return frames;
 	}

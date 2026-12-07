@@ -20,6 +20,7 @@ import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory } from ".
 import { numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { parseArgumentsObject } from "../../shared/json";
+import { geminiUsageFromResponsesUsage } from "../../codec/gemini";
 
 /** 一份在途的工具参数缓冲。 */
 interface ToolBuffer {
@@ -29,26 +30,6 @@ interface ToolBuffer {
 	arguments: string;
 	/** 是否已经写出 functionCall 帧。 */
 	closed: boolean;
-}
-
-/**
- * 把 Responses usage 写成 Gemini usageMetadata。
- * @param usage - usage 字段
- */
-function usageMetadataOf(usage: Record<string, unknown>): Record<string, unknown> {
-	const inputDetails = recordAt(usage, "input_tokens_details", "prompt_tokens_details");
-	const outputDetails = recordAt(usage, "output_tokens_details", "completion_tokens_details");
-	const inputTokens = numberAt(usage, "input_tokens", "prompt_tokens") ?? 0;
-	const outputTokens = numberAt(usage, "output_tokens", "completion_tokens") ?? 0;
-	const cachedTokens = numberAt(inputDetails, "cached_tokens");
-	const reasoningTokens = numberAt(outputDetails, "reasoning_tokens");
-	return {
-		promptTokenCount: inputTokens,
-		candidatesTokenCount: Math.max(0, outputTokens - (reasoningTokens ?? 0)),
-		totalTokenCount: numberAt(usage, "total_tokens") ?? inputTokens + outputTokens,
-		...(cachedTokens === undefined ? {} : { cachedContentTokenCount: cachedTokens }),
-		...(reasoningTokens === undefined ? {} : { thoughtsTokenCount: reasoningTokens }),
-	};
 }
 
 /**
@@ -318,7 +299,7 @@ class GeminiStreamConverter implements StreamTranslator {
 		const response = recordAt(payload, "response") ?? payload;
 		const usage = recordAt(response, "usage");
 		if (usage !== undefined) {
-			this._usage = usageMetadataOf(usage);
+			this._usage = geminiUsageFromResponsesUsage(usage);
 		}
 		if (this._sawFinish) {
 			return [];

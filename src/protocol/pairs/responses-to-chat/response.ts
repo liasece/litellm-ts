@@ -26,6 +26,7 @@ import { asRecord, asRecordArray, numberAt, recordAt, stringAt } from "../../sha
 import { generateId, toResponsesId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
+import { decodeChatUsage, readChatFinish } from "../../codec/chat";
 
 /** chat 消息内容里能跨协议表达的文本形态。 */
 interface ChatContentTexts {
@@ -43,20 +44,6 @@ interface ChatToolCall {
 	readonly name: string;
 	/** 参数 JSON 字符串。 */
 	readonly arguments: string;
-}
-
-/** chat 用量归一化后的数字，缺失字段留 undefined。 */
-interface ChatUsageNumbers {
-	/** 输入 token。 */
-	readonly inputTokens: number;
-	/** 输出 token。 */
-	readonly outputTokens: number;
-	/** 总 token。 */
-	readonly totalTokens: number;
-	/** 缓存命中 token。 */
-	readonly cachedTokens?: number;
-	/** 思考 token。 */
-	readonly reasoningTokens?: number;
 }
 
 /**
@@ -174,44 +161,6 @@ function decodeToolCalls(value: unknown): ChatToolCall[] {
 }
 
 /**
- * 把 chat 的 finish_reason 归一为 Responses 能表达的结束原因。
- * @param reason - chat finish_reason
- */
-function finishReasonOf(reason: string | undefined): "stop" | "length" | "tool_calls" | "content_filter" {
-	switch (reason) {
-		case "length":
-			return "length";
-		case "tool_calls":
-		case "function_call":
-			return "tool_calls";
-		case "content_filter":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
-
-/**
- * 解码 chat 用量。
- * @param usage - usage 字段
- */
-function decodeUsage(usage: Record<string, unknown> | undefined): ChatUsageNumbers {
-	const promptDetails = recordAt(usage, "prompt_tokens_details", "input_tokens_details");
-	const completionDetails = recordAt(usage, "completion_tokens_details", "output_tokens_details");
-	const inputTokens = numberAt(usage, "prompt_tokens", "input_tokens") ?? 0;
-	const outputTokens = numberAt(usage, "completion_tokens", "output_tokens") ?? 0;
-	const cachedTokens = numberAt(promptDetails, "cached_tokens") ?? numberAt(usage, "cache_read_input_tokens");
-	const reasoningTokens = numberAt(completionDetails, "reasoning_tokens") ?? numberAt(usage, "reasoning_tokens");
-	return {
-		inputTokens: inputTokens,
-		outputTokens: outputTokens,
-		totalTokens: numberAt(usage, "total_tokens") ?? inputTokens + outputTokens,
-		...(cachedTokens === undefined ? {} : { cachedTokens: cachedTokens }),
-		...(reasoningTokens === undefined ? {} : { reasoningTokens: reasoningTokens }),
-	};
-}
-
-/**
  * 把 chat 非流式响应翻译成 responses 响应体。
  * @param body - chat 响应体
  * @param context - 模型映射
@@ -225,11 +174,11 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 	const refusals =
 		refusalField !== undefined && refusalField.length > 0 ? [...contentTexts.refusals, refusalField] : contentTexts.refusals;
 	const toolCalls = decodeToolCalls(message["tool_calls"]);
-	const baseFinish = finishReasonOf(stringAt(choice, "finish_reason"));
+	const baseFinish = readChatFinish(stringAt(choice, "finish_reason"));
 	const finishReason =
 		baseFinish === "length" || baseFinish === "content_filter" ? baseFinish : toolCalls.length > 0 ? "tool_calls" : baseFinish;
 	const responseId = toResponsesId(stringAt(body, "id") ?? generateId("chatcmpl"));
-	const usage = decodeUsage(recordAt(body, "usage"));
+	const usage = decodeChatUsage(recordAt(body, "usage"));
 
 	// Responses 的 output 是有序条目数组：思考、正文/拒答、工具调用各占一项，索引写进条目 ID。
 	const output: Record<string, unknown>[] = [];

@@ -32,6 +32,9 @@ import { generateId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
 import { embedThoughtSignature } from "../../shared/thoughtSignature";
 import type { ResponseTranslator } from "../../types";
+import { encodeChatError, encodeChatUsage } from "../../codec/chat";
+import { readGeminiFinish } from "../../codec/gemini";
+import {} from "../../shared/errors";
 
 /** 归一化后的结束原因；与 chat 的 finish_reason 一一对应。 */
 type ChatFinishReason = "stop" | "length" | "tool_calls" | "content_filter";
@@ -81,43 +84,6 @@ function isUpstreamError(body: Record<string, unknown>): boolean {
 }
 
 /**
- * 把 Google 风格的状态码归一到 chat 的错误类型。
- * @param type - 上游错误类型
- */
-function normalizeErrorType(type: string): string {
-	switch (type.toUpperCase()) {
-		case "RESOURCE_EXHAUSTED":
-			return "rate_limit_error";
-		case "UNAUTHENTICATED":
-			return "authentication_error";
-		case "PERMISSION_DENIED":
-			return "permission_error";
-		case "INVALID_ARGUMENT":
-			return "invalid_request_error";
-		case "NOT_FOUND":
-			return "not_found_error";
-		case "UNAVAILABLE":
-			return "overloaded_error";
-		case "INTERNAL":
-		case "UNKNOWN":
-			return "api_error";
-		default:
-			return type;
-	}
-}
-
-/**
- * 把上游错误载荷翻译成 chat 的错误结构。
- * @param body - 错误载荷
- */
-function chatErrorBody(body: Record<string, unknown>): Record<string, unknown> {
-	const record = asRecord(body["error"]) ?? body;
-	const message = stringAt(record, "message") ?? stringAt(body, "message") ?? "上游请求失败";
-	const type = stringAt(record, "type") ?? stringAt(record, "status") ?? stringAt(record, "code") ?? "upstream_error";
-	return { error: { message: message, type: normalizeErrorType(type), param: null, code: null } };
-}
-
-/**
  * 从 Gemini usageMetadata 归一化用量。
  * @param usage - usageMetadata 对象
  */
@@ -131,20 +97,6 @@ function usageOf(usage: Record<string, unknown> | undefined): ChatUsage {
 		totalTokens: numberAt(usage, "totalTokenCount") ?? inputTokens + outputTokens,
 		...(numberAt(usage, "cachedContentTokenCount") === undefined ? {} : { cachedTokens: numberAt(usage, "cachedContentTokenCount") }),
 		...(reasoningTokens === undefined ? {} : { reasoningTokens: reasoningTokens }),
-	};
-}
-
-/**
- * 把用量写成 chat 的 usage 字段。
- * @param usage - 归一化用量
- */
-function chatUsage(usage: ChatUsage): Record<string, unknown> {
-	return {
-		prompt_tokens: usage.inputTokens,
-		completion_tokens: usage.outputTokens,
-		total_tokens: usage.totalTokens,
-		...(usage.cachedTokens === undefined ? {} : { prompt_tokens_details: { cached_tokens: usage.cachedTokens } }),
-		...(usage.reasoningTokens === undefined ? {} : { completion_tokens_details: { reasoning_tokens: usage.reasoningTokens } }),
 	};
 }
 
@@ -174,25 +126,6 @@ function chatMediaPartOf(part: Record<string, unknown>): Record<string, unknown>
 }
 
 /**
- * 把 Gemini 的 finishReason 归一化为 chat 的结束原因。
- * @param reason - Gemini finishReason
- */
-function finishFromGemini(reason: string | undefined): ChatFinishReason {
-	switch (reason) {
-		case "MAX_TOKENS":
-			return "length";
-		case "SAFETY":
-		case "RECITATION":
-		case "BLOCKLIST":
-		case "PROHIBITED_CONTENT":
-		case "SPII":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
-
-/**
  * 把归一化结束原因写成 chat 的 finish_reason。
  * @param reason - 归一化原因
  * @param hasToolCalls - 响应里是否有工具调用
@@ -211,7 +144,7 @@ function finishToChat(reason: ChatFinishReason, hasToolCalls: boolean): string {
  */
 export const convertResponse: ResponseTranslator = (body, context) => {
 	if (isUpstreamError(body)) {
-		return chatErrorBody(body);
+		return encodeChatError(body);
 	}
 	const candidate = asRecordArray(body["candidates"])[0];
 	const content = recordAt(candidate, "content");
@@ -272,7 +205,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 	const blockReason = stringAt(recordAt(body, "promptFeedback"), "blockReason");
 	let finishReason: ChatFinishReason = "stop";
 	if (finishReasonRaw !== undefined) {
-		finishReason = hasToolCalls && finishReasonRaw === "STOP" ? "tool_calls" : finishFromGemini(finishReasonRaw);
+		finishReason = hasToolCalls && finishReasonRaw === "STOP" ? "tool_calls" : readGeminiFinish(finishReasonRaw);
 	} else if (blockReason !== undefined) {
 		finishReason = "content_filter";
 	} else if (hasToolCalls) {
@@ -295,6 +228,6 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 				finish_reason: finishToChat(finishReason, hasToolCalls),
 			},
 		],
-		usage: chatUsage(usageOf(recordAt(body, "usageMetadata"))),
+		usage: encodeChatUsage(usageOf(recordAt(body, "usageMetadata"))),
 	};
 };

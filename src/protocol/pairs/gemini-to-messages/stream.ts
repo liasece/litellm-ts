@@ -32,6 +32,8 @@ import { numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { parseArgumentsObject } from "../../shared/json";
 import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, TranslationContext } from "../../types";
+import { writeGeminiFinish } from "../../codec/gemini";
+import { readAnthropicFinish } from "../../codec/anthropic";
 
 /** 转换过程中累计的用量；Gemini 没有缓存写入字段，因此不保留缓存写入计数。 */
 interface UsageState {
@@ -110,40 +112,6 @@ function geminiUsage(usage: UsageState): Record<string, unknown> {
 	};
 }
 
-/**
- * 把 Messages stop_reason 归一成结束原因。
- * @param reason - stop_reason
- */
-function finishFromAnthropic(reason: string): FinishReason {
-	switch (reason) {
-		case "max_tokens":
-		case "model_context_window_exceeded":
-			return "length";
-		case "tool_use":
-			return "tool_calls";
-		case "refusal":
-		case "sensitive":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
-
-/**
- * 把结束原因转成 Gemini finishReason。
- * @param reason - 结束原因
- */
-function geminiFinishReason(reason: FinishReason): string {
-	switch (reason) {
-		case "length":
-			return "MAX_TOKENS";
-		case "content_filter":
-			return "SAFETY";
-		default:
-			return "STOP";
-	}
-}
-
 /** 把一条上游流翻译成 Gemini 分片；一条流对应一个实例。 */
 class MessagesToGeminiStream implements StreamTranslator {
 	private readonly _model: string;
@@ -205,7 +173,7 @@ class MessagesToGeminiStream implements StreamTranslator {
 		}
 		this._terminal = true;
 		const frames = this._flushOpenTools();
-		frames.push(this._chunk([], geminiFinishReason(this._finishReason ?? "stop")));
+		frames.push(this._chunk([], writeGeminiFinish(this._finishReason ?? "stop")));
 		return frames;
 	}
 
@@ -344,7 +312,7 @@ class MessagesToGeminiStream implements StreamTranslator {
 			return [];
 		}
 		this._finished = true;
-		const mapped = finishFromAnthropic(stopReason);
+		const mapped = readAnthropicFinish(stopReason);
 		this._finishReason = this._sawToolCall && mapped !== "length" && mapped !== "content_filter" ? "tool_calls" : mapped;
 		return this._flushOpenTools();
 	}

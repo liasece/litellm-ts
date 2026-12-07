@@ -23,6 +23,8 @@ import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, Translat
 import { asRecord, asRecordArray, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { parseArgumentsObject } from "../../shared/json";
+import { chatReasoningText, readChatFinish } from "../../codec/chat";
+import { writeGeminiFinish } from "../../codec/gemini";
 
 /** 一个工具调用在缓冲期的状态；名字一旦见到就固定下来，后续改名不再影响输出。 */
 interface ToolBuffer {
@@ -36,22 +38,6 @@ interface ToolBuffer {
 	started: boolean;
 	/** 是否已经吐出 functionCall。 */
 	closed: boolean;
-}
-
-/**
- * 把 chat 的 finish_reason 归成 Gemini 的 finishReason。
- * @param reason - chat 的 finish_reason
- */
-function geminiFinishReasonOf(reason: string): string {
-	switch (reason) {
-		case "length":
-			return "MAX_TOKENS";
-		case "content_filter":
-			return "SAFETY";
-		default:
-			// Gemini 没有「以工具调用结束」这个值，stop 与 tool_calls 都落成 STOP。
-			return "STOP";
-	}
 }
 
 /**
@@ -72,24 +58,6 @@ function geminiUsageOf(usage: Record<string, unknown>): Record<string, unknown> 
 		...(cached === undefined ? {} : { cachedContentTokenCount: cached }),
 		...(reasoningTokens === undefined ? {} : { thoughtsTokenCount: reasoningTokens }),
 	};
-}
-
-/**
- * 提取 chat delta 里可表达的思考文本。
- *
- * 优先取 reasoning_content/reasoning/thinking 里的字符串，没有再退到 reasoning_details 的拼接。
- * @param delta - chat 的 choices[].delta
- */
-function reasoningTextOf(delta: Record<string, unknown>): string {
-	const direct = stringAt(delta, "reasoning_content", "reasoning", "thinking");
-	if (direct !== undefined && direct.length > 0) {
-		return direct;
-	}
-	const joined = asRecordArray(delta["reasoning_details"])
-		.map((item) => stringAt(item, "text", "content") ?? "")
-		.filter((text) => text.length > 0)
-		.join("");
-	return joined;
 }
 
 /**
@@ -228,7 +196,7 @@ class GeminiStreamTranslator implements StreamTranslator {
 			for (const text of textDeltasOf(delta)) {
 				frames.push(this._chunk([{ text: text }], undefined));
 			}
-			const reasoning = reasoningTextOf(delta);
+			const reasoning = chatReasoningText(delta);
 			if (reasoning.length > 0) {
 				frames.push(this._chunk([{ text: reasoning, thought: true }], undefined));
 			}
@@ -244,7 +212,7 @@ class GeminiStreamTranslator implements StreamTranslator {
 				this._finished = true;
 				// chat 用 finish_reason 表示本轮结束，此时把还没吐出的工具调用补完。
 				this._closeTools(frames);
-				this._finishReason = geminiFinishReasonOf(finish);
+				this._finishReason = writeGeminiFinish(readChatFinish(finish));
 			}
 		}
 		return frames;

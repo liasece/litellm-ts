@@ -24,82 +24,15 @@
  */
 
 import type { ResponseTranslator } from "../../types";
-import { asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
+import { asRecord, asRecordArray, booleanAt, recordAt, stringAt } from "../../shared/access";
 import { generateId, sanitizeToolId, toAnthropicId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
+import { encodeAnthropicError, encodeAnthropicUsage } from "../../codec/anthropic";
+import { decodeGeminiUsage, readGeminiFinish } from "../../codec/gemini";
+import { isErrorBody } from "../../shared/errors";
 
 /** 归一化后的结束原因；Messages 侧只区分这四种。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter";
-
-/** 归一化用量；字段含义与 Messages 的 usage 对齐。 */
-interface Usage {
-	/** 输入 token，已含缓存命中。 */
-	inputTokens: number;
-	/** 输出 token，已含思考 token。 */
-	outputTokens: number;
-	/** 总 token。 */
-	totalTokens: number;
-	/** 缓存命中 token。 */
-	cachedTokens?: number;
-	/** 缓存写入 token。 */
-	cacheCreationTokens?: number;
-	/** 思考 token。 */
-	reasoningTokens?: number;
-}
-
-/**
- * 从 Gemini usageMetadata 归一化用量。
- * @param usage - usageMetadata 对象
- */
-function usageFromGemini(usage: Record<string, unknown> | undefined): Usage {
-	const input = numberAt(usage, "promptTokenCount") ?? 0;
-	const thoughts = numberAt(usage, "thoughtsTokenCount");
-	const output = (numberAt(usage, "candidatesTokenCount") ?? 0) + (thoughts ?? 0);
-	const cachedTokens = numberAt(usage, "cachedContentTokenCount");
-	const cacheCreationTokens = numberAt(usage, "cacheCreationTokenCount");
-	return {
-		inputTokens: input,
-		outputTokens: output,
-		totalTokens: numberAt(usage, "totalTokenCount") ?? input + output,
-		...(cachedTokens === undefined ? {} : { cachedTokens: cachedTokens }),
-		...(cacheCreationTokens === undefined ? {} : { cacheCreationTokens: cacheCreationTokens }),
-		...(thoughts === undefined ? {} : { reasoningTokens: thoughts }),
-	};
-}
-
-/**
- * 把归一化用量翻译成 Messages 的 usage。
- * @param usage - 归一化用量
- */
-function anthropicUsage(usage: Usage): Record<string, unknown> {
-	const cached = usage.cachedTokens ?? 0;
-	const created = usage.cacheCreationTokens ?? 0;
-	return {
-		input_tokens: Math.max(0, usage.inputTokens - cached - created),
-		output_tokens: usage.outputTokens,
-		...(cached > 0 ? { cache_read_input_tokens: cached } : {}),
-		...(created > 0 ? { cache_creation_input_tokens: created } : {}),
-	};
-}
-
-/**
- * Gemini finishReason 转归一化结束原因。
- * @param reason - finishReason
- */
-function finishFromGemini(reason: string | undefined): FinishReason {
-	switch (reason) {
-		case "MAX_TOKENS":
-			return "length";
-		case "SAFETY":
-		case "RECITATION":
-		case "BLOCKLIST":
-		case "PROHIBITED_CONTENT":
-		case "SPII":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
 
 /**
  * 归一化结束原因转 Messages 的 stop_reason。
@@ -172,68 +105,13 @@ function mediaOf(part: Record<string, unknown>): { kind: "image" | "document"; u
 }
 
 /**
- * 把 Google 风格的状态码归一到 Anthropic 的错误类型。
- * @param type - 上游错误类型
- */
-function normalizeErrorType(type: string): string {
-	switch (type.toUpperCase()) {
-		case "RESOURCE_EXHAUSTED":
-			return "rate_limit_error";
-		case "UNAUTHENTICATED":
-			return "authentication_error";
-		case "PERMISSION_DENIED":
-			return "permission_error";
-		case "INVALID_ARGUMENT":
-			return "invalid_request_error";
-		case "NOT_FOUND":
-			return "not_found_error";
-		case "UNAVAILABLE":
-			return "overloaded_error";
-		case "INTERNAL":
-		case "UNKNOWN":
-			return "api_error";
-		default:
-			return type;
-	}
-}
-
-/**
- * 判断响应体是否为错误载荷。
- * @param body - 上游响应体
- */
-function isErrorBody(body: Record<string, unknown>): boolean {
-	if (stringAt(body, "type") === "error") {
-		return true;
-	}
-	const error = body["error"];
-	if (error === undefined || error === null) {
-		return false;
-	}
-	return typeof error === "string" || asRecord(error) !== undefined;
-}
-
-/**
- * 把错误载荷翻译成 Messages 的错误结构。
- *
- * Gemini 的错误把信息放在 error.message，把状态码放在 error.status/code；
- * Messages 只认 type + message，所以状态码要按语义归一成 Anthropic 的错误类型。
- * @param body - 错误载荷
- */
-function errorBody(body: Record<string, unknown>): Record<string, unknown> {
-	const record = asRecord(body["error"]) ?? body;
-	const message = stringAt(record, "message") ?? stringAt(body, "message") ?? "上游请求失败";
-	const type = stringAt(record, "type") ?? stringAt(record, "status") ?? stringAt(record, "code") ?? "upstream_error";
-	return { type: "error", error: { type: normalizeErrorType(type), message: message } };
-}
-
-/**
  * 把 gemini 响应体翻译成 messages 响应体。
  * @param body - gemini 响应体
  * @param context - 模型映射
  */
 export const convertResponse: ResponseTranslator = (body, context) => {
 	if (isErrorBody(body)) {
-		return errorBody(body);
+		return encodeAnthropicError(body);
 	}
 	const candidate = asRecordArray(body["candidates"])[0];
 	const content = recordAt(candidate, "content");
@@ -310,7 +188,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 					: "stop"
 			: hasToolUse && finishReasonRaw === "STOP"
 				? "tool_calls"
-				: finishFromGemini(finishReasonRaw);
+				: readGeminiFinish(finishReasonRaw);
 	return {
 		id: toAnthropicId(stringAt(body, "responseId") ?? generateId("gemini")),
 		type: "message",
@@ -322,6 +200,6 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 			contentBlocks.some((block) => block["type"] === "tool_use"),
 		),
 		stop_sequence: null,
-		usage: anthropicUsage(usageFromGemini(recordAt(body, "usageMetadata"))),
+		usage: encodeAnthropicUsage(decodeGeminiUsage(recordAt(body, "usageMetadata"))),
 	};
 };

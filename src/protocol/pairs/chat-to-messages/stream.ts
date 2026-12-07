@@ -25,6 +25,8 @@
 import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, TranslationContext } from "../../types";
 import { numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
+import { readAnthropicFinish } from "../../codec/anthropic";
+import { writeChatFinish } from "../../codec/chat";
 
 /** 归一化后的结束原因；只在本文件内使用。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter";
@@ -92,46 +94,6 @@ function chatUsage(usage: UsageTotals): Record<string, unknown> {
 		total_tokens: usage.inputTokens + usage.outputTokens,
 		...(usage.cachedTokens === undefined ? {} : { prompt_tokens_details: { cached_tokens: usage.cachedTokens } }),
 	};
-}
-
-/**
- * Anthropic stop_reason 转归一化结束原因。
- * @param reason - stop_reason
- */
-function finishFromAnthropic(reason: string | undefined): FinishReason {
-	switch (reason) {
-		case "max_tokens":
-		case "model_context_window_exceeded":
-			return "length";
-		case "tool_use":
-			return "tool_calls";
-		case "refusal":
-		case "sensitive":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
-
-/**
- * 归一化结束原因转 chat finish_reason。
- * @param reason - 归一化原因
- * @param hasToolCalls - 是否带工具调用
- */
-function finishToChat(reason: FinishReason, hasToolCalls: boolean): string {
-	if (hasToolCalls && reason !== "length" && reason !== "content_filter") {
-		return "tool_calls";
-	}
-	switch (reason) {
-		case "length":
-			return "length";
-		case "tool_calls":
-			return "tool_calls";
-		case "content_filter":
-			return "content_filter";
-		default:
-			return "stop";
-	}
 }
 
 /**
@@ -227,7 +189,7 @@ class MessagesToChatStream implements StreamTranslator {
 		const frames: ProtocolEvent[] = [];
 		if (!this._finished) {
 			frames.push(...this._startFrames());
-			frames.push(this._chunk({}, finishToChat("stop", false)));
+			frames.push(this._chunk({}, writeChatFinish("stop", false)));
 			this._finished = true;
 		}
 		frames.push(...this._usageFrames());
@@ -399,7 +361,7 @@ class MessagesToChatStream implements StreamTranslator {
 			return frames;
 		}
 		this._upstreamFinished = true;
-		const mapped = finishFromAnthropic(stopReason);
+		const mapped = readAnthropicFinish(stopReason);
 		const reason: FinishReason =
 			this._upstreamSawToolCall && mapped !== "length" && mapped !== "content_filter" ? "tool_calls" : mapped;
 		if (this._finished) {
@@ -407,7 +369,7 @@ class MessagesToChatStream implements StreamTranslator {
 		}
 		this._finished = true;
 		frames.push(...this._startFrames());
-		frames.push(this._chunk({}, finishToChat(reason, this._chatSawToolCall)));
+		frames.push(this._chunk({}, writeChatFinish(reason, this._chatSawToolCall)));
 		frames.push(...this._usageFrames());
 		return frames;
 	}
@@ -424,7 +386,7 @@ class MessagesToChatStream implements StreamTranslator {
 			return [];
 		}
 		this._finished = true;
-		return [...this._startFrames(), this._chunk({}, finishToChat("stop", this._chatSawToolCall)), ...this._usageFrames()];
+		return [...this._startFrames(), this._chunk({}, writeChatFinish("stop", this._chatSawToolCall)), ...this._usageFrames()];
 	}
 
 	/**

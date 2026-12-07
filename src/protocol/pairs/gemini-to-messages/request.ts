@@ -35,6 +35,7 @@ import { asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from
 import { generateId, sanitizeToolId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
 import type { RequestTranslator } from "../../types";
+import { effortToBudget } from "../../shared/effort";
 
 /** Messages 的 max_tokens 必填，Gemini 没给时补旧管线沿用的默认值。 */
 const DEFAULT_MAX_TOKENS = 32000;
@@ -48,27 +49,6 @@ interface ContentGroup {
 	role: "assistant" | "user";
 	/** 归到同一角色的 contents 分段，保持原顺序。 */
 	contents: Record<string, unknown>[];
-}
-
-/**
- * 把思考档位换算成 token 预算；未知档位不猜值。
- * @param effort - 归一化后的思考档位
- */
-function effortToBudget(effort: string): number | undefined {
-	switch (effort.toLowerCase()) {
-		case "minimal":
-			return 1024;
-		case "low":
-			return 2048;
-		case "medium":
-			return 8192;
-		case "high":
-			return 16384;
-		case "xhigh":
-			return 24576;
-		default:
-			return undefined;
-	}
 }
 
 /**

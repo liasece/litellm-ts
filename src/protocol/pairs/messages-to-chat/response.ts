@@ -25,47 +25,8 @@ import { arrayAt, asRecord, asRecordArray, numberAt, recordAt, stringAt } from "
 import { generateId, sanitizeToolId, toAnthropicId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
-
-/**
- * 判断响应体是否为错误载荷；错误要按入口协议的错误结构返回，不能当成正文翻译。
- * @param body - 上游响应体
- */
-function isErrorBody(body: Record<string, unknown>): boolean {
-	if (stringAt(body, "type") === "error") {
-		return true;
-	}
-	const error = body["error"];
-	if (error === undefined || error === null) {
-		return false;
-	}
-	return typeof error === "string" || asRecord(error) !== undefined;
-}
-
-/**
- * 把 Google 风格的状态码归一到 Anthropic 的错误类型。
- * @param type - 错误类型
- */
-function normalizeErrorType(type: string): string {
-	switch (type.toUpperCase()) {
-		case "RESOURCE_EXHAUSTED":
-			return "rate_limit_error";
-		case "UNAUTHENTICATED":
-			return "authentication_error";
-		case "PERMISSION_DENIED":
-			return "permission_error";
-		case "INVALID_ARGUMENT":
-			return "invalid_request_error";
-		case "NOT_FOUND":
-			return "not_found_error";
-		case "UNAVAILABLE":
-			return "overloaded_error";
-		case "INTERNAL":
-		case "UNKNOWN":
-			return "api_error";
-		default:
-			return type;
-	}
-}
+import { anthropicContentParts, anthropicImageBlock, writeAnthropicStopReason } from "../../codec/anthropic";
+import { isErrorBody, normalizeErrorType } from "../../shared/errors";
 
 /**
  * 把上游错误载荷翻译成 messages 的错误结构。
@@ -82,17 +43,6 @@ function messagesError(body: Record<string, unknown>): Record<string, unknown> {
 			message: stringAt(record, "message") ?? stringAt(body, "message") ?? "上游请求失败",
 		},
 	};
-}
-
-/**
- * 把 content 归一为待遍历的元素序列；字符串内容等价于单个文本元素。
- * @param content - chat 消息内容
- */
-function elementsOf(content: unknown): readonly unknown[] {
-	if (typeof content === "string") {
-		return content.length === 0 ? [] : [content];
-	}
-	return Array.isArray(content) ? content : [];
 }
 
 /**
@@ -131,24 +81,6 @@ function reasoningTexts(message: Record<string, unknown>): string[] {
 }
 
 /**
- * chat 图片地址 → messages 图片块；data URL 拆成 base64 source。
- * @param url - 图片或文件地址
- */
-function imageBlock(url: string): Record<string, unknown> {
-	const comma = url.indexOf(",");
-	const prefix = url.slice(0, comma);
-	if (url.startsWith("data:") && prefix.endsWith(";base64")) {
-		const mediaType = url.slice(5, prefix.length - 7) || "image/png";
-		return { type: "image", source: { type: "base64", media_type: mediaType, data: url.slice(comma + 1) } };
-	}
-	if (url.startsWith("data:")) {
-		const mediaType = url.slice(5, comma).split(";")[0] || "image/png";
-		return { type: "image", source: { type: "base64", media_type: mediaType, data: url.slice(comma + 1) } };
-	}
-	return { type: "image", source: { type: "url", url: url } };
-}
-
-/**
  * chat 文件地址 → messages 文档块；data URL 拆成 base64 source。
  * @param url - 图片或文件地址
  * @param title - 文档标题
@@ -180,27 +112,6 @@ function anthropicUsage(usage: Record<string, unknown> | undefined): Record<stri
 		...(cached !== undefined && cached > 0 ? { cache_read_input_tokens: cached } : {}),
 		...(created !== undefined && created > 0 ? { cache_creation_input_tokens: created } : {}),
 	};
-}
-
-/**
- * chat finish_reason → Anthropic stop_reason。
- * @param reason - 结束原因
- * @param hasToolCalls - 是否出现工具调用
- */
-function finishToAnthropic(reason: string, hasToolCalls: boolean): string {
-	if (hasToolCalls && reason !== "length" && reason !== "content_filter") {
-		return "tool_use";
-	}
-	switch (reason) {
-		case "length":
-			return "max_tokens";
-		case "tool_calls":
-			return "tool_use";
-		case "content_filter":
-			return "refusal";
-		default:
-			return "end_turn";
-	}
 }
 
 /**
@@ -257,7 +168,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 	for (const text of reasoningTexts(message)) {
 		pushBlock({ type: "thinking", thinking: text });
 	}
-	for (const element of elementsOf(message["content"])) {
+	for (const element of anthropicContentParts(message["content"])) {
 		if (typeof element === "string") {
 			if (element.length > 0) {
 				mergeText(element);
@@ -281,7 +192,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 			const image = asRecord(imageUrl);
 			const url = typeof imageUrl === "string" ? imageUrl : (stringAt(image, "url") ?? stringAt(part, "url"));
 			if (url !== undefined && url.length > 0) {
-				pushBlock(imageBlock(url));
+				pushBlock(anthropicImageBlock(url));
 			}
 			continue;
 		}
@@ -343,7 +254,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 		role: "assistant",
 		model: context.model,
 		content: content,
-		stop_reason: finishToAnthropic(finishReasonOf(choice, hasToolUse), hasToolUse),
+		stop_reason: writeAnthropicStopReason(finishReasonOf(choice, hasToolUse), hasToolUse),
 		stop_sequence: null,
 		usage: anthropicUsage(recordAt(body, "usage")),
 	};

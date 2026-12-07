@@ -29,6 +29,8 @@ import type { ResponseTranslator } from "../../types";
 import { asRecord, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId, toResponsesId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
+import { hasGeminiMedia, readGeminiFinish } from "../../codec/gemini";
+import { isErrorBody } from "../../shared/errors";
 
 /** 归一化后的结束原因；与入口 Responses 的分支一一对应。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "error";
@@ -52,24 +54,6 @@ interface GeminiToolCall {
 }
 
 /**
- * 判断响应体是否为错误载荷。
- *
- * 上游可能用顶层 type=error，也可能直接给 error 字符串或对象；两者都按错误翻译，
- * 不再尝试解出候选内容。
- * @param body - 上游响应体
- */
-function isErrorBody(body: Record<string, unknown>): boolean {
-	if (stringAt(body, "type") === "error") {
-		return true;
-	}
-	const error = body["error"];
-	if (error === undefined || error === null) {
-		return false;
-	}
-	return typeof error === "string" || asRecord(error) !== undefined;
-}
-
-/**
  * 把 Gemini 错误载荷翻译成 Responses 错误结构。
  *
  * Responses 只在 error.code 里保留原始错误类型，Google 的状态码（如 RESOURCE_EXHAUSTED）
@@ -81,37 +65,6 @@ function translateError(body: Record<string, unknown>): Record<string, unknown> 
 	const message = stringAt(record, "message") ?? stringAt(body, "message") ?? "上游请求失败";
 	const type = stringAt(record, "type") ?? stringAt(record, "status") ?? stringAt(record, "code") ?? "upstream_error";
 	return { error: { code: type, message: message, param: null } };
-}
-
-/**
- * 把 Gemini finishReason 归一化为入口结束原因。
- * @param reason - Gemini finishReason
- */
-function finishFromGemini(reason: string): FinishReason {
-	switch (reason) {
-		case "MAX_TOKENS":
-			return "length";
-		case "SAFETY":
-		case "RECITATION":
-		case "BLOCKLIST":
-		case "PROHIBITED_CONTENT":
-		case "SPII":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
-
-/**
- * 判断 part 是否承载 Gemini 媒体，媒体在 Responses 输出里没有位置。
- * @param part - Gemini part
- */
-function hasMedia(part: Record<string, unknown>): boolean {
-	if (recordAt(part, "inlineData") !== undefined) {
-		return true;
-	}
-	const fileData = recordAt(part, "fileData");
-	return fileData !== undefined && stringAt(fileData, "fileUri") !== undefined;
 }
 
 /**
@@ -148,7 +101,7 @@ function collectParts(value: unknown, thinking: GeminiThinking[], texts: string[
 			}
 			continue;
 		}
-		if (hasMedia(part)) {
+		if (hasGeminiMedia(part)) {
 			continue;
 		}
 		const functionCall = recordAt(part, "functionCall");
@@ -259,7 +212,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 	} else if (hasToolCalls && finishReasonRaw === "STOP") {
 		finishReason = "tool_calls";
 	} else {
-		finishReason = finishFromGemini(finishReasonRaw);
+		finishReason = readGeminiFinish(finishReasonRaw);
 	}
 
 	const responseId = toResponsesId(stringAt(body, "responseId") ?? generateId("gemini"));
@@ -288,8 +241,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 		index++;
 	}
 
-	const status =
-		finishReason === "length" || finishReason === "content_filter" ? "incomplete" : finishReason === "error" ? "failed" : "completed";
+	const status: string = finishReason === "length" || finishReason === "content_filter" ? "incomplete" : "completed";
 	return {
 		id: responseId,
 		object: "response",

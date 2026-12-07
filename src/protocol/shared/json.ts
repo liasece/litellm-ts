@@ -39,6 +39,21 @@ export function parseArgumentsObject(value: string | undefined): Record<string, 
 }
 
 /**
+ * 解析 JSON 字符串；解析失败返回 undefined。
+ *
+ * 用于上游给的可选 JSON 字段（例如 Gemini 的 functionCall 参数、工具结果里的
+ * 文本片段）：这些字段经常是空串或半截 JSON，直接 JSON.parse 会抛异常打断整条流。
+ * @param text - 待解析文本
+ */
+export function safeJsonParse(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * 深拷贝 JSON 值；无法克隆时原样返回。
  * @template T - 值类型
  * @param value - 待克隆值

@@ -25,38 +25,17 @@ import { asRecord, asRecordArray, numberAt, recordAt, stringAt } from "../../sha
 import { generateId, sanitizeToolId, toAnthropicId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
 import type { ResponseTranslator } from "../../types";
-
-/** Messages 的结束原因。 */
-type MessagesStopReason = "end_turn" | "max_tokens" | "tool_use" | "refusal";
+import { encodeAnthropicError, writeAnthropicStopReason } from "../../codec/anthropic";
+import { isErrorBody } from "../../shared/errors";
+import { reasoningItemText } from "../../codec/responses";
 
 /** 归一化后的结束原因，只保留这一对协议用得到的几种。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "error";
 
 /**
- * 把归一化结束原因写成 Messages 的 stop_reason。
- *
- * 带工具调用时，只要不是长度截断或被内容策略拦截，Anthropic 都期望 tool_use。
- * @param reason - 归一化原因
- * @param hasToolCalls - 内容里是否带工具调用
- */
-function stopReasonOf(reason: FinishReason, hasToolCalls: boolean): MessagesStopReason {
-	if (hasToolCalls && reason !== "length" && reason !== "content_filter") {
-		return "tool_use";
-	}
-	switch (reason) {
-		case "length":
-			return "max_tokens";
-		case "tool_calls":
-			return "tool_use";
-		case "content_filter":
-			return "refusal";
-		default:
-			return "end_turn";
-	}
-}
-
-/**
  * 把 Responses 的 status 与 incomplete_details 判定成结束原因。
+ *
+ * `failed` 落到 `error`，让写 `stop_reason` 的一侧有机会把它表达成错误而不是正常结束。
  * @param body - Responses 响应体
  * @param hasToolCalls - 内容里是否带工具调用
  */
@@ -92,29 +71,6 @@ function messagesUsageOf(usage: Record<string, unknown> | undefined): Record<str
 		...(cached > 0 ? { cache_read_input_tokens: cached } : {}),
 		...(created > 0 ? { cache_creation_input_tokens: created } : {}),
 	};
-}
-
-/**
- * 拼接 Responses reasoning 项的思考文本。
- * @param item - reasoning 输出项
- */
-function reasoningTextOf(item: Record<string, unknown>): string {
-	const texts: string[] = [];
-	for (const part of asRecordArray(item["summary"])) {
-		const text = stringAt(part, "text");
-		if (text !== undefined && text.length > 0) {
-			texts.push(text);
-		}
-	}
-	if (texts.length === 0) {
-		for (const part of asRecordArray(item["content"])) {
-			const text = stringAt(part, "text");
-			if (text !== undefined && text.length > 0) {
-				texts.push(text);
-			}
-		}
-	}
-	return texts.join("");
 }
 
 /**
@@ -261,7 +217,7 @@ function messagesContentOf(body: Record<string, unknown>): Record<string, unknow
 		}
 		if (type === "reasoning") {
 			flushText();
-			const text = reasoningTextOf(item);
+			const text = reasoningItemText(item);
 			if (text.length > 0) {
 				const signature = stringAt(item, "encrypted_content");
 				blocks.push({
@@ -277,65 +233,13 @@ function messagesContentOf(body: Record<string, unknown>): Record<string, unknow
 }
 
 /**
- * 判断响应体是否为错误载荷。
- * @param body - 响应体
- */
-function isErrorBody(body: Record<string, unknown>): boolean {
-	if (stringAt(body, "type") === "error") {
-		return true;
-	}
-	const error = body["error"];
-	if (error === undefined || error === null) {
-		return false;
-	}
-	return typeof error === "string" || asRecord(error) !== undefined;
-}
-
-/**
- * 把 Google 风格的状态码归一到 Anthropic 的错误类型。
- * @param type - 上游错误类型
- */
-function normalizeErrorType(type: string): string {
-	switch (type.toUpperCase()) {
-		case "RESOURCE_EXHAUSTED":
-			return "rate_limit_error";
-		case "UNAUTHENTICATED":
-			return "authentication_error";
-		case "PERMISSION_DENIED":
-			return "permission_error";
-		case "INVALID_ARGUMENT":
-			return "invalid_request_error";
-		case "NOT_FOUND":
-			return "not_found_error";
-		case "UNAVAILABLE":
-			return "overloaded_error";
-		case "INTERNAL":
-		case "UNKNOWN":
-			return "api_error";
-		default:
-			return type;
-	}
-}
-
-/**
- * 把错误载荷翻译成 Messages 的 error 结构。
- * @param body - 错误载荷
- */
-function messagesErrorOf(body: Record<string, unknown>): Record<string, unknown> {
-	const record = asRecord(body["error"]) ?? body;
-	const message = stringAt(record, "message") ?? stringAt(body, "message") ?? "上游请求失败";
-	const type = stringAt(record, "type") ?? stringAt(record, "status") ?? stringAt(record, "code") ?? "upstream_error";
-	return { type: "error", error: { type: normalizeErrorType(type), message: message } };
-}
-
-/**
  * 把 Responses 非流式响应体翻译成 Messages 响应体。
  * @param body - Responses 响应体
  * @param context - 模型映射
  */
 export const convertResponse: ResponseTranslator = (body, context) => {
 	if (isErrorBody(body)) {
-		return messagesErrorOf(body);
+		return encodeAnthropicError(body);
 	}
 	const content = messagesContentOf(body);
 	const hasToolCalls = content.some((block) => block["type"] === "tool_use");
@@ -345,7 +249,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 		role: "assistant",
 		model: context.model,
 		content: content,
-		stop_reason: stopReasonOf(finishReasonOf(body, hasToolCalls), hasToolCalls),
+		stop_reason: writeAnthropicStopReason(finishReasonOf(body, hasToolCalls), hasToolCalls),
 		stop_sequence: null,
 		usage: messagesUsageOf(recordAt(body, "usage")),
 	};

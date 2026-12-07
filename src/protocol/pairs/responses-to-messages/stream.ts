@@ -39,6 +39,7 @@
 import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, TranslationContext } from "../../types";
 import { numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId, toResponsesId } from "../../shared/ids";
+import { readAnthropicFinish } from "../../codec/anthropic";
 
 /** 归一化后的结束原因；与 Responses 终止帧的分支一一对应。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "error";
@@ -91,25 +92,6 @@ interface UsageTotals {
 	totalTokens: number;
 	/** 缓存命中 token。 */
 	cachedTokens?: number;
-}
-
-/**
- * 把 Anthropic 结束原因归一化为 Responses 用的结束原因。
- * @param reason - stop_reason 字段
- */
-function finishFromAnthropic(reason: string | undefined): FinishReason {
-	switch (reason) {
-		case "max_tokens":
-		case "model_context_window_exceeded":
-			return "length";
-		case "tool_use":
-			return "tool_calls";
-		case "refusal":
-		case "sensitive":
-			return "content_filter";
-		default:
-			return "stop";
-	}
 }
 
 /**
@@ -667,7 +649,7 @@ export const createStreamConverter: StreamTranslatorFactory = (context: Translat
 				const stopReason = stringAt(delta, "stop_reason");
 				if (stopReason !== undefined && !finished) {
 					finished = true;
-					const mapped = finishFromAnthropic(stopReason);
+					const mapped = readAnthropicFinish(stopReason);
 					// 有工具调用时结束原因升级为 tool_calls，但截断与安全拒绝优先。
 					finishReason = sawToolCall && mapped !== "length" && mapped !== "content_filter" ? "tool_calls" : mapped;
 					frames.push(...startFrames(), ...closeAll());

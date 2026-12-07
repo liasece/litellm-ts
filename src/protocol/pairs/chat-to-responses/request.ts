@@ -31,28 +31,10 @@ import { generateId } from "../../shared/ids";
 import { isStrictJsonSchemaCompatible, stringifyArguments, truncateOpenAIUser } from "../../shared/json";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
 import type { RequestTranslator, TranslationContext } from "../../types";
+import { budgetToEffort } from "../../shared/effort";
 
 /** Responses 结构化输出缺名时补的稳定名称；上游要求 text.format.name 必填。 */
 const DEFAULT_RESPONSES_FORMAT_NAME = "structured_output";
-
-/**
- * 把 Anthropic 风格的思考 token 预算换算成 responses 的 effort 档位。
- *
- * 旧管线在规范化层做这个映射，这里直接内联同样的阈值，保证换算结果不变。
- * @param budget - 思考 token 预算
- */
-function budgetToEffort(budget: number): string {
-	if (budget <= 1024) {
-		return "minimal";
-	}
-	if (budget <= 2048) {
-		return "low";
-	}
-	if (budget <= 8192) {
-		return "medium";
-	}
-	return "high";
-}
 
 /**
  * 把 chat 的 content 字段翻译成 responses 的用户侧内容项。

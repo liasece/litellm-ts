@@ -23,9 +23,11 @@
  */
 
 import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory } from "../../types";
-import { arrayAt, asRecord, asRecordArray, numberAt, recordAt, stringAt } from "../../shared/access";
+import { asRecord, asRecordArray, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
+import { writeAnthropicStopReason } from "../../codec/anthropic";
+import { chatReasoningText, readChatFinish } from "../../codec/chat";
 
 /** chat 工具调用分片的累积状态；一个 index 对应一个逻辑调用。 */
 interface ChatToolState {
@@ -96,29 +98,6 @@ function chatArrayTexts(content: readonly unknown[]): string[] {
 }
 
 /**
- * 读取思考增量：chat 有 reasoning_content 与 reasoning_details 两种写法。
- * @param delta - chat 增量内容
- */
-function reasoningText(delta: Record<string, unknown>): string {
-	const direct = stringAt(delta, "reasoning_content", "reasoning", "thinking");
-	if (direct !== undefined && direct.length > 0) {
-		return direct;
-	}
-	const details = arrayAt(delta, "reasoning_details");
-	if (details === undefined) {
-		return "";
-	}
-	const texts: string[] = [];
-	for (const item of details) {
-		const text = stringAt(asRecord(item), "text", "content");
-		if (text !== undefined && text.length > 0) {
-			texts.push(text);
-		}
-	}
-	return texts.join("");
-}
-
-/**
  * chat usage → 归一化用量。
  * @param usage - chat 用量
  */
@@ -166,45 +145,6 @@ function anthropicUsage(usage: StreamUsage): Record<string, unknown> {
 		...(cached > 0 ? { cache_read_input_tokens: cached } : {}),
 		...(created > 0 ? { cache_creation_input_tokens: created } : {}),
 	};
-}
-
-/**
- * 归一化结束原因 → Anthropic stop_reason。
- * @param reason - 结束原因
- * @param hasToolCalls - 是否出现工具调用
- */
-function finishToAnthropic(reason: string, hasToolCalls: boolean): string {
-	if (hasToolCalls && reason !== "length" && reason !== "content_filter") {
-		return "tool_use";
-	}
-	switch (reason) {
-		case "length":
-			return "max_tokens";
-		case "tool_calls":
-			return "tool_use";
-		case "content_filter":
-			return "refusal";
-		default:
-			return "end_turn";
-	}
-}
-
-/**
- * chat finish_reason → 归一化结束原因。
- * @param reason - 结束原因
- */
-function finishReasonOf(reason: string): string {
-	switch (reason) {
-		case "length":
-			return "length";
-		case "tool_calls":
-		case "function_call":
-			return "tool_calls";
-		case "content_filter":
-			return "content_filter";
-		default:
-			return "stop";
-	}
 }
 
 /**
@@ -267,7 +207,7 @@ class ChatToMessagesStream implements StreamTranslator {
 					this._text(text, frames);
 				}
 			}
-			const reasoning = reasoningText(delta);
+			const reasoning = chatReasoningText(delta);
 			if (reasoning.length > 0) {
 				this._thinking(reasoning, frames);
 			}
@@ -282,7 +222,7 @@ class ChatToMessagesStream implements StreamTranslator {
 			if (finish !== undefined && finish.length > 0 && !this._decoderFinished) {
 				this._closeTools(frames);
 				this._decoderFinished = true;
-				this._finish(finishReasonOf(finish), frames);
+				this._finish(readChatFinish(finish), frames);
 			}
 		}
 		return frames;
@@ -593,7 +533,7 @@ class ChatToMessagesStream implements StreamTranslator {
 			event: "message_delta",
 			data: {
 				type: "message_delta",
-				delta: { stop_reason: finishToAnthropic(reason, this._sawToolCall), stop_sequence: null },
+				delta: { stop_reason: writeAnthropicStopReason(reason, this._sawToolCall), stop_sequence: null },
 				usage: usage === undefined ? { output_tokens: 0 } : anthropicUsage(usage),
 			},
 		};

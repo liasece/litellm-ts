@@ -20,10 +20,12 @@
  */
 
 import type { ResponseTranslator } from "../../types";
-import { asRecord, asRecordArray, numberAt, recordAt, stringAt } from "../../shared/access";
+import { asRecord, asRecordArray, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
-import { inlineDataOf } from "../../shared/media";
+import {} from "../../shared/media";
+import { geminiFilePart, geminiUsageFromResponsesUsage } from "../../codec/gemini";
+import { reasoningItemText } from "../../codec/responses";
 
 /** Responses output 项里能翻译到 Gemini 的内容。 */
 type ResponsesPiece =
@@ -33,29 +35,6 @@ type ResponsesPiece =
 	| { readonly kind: "image"; readonly url: string }
 	| { readonly kind: "document" }
 	| { readonly kind: "toolCall"; readonly id: string; readonly name: string; readonly argumentsJson: string };
-
-/**
- * 汇总一条 reasoning 项里的文本。
- * @param item - reasoning 项
- */
-function reasoningText(item: Record<string, unknown>): string {
-	const texts: string[] = [];
-	for (const part of asRecordArray(item["summary"])) {
-		const text = stringAt(part, "text");
-		if (text !== undefined && text.length > 0) {
-			texts.push(text);
-		}
-	}
-	if (texts.length === 0) {
-		for (const part of asRecordArray(item["content"])) {
-			const text = stringAt(part, "text");
-			if (text !== undefined && text.length > 0) {
-				texts.push(text);
-			}
-		}
-	}
-	return texts.join("");
-}
 
 /**
  * 解码 message 项的 content 数组。
@@ -143,7 +122,7 @@ function convertOutput(value: unknown): ResponsesPiece[] {
 			const encrypted = stringAt(item, "encrypted_content");
 			pieces.push({
 				kind: "reasoning",
-				text: reasoningText(item),
+				text: reasoningItemText(item),
 				...(encrypted === undefined ? {} : { signature: encrypted }),
 			});
 		}
@@ -169,21 +148,6 @@ function mergeAdjacentText(pieces: readonly ResponsesPiece[]): ResponsesPiece[] 
 		merged.push(piece);
 	}
 	return merged;
-}
-
-/**
- * 把图片地址写成 Gemini 的 inlineData 或 fileData。
- * @param url - data URL 或远程地址
- */
-function filePartOf(url: string): Record<string, unknown> | undefined {
-	const inline = inlineDataOf(url);
-	if (inline !== undefined) {
-		return { inlineData: { mimeType: inline.mimeType, data: inline.data } };
-	}
-	if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("gs://") || url.startsWith("files/")) {
-		return { fileData: { fileUri: url } };
-	}
-	return undefined;
 }
 
 /**
@@ -213,7 +177,7 @@ function convertParts(pieces: readonly ResponsesPiece[]): Record<string, unknown
 				break;
 			}
 			case "image": {
-				const filePart = filePartOf(piece.url);
+				const filePart = geminiFilePart(piece.url);
 				if (filePart !== undefined) {
 					parts.push(filePart);
 				}
@@ -236,26 +200,6 @@ function convertParts(pieces: readonly ResponsesPiece[]): Record<string, unknown
 		}
 	}
 	return parts;
-}
-
-/**
- * 把 Responses usage 写成 Gemini usageMetadata。
- * @param usage - usage 字段
- */
-function convertUsage(usage: Record<string, unknown> | undefined): Record<string, unknown> {
-	const inputDetails = recordAt(usage, "input_tokens_details", "prompt_tokens_details");
-	const outputDetails = recordAt(usage, "output_tokens_details", "completion_tokens_details");
-	const inputTokens = numberAt(usage, "input_tokens", "prompt_tokens") ?? 0;
-	const outputTokens = numberAt(usage, "output_tokens", "completion_tokens") ?? 0;
-	const cachedTokens = numberAt(inputDetails, "cached_tokens");
-	const reasoningTokens = numberAt(outputDetails, "reasoning_tokens");
-	return {
-		promptTokenCount: inputTokens,
-		candidatesTokenCount: Math.max(0, outputTokens - (reasoningTokens ?? 0)),
-		totalTokenCount: numberAt(usage, "total_tokens") ?? inputTokens + outputTokens,
-		...(cachedTokens === undefined ? {} : { cachedContentTokenCount: cachedTokens }),
-		...(reasoningTokens === undefined ? {} : { thoughtsTokenCount: reasoningTokens }),
-	};
 }
 
 /**
@@ -289,6 +233,6 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 				index: 0,
 			},
 		],
-		usageMetadata: convertUsage(recordAt(body, "usage")),
+		usageMetadata: geminiUsageFromResponsesUsage(recordAt(body, "usage")),
 	};
 };

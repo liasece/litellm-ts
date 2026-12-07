@@ -33,6 +33,7 @@ import { stringifyArguments } from "../../shared/json";
 import { inlineDataOf } from "../../shared/media";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
 import type { RequestTranslator } from "../../types";
+import { stopSequences } from "../../shared/sampling";
 
 /** chat 采样档位到 Gemini thinkingBudget 的换算；未知档位不设预算，只要求回传思考。 */
 const EFFORT_TO_BUDGET: Readonly<Record<string, number>> = {
@@ -479,26 +480,6 @@ function toolDeclarationsOf(value: unknown, allowedNames: string[] | undefined):
 }
 
 /**
- * 归一化 chat 的 stop 字段为结束序列列表。
- * @param value - stop 字段
- */
-function stopSequencesOf(value: unknown): string[] {
-	if (typeof value === "string") {
-		return value.length > 0 ? [value] : [];
-	}
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	const stops: string[] = [];
-	for (const item of value) {
-		if (typeof item === "string" && item.length > 0) {
-			stops.push(item);
-		}
-	}
-	return stops;
-}
-
-/**
  * 把 chat 的采样参数、结构化输出与思考预算收进 generationConfig。
  * @param body - chat 请求体
  */
@@ -520,7 +501,7 @@ function generationConfigOf(body: Record<string, unknown>): Record<string, unkno
 	if (topK !== undefined) {
 		config["topK"] = topK;
 	}
-	const stop = stopSequencesOf(body["stop"]);
+	const stop = stopSequences(body["stop"]);
 	if (stop.length > 0) {
 		config["stopSequences"] = stop;
 	}

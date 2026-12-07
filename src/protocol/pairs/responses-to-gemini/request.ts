@@ -26,8 +26,11 @@
 import type { RequestTranslator } from "../../types";
 import { asRecord, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
-import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
+import { parseArgumentsObject, safeJsonParse, stringifyArguments } from "../../shared/json";
 import { inlineDataOf } from "../../shared/media";
+import { reasoningItemText } from "../../codec/responses";
+import { effortToBudget } from "../../shared/effort";
+import { geminiToolConfig } from "../../codec/gemini";
 
 /** Responses 内容解码后直接落成的片段；text 参与相邻合并，其余是已完成的 Gemini part。 */
 type ContentPiece =
@@ -161,33 +164,6 @@ function decodeContentPieces(content: unknown): ContentPiece[] {
 }
 
 /**
- * 汇总 reasoning 项的思考文本：优先 summary，缺失时退回 content。
- * @param item - responses reasoning 输入项
- */
-function reasoningText(item: Record<string, unknown>): string {
-	const summary = Array.isArray(item["summary"]) ? item["summary"] : [];
-	const texts: string[] = [];
-	for (const raw of summary) {
-		const part = asRecord(raw);
-		const text = stringAt(part, "text");
-		if (text !== undefined && text.length > 0) {
-			texts.push(text);
-		}
-	}
-	if (texts.length === 0) {
-		const content = Array.isArray(item["content"]) ? item["content"] : [];
-		for (const raw of content) {
-			const part = asRecord(raw);
-			const text = stringAt(part, "text");
-			if (text !== undefined && text.length > 0) {
-				texts.push(text);
-			}
-		}
-	}
-	return texts.join("");
-}
-
-/**
  * 解码 Responses 的 tools 字段；只有 type=function 的条目会进入 Gemini 声明。
  * @param value - tools 字段
  */
@@ -272,70 +248,6 @@ function decodeToolChoice(value: unknown): DirectToolChoice | undefined {
 		}
 		default:
 			return undefined;
-	}
-}
-
-/**
- * 把 Responses 的思考档位换算成 Gemini 的 token 预算。
- * @param effort - 已小写的档位
- */
-function budgetForEffort(effort: string): number | undefined {
-	switch (effort) {
-		case "minimal":
-			return 1024;
-		case "low":
-			return 2048;
-		case "medium":
-			return 8192;
-		case "high":
-			return 16384;
-		case "xhigh":
-			return 24576;
-		default:
-			return undefined;
-	}
-}
-
-/**
- * 把工具选择编码成 Gemini 的 toolConfig。
- * @param choice - 解码后的工具选择
- */
-function encodeToolConfig(choice: DirectToolChoice | undefined): Record<string, unknown> | undefined {
-	if (choice === undefined) {
-		return undefined;
-	}
-	if (choice.mode === "none") {
-		return { functionCallingConfig: { mode: "NONE" } };
-	}
-	if (choice.mode === "required" || choice.mode === "tool") {
-		const allowed =
-			choice.mode === "tool" && choice.name !== undefined
-				? [choice.name]
-				: choice.allowedNames === undefined
-					? undefined
-					: [...choice.allowedNames];
-		return {
-			functionCallingConfig: {
-				mode: "ANY",
-				...(allowed === undefined || allowed.length === 0 ? {} : { allowedFunctionNames: allowed }),
-			},
-		};
-	}
-	if (choice.allowedNames !== undefined && choice.allowedNames.length === 0) {
-		return { functionCallingConfig: { mode: "NONE" } };
-	}
-	return { functionCallingConfig: { mode: "AUTO" } };
-}
-
-/**
- * 安全解析 JSON。
- * @param text - JSON 文本
- */
-function safeJsonParse(text: string): unknown {
-	try {
-		return JSON.parse(text);
-	} catch {
-		return undefined;
 	}
 }
 
@@ -544,7 +456,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 				const signature = stringAt(item, "encrypted_content");
 				pending.push({
 					kind: "thinking",
-					text: reasoningText(item),
+					text: reasoningItemText(item),
 					...(signature === undefined ? {} : { signature: signature }),
 				});
 				break;
@@ -597,7 +509,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 			},
 		];
 	}
-	const toolConfig = encodeToolConfig(toolChoice);
+	const toolConfig = geminiToolConfig(toolChoice);
 	if (toolConfig !== undefined) {
 		result["toolConfig"] = toolConfig;
 	}
@@ -632,7 +544,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 	if (effort !== undefined || summary !== undefined) {
 		const effortLevel = effort === undefined ? undefined : effort.toLowerCase();
 		const disabled = effortLevel === "none";
-		const budget = effortLevel === undefined ? undefined : budgetForEffort(effortLevel);
+		const budget = effortLevel === undefined ? undefined : effortToBudget(effortLevel);
 		generationConfig["thinkingConfig"] = disabled
 			? { thinkingBudget: 0 }
 			: {

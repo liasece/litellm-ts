@@ -36,6 +36,8 @@ import type { ResponseTranslator } from "../../types";
 import { asRecord, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId, toResponsesId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
+import { readAnthropicFinish } from "../../codec/anthropic";
+import { isErrorBody } from "../../shared/errors";
 
 /** 归一化后的结束原因；与 Responses 状态字段的分支一一对应。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "error";
@@ -57,24 +59,6 @@ interface UsageTotals {
 }
 
 /**
- * 判断响应体是否为错误载荷。
- *
- * 上游可能用顶层 type=error，也可能直接给 error 字符串或对象；两者都按错误翻译，
- * 不再尝试解出内容块，否则错误文本会被当成正常助手正文返回给客户端。
- * @param body - 上游响应体
- */
-function isErrorBody(body: Record<string, unknown>): boolean {
-	if (stringAt(body, "type") === "error") {
-		return true;
-	}
-	const error = body["error"];
-	if (error === undefined || error === null) {
-		return false;
-	}
-	return typeof error === "string" || asRecord(error) !== undefined;
-}
-
-/**
  * 把 Messages 错误载荷翻译成 Responses 错误结构。
  *
  * Responses 只在 error.code 里保留原始错误类型，不做 OpenAI 那套类型归一化，所以
@@ -90,25 +74,6 @@ function translateError(body: Record<string, unknown>): Record<string, unknown> 
 			param: null,
 		},
 	};
-}
-
-/**
- * 把 Anthropic 结束原因归一化为 Responses 用的结束原因。
- * @param reason - stop_reason 字段
- */
-function finishFromAnthropic(reason: string | undefined): FinishReason {
-	switch (reason) {
-		case "max_tokens":
-		case "model_context_window_exceeded":
-			return "length";
-		case "tool_use":
-			return "tool_calls";
-		case "refusal":
-		case "sensitive":
-			return "content_filter";
-		default:
-			return "stop";
-	}
 }
 
 /**
@@ -281,7 +246,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 	}
 	const pieces = decodeContent(body["content"]);
 	const hasToolCalls = pieces.some((piece) => piece.kind === "tool_call");
-	const baseFinish = finishFromAnthropic(stringAt(body, "stop_reason"));
+	const baseFinish = readAnthropicFinish(stringAt(body, "stop_reason"));
 	// 有工具调用时结束原因升级为 tool_calls，但 length 与 content_filter 优先级更高：
 	// 上下文截断或安全拒绝即使带着 tool_use 块，也不该被描述成正常的工具调用结束。
 	const finishReason: FinishReason =

@@ -28,6 +28,7 @@
 import { numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, TranslationContext } from "../../types";
+import { writeAnthropicStopReason } from "../../codec/anthropic";
 
 /** 归一化后的结束原因，只保留这一对协议用得到的几种。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "error";
@@ -115,27 +116,6 @@ function messagesUsageOf(tally: TokenTally): Record<string, unknown> {
 		...(cached > 0 ? { cache_read_input_tokens: cached } : {}),
 		...(created > 0 ? { cache_creation_input_tokens: created } : {}),
 	};
-}
-
-/**
- * 把归一化结束原因写成 Messages 的 stop_reason。
- * @param reason - 归一化原因
- * @param hasToolCalls - 流里是否出现过工具调用
- */
-function stopReasonOf(reason: FinishReason, hasToolCalls: boolean): string {
-	if (hasToolCalls && reason !== "length" && reason !== "content_filter") {
-		return "tool_use";
-	}
-	switch (reason) {
-		case "length":
-			return "max_tokens";
-		case "tool_calls":
-			return "tool_use";
-		case "content_filter":
-			return "refusal";
-		default:
-			return "end_turn";
-	}
 }
 
 /**
@@ -558,7 +538,7 @@ export const createStreamConverter: StreamTranslatorFactory = (context: Translat
 				event: "message_delta",
 				data: {
 					type: "message_delta",
-					delta: { stop_reason: stopReasonOf(reason, this._encoderSawToolCall), stop_sequence: null },
+					delta: { stop_reason: writeAnthropicStopReason(reason, this._encoderSawToolCall), stop_sequence: null },
 					usage: usage === undefined ? { output_tokens: 0 } : messagesUsageOf(usage),
 				},
 			};

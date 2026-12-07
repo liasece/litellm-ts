@@ -32,60 +32,9 @@ import { generateId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
 import { parseDataUrl } from "../../shared/media";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
-
-/**
- * 判断响应体是不是错误载荷。
- * @param body - chat 响应体
- */
-function isErrorBody(body: Record<string, unknown>): boolean {
-	if (stringAt(body, "type") === "error") {
-		return true;
-	}
-	const error = body["error"];
-	if (error === undefined || error === null) {
-		return false;
-	}
-	return typeof error === "string" || asRecord(error) !== undefined;
-}
-
-/**
- * 把 Google 风格的状态码归一到 OpenAI/Anthropic 的错误类型。
- * @param type - 上游错误类型
- */
-function normalizeErrorType(type: string): string {
-	switch (type.toUpperCase()) {
-		case "RESOURCE_EXHAUSTED":
-			return "rate_limit_error";
-		case "UNAUTHENTICATED":
-			return "authentication_error";
-		case "PERMISSION_DENIED":
-			return "permission_error";
-		case "INVALID_ARGUMENT":
-			return "invalid_request_error";
-		case "NOT_FOUND":
-			return "not_found_error";
-		case "UNAVAILABLE":
-			return "overloaded_error";
-		case "INTERNAL":
-		case "UNKNOWN":
-			return "api_error";
-		default:
-			return type;
-	}
-}
-
-/**
- * 把 chat 风格的错误载荷翻译成入口协议错误结构。
- *
- * 入口是 Gemini 时仍沿用 chat 形状，这是旧管线对 Gemini 入口的处理方式，客户端已按它解析。
- * @param body - 错误载荷
- */
-function translateError(body: Record<string, unknown>): Record<string, unknown> {
-	const record = asRecord(body["error"]) ?? body;
-	const message = stringAt(record, "message") ?? stringAt(body, "message") ?? "上游请求失败";
-	const type = stringAt(record, "type") ?? stringAt(record, "status") ?? stringAt(record, "code") ?? "upstream_error";
-	return { error: { message: message, type: normalizeErrorType(type), param: null, code: null } };
-}
+import { encodeChatError, readChatFinish } from "../../codec/chat";
+import { writeGeminiFinish } from "../../codec/gemini";
+import { isErrorBody } from "../../shared/errors";
 
 /**
  * 把 chat 的思考字段整理成 Gemini 的 thought 文本列表。
@@ -274,31 +223,13 @@ function geminiUsageOf(value: unknown): Record<string, unknown> {
 }
 
 /**
- * 把 chat 的 finish_reason 翻成 Gemini 的 finishReason。
- *
- * Gemini 没有「以工具调用结束」这个值，chat 的 stop 与 tool_calls 都落成 STOP；length 与
- * content_filter 分别对应 MAX_TOKENS 与 SAFETY。
- * @param choice - choices[0]
- */
-function geminiFinishReasonOf(choice: Record<string, unknown> | undefined): string {
-	switch (stringAt(choice, "finish_reason")) {
-		case "length":
-			return "MAX_TOKENS";
-		case "content_filter":
-			return "SAFETY";
-		default:
-			return "STOP";
-	}
-}
-
-/**
  * 把 chat 非流式响应翻译回 Gemini 响应。
  * @param body - chat 响应体
  * @param context - 模型映射
  */
 export const convertResponse: ResponseTranslator = (body, context: TranslationContext): Record<string, unknown> => {
 	if (isErrorBody(body)) {
-		return translateError(body);
+		return encodeChatError(body);
 	}
 	const choice = asRecordArray(body["choices"])[0];
 	const message = recordAt(choice, "message") ?? {};
@@ -319,7 +250,7 @@ export const convertResponse: ResponseTranslator = (body, context: TranslationCo
 		candidates: [
 			{
 				content: { role: "model", parts: parts },
-				finishReason: geminiFinishReasonOf(choice),
+				finishReason: writeGeminiFinish(readChatFinish(stringAt(choice, "finish_reason"))),
 				index: 0,
 			},
 		],

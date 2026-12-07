@@ -22,9 +22,11 @@
  */
 
 import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, TranslationContext } from "../../types";
-import { asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
+import { asRecord, asRecordArray, booleanAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
+import { encodeAnthropicUsage, writeAnthropicStopReason } from "../../codec/anthropic";
+import { decodeGeminiUsage, readGeminiFinish } from "../../codec/gemini";
 
 /** 归一化后的结束原因；Messages 侧只区分这四种。 */
 type FinishReason = "stop" | "length" | "tool_calls" | "content_filter";
@@ -43,26 +45,6 @@ interface Usage {
 	cacheCreationTokens?: number;
 	/** 思考 token。 */
 	reasoningTokens?: number;
-}
-
-/**
- * 从 Gemini usageMetadata 归一化用量。
- * @param usage - usageMetadata 对象
- */
-function usageFromGemini(usage: Record<string, unknown> | undefined): Usage {
-	const input = numberAt(usage, "promptTokenCount") ?? 0;
-	const thoughts = numberAt(usage, "thoughtsTokenCount");
-	const output = (numberAt(usage, "candidatesTokenCount") ?? 0) + (thoughts ?? 0);
-	const cachedTokens = numberAt(usage, "cachedContentTokenCount");
-	const cacheCreationTokens = numberAt(usage, "cacheCreationTokenCount");
-	return {
-		inputTokens: input,
-		outputTokens: output,
-		totalTokens: numberAt(usage, "totalTokenCount") ?? input + output,
-		...(cachedTokens === undefined ? {} : { cachedTokens: cachedTokens }),
-		...(cacheCreationTokens === undefined ? {} : { cacheCreationTokens: cacheCreationTokens }),
-		...(thoughts === undefined ? {} : { reasoningTokens: thoughts }),
-	};
 }
 
 /**
@@ -93,61 +75,6 @@ function mergeUsage(current: Usage | undefined, next: Usage): Usage {
 			? {}
 			: { reasoningTokens: Math.max(current.reasoningTokens ?? 0, next.reasoningTokens ?? 0) }),
 	};
-}
-
-/**
- * 把归一化用量翻译成 Messages 的 usage。
- * @param usage - 归一化用量
- */
-function anthropicUsage(usage: Usage): Record<string, unknown> {
-	const cached = usage.cachedTokens ?? 0;
-	const created = usage.cacheCreationTokens ?? 0;
-	return {
-		input_tokens: Math.max(0, usage.inputTokens - cached - created),
-		output_tokens: usage.outputTokens,
-		...(cached > 0 ? { cache_read_input_tokens: cached } : {}),
-		...(created > 0 ? { cache_creation_input_tokens: created } : {}),
-	};
-}
-
-/**
- * Gemini finishReason 转归一化结束原因。
- * @param reason - finishReason
- */
-function finishFromGemini(reason: string | undefined): FinishReason {
-	switch (reason) {
-		case "MAX_TOKENS":
-			return "length";
-		case "SAFETY":
-		case "RECITATION":
-		case "BLOCKLIST":
-		case "PROHIBITED_CONTENT":
-		case "SPII":
-			return "content_filter";
-		default:
-			return "stop";
-	}
-}
-
-/**
- * 归一化结束原因转 Messages 的 stop_reason。
- * @param reason - 归一化结束原因
- * @param hasToolCalls - 是否带工具调用
- */
-function finishToAnthropic(reason: FinishReason, hasToolCalls: boolean): string {
-	if (hasToolCalls && reason !== "length" && reason !== "content_filter") {
-		return "tool_use";
-	}
-	switch (reason) {
-		case "length":
-			return "max_tokens";
-		case "tool_calls":
-			return "tool_use";
-		case "content_filter":
-			return "refusal";
-		default:
-			return "end_turn";
-	}
 }
 
 /** 当前打开的文本/思考块；工具块不需要保持打开状态，参数一次下发完就关。 */
@@ -205,7 +132,7 @@ class MessagesStreamConverter implements StreamTranslator {
 		const usage = recordAt(payload, "usageMetadata");
 		if (usage !== undefined) {
 			// 用量只在收尾帧里体现，分片期间静默累积。
-			this._usage = mergeUsage(this._usage, usageFromGemini(usage));
+			this._usage = mergeUsage(this._usage, decodeGeminiUsage(usage));
 		}
 		const candidate = asRecordArray(payload["candidates"])[0];
 		if (candidate !== undefined) {
@@ -259,7 +186,7 @@ class MessagesStreamConverter implements StreamTranslator {
 			const finishReason = stringAt(candidate, "finishReason");
 			if (finishReason !== undefined && !this._upstreamFinished) {
 				this._upstreamFinished = true;
-				frames.push(...this._finishFrames(sawToolCall && finishReason === "STOP" ? "tool_calls" : finishFromGemini(finishReason)));
+				frames.push(...this._finishFrames(sawToolCall && finishReason === "STOP" ? "tool_calls" : readGeminiFinish(finishReason)));
 			}
 		}
 		const blockReason = stringAt(recordAt(payload, "promptFeedback"), "blockReason");
@@ -475,8 +402,8 @@ class MessagesStreamConverter implements StreamTranslator {
 			event: "message_delta",
 			data: {
 				type: "message_delta",
-				delta: { stop_reason: finishToAnthropic(reason, this._sawToolCall), stop_sequence: null },
-				usage: usage === undefined ? { output_tokens: 0 } : anthropicUsage(usage),
+				delta: { stop_reason: writeAnthropicStopReason(reason, this._sawToolCall), stop_sequence: null },
+				usage: usage === undefined ? { output_tokens: 0 } : encodeAnthropicUsage(usage),
 			},
 		};
 	}

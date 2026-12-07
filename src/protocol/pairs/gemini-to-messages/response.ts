@@ -34,6 +34,8 @@ import { generateId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
 import { parseDataUrl } from "../../shared/media";
 import type { ResponseTranslator } from "../../types";
+import { isErrorBody } from "../../shared/errors";
+import { encodeChatError } from "../../codec/chat";
 
 /** 响应缺少 id 时补随机 ID 用的前缀；与旧管线一致，Messages 用 msg 前缀。 */
 const GEMINI_RESPONSE_ID_PREFIX = "msg";
@@ -47,58 +49,6 @@ interface OpenText {
 	part: Record<string, unknown>;
 	/** 当前累计的文本。 */
 	text: string;
-}
-
-/**
- * 判断响应体是否为错误载荷。
- * @param body - 上游响应体
- */
-function isErrorBody(body: Record<string, unknown>): boolean {
-	if (stringAt(body, "type") === "error") {
-		return true;
-	}
-	const error = body["error"];
-	if (error === undefined || error === null) {
-		return false;
-	}
-	return typeof error === "string" || asRecord(error) !== undefined;
-}
-
-/**
- * 把 Google 风格的状态码归一到 Anthropic/OpenAI 的错误类型；未知类型原样保留。
- * @param type - 上游错误类型
- */
-function normalizeErrorType(type: string): string {
-	switch (type.toUpperCase()) {
-		case "RESOURCE_EXHAUSTED":
-			return "rate_limit_error";
-		case "UNAUTHENTICATED":
-			return "authentication_error";
-		case "PERMISSION_DENIED":
-			return "permission_error";
-		case "INVALID_ARGUMENT":
-			return "invalid_request_error";
-		case "NOT_FOUND":
-			return "not_found_error";
-		case "UNAVAILABLE":
-			return "overloaded_error";
-		case "INTERNAL":
-		case "UNKNOWN":
-			return "api_error";
-		default:
-			return type;
-	}
-}
-
-/**
- * 把错误载荷归一成 Gemini 的错误结构。
- * @param body - 错误载荷
- */
-function errorResponse(body: Record<string, unknown>): Record<string, unknown> {
-	const record = asRecord(body["error"]) ?? body;
-	const message = stringAt(record, "message") ?? stringAt(body, "message") ?? "上游请求失败";
-	const type = stringAt(record, "type") ?? stringAt(record, "status") ?? stringAt(record, "code") ?? "upstream_error";
-	return { error: { message: message, type: normalizeErrorType(type), param: null, code: null } };
 }
 
 /**
@@ -358,7 +308,7 @@ function finishReason(stopReason: string | undefined): string {
  */
 export const convertResponse: ResponseTranslator = (body, context) => {
 	if (isErrorBody(body)) {
-		return errorResponse(body);
+		return encodeChatError(body);
 	}
 	const parts = contentParts(body["content"]);
 	return {

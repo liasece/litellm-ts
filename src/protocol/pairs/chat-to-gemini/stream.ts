@@ -29,6 +29,8 @@ import { generateId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
 import { embedThoughtSignature } from "../../shared/thoughtSignature";
 import type { ProtocolEvent, StreamTranslator, StreamTranslatorFactory, TranslationContext } from "../../types";
+import { encodeChatUsage } from "../../codec/chat";
+import { readGeminiFinish } from "../../codec/gemini";
 
 /** 归一化后的结束原因；与 chat 的 finish_reason 一一对应。 */
 type ChatFinishReason = "stop" | "length" | "tool_calls" | "content_filter";
@@ -87,39 +89,6 @@ function mergeUsage(current: ChatUsage | undefined, next: ChatUsage): ChatUsage 
 			? {}
 			: { reasoningTokens: Math.max(current.reasoningTokens ?? 0, next.reasoningTokens ?? 0) }),
 	};
-}
-
-/**
- * 把用量写成 chat 的 usage 字段。
- * @param usage - 归一化用量
- */
-function chatUsage(usage: ChatUsage): Record<string, unknown> {
-	return {
-		prompt_tokens: usage.inputTokens,
-		completion_tokens: usage.outputTokens,
-		total_tokens: usage.totalTokens,
-		...(usage.cachedTokens === undefined ? {} : { prompt_tokens_details: { cached_tokens: usage.cachedTokens } }),
-		...(usage.reasoningTokens === undefined ? {} : { completion_tokens_details: { reasoning_tokens: usage.reasoningTokens } }),
-	};
-}
-
-/**
- * 把 Gemini 的 finishReason 归一化为 chat 的结束原因。
- * @param reason - Gemini finishReason
- */
-function finishFromGemini(reason: string | undefined): ChatFinishReason {
-	switch (reason) {
-		case "MAX_TOKENS":
-			return "length";
-		case "SAFETY":
-		case "RECITATION":
-		case "BLOCKLIST":
-		case "PROHIBITED_CONTENT":
-		case "SPII":
-			return "content_filter";
-		default:
-			return "stop";
-	}
 }
 
 /**
@@ -202,7 +171,7 @@ class ChatFromGeminiStream implements StreamTranslator {
 			const finishReason = stringAt(candidate, "finishReason");
 			if (finishReason !== undefined && !this._geminiFinished) {
 				this._geminiFinished = true;
-				frames.push(...this._finishFrames(hasToolCall && finishReason === "STOP" ? "tool_calls" : finishFromGemini(finishReason)));
+				frames.push(...this._finishFrames(hasToolCall && finishReason === "STOP" ? "tool_calls" : readGeminiFinish(finishReason)));
 			}
 		}
 		const blockReason = stringAt(recordAt(payload, "promptFeedback"), "blockReason");
@@ -391,7 +360,7 @@ class ChatFromGeminiStream implements StreamTranslator {
 					created: this._created,
 					model: this._model,
 					choices: [],
-					usage: chatUsage(this._usage),
+					usage: encodeChatUsage(this._usage),
 				},
 			},
 		];

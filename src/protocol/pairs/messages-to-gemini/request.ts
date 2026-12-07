@@ -29,7 +29,10 @@ import type { RequestTranslator } from "../../types";
 import { asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
-import { inlineDataOf } from "../../shared/media";
+import {} from "../../shared/media";
+import { stopSequences } from "../../shared/sampling";
+import { geminiFilePart, geminiToolConfig } from "../../codec/gemini";
+import { effortToBudget } from "../../shared/effort";
 
 /** 本地工具选择形状：只保留 Gemini 侧真正会读到的字段。 */
 interface GeminiToolChoice {
@@ -39,68 +42,6 @@ interface GeminiToolChoice {
 	name?: string;
 	/** 允许的函数名名单，来自 allowed_tools。 */
 	allowedNames?: string[];
-}
-
-/**
- * 按档位换算 Gemini 的 thinkingBudget。
- *
- * 档位是 Messages 侧 output_config.effort 的说法，Gemini 只有 token 预算；
- * 未知档位返回 undefined，让上游决定默认预算。
- * @param effort - 档位
- */
-function effortToBudget(effort: string): number | undefined {
-	switch (effort.toLowerCase()) {
-		case "minimal":
-			return 1024;
-		case "low":
-			return 2048;
-		case "medium":
-			return 8192;
-		case "high":
-			return 16384;
-		case "xhigh":
-			return 24576;
-		default:
-			return undefined;
-	}
-}
-
-/**
- * 归一化停止序列，丢弃空串与非字符串。
- * @param value - stop_sequences 字段
- */
-function stopListOf(value: unknown): string[] {
-	if (typeof value === "string") {
-		return value.length > 0 ? [value] : [];
-	}
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	const stops: string[] = [];
-	for (const item of value) {
-		if (typeof item === "string" && item.length > 0) {
-			stops.push(item);
-		}
-	}
-	return stops;
-}
-
-/**
- * 把 data URL 或远程地址转成 Gemini 的内联/文件片段。
- *
- * Gemini 只认 data URL（inlineData）和 http(s)、gs、files 前缀（fileData），
- * 其余地址没有对应表示，返回 undefined 让调用方丢弃。
- * @param url - 图片或文件地址
- */
-function filePartOf(url: string): Record<string, unknown> | undefined {
-	const inline = inlineDataOf(url);
-	if (inline !== undefined) {
-		return { inlineData: { mimeType: inline.mimeType, data: inline.data } };
-	}
-	if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("gs://") || url.startsWith("files/")) {
-		return { fileData: { fileUri: url } };
-	}
-	return undefined;
 }
 
 /**
@@ -219,7 +160,7 @@ function functionResponsePart(
 	const response = parsed ?? { [isError ? "error" : "result"]: collected.text };
 	const mediaParts: Record<string, unknown>[] = [];
 	for (const url of collected.media) {
-		const part = filePartOf(url);
+		const part = geminiFilePart(url);
 		if (part !== undefined) {
 			mediaParts.push(part);
 		}
@@ -279,11 +220,11 @@ function contentParts(content: unknown, toolNames: Map<string, string>): Record<
 				const sourceType = stringAt(source, "type");
 				if (sourceType === "base64") {
 					const mediaType = stringAt(source, "media_type") ?? "image/png";
-					pushPart(filePartOf(`data:${mediaType};base64,${stringAt(source, "data") ?? ""}`));
+					pushPart(geminiFilePart(`data:${mediaType};base64,${stringAt(source, "data") ?? ""}`));
 				} else if (sourceType === "url") {
 					const url = stringAt(source, "url");
 					if (url !== undefined) {
-						pushPart(filePartOf(url));
+						pushPart(geminiFilePart(url));
 					}
 				} else if (sourceType === "file") {
 					const fileId = stringAt(source, "file_id");
@@ -299,7 +240,7 @@ function contentParts(content: unknown, toolNames: Map<string, string>): Record<
 				const title = stringAt(block, "title");
 				if (sourceType === "base64") {
 					const mediaType = stringAt(source, "media_type") ?? "application/pdf";
-					pushPart(filePartOf(`data:${mediaType};base64,${stringAt(source, "data") ?? ""}`));
+					pushPart(geminiFilePart(`data:${mediaType};base64,${stringAt(source, "data") ?? ""}`));
 				} else if (sourceType === "text") {
 					const body = stringAt(source, "data") ?? "";
 					// Gemini 没有文档标题字段，标题只能拼进正文；
@@ -308,7 +249,7 @@ function contentParts(content: unknown, toolNames: Map<string, string>): Record<
 				} else if (sourceType === "url") {
 					const url = stringAt(source, "url");
 					if (url !== undefined) {
-						pushPart(filePartOf(url));
+						pushPart(geminiFilePart(url));
 					}
 				}
 				break;
@@ -482,40 +423,6 @@ function readToolChoice(value: unknown): GeminiToolChoice | undefined {
 }
 
 /**
- * 把工具选择翻译成 Gemini 的 toolConfig。
- *
- * auto + 名单是 Messages 独有的组合：Gemini 的 AUTO 不带名单，只能靠过滤工具定义表达，
- * 名单为空时退成 NONE。
- * @param choice - 本地工具选择
- */
-function toolConfigOf(choice: GeminiToolChoice | undefined): Record<string, unknown> | undefined {
-	if (choice === undefined) {
-		return undefined;
-	}
-	if (choice.mode === "none") {
-		return { functionCallingConfig: { mode: "NONE" } };
-	}
-	if (choice.mode === "required" || choice.mode === "tool") {
-		const allowed =
-			choice.mode === "tool" && choice.name !== undefined
-				? [choice.name]
-				: choice.allowedNames === undefined
-					? undefined
-					: [...choice.allowedNames];
-		return {
-			functionCallingConfig: {
-				mode: "ANY",
-				...(allowed === undefined || allowed.length === 0 ? {} : { allowedFunctionNames: allowed }),
-			},
-		};
-	}
-	if (choice.allowedNames !== undefined && choice.allowedNames.length === 0) {
-		return { functionCallingConfig: { mode: "NONE" } };
-	}
-	return { functionCallingConfig: { mode: "AUTO" } };
-}
-
-/**
  * 把思考配置翻译成 Gemini 的 thinkingConfig。
  *
  * Messages 用 thinking.type + budget_tokens 表达开关与预算，Gemini 只有 thinkingBudget；
@@ -594,7 +501,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 			},
 		];
 	}
-	const toolConfig = toolConfigOf(choice);
+	const toolConfig = geminiToolConfig(choice);
 	if (toolConfig !== undefined) {
 		result["toolConfig"] = toolConfig;
 	}
@@ -615,7 +522,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 	if (topK !== undefined) {
 		config["topK"] = topK;
 	}
-	const stop = stopListOf(body["stop_sequences"]);
+	const stop = stopSequences(body["stop_sequences"]);
 	if (stop.length > 0) {
 		config["stopSequences"] = [...stop];
 	}

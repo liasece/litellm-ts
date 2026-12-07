@@ -32,6 +32,7 @@ import {
 	truncateOpenAIUser,
 } from "../../shared/json";
 import type { RequestTranslator } from "../../types";
+import { budgetToEffort } from "../../shared/effort";
 
 /** Responses 的 `text.format.name` 必填，Anthropic 没有对应字段，缺省补一个稳定名称。 */
 const DEFAULT_FORMAT_NAME = "structured_output";
@@ -585,23 +586,6 @@ function responsesToolChoiceOf(value: unknown): unknown {
 }
 
 /**
- * 按 token 预算折算 Responses 的 effort 档位。
- * @param budget - thinking.budget_tokens
- */
-function effortOfBudget(budget: number): string {
-	if (budget <= 1024) {
-		return "minimal";
-	}
-	if (budget <= 2048) {
-		return "low";
-	}
-	if (budget <= 8192) {
-		return "medium";
-	}
-	return "high";
-}
-
-/**
  * 把 Messages 的思考配置转成 Responses 的 reasoning 配置。
  *
  * Anthropic 的 thinking.type 只有开和关，没有档位；预算或 output_config.effort 才
@@ -614,7 +598,7 @@ function responsesReasoningOf(body: Record<string, unknown>): Record<string, unk
 	const budget = numberAt(thinking, "budget_tokens");
 	const rawEffort = stringAt(recordAt(body, "output_config"), "effort");
 	const effort = rawEffort === undefined ? undefined : rawEffort.toLowerCase();
-	const resolved = effort ?? (budget === undefined ? undefined : effortOfBudget(budget));
+	const resolved = effort ?? (budget === undefined ? undefined : budgetToEffort(budget));
 	return resolved === undefined ? undefined : { effort: resolved };
 }
 

@@ -32,6 +32,7 @@ import { arrayAt, asRecord, asRecordArray, booleanAt, numberAt, recordAt, string
 import { generateId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
 import { embedThoughtSignature } from "../../shared/thoughtSignature";
+import { budgetToEffort } from "../../shared/effort";
 
 /** chat 内容块：text、image_url 或 file；与 chat 线上字段同形。 */
 type ChatContentBlock = Record<string, unknown>;
@@ -465,26 +466,6 @@ function chatResponseFormatOf(config: Record<string, unknown> | undefined): Reco
 		return { type: "json_object" };
 	}
 	return { type: "json_schema", json_schema: { schema: schema } };
-}
-
-/**
- * 按 token 预算折算 chat 的 reasoning_effort 档位。
- *
- * chat 只有档位没有预算，Gemini 给出的精确预算只能近似映射；这个分档沿用旧管线的口径，
- * 避免同一请求在两种实现下选出不同的思考强度。
- * @param budget - thinkingBudget
- */
-function budgetToEffort(budget: number): string {
-	if (budget <= 1024) {
-		return "minimal";
-	}
-	if (budget <= 2048) {
-		return "low";
-	}
-	if (budget <= 8192) {
-		return "medium";
-	}
-	return "high";
 }
 
 /**
