@@ -100,7 +100,7 @@
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 容器活着吗、有没有重启/OOM | `docker ps -a` / `docker inspect`（状态、OOMKilled、RestartCount）                                                                                             |
 | 启动到哪一步、报了哪些错   | 容器日志（有限范围读取，不持续刷历史）                                                                                                                         |
-| 健康与存活                 | `/health/liveliness`（Docker healthcheck 用的就是它）、`/healthz`                                                                                              |
+| 健康与存活                 | `/health/liveliness`（Docker healthcheck 用的就是它）、`/healthz`（带 `version`/`commit`/`startedAt`/`uptimeSeconds`，部署后先看它确认跑的是哪个构建）        |
 | 服务自身指标               | `/metrics`（Prometheus 文本）、`/metrics/summary?window=`（人读概览）、`/metrics/slow`（慢请求与失败明细）。三者都需密钥，语义见[观测性专题](observability.md) |
 | 具体请求发生了什么         | Dashboard → Logs：列表、详情（含上下游差异）、session 时间线、Routing 轨迹                                                                                     |
 | 某模型快不快               | Dashboard → Speed                                                                                                                                              |
@@ -109,6 +109,16 @@
 | 数据库慢语句与锁等待       | 慢语句日志（>800ms 带 SQL 形态指纹）、`pg_stat_activity`（只读）                                                                                               |
 
 观测数据默认开启采集（`LITELLM_OBSERVABILITY_ENABLED=false` 才关闭）。没有部署 Prometheus 服务端，`/metrics` 目前供人工与临时抓取使用。
+
+## 部署后 smoke
+
+`make smoke`（即 `scripts/smoke.sh`）在发布后跑三项，任一失败非零退出：
+
+1. `GET /healthz`：进程活着，并回显 `version`、`commit`、`startedAt`、`uptimeSeconds`。设置了 `LITELLM_EXPECT_VERSION` / `LITELLM_EXPECT_COMMIT` 时还会比对，防止旧镜像占着端口。
+2. `GET /health/readiness`：数据库连得上、至少有一个部署。
+3. `GET /v1/models`：带 `LITELLM_API_KEY` 的真实业务路径；未设置密钥时跳过并说明。
+
+版本来自 `LITELLM_VERSION`（构建时注入，缺省读 `npm_package_version`），提交号来自 `LITELLM_COMMIT`，没有注入时如实为 `null`，不在运行时算路径。
 
 ## 按现象排查
 

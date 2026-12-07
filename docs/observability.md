@@ -176,6 +176,8 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 
 调试单个请求时把日志级别调到 `debug`，就能拿到逐段耗时，不需要改代码。
 
+访问日志由 `src/middleware/AccessLogFilter.ts` 统一写一行：默认只记非 2xx，`LITELLM_ACCESS_LOG=1` 时 2xx 也记 `info`。每行带 `requestId`，优先取响应头的 `request-id`，没有则用请求轨迹的 id；协议错误响应（如 Anthropic 的 `request_id`）现在直接复用 trace id，所以「用户截图里的 id」能在访问行、错误行与 `/metrics/slow` 里查到同一串。只有成功请求也进日志时，按路由算 p50/p95 才有分母，所以需要分位数时再打开这个开关，平时保持关闭以免放大日志量。
+
 ## 排查顺序
 
 按这个顺序看，通常三步之内能定位：

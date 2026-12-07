@@ -45,6 +45,8 @@
 
 认证边界保持三条：HttpOnly session cookie 承载登录态，写请求走 CSRF 校验，推理请求显式使用虚拟密钥。截图、日志和示例里都不得出现真实凭据。
 
+界面能做什么由服务端算，不在前端按角色名推断。`/auth/session` 返回 `can_create_key` 与 `can_modify_keys`，两者由后端 `AuthorizationGuard` 的同一组谓词计算，和真正拒绝请求的守卫是同一段判断；`KeyPermissionLogic` 只保留对象级核对（这个 key 属于哪个团队、归谁），不再有「哪些角色能建 key」的本地清单。新增一个受权限控制的操作时，先在守卫里加谓词、再由 session 下发，界面只读字段，不写角色字符串。
+
 ## 弹窗与分区组件
 
 表单类弹窗复用 `src/features/platform/ui/` 的分区组件，不要为每个对话框重写边框与间距：`UiSectionCard` 提供标题、说明、右上角操作和底部开关条；`UiEntryCard` 是带序号的条目框，`primary` 变体强调首项；`UiSwitchRow` 是「左边说明、右边开关」的一行；`UiEntryRemove` 是条目右侧统一的移除按钮。

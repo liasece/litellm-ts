@@ -156,6 +156,16 @@ Logs 列表的 TPS 列拆成 Input 与 Output 两个子项：Input = 未缓存�
 
 门禁分两档，本机都要能跑。`make ci` 是快速档，跑 lint、typecheck、单测、循环依赖、迁移登记与格式检查，日常提交前使用；`make ci-full` 是发布档，在快速档之外再加 `test:types` 与前端四项，即 vue-tsc、Vitest、ESLint 与 Prettier。两档的实际目标清单由 `make help` 列出，Makefile 是唯一事实源。
 
+除 Makefile 里的命令外，单测里还有三条架构边界用例，它们属于 `npm test` 的一部分：
+
+| 边界 | 用例 | 规则 |
+| ---- | ---- | ---- |
+| 循环依赖 | `src/core/architecture/ImportCycle.test.ts` | 源码导入图零环，值环与纯类型环分别断言；共享遍历在 `SourceImportGraph.ts` |
+| 进程内事件 | `src/core/architecture/EventKeywordBoundary.test.ts` | 事件关键词命中必须逐条在白名单里说明理由，白名单只许变短 |
+| 同层互调 | `src/core/architecture/LayerDirection.test.ts` | `types`/`shared`/`db` 是叶子，`core` 不依赖业务模块，`router` 不反向依赖订阅运行时 |
+
+前端对应的是 `ui/litellm-dashboard/src/features/application/logic/EventBoundary.test.ts`（Vitest）：页面内不得用 `window.dispatchEvent` 或自建事件总线做业务通信，浏览器自身事件与组件 `$emit` 属于允许的一类。三条规则的理由与判定方法见模块边界与能力装配（公司实践文档，见 OPC `practices/engineering/`）；新增白名单时必须在同一行写清「为什么它属于允许的那一类」，不写「历史遗留」或到期日。
+
 后端常用单点命令：`npm run typecheck`、`npm run test:types`（Jest 走 `isolatedModules` 不做类型检查，测试文件的类型靠它覆盖）、`npm test`、`npm run lint`、`npm run build`（只在需要 `dist` 产物时跑，发布构建由 JL3 构建容器执行）。
 
 前端在 `ui/litellm-dashboard` 下用 `npm run typecheck`（vue-tsc）、`npm run test`（Vitest 逻辑用例）、`npm run lint`（`--max-warnings=0`）、`npm run format:check` 与 `npm run build`。组件与浏览器测试已于 2026-11-23 按用户要求移除，真实交互改由人工按主流程、空态与错误态和关键操作验收，所以两档门禁都不依赖浏览器或真实数据库。
@@ -249,6 +259,7 @@ Jest 的 `setupFiles` 里挂了 `tests/setup/loopbackHttp.ts`。Jest 测试里�
 | 2026-12-06 | 第五个 god module 按职责拆分，只搬运不改写：删除 `src/spend/SpendTracker.ts`（2,303 行），拆成 `src/spend/log/`（`SpendLogPrivacy`、`SpendLogBuilder`、`SpendRequestId`、`SpendCost`）与 `src/spend/ledger/`（`ActiveRequestStore`、`SpendReservationLedger`、`SpendSettlementWriter`），三者共用的 usage 归一独立成叶子 `src/spend/UsageNormalization.ts` | 用户要求「拆分最后一个 god module」；主密钥保护、脱敏、日志字段、在途登记、预算预留、结算写入与费用计算混在一个文件里，改任何一处都要读全文，也无法并行维护 | `src/spend/log/`、`src/spend/ledger/`、`src/spend/UsageNormalization.ts`、`src/usecases/spend/SpendUseCase.ts`、`src/spend/SpendReservation.ts`、对应测试 |
 | 2026-12-07 | 协议层按知识归属拆分：19 组逐字重复的工具函数收编进 `src/protocol/shared/`（错误归一、采样参数、思考预算、JSON）与新增的 `src/protocol/codec/`（四种协议的结束原因、用量、签名、图片块等字段级编解码），12 组 `pairs` 净减约 1,500 行；供应商特殊协议提升为方言（`src/protocol/dialect.ts` 的「名字 + base」），七家订阅适配器的 `route()` 改为返回方言，桥接层按 `base` 翻译并把方言对象写进上游计划，响应钩子从计划里取；新增 `ProtocolBoundary.test.ts` 约束协议层只能引用自身 | 用户要求「能复用的工具类函数抽出去复用，特殊的上游供应商的特殊协议要求应该视为新的协议，但向下游提供的协议只提供官方的，也就是特殊协议只做一个方向的转换」；此前同一段结束原因映射最多有 8 份拷贝，改一处要改八处，而供应商差异与官方协议混在同一个 `route()` 返回值里，看不出总共有几种方言 | `src/protocol/shared/`、`src/protocol/codec/`、`src/protocol/dialect.ts`、`src/protocol/ProtocolBoundary.test.ts`、`src/subscriptions/native/types.ts`、`src/subscriptions/native/bridge.ts`、`src/subscriptions/native/providers/` |
 | 2026-12-07        | Speed 图表增加右侧 TTFT 轴与第二条曲线：同一批可测算请求的首字延迟（秒），固定蓝色、按请求数加权，与 TPS 共用时段但不共用比例 | 用户要求「增加右侧 y 轴，第二条线，显示 TTFT 速度，特性和 TPS 一致」；TTFT 与 TPS 是同一组样本的两个阶段，分开加权才能既对照又不让长回答独占 TTFT 读数 | `src/shared/ModelSpeed.ts`、`src/spend/ModelSpeedEndpoint.ts`（含测试）、`src/repositories/SpendAggregationRepository.ts`、`ui/litellm-dashboard/src/features/speed/` |
+| 2026-12-07 | 按公司架构标准做一次整改：新增三条边界用例（文件级环、事件关键词、同层互调）与前端事件边界用例；Dashboard 的页面内自定义通知事件改为直接调用 `notificationManager`；`/auth/session` 增加 `can_create_key` / `can_modify_keys`，由 `AuthorizationGuard` 计算；`types` 变成真正的叶子（上游账号、路由轨迹、单价、Provider 名、订阅来源都抽到叶子文件）；`core/config` 不再 import 业务模块；`/healthz` 带版本与提交号，新增 `scripts/smoke.sh`；访问日志支持 2xx 开关并复用 trace id | 12-07 的全公司审计指出 LiteLLM 缺架构门禁、仍有页面内事件、权限判断两套来源。门禁不补，清理一次之后还会回来；权限两套来源会出现「界面能点、服务端 403」 | `src/core/architecture/`、`ui/litellm-dashboard/src/features/application/logic/EventBoundary.test.ts`、`src/auth/AuthorizationGuard.ts`、`src/types/` 叶子文件、`src/proxy/HealthEndpoint.ts`、`src/middleware/AccessLogFilter.ts` |
 
 ## 已知缺口与待确认
 
