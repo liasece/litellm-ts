@@ -123,3 +123,40 @@ it("permits organization PATCH only through the management route group, not key-
 	guard.middleware("management")(req as never, {} as never, next);
 	expect(next).toHaveBeenCalledWith();
 });
+
+describe("session capabilities", () => {
+	it("代理管理员可以建和改，只读管理员都不行", async () => {
+		const guard = new AuthorizationGuard(makeRepository());
+		await expect(guard.capabilities(makeAuth({ user_role: "proxy_admin" }))).resolves.toEqual({
+			can_create_key: true,
+			can_modify_keys: true,
+		});
+		await expect(guard.capabilities(makeAuth({ user_role: "proxy_admin_viewer" }))).resolves.toEqual({
+			can_create_key: false,
+			can_modify_keys: false,
+		});
+	});
+
+	it("内部用户只有在某个团队里是管理员时才能建 key，但始终能改自己的 key", async () => {
+		const repository = {
+			findTeamById: jest.fn(async (teamId: string) =>
+				teamId === "team-a" ? { admins: [], members: ["user-a"], membersWithRoles: { "user-a": { role: "admin" } } } : null,
+			),
+			listUserTeamMemberships: jest.fn(async () => [{ teamId: "team-b" }, { teamId: "team-a" }]),
+		} as unknown as AuthRepository;
+		const guard = new AuthorizationGuard(repository);
+		await expect(guard.capabilities(makeAuth())).resolves.toEqual({ can_create_key: true, can_modify_keys: true });
+		await expect(guard.canCreateKey(makeAuth(), "team-a")).resolves.toBe(true);
+		await expect(guard.canCreateKey(makeAuth(), "team-b")).resolves.toBe(false);
+	});
+
+	it("没有团队管理员身份的内部用户不能建 key，守卫也拒绝", async () => {
+		const repository = {
+			findTeamById: jest.fn(async () => ({ admins: [], members: ["user-a"], membersWithRoles: {} })),
+			listUserTeamMemberships: jest.fn(async () => [{ teamId: "team-a" }]),
+		} as unknown as AuthRepository;
+		const guard = new AuthorizationGuard(repository);
+		await expect(guard.capabilities(makeAuth())).resolves.toEqual({ can_create_key: false, can_modify_keys: true });
+		await expect(guard.assertCanCreateKey(makeAuth(), "team-a")).rejects.toMatchObject({ statusCode: 403 });
+	});
+});

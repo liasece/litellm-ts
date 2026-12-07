@@ -30,7 +30,7 @@ import { runtimeMetricsSampler } from "./observability/RuntimeMetrics";
 import { createModuleLogger } from "./core/utils/logger";
 import { registerStaticUiRoutes } from "./ui/StaticUiRoutes";
 // 核心代理端点
-import { HealthController } from "./proxy/HealthEndpoint";
+import { HealthController, processIdentity } from "./proxy/HealthEndpoint";
 import { ModelsController } from "./proxy/ModelsEndpoint";
 import { registerChatCompletionsRoutes } from "./proxy/ChatCompletionsEndpoint";
 import { registerEmbeddingsRoutes } from "./proxy/EmbeddingsEndpoint";
@@ -298,8 +298,10 @@ export class LiteLLMServer {
 		const container = this._container!;
 		const healthRouter = express.Router();
 		const runtimeConfigMiddleware = container.runtimeConfigService.middleware(container.router);
+		// 存活端点带版本与提交号：部署后 curl 一次就能确认跑的是哪个构建，
+		// 不必进容器读镜像标签。它仍然不查数据库，保持「只证明进程还在」。
 		healthRouter.get("/healthz", (_req, res) => {
-			res.json({ status: "ok" });
+			res.json({ status: "ok", ...processIdentity() });
 		});
 		healthRouter.head("/healthz", (_req, res) => {
 			res.sendStatus(200);
@@ -322,14 +324,12 @@ export class LiteLLMServer {
 	private _registerPublicProxyRoutes(app: express.Express): void {
 		const publicRouter = express.Router();
 		const container = this._container!;
-		registerLoginRoutes(
-			publicRouter,
-			this._config,
-			container.db.db,
-			container.authMiddleware,
-			webUiCsrfProtection,
-			container.authRepository,
-		);
+		registerLoginRoutes(publicRouter, this._config, container.db.db, {
+			authMiddleware: container.authMiddleware,
+			csrfMiddleware: webUiCsrfProtection,
+			authRepository: container.authRepository,
+			authorizationGuard: container.authorizationGuard,
+		});
 		registerDiscoveryRoutes(publicRouter);
 		registerWebUiSupportPublicRoutes(publicRouter, this._container!.modelCostMapService);
 		// 大图引用自带短时签名，放在 publicRouter 才能让无法附加 Bearer 的 <img> 直接加载。

@@ -20,6 +20,8 @@ const sessionSchema = z.object({
 	premium_user: z.boolean(),
 	disabled_non_admin_personal_key_creation: z.boolean(),
 	server_root_path: z.string(),
+	can_create_key: z.boolean(),
+	can_modify_keys: z.boolean(),
 });
 const loginResultSchema = z.object({ redirect_url: z.string().optional(), code: z.string().optional(), expires_in: z.number().optional() });
 

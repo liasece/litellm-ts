@@ -9,7 +9,7 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiHeaderFilterButton from "../../platform/ui/UiHeaderFilterButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
-import { canCreateVirtualKey, canModifyVirtualKey } from "../logic/KeyPermissionLogic";
+import { canModifyVirtualKey } from "../logic/KeyPermissionLogic";
 import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
 import type { KeyFilters } from "../support/VirtualKeyModels";
 import { createVirtualKeysStore } from "../stores/VirtualKeysStore";
@@ -135,7 +135,13 @@ function select(key: VirtualKey) {
 	detailOpen.value = true;
 }
 function canModify(key: VirtualKey) {
-	return canModifyVirtualKey(key, auth.userRole.value, auth.state.session?.user_id || "", state.catalog.teams);
+	return canModifyVirtualKey(
+		key,
+		auth.userRole.value,
+		auth.state.session?.user_id || "",
+		state.catalog.teams,
+		auth.state.session?.can_modify_keys === true,
+	);
 }
 function updated(response: Record<string, unknown>) {
 	if (selected.value) selected.value = { ...selected.value, ...response };
@@ -165,13 +171,16 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-	<UiAccessDenied v-if="auth.userRole.value === 'Admin Viewer'" message="Ask your proxy admin for access to create keys" />
+	<UiAccessDenied
+		v-if="auth.state.session && !auth.state.session.can_create_key"
+		message="Ask your proxy admin for access to create keys"
+	/>
 	<div v-else class="vk-page">
 		<div class="vk-grid">
 			<div class="vk-column">
 				<div>
 					<UiButton
-						v-if="canCreateVirtualKey(auth.userRole.value)"
+						v-if="auth.state.session?.can_create_key === true"
 						appearance="tremor"
 						variant="primary"
 						@click="createOpen = true"

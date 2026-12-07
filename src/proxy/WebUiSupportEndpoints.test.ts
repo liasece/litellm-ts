@@ -11,6 +11,7 @@ import express from "express";
 import request from "supertest";
 import { registerWebUiSupportPublicRoutes, registerWebUiSupportRoutes } from "./WebUiSupportEndpoints";
 import { registerModelsPageSupportRoutes } from "./ModelsPageSupportEndpoints";
+import { AuthorizationGuard } from "../auth/AuthorizationGuard";
 import { registerLoginRoutes } from "./LoginEndpoints";
 import { webUiCsrfProtection } from "../auth/UserApiKeyAuth";
 import { createKeyManagementRoutes } from "../management/KeyManagementEndpoint";
@@ -1770,12 +1771,27 @@ describe("WebUiSupport 契约", () => {
 				next();
 			};
 			const authRepository = { revokeVerificationTokenByHash: jest.fn().mockResolvedValue(undefined) };
-			registerLoginRoutes(router, makeConfig(), {} as never, authMiddleware, webUiCsrfProtection, authRepository as never);
+			// 能力来自授权守卫本身，这里用它的真实实现，只替身仓储。
+			const authorizationGuard = new AuthorizationGuard({
+				findTeamById: jest.fn().mockResolvedValue(null),
+				listUserTeamMemberships: jest.fn().mockResolvedValue([]),
+			} as never);
+			registerLoginRoutes(router, makeConfig(), {} as never, {
+				authMiddleware: authMiddleware,
+				csrfMiddleware: webUiCsrfProtection,
+				authRepository: authRepository as never,
+				authorizationGuard: authorizationGuard,
+			});
 			app.use(router);
 
 			const sessionResponse = await request(app).get("/auth/session");
 			expect(sessionResponse.status).toBe(200);
-			expect(sessionResponse.body).toMatchObject({ authenticated: true, user_role: "proxy_admin" });
+			expect(sessionResponse.body).toMatchObject({
+				authenticated: true,
+				user_role: "proxy_admin",
+				can_create_key: true,
+				can_modify_keys: true,
+			});
 			expect(sessionResponse.body).not.toHaveProperty("key");
 			expect(sessionResponse.body).not.toHaveProperty("jti");
 

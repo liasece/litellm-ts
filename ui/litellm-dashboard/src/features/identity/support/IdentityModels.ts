@@ -21,6 +21,10 @@ export interface WebUiSessionInfo {
 	premium_user: boolean;
 	disabled_non_admin_personal_key_creation: boolean;
 	server_root_path: string;
+	/** 能否创建虚拟密钥；服务端 `AuthorizationGuard` 的谓词算好后下发，界面不再按角色名推断。 */
+	can_create_key: boolean;
+	/** 能否修改虚拟密钥；具体某个 key 仍由对象级授权再判断。 */
+	can_modify_keys: boolean;
 }
 
 export interface LoginResult {

@@ -2,6 +2,7 @@
 import crypto from "node:crypto";
 import type { RequestHandler, Response, Router } from "express";
 import type { AuthRepository } from "../auth/AuthRepository";
+import type { AuthorizationGuard, AuthorizationCapabilities } from "../auth/AuthorizationGuard";
 import { ApiError } from "../core/api/ApiError";
 import { registerRoute } from "../core/api/registerRoute";
 import type { ServiceConfig } from "../core/config";
@@ -24,6 +25,23 @@ const DEFAULT_UI_USERNAME = "admin";
 const MAX_SESSION_GEN_RETRIES = 3;
 const DURATION_PATTERN = /^(\d+)(s|m|h|d)$/;
 
+/**
+ * session 相关路由的依赖。
+ *
+ * 收成一个对象而不是继续加位置参数：每加一项能力都会改签名，而调用点只关心「这次
+ * 装配了哪些」。缺省时 /auth/session 与 /auth/logout 不注册，登录本身仍然可用。
+ */
+export interface LoginSessionDependencies {
+	/** 认证中间件，把会话或密钥解析成 req.auth。 */
+	readonly authMiddleware?: RequestHandler;
+	/** 写请求的 CSRF 校验。 */
+	readonly csrfMiddleware?: RequestHandler;
+	/** 仓储：读取与撤销 WebUI 会话。 */
+	readonly authRepository?: AuthRepository;
+	/** 授权守卫；界面能力与路由守卫共用同一份判断。 */
+	readonly authorizationGuard?: AuthorizationGuard;
+}
+
 interface LoginRequestBody {
 	readonly username?: unknown;
 	readonly password?: unknown;
@@ -38,18 +56,15 @@ interface LoginResponse {
  * @param router
  * @param config
  * @param db
- * @param authMiddleware
- * @param csrfMiddleware
- * @param authRepository
+ * @param sessionDependencies - session 查询与注销需要的依赖；缺省时只注册登录路由
  */
 export function registerLoginRoutes(
 	router: Router,
 	config: ServiceConfig,
 	db: DrizzleDb,
-	authMiddleware?: RequestHandler,
-	csrfMiddleware?: RequestHandler,
-	authRepository?: AuthRepository,
+	sessionDependencies: LoginSessionDependencies = {},
 ): void {
+	const { authMiddleware, csrfMiddleware, authRepository, authorizationGuard } = sessionDependencies;
 	registerRoute(router, { method: "post", path: "/login" }, (req, res) => loginV2(req.body as LoginRequestBody, res, config, db));
 	registerRoute(router, { method: "post", path: "/v2/login" }, (req, res) => loginV2(req.body as LoginRequestBody, res, config, db));
 	registerRoute(router, { method: "post", path: "/v3/login" }, () => {
@@ -57,8 +72,15 @@ export function registerLoginRoutes(
 	});
 
 	if (authMiddleware && csrfMiddleware && authRepository) {
-		router.get("/auth/session", authMiddleware, (req, res) => {
-			res.json(createSessionInfo(req.auth?.metadata));
+		router.get("/auth/session", authMiddleware, async (req, res, next) => {
+			try {
+				const capabilities = authorizationGuard
+					? await authorizationGuard.capabilities(req.auth)
+					: { can_create_key: false, can_modify_keys: false };
+				res.json(createSessionInfo(req.auth?.metadata, capabilities));
+			} catch (error) {
+				next(error);
+			}
 		});
 		router.post("/auth/logout", authMiddleware, csrfMiddleware, async (req, res, next) => {
 			try {
@@ -168,7 +190,7 @@ function createWebUiSessionClaims(
 	};
 }
 
-function createSessionInfo(metadata: Record<string, unknown> | undefined): WebUiSessionInfo {
+function createSessionInfo(metadata: Record<string, unknown> | undefined, capabilities: AuthorizationCapabilities): WebUiSessionInfo {
 	if (metadata?.webui_session !== true) {
 		throw ApiError.unauthorized("WebUI session required");
 	}
@@ -181,6 +203,8 @@ function createSessionInfo(metadata: Record<string, unknown> | undefined): WebUi
 		premium_user: metadata.premium_user === true,
 		disabled_non_admin_personal_key_creation: metadata.disabled_non_admin_personal_key_creation === true,
 		server_root_path: asString(metadata.server_root_path) ?? "/",
+		can_create_key: capabilities.can_create_key,
+		can_modify_keys: capabilities.can_modify_keys,
 	};
 }
 

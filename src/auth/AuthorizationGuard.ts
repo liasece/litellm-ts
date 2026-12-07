@@ -160,6 +160,20 @@ function teamRole(team: Awaited<ReturnType<AuthRepository["findTeamById"]>>, use
 	return null;
 }
 
+/**
+ * Dashboard 能做的事情，由同一组谓词算出来。
+ *
+ * 界面过去自己按角色字符串推一遍「能不能建 key」，与服务端各算各的，于是出现
+ * 「按钮能点、提交 403」。这里把判断收在授权守卫里，`/auth/session` 只是把结果
+ * 交给界面；界面不再认识角色名。
+ */
+export interface AuthorizationCapabilities {
+	/** 能否创建虚拟密钥（至少能为他管理的某个团队创建）。 */
+	readonly can_create_key: boolean;
+	/** 能否修改虚拟密钥（对象级判断仍需按具体 key 的团队再算）。 */
+	readonly can_modify_keys: boolean;
+}
+
 /** 集中执行路由 allowlist、管理角色和密钥对象级授权。 */
 export class AuthorizationGuard {
 	constructor(private readonly _repository: AuthRepository) {}
@@ -198,22 +212,65 @@ export class AuthorizationGuard {
 	}
 
 	/**
+	 * 创建 key 的判定：代理管理员，或目标团队的团队管理员。
+	 * 与 `assertCanCreateKey` 共用同一段判断，路由守卫和界面能力不会各算一套。
 	 * @param authValue
 	 * @param targetTeamId
 	 */
-	assertCanCreateKey(authValue: UserAPIKeyAuth | undefined, targetTeamId?: string | null): Promise<void> {
+	async canCreateKey(authValue: UserAPIKeyAuth | undefined, targetTeamId?: string | null): Promise<boolean> {
 		const auth = this._requireAuth(authValue);
 		if (isProxyAdmin(auth)) {
-			return Promise.resolve();
+			return true;
 		}
 		if (!targetTeamId || !auth.user_id) {
-			return Promise.reject(ApiError.forbidden("Key creation requires proxy admin or team admin access"));
+			return false;
 		}
-		return this._repository.findTeamById(targetTeamId).then((team) => {
-			if (teamRole(team, auth.user_id!) !== "admin") {
-				throw ApiError.forbidden("Key creation requires proxy admin or team admin access");
+		const team = await this._repository.findTeamById(targetTeamId);
+		return teamRole(team, auth.user_id) === "admin";
+	}
+
+	/**
+	 * @param authValue
+	 * @param targetTeamId
+	 */
+	async assertCanCreateKey(authValue: UserAPIKeyAuth | undefined, targetTeamId?: string | null): Promise<void> {
+		if (!(await this.canCreateKey(authValue, targetTeamId))) {
+			throw ApiError.forbidden("Key creation requires proxy admin or team admin access");
+		}
+	}
+
+	/**
+	 * 读取某个认证上下文的能力集合，供 `/auth/session` 下发给界面。
+	 *
+	 * 只回答「总体上能不能」，不替代对象级判断：某个具体 key 能否修改仍由
+	 * `assertKeyAccess` 按它的团队、组织与归属再算一次。
+	 * @param authValue
+	 */
+	async capabilities(authValue: UserAPIKeyAuth | undefined): Promise<AuthorizationCapabilities> {
+		const auth = this._requireAuth(authValue);
+		if (isProxyAdmin(auth)) {
+			return { can_create_key: true, can_modify_keys: true };
+		}
+		if (isProxyAdminViewer(auth)) {
+			return { can_create_key: false, can_modify_keys: false };
+		}
+		const canCreateKey = Boolean(auth.user_id) && (await this._isTeamAdminAnywhere(auth.user_id as string));
+		// 非管理员仍可以改自己的 key：对象级判断在 assertKeyAccess 里按归属再做一次。
+		return { can_create_key: canCreateKey, can_modify_keys: Boolean(auth.user_id) };
+	}
+
+	/**
+	 * 该用户是否在某个团队里是管理员；建 key 必须指定团队，所以这是「能建」的实际条件。
+	 * @param userId - 用户 ID
+	 */
+	private async _isTeamAdminAnywhere(userId: string): Promise<boolean> {
+		const memberships = await this._repository.listUserTeamMemberships(userId);
+		for (const membership of memberships) {
+			if (teamRole(await this._repository.findTeamById(membership.teamId), userId) === "admin") {
+				return true;
 			}
-		});
+		}
+		return false;
 	}
 
 	/**

@@ -15,6 +15,8 @@ auth.state.session = {
 	premium_user: true,
 	disabled_non_admin_personal_key_creation: false,
 	server_root_path: "",
+	can_create_key: true,
+	can_modify_keys: true,
 };
 auth.state.loading = false;
 auth.state.initialized = true;

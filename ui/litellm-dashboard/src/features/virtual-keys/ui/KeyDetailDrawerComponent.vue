@@ -16,7 +16,15 @@ const details = ref<InstanceType<typeof KeyDetailContent>>();
 const ownCatalog = ref(emptyKeyCatalog());
 const catalog = computed(() => props.catalog ?? ownCatalog.value);
 const canModify = computed(
-	() => props.keyData && canModifyVirtualKey(props.keyData, auth.userRole.value, auth.state.session?.user_id || "", catalog.value.teams),
+	() =>
+		props.keyData &&
+		canModifyVirtualKey(
+			props.keyData,
+			auth.userRole.value,
+			auth.state.session?.user_id || "",
+			catalog.value.teams,
+			auth.state.session?.can_modify_keys === true,
+		),
 );
 watch(
 	open,

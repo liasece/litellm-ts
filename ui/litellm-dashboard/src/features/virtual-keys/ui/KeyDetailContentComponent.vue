@@ -31,7 +31,13 @@ const lastRegeneratedAt = ref<Date | null>(null);
 const recentlyRegenerated = ref(false);
 let timer: ReturnType<typeof setTimeout> | null = null;
 const canModify = computed(() =>
-	canModifyVirtualKey(current.value, auth.userRole.value, auth.state.session?.user_id || "", props.catalog.teams),
+	canModifyVirtualKey(
+		current.value,
+		auth.userRole.value,
+		auth.state.session?.user_id || "",
+		props.catalog.teams,
+		auth.state.session?.can_modify_keys === true,
+	),
 );
 watch(
 	() => props.keyData,

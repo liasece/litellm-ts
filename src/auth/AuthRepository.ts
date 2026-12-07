@@ -120,6 +120,17 @@ export class AuthRepository {
 	}
 
 	/**
+	 * 读取一个用户所在的全部团队成员关系。
+	 *
+	 * 用于「这个用户在任何团队里是不是管理员」这类问题：会话能力由此判断，
+	 * 不能只看当前 key 绑定的那一个团队。
+	 * @param userId - 用户 ID
+	 */
+	async listUserTeamMemberships(userId: string): Promise<TeamMembershipRow[]> {
+		return await teamRepositoryFor(this._db).listMembershipsByUserId(userId);
+	}
+
+	/**
 	 * 根据项目 ID 读取项目账务主体。
 	 * @param projectId - 项目 ID
 	 * @returns 项目记录或 null
