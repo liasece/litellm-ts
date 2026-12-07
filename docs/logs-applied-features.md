@@ -46,7 +46,7 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 
 ## 落账与在途行
 
-- 结算行：`SpendTracker.buildSpendLogsMetadata()` 合并「账本快照 + 由 `routing_trace` 派生的 fallback」写入 `applied_features`。
+- 结算行：`SpendLogBuilder.buildSpendLogsMetadata()` 合并「账本快照 + 由 `routing_trace` 派生的 fallback」写入 `applied_features`。
 - 在途行：`ActiveRequestJournal.buildActiveRequestRoutingPatch()` 用同一份合并逻辑随上游补写更新，流式请求进行中就能看到图标。
 - `spend_logs_metadata_fields` 的 include/exclude 投影把 `applied_features` 与 `status` 一起列为保留键：它是列表固定列，不能被 metadata 字段裁剪清空。
 

@@ -54,7 +54,7 @@ Markdown、工具结果）都把占位符渲染成带虚线底色的 `.privacy-t
 ## SpendLog 中的请求头
 
 请求脱敏处理的是请求体内容；日志里的 `proxy_server_request.headers` 是另一条泄露面。
-写入 SpendLog 与在途行时，`src/spend/SpendTracker.ts` 会把 `authorization`、
+写入 SpendLog 与在途行时，`src/spend/log/SpendLogPrivacy.ts` 会把 `authorization`、
 `proxy-authorization`、`api-key`、`x-api-key`、`x-goog-api-key`、`x-litellm-api-key`、`cookie`、`set-cookie`
 的值替换成 `[REDACTED]`，只保留头名。历史行可能仍带原值，读侧
 `src/spend/SpendLogBlocks.ts` 的 `restoreSpendLogPayload` / `hydrateSpendLogRows` 会再兜底

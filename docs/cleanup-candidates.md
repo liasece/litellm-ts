@@ -9,12 +9,12 @@
 按用户要求下线四个页面，删除只被它们使用的前端代码；后端管理端点保留，它们是公开管理 API 的一部分，
 配置仓库与 API 调用方仍在用。
 
-| 页面 | 删除内容 | 保留原因 |
-| --- | --- | --- |
-| Health Status（`models-health`） | 页面与 `ModelHealthComponent.vue`；模型列表的健康检查、徽标与重跑仍用 `ModelHealthStore` | 健康状态已在 All Models 列表内可见，独立表格只是同一批数据的重复视角 |
-| MCP Server Activity（`usage-mcp`） | 页面与 `UsageActivity` 的 MCP 实例；`summary`/`detail` 的 `mcp_servers` 维度仍在用量响应里 | 该维度没有可用实体数据，页面长期是空表；Cost 页仍展示 MCP 花费 |
-| Cost Tracking（`cost-tracking`） | `features/cost-tracking`（页面、计算器、折扣与保证金表单、store、逻辑测试） | 折扣、保证金与估算由 `/config/cost_discount_config`、`/config/cost_margin_config`、`/cost/estimate` 提供，配置由 API 管理 |
-| Logging & Alerts（`logging-and-alerts`） | `features/logging-settings` 与页面 | 回调与告警配置由 `/get/config/callbacks` 提供，配置仓库与 API 调用方在用 |
+| 页面                                     | 删除内容                                                                                   | 保留原因                                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| Health Status（`models-health`）         | 页面与 `ModelHealthComponent.vue`；模型列表的健康检查、徽标与重跑仍用 `ModelHealthStore`   | 健康状态已在 All Models 列表内可见，独立表格只是同一批数据的重复视角                                                      |
+| MCP Server Activity（`usage-mcp`）       | 页面与 `UsageActivity` 的 MCP 实例；`summary`/`detail` 的 `mcp_servers` 维度仍在用量响应里 | 该维度没有可用实体数据，页面长期是空表；Cost 页仍展示 MCP 花费                                                            |
+| Cost Tracking（`cost-tracking`）         | `features/cost-tracking`（页面、计算器、折扣与保证金表单、store、逻辑测试）                | 折扣、保证金与估算由 `/config/cost_discount_config`、`/config/cost_margin_config`、`/cost/estimate` 提供，配置由 API 管理 |
+| Logging & Alerts（`logging-and-alerts`） | `features/logging-settings` 与页面                                                         | 回调与告警配置由 `/get/config/callbacks` 提供，配置仓库与 API 调用方在用                                                  |
 
 旧地址不断链：`/ui/models/health` 与 `/ui/usage/mcp` 保留为路径别名，`?page=models-health|usage-mcp|cost-tracking|logging-and-alerts`
 经 `retiredPageRedirects` 落到 All Models、Cost 或 Admin Settings；`?page=models&tab=health` 同样落到 All Models。
@@ -26,15 +26,15 @@
 
 ### 结构清理
 
-| 对象 | 清理前 | 判定依据 |
-| --- | --- | --- |
-| 8 个视图：`DailyTagSpend`、`Last30d*`、`LiteLLM_VerificationTokenView`、`MonthlyGlobalSpend*` | 8 个，全部 0 字节 | TS 代码、Dashboard、脚本和文档都没有查询；全局聚合直接读 `LiteLLM_SpendLogs` 与 `LiteLLM_Daily*` 表 |
-| `litellm_credential_e2e` schema | 59 张空表，约 1.9 MB | 旧测试 schema，不在 `search_path`，代码没有 schema 名引用 |
-| `drizzle` schema | 1 张空 `__drizzle_migrations` | 当前迁移在 `public`；该 schema 没有运行时入口 |
-| `LiteLLM_AgentsTable` | 0 行 | 只在 `SpendTracker` 里累加 `spend`，没有定义、列表或详情读取；`/v1/agents` 管理面已在 0011 删除，agent 日报仍由 `LiteLLM_DailyAgentSpend` 提供 |
-| `LiteLLM_AgentsTable` 的 schema/代码引用 | 1 个 schema 文件、1 个导出、1 段 spend 更新 | 随表一起删除，避免代码继续写一个无人读取的表 |
-| `public._prisma_migrations` | 162 行，约 104 kB | Python 迁移历史；TS 只使用 `public.__drizzle_migrations`，没有读取方 |
-| `LiteLLM_SpendLogBlocks.first_seen` | 1 列 + 1 个索引 | 只有默认值和索引，没有读取；块共享生命周期由引用关系决定，不能按时间清理，保留该列只会增加写放大 |
+| 对象                                                                                          | 清理前                                      | 判定依据                                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 8 个视图：`DailyTagSpend`、`Last30d*`、`LiteLLM_VerificationTokenView`、`MonthlyGlobalSpend*` | 8 个，全部 0 字节                           | TS 代码、Dashboard、脚本和文档都没有查询；全局聚合直接读 `LiteLLM_SpendLogs` 与 `LiteLLM_Daily*` 表                                        |
+| `litellm_credential_e2e` schema                                                               | 59 张空表，约 1.9 MB                        | 旧测试 schema，不在 `search_path`，代码没有 schema 名引用                                                                                  |
+| `drizzle` schema                                                                              | 1 张空 `__drizzle_migrations`               | 当前迁移在 `public`；该 schema 没有运行时入口                                                                                              |
+| `LiteLLM_AgentsTable`                                                                         | 0 行                                        | 只在记账结算写入里累加 `spend`，没有定义、列表或详情读取；`/v1/agents` 管理面已在 0011 删除，agent 日报仍由 `LiteLLM_DailyAgentSpend` 提供 |
+| `LiteLLM_AgentsTable` 的 schema/代码引用                                                      | 1 个 schema 文件、1 个导出、1 段 spend 更新 | 随表一起删除，避免代码继续写一个无人读取的表                                                                                               |
+| `public._prisma_migrations`                                                                   | 162 行，约 104 kB                           | Python 迁移历史；TS 只使用 `public.__drizzle_migrations`，没有读取方                                                                       |
+| `LiteLLM_SpendLogBlocks.first_seen`                                                           | 1 列 + 1 个索引                             | 只有默认值和索引，没有读取；块共享生命周期由引用关系决定，不能按时间清理，保留该列只会增加写放大                                           |
 
 迁移是 `drizzle/0020_cleanup_unused_objects.sql`，使用 `IF EXISTS`，并先在从生产 `public` schema
 克隆的临时库上执行验证：8 个视图、`LiteLLM_AgentsTable`、`_prisma_migrations` 均消失，
@@ -94,13 +94,13 @@ spend reservations、end-user、team/organization memberships、search tools、c
 
 ## 一、执行摘要
 
-| 范围 | 结果 |
-| --- | --- |
-| 后端占位路由 | 删除 25 个 `src/proxy/*Endpoints.ts` 桩模块、`WebUiSupportEndpoints` 中 29 条桩路由、4 个不可达模块 |
-| 后端数据库 | 删除 33 张无读写表、1 个枚举，新增迁移 `drizzle/0011_drop_dead_tables.sql`；生产 `public` 表 70 → 37 |
-| Dashboard | 删除 640 个前端文件（10 个功能目录、若干页面与调用），导航收敛为 4 组 |
-| 保留 | 对外承诺的 inference 面、Search Tools、CLIProxy、Models、Keys、Logs、Access Control、Settings、Playground、Usage |
-| 工作区 | 未 `git commit`、未 push |
+| 范围         | 结果                                                                                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| 后端占位路由 | 删除 25 个 `src/proxy/*Endpoints.ts` 桩模块、`WebUiSupportEndpoints` 中 29 条桩路由、4 个不可达模块              |
+| 后端数据库   | 删除 33 张无读写表、1 个枚举，新增迁移 `drizzle/0011_drop_dead_tables.sql`；生产 `public` 表 70 → 37             |
+| Dashboard    | 删除 640 个前端文件（10 个功能目录、若干页面与调用），导航收敛为 4 组                                            |
+| 保留         | 对外承诺的 inference 面、Search Tools、CLIProxy、Models、Keys、Logs、Access Control、Settings、Playground、Usage |
+| 工作区       | 未 `git commit`、未 push                                                                                         |
 
 判定原则：页面存在但后端恒 503、恒空、恒成功，或调用的接口根本不存在，都按“无用功能”处理并整页删除；
 只保留有真实读写、有观测价值、或对外承诺过的入口。
@@ -166,11 +166,11 @@ SpendLogToolIndex、SSOConfig、Tag、Tool、UISettings、UserNotifications。
 
 ## 四、保留清单（页面与后端能力一致）
 
-| 面 | 保留内容 |
-| --- | --- |
-| 对外 inference 承诺 | `/v1/completions`、`/v1/embeddings`、`/v1/moderations`、`/v1/audio/*`、`/v1/files*`（Anthropic Files 转发，真实上游透传）、`/v1/chat/completions`、`/v1/messages`、`/v1/responses`、`/v1/search`、`/v1/images/*` |
-| Dashboard | Virtual Keys、Playground、Models + Endpoints、Search Tools、Usage（新页）、Logs、Speed、Teams、Users、Organizations、Router Settings、CLIProxy、Logging & Alerts、Admin Settings、Cost Tracking、API Reference、Builtin Capabilities |
-| 其他 | Search Tools 真实端点、CLIProxy 全量（含 `/cliproxy/management/*` passthrough）、`/spend/logs/*`、`/team|user|organization|customer|tag|agent` 管理面、`/credentials`、`/provider/quota`、`/key/regenerate` |
+| 面                  | 保留内容                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ------------ | -------- | --- | ------------------------------------------------------------------- |
+| 对外 inference 承诺 | `/v1/completions`、`/v1/embeddings`、`/v1/moderations`、`/v1/audio/*`、`/v1/files*`（Anthropic Files 转发，真实上游透传）、`/v1/chat/completions`、`/v1/messages`、`/v1/responses`、`/v1/search`、`/v1/images/*`                     |
+| Dashboard           | Virtual Keys、Playground、Models + Endpoints、Search Tools、Usage（新页）、Logs、Speed、Teams、Users、Organizations、Router Settings、CLIProxy、Logging & Alerts、Admin Settings、Cost Tracking、API Reference、Builtin Capabilities |
+| 其他                | Search Tools 真实端点、CLIProxy 全量（含 `/cliproxy/management/*` passthrough）、`/spend/logs/*`、`/team                                                                                                                             | user | organization | customer | tag | agent` 管理面、`/credentials`、`/provider/quota`、`/key/regenerate` |
 
 Usage 页保留 global / customer / tag / agent 四个真实维度（`/…/daily/activity` 均存在），实体选择器在
 `/customer/list`、`/tag/list`、`/v1/agents` 删除后自动隐藏，不再有“下拉必空”的假可用控件。
@@ -179,16 +179,16 @@ Usage 页保留 global / customer / tag / agent 四个真实维度（`/…/daily
 
 本地门禁（开发容器 `cc-server-dc`，源码经 Samba 共享）：
 
-| 门禁 | 结果 |
-| --- | --- |
-| `git diff --check` | 通过 |
+| 门禁                                                        | 结果                                               |
+| ----------------------------------------------------------- | -------------------------------------------------- |
+| `git diff --check`                                          | 通过                                               |
 | 后端 `npm run typecheck` / `npm run lint` / `npm run build` | 通过（`dist/core/db/ProductionPreflight.js` 存在） |
-| 后端 `npm test` | 152 suites / 1960 passed，31 skipped |
-| 前端 `npm run typecheck`（vue-tsc） | 0 error |
-| 前端 `npm run lint`（`--max-warnings=0`） | 0 problem |
-| 前端 `npm run format:check` | 通过 |
-| 前端 `npm test`（vitest） | 81 files / 318 passed |
-| 前端 `npm run build` | 通过（记录 build provenance） |
+| 后端 `npm test`                                             | 152 suites / 1960 passed，31 skipped               |
+| 前端 `npm run typecheck`（vue-tsc）                         | 0 error                                            |
+| 前端 `npm run lint`（`--max-warnings=0`）                   | 0 problem                                          |
+| 前端 `npm run format:check`                                 | 通过                                               |
+| 前端 `npm test`（vitest）                                   | 81 files / 318 passed                              |
+| 前端 `npm run build`                                        | 通过（记录 build provenance）                      |
 
 生产发布与线上核验（2026-11-08）：
 
@@ -219,12 +219,12 @@ Usage 页保留 global / customer / tag / agent 四个真实维度（`/…/daily
 
 ## 六、判定依据（调查阶段保留）
 
-| 维度 | 做法 |
-| --- | --- |
-| 后端路由 | 扫描 `registerRoute(...)`、装饰器控制器（`@get/@post/...`）、`router.use`，共 363 条注册路由（359 条直扫 + 4 条 `for` 循环注册的 `/v1/chat/completions` 系列）。 |
-| 前端调用 | 扫描 Dashboard 全部 `/xxx` 字面量与 `requestJson` 调用点，与后端路由逐段匹配；被判“无调用”的再逐条子串复核。 |
-| 页面可达性 | `PageRegistry.ts`、`NavigationData.ts`、`src/shared/WebUiPaths.ts`，并展开 `import.meta.glob`。 |
-| 生产流量 | 只读查询生产库 `LiteLLM_SpendLogs`：最近 30 天 `call_type` 仅 5 种 —— `amessages` 103312、`aresponses` 64592、`acompletion` 9464、`asearch` 1040、`aimage_generation` 433；2026-07 至今从未出现 `embedding / completion / speech / transcription / moderation / rerank`。流量只用于判断“是否有人用”，不作为删除依据。 |
+| 维度       | 做法                                                                                                                                                                                                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 后端路由   | 扫描 `registerRoute(...)`、装饰器控制器（`@get/@post/...`）、`router.use`，共 363 条注册路由（359 条直扫 + 4 条 `for` 循环注册的 `/v1/chat/completions` 系列）。                                                                                                                                                      |
+| 前端调用   | 扫描 Dashboard 全部 `/xxx` 字面量与 `requestJson` 调用点，与后端路由逐段匹配；被判“无调用”的再逐条子串复核。                                                                                                                                                                                                          |
+| 页面可达性 | `PageRegistry.ts`、`NavigationData.ts`、`src/shared/WebUiPaths.ts`，并展开 `import.meta.glob`。                                                                                                                                                                                                                       |
+| 生产流量   | 只读查询生产库 `LiteLLM_SpendLogs`：最近 30 天 `call_type` 仅 5 种 —— `amessages` 103312、`aresponses` 64592、`acompletion` 9464、`asearch` 1040、`aimage_generation` 433；2026-07 至今从未出现 `embedding / completion / speech / transcription / moderation / rerank`。流量只用于判断“是否有人用”，不作为删除依据。 |
 
 `SpendLogs` 只记录产生费用的模型调用，`GET /v1/models`、健康检查、管理面接口不会有记录，这些按代码与
 前端引用判断。
