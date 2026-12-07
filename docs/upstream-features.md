@@ -645,7 +645,7 @@ Key budget_fallbacks、候选模型授权、safeguard refusal、默认策略和�
 
 metadata include/exclude、call/trace/session 关联、生命周期/router/预算/错误信息与日志脱敏。
 
-建议：建议添加 metadata 控制与可诊断信息；保留账务上下文。TS 核对入口：[src/spend/SpendTracker.ts](../src/spend/SpendTracker.ts)。
+建议：建议添加 metadata 控制与可诊断信息；保留账务上下文。TS 核对入口：[src/spend/log/SpendLogBuilder.ts](../src/spend/log/SpendLogBuilder.ts)。
 
 | 合并日期（北京时间） | 原始 PR 与变更 | 发布证据 | 是否添加及边界 | 本批实施状态（未提交、未部署） |
 | --- | --- | --- | --- | --- |
@@ -1734,7 +1734,7 @@ response headers、root_path、reload/source/config sync、gzip/HTTP2、custom a
 
 SpendLogs partition/retention、lock/statement 时间、PgBouncer/Entra IAM/副本、sidecar spend 与账本写入。
 
-建议：规模和数据库需求驱动；当前单事务账务，不复制 Python 异步批次机制。TS 核对入口：[src/spend/SpendTracker.ts](../src/spend/SpendTracker.ts)。
+建议：规模和数据库需求驱动；当前单事务账务，不复制 Python 异步批次机制。TS 核对入口：[src/spend/ledger/SpendSettlementWriter.ts](../src/spend/ledger/SpendSettlementWriter.ts)。
 
 | 合并日期（北京时间） | 原始 PR 与变更 | 发布证据 | 是否添加及边界 |
 | --- | --- | --- | --- |
