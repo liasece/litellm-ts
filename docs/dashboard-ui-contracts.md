@@ -55,6 +55,8 @@
 
 `UiDialog` 默认页脚的 OK 只在绑定了 `@ok` 时才有动作。表单自带提交按钮的弹窗要写 `:show-footer="false"`，让表单自己给出取消与提交（例如 Add Model、凭据创建、密钥创建），否则会出现一个点了没有反应的蓝色 OK。
 
+抽屉与详情里的长文本只保留外层一个竖向滚动层：JSON 树、Metadata、上下游 Diff、消息正文、工具参数与返回原文都按内容定高，不设 `max-height` 加 `overflow-y: auto`。限高会让读者先在卡片里滚一段、再在抽屉里滚一段，而且没有滚动条时 Chromium 仍会把滚轮截在容器内。折叠动画用 `grid-template-rows` 在 `0fr` 与 `1fr` 之间过渡，不要用一个大数值的 `max-height`，否则正文超过这个数值就会被裁掉。需要左右滚动的代码块只设 `overflow-x`，并保留折行以外的原始排版。
+
 ## 时间范围筛选
 
 后台表的时间范围筛选统一走 `src/features/platform/ui/UiTimeRangeFilter.vue` 与 `useTimeRangeFilter.ts`。预设、输入框和时间线只改草稿，按下 Apply 才提交一次查询，避免拖动时间线时连续打接口。

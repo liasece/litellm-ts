@@ -199,11 +199,9 @@
 	color: #1d4ed8;
 	text-decoration: underline;
 }
+/* 消息正文按内容定高：时间线只在抽屉正文这一层竖向滚动。
+   限高再套 overflow 会让滚轮停在卡片里，而且长消息会被截成两段滚动上下文。 */
 .session-timeline__content {
-	max-height: 360px;
-	overflow-y: auto;
-	/* 内容未超出时没有滚动条；contain 仍会截获滚轮，让消息区域阻断抽屉滚动。保留链式滚动。 */
-	overscroll-behavior: auto;
 	border: 1px solid #e2e8f0;
 	border-radius: 6px;
 	background: #fff;

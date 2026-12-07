@@ -67,7 +67,7 @@ const hasMeta = computed(
 				@toggle="inputCollapsed = !inputCollapsed"
 				@copy="copyDetail(last?.content || '', 'Input copied')"
 			/>
-			<div class="pretty-card__animation" :style="{ maxHeight: inputCollapsed ? '0px' : '10000px', opacity: inputCollapsed ? 0 : 1 }">
+			<div class="pretty-card__animation" :class="{ 'pretty-card__animation--collapsed': inputCollapsed }">
 				<div class="pretty-card__body">
 					<PrettyCollapsibleComponent v-if="system?.content" :default-open="system.content.length < 200"
 						><template #label
@@ -111,10 +111,7 @@ const hasMeta = computed(
 				@toggle="outputCollapsed = !outputCollapsed"
 				@copy="responseMessage && copyDetail(responseMessage.content || '', 'Output copied')"
 			/>
-			<div
-				class="pretty-card__animation"
-				:style="{ maxHeight: outputCollapsed ? '0px' : '10000px', opacity: outputCollapsed ? 0 : 1 }"
-			>
+			<div class="pretty-card__animation" :class="{ 'pretty-card__animation--collapsed': outputCollapsed }">
 				<div class="pretty-card__body">
 					<PrettySimpleMessageComponent
 						v-if="responseMessage"

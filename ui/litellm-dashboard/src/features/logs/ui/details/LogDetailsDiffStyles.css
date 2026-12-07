@@ -49,9 +49,11 @@
 .ld-diff__heading > div:first-child {
 	border-right: 1px solid #d0d7de;
 }
+/* 差异两栏按内容定高：未变化的块已折叠，剩下的差异读完为止。
+   这里不设 overflow：行内代码已 pre-wrap 折行，不需要横向滚动；
+   而只要有一个轴不是 visible，另一个轴就会被算成 auto，滚轮又会停在内层。 */
 .ld-diff__scroll {
-	max-height: 460px;
-	overflow: auto;
+	overflow: visible;
 }
 .ld-diff__row {
 	display: grid;

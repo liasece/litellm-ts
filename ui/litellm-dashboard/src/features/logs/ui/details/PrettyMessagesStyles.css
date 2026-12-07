@@ -15,11 +15,32 @@
 .pretty-card--input {
 	margin-bottom: 8px;
 }
+/* 折叠动画用 grid-template-rows 在 0fr 与 1fr 之间过渡，而不是给一个很大的 max-height：
+   max-height 是一个固定上限，正文超过它就会被裁掉，长会话的输入与输出正好会超过。
+   0fr/1fr 只描述“展开多少”，展开态的高度完全由内容决定。
+   行高归零时子元素的 padding 仍会占位，所以折叠态把子元素的上下 padding 一起收掉，
+   否则收起后仍留下十几像素的空行。 */
 .pretty-card__animation {
-	overflow: hidden;
+	display: grid;
+	grid-template-rows: 1fr;
 	transition:
-		max-height 0.3s ease-out,
+		grid-template-rows 0.3s ease-out,
 		opacity 0.3s ease-out;
+}
+.pretty-card__animation > * {
+	min-height: 0;
+	overflow: hidden;
+	transition: padding 0.3s ease-out;
+}
+.pretty-card__animation--collapsed {
+	grid-template-rows: 0fr;
+	opacity: 0;
+}
+/* 子元素是 `.pretty-card__body`，它自己的 padding 简写与本规则同一优先级，
+   所以这里用组合选择器提高优先级，而不是依赖两条规则在文件里的先后顺序。 */
+.pretty-card__animation--collapsed > .pretty-card__body {
+	padding-top: 0;
+	padding-bottom: 0;
 }
 .pretty-card__body {
 	padding: 12px 16px;
@@ -114,11 +135,21 @@
 	font-size: 10px;
 	color: #8c8c8c;
 }
+/* 同一条规则用于可折叠小节的正文：展开时高度就是内容高度。 */
 .pretty-collapsible__animation {
-	overflow: hidden;
+	display: grid;
+	grid-template-rows: 1fr;
 	transition:
-		max-height 0.2s ease-out,
+		grid-template-rows 0.2s ease-out,
 		opacity 0.2s ease-out;
+}
+.pretty-collapsible__animation > * {
+	min-height: 0;
+	overflow: hidden;
+}
+.pretty-collapsible__animation--collapsed {
+	grid-template-rows: 0fr;
+	opacity: 0;
 }
 .pretty-collapsible__body {
 	padding-left: 16px;
@@ -180,10 +211,10 @@
 	text-transform: uppercase;
 	color: rgb(0 0 0 / 45%);
 }
+/* 工具定义、工具输出与操作正文都按内容定高：详情抽屉是唯一竖向滚动层，
+   内层再限高加 overflow，滚轮落到内层就到头了，长正文也被截成两段上下文。 */
 .pretty-tools__json > pre {
 	margin: 2px 0 0;
-	max-height: 240px;
-	overflow: auto;
 	font:
 		12px/1.6 ui-monospace,
 		SFMono-Regular,
@@ -242,7 +273,6 @@
 }
 .pretty-tool__result > pre {
 	margin: 0;
-	overflow: auto;
 	white-space: pre-wrap;
 	word-break: break-word;
 	color: #334155;
@@ -342,7 +372,6 @@
 }
 .pretty-operation > pre {
 	margin: 0;
-	overflow: auto;
 	font:
 		12px/1.6 ui-monospace,
 		SFMono-Regular,
@@ -369,7 +398,9 @@
 }
 .pretty-message-markdown .markdown-content pre,
 .pretty-operation__caption .markdown-content pre {
-	overflow: auto;
+	/* 代码块保留横向滚动（折行会把代码读乱）；高度交给内容，没有竖向滚动范围，
+	   滚轮在到底时仍会交还给详情抽屉。 */
+	overflow-x: auto;
 	padding: 8px;
 	border-radius: 4px;
 	background: #f6f8fa;
@@ -400,6 +431,7 @@
 	align-items: center;
 	gap: 6px;
 }
+/* Realtime 的 instructions 也是一段正文：按内容展开，不再用 120px 限高截住它。 */
 .pretty-realtime-instructions {
 	font-size: 12px;
 	line-height: 1.6;
@@ -410,8 +442,6 @@
 	border: 1px solid #f0f0f0;
 	white-space: pre-wrap;
 	word-break: break-word;
-	max-height: 120px;
-	overflow-y: auto;
 }
 .pretty-realtime-turn {
 	margin-bottom: 12px;

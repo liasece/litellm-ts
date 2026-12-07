@@ -89,7 +89,8 @@ general_settings:
 		SFMono-Regular,
 		Menlo,
 		monospace;
-	overflow: auto;
+	/* 配置片段可能很长，只允许左右滚动；高度交给内容，竖向仍由详情抽屉滚动。 */
+	overflow-x: auto;
 }
 .ld-config-info p.ld-config-info__note {
 	font-size: 12px;

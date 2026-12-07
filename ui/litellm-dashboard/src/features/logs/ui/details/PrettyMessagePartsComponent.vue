@@ -180,10 +180,7 @@ function operationStyle(part: MessagePart) {
 				>
 					<MarkdownContent :source="detail(part)" :image-sources="imageSources" image-preview local-image-fallback />
 				</div>
-				<pre
-					v-else-if="detail(part)"
-					:style="{ maxHeight: compact ? '180px' : '320px' }"
-				><PrivacyPlaceholderText :text="detail(part)" /></pre>
+				<pre v-else-if="detail(part)"><PrivacyPlaceholderText :text="detail(part)" /></pre>
 			</div>
 		</template>
 	</div>

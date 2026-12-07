@@ -66,10 +66,7 @@ function copy() {
 					>
 				</div>
 			</div>
-			<div
-				class="pretty-card__animation"
-				:style="{ maxHeight: sessionCollapsed ? '0px' : '10000px', opacity: sessionCollapsed ? 0 : 1 }"
-			>
+			<div class="pretty-card__animation" :class="{ 'pretty-card__animation--collapsed': sessionCollapsed }">
 				<div class="pretty-card__body">
 					<div class="pretty-realtime-config">
 						<div v-for="[label, value] in configRows" :key="String(label)">
@@ -100,10 +97,7 @@ function copy() {
 				@toggle="conversationCollapsed = !conversationCollapsed"
 				@copy="copy"
 			/>
-			<div
-				class="pretty-card__animation"
-				:style="{ maxHeight: conversationCollapsed ? '0px' : '10000px', opacity: conversationCollapsed ? 0 : 1 }"
-			>
+			<div class="pretty-card__animation" :class="{ 'pretty-card__animation--collapsed': conversationCollapsed }">
 				<div class="pretty-card__body">
 					<div v-for="(turn, index) in responses" :key="String(turn.id || index)" class="pretty-realtime-turn">
 						<div class="pretty-realtime-turn__header">

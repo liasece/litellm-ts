@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
-const props = withDefaults(defineProps<{ label?: string; defaultOpen?: boolean; lazy?: boolean; maxHeight?: number }>(), {
+const props = withDefaults(defineProps<{ label?: string; defaultOpen?: boolean; lazy?: boolean }>(), {
 	label: undefined,
 	defaultOpen: false,
 	lazy: false,
-	maxHeight: 2000,
 });
 const expanded = ref(props.defaultOpen);
 </script>
@@ -16,7 +15,7 @@ const expanded = ref(props.defaultOpen);
 				><span class="pretty-label">{{ label }}</span></slot
 			>
 		</button>
-		<div class="pretty-collapsible__animation" :style="{ maxHeight: expanded ? maxHeight + 'px' : '0px', opacity: expanded ? 1 : 0 }">
+		<div class="pretty-collapsible__animation" :class="{ 'pretty-collapsible__animation--collapsed': !expanded }">
 			<div v-if="!lazy || expanded" class="pretty-collapsible__body"><slot /></div>
 		</div>
 	</div>

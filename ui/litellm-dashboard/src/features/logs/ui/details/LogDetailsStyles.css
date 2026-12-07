@@ -385,9 +385,9 @@
 	justify-content: flex-end;
 	margin-bottom: 8px;
 }
+/* Metadata 是折叠区里的整段事实，按内容定高：读者展开它就是要把整段读完，
+   内层再套一个滚动条只会让滚轮在盒子里打转，外层抽屉反而动不了。 */
 .ld-metadata {
-	max-height: 300px;
-	overflow-y: auto;
 	font:
 		12px ui-monospace,
 		SFMono-Regular,

@@ -29,7 +29,7 @@ const resultText = computed(() =>
 				<span>工具输出</span><span v-if="result.status">{{ result.status }}</span>
 			</div>
 			<slot name="result">
-				<pre :style="{ maxHeight: compact ? '180px' : '320px' }"><PrivacyPlaceholderText :text="resultText" /></pre>
+				<pre><PrivacyPlaceholderText :text="resultText" /></pre>
 			</slot>
 		</div>
 	</div>

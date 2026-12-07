@@ -1,7 +1,9 @@
 /* Native Vue port of the existing react-json-view-lite light presentation.
  * Copyright (c) 2024 AnyRoad, MIT; full notice: ../support/JsonViewLicense.txt. */
+/* JSON 视图按内容定高：树本身已用 pre-wrap 与 break-word 折行，不需要内层滚动。
+   设成 auto 时即使没有滚动条，浏览器仍会把滚轮截在盒子里，读者停在 JSON 上就滚不动详情抽屉。 */
 .json-content {
-	overflow: auto;
+	overflow: visible;
 }
 .json-content--framed {
 	padding: 12px;

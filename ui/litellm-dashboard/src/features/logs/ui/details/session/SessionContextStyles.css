@@ -404,9 +404,9 @@
 	background: rgb(255 255 255 / 90%);
 	padding: 10px;
 }
+/* 工具返回的原文与结构化块都按内容定高：展开就是要读全文，
+   内层滚动条只会截住滚轮并让正文停在半路。 */
 .session-tool-result__body > pre {
-	max-height: 360px;
-	overflow: auto;
 	white-space: pre-wrap;
 	word-break: break-word;
 	padding: 10px 12px;
@@ -488,8 +488,6 @@
 	font-size: 9px;
 }
 .session-tool-result__section > pre {
-	max-height: 360px;
-	overflow: auto;
 	white-space: pre-wrap;
 	word-break: break-word;
 	margin: 0;
@@ -548,8 +546,6 @@
 }
 .session-tool-arguments__value--structured,
 .session-internal-call__value--structured {
-	max-height: 180px;
-	overflow: auto;
 	padding: 6px 8px;
 	border: 1px solid #e2e8f0;
 	border-radius: 6px;
@@ -724,8 +720,6 @@
 	color: #92400e;
 }
 .session-internal-call__block > pre {
-	max-height: 320px;
-	overflow: auto;
 	white-space: pre-wrap;
 	word-break: break-word;
 	margin: 0;
