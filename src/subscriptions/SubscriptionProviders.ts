@@ -1,32 +1,15 @@
 import { ApiError } from "../core/api/ApiError";
 import { LlmProviders } from "../types/provider";
 
-/** Public provider IDs and their account sources in the subscription runtime. */
-export const SUBSCRIPTION_PROVIDERS = {
-	[LlmProviders.CodexSubscription]: { name: "Codex Subscription", source: "codex" },
-	[LlmProviders.CommandCode]: { name: "CommandCode", source: "commandcode" },
-	[LlmProviders.OpenCodeGo]: { name: "OpenCode Go", source: "opencode-go" },
-	[LlmProviders.KimiSubscription]: { name: "Kimi Subscription", source: "kimi" },
-	[LlmProviders.ClaudeSubscription]: { name: "Claude Subscription", source: "claude" },
-	[LlmProviders.AntigravitySubscription]: { name: "Antigravity Subscription", source: "antigravity" },
-	[LlmProviders.XaiSubscription]: { name: "xAI Subscription", source: "xai" },
-} as const;
+// 名字表与「是不是订阅」判定在叶子 types/providerName：路由与记账也要用，不能反向依赖订阅运行时。
+import { SUBSCRIPTION_PROVIDERS, isSubscriptionProvider, type SubscriptionProvider } from "../types/providerName";
 
-/** Public subscription provider slug. */
-export type SubscriptionProvider = keyof typeof SUBSCRIPTION_PROVIDERS;
 /** Deployment fields used to select the account source. */
 export interface SubscriptionModelParams {
 	/** Configured upstream model with an optional provider prefix. */
 	readonly model?: unknown;
 	/** Explicit provider override from the deployment. */
 	readonly custom_llm_provider?: unknown;
-}
-
-/**
- * @param value
- */
-export function isSubscriptionProvider(value: unknown): value is SubscriptionProvider {
-	return typeof value === "string" && Object.hasOwn(SUBSCRIPTION_PROVIDERS, value);
 }
 
 /**

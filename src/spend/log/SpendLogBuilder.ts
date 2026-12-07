@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { Request } from "express";
 import { mapToApiError } from "../../core/api/ErrorResponseMapper";
 import { resolveModelFamily } from "../../shared/ModelFamily";
-import { isSubscriptionProvider } from "../../subscriptions/SubscriptionProviders";
+import { isSubscriptionProvider } from "../../types/providerName";
 import { mergeAppliedFeatures, snapshotAppliedFeatures } from "../../router/AppliedFeatures";
 import { normalizeRoutingTrace } from "../../router/ModelResolutionTrace";
 import {

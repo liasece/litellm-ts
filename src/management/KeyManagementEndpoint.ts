@@ -1,4 +1,4 @@
-import { validateKeyAlias } from "./KeyAliasPolicy";
+import { validateKeyAlias } from "../core/validation/KeyAliasPolicy";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
 /**
  * 密钥管理端点 — CRUD + 生命周期操作

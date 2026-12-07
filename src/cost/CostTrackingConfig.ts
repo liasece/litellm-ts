@@ -1,4 +1,4 @@
-import { isSubscriptionProvider, SUBSCRIPTION_PROVIDERS } from "../subscriptions/SubscriptionProviders";
+import { isSubscriptionProvider, SUBSCRIPTION_PROVIDERS } from "../types/providerName";
 /**
  * 费用折扣与保证金配置
  *

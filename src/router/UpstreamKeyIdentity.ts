@@ -5,18 +5,8 @@
  * `account` 进入关联表；两者都不写进 provider 请求、响应或前端响应。
  */
 
-/** 订阅账号或 LLM Credential。 */
-export type UpstreamAccountKind = "subscription" | "credential";
-
-/** 实际使用了一个上游 key 的账号身份。 */
-export interface UpstreamAccountRef {
-	/** 账号种类；决定 account_id 指向订阅账号表还是 Credential 表。 */
-	readonly kind: UpstreamAccountKind;
-	/** 订阅账号 ID 或不可变的 Credential 名。 */
-	readonly id: string;
-	/** 上游来源（订阅 source）或部署 provider。 */
-	readonly provider: string;
-}
+// 形状在叶子文件里，schema 与记账类型都只依赖它；这里保留导出名给现有的路由代码使用。
+import type { UpstreamAccountRef } from "../types/upstreamAccount";
 
 /** 一次上游调用的 key 指纹与账号身份。 */
 export interface UpstreamIdentity {

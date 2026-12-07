@@ -1,9 +1,9 @@
 import { resolveModelFamily, type ModelFamily } from "../shared/ModelFamily";
 import { resolveDeploymentProvider } from "../router/RouterSpendInfo";
-import { isSubscriptionProvider } from "../subscriptions/SubscriptionProviders";
+import { isSubscriptionProvider } from "../types/providerName";
 import { modelPriceKeys } from "../cost/CostCalculator";
 import { upstreamRefForDeployment } from "../subscriptions/native/upstream/lookup";
-import { upstreamMetadataForRef } from "../subscriptions/native/upstream/runtime";
+import { upstreamMetadataForRef } from "../types/upstreamModelInfo";
 import { applyUpstreamFills } from "./upstreamModelOverlay";
 /**
  * 模型 info 推导与 /model_group/info 聚合逻辑

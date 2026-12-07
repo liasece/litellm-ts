@@ -5,8 +5,8 @@
  * 而 `SpendLog`、上游诊断上下文只要这份纯数据。让类型侧依赖一个叶子文件，
  * 而不是反过来把 provider registry 拖进类型与仓储的依赖图。
  */
-import type { CustomCostPerToken, PeakPricingConfig } from "../cost/CostCalculator";
-import type { UpstreamAccountRef } from "../router/UpstreamKeyIdentity";
+import type { CustomCostPerToken, PeakPricingConfig } from "./pricing";
+import type { UpstreamAccountRef } from "./upstreamAccount";
 
 /**
  * 一次实际上游调用归属到哪个 deployment：provider、URL、模型、价格与账号。

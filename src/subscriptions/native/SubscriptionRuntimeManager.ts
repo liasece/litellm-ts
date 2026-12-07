@@ -11,7 +11,7 @@ import {
 	SUBSCRIPTION_PROVIDERS,
 	isSubscriptionProvider,
 	type SubscriptionProvider as SubscriptionProviderId,
-} from "../SubscriptionProviders";
+} from "../../types/providerName";
 import { SubscriptionAccountKeys, type KeySubscription, type SavedSubscriptionKey } from "../SubscriptionAccountKeys";
 import { normalizeAccountEmail } from "../accountEmail";
 import { LEGACY_ACCOUNT_IMPORT_STATE_PARAM, SubscriptionAccountStore, defaultSubscriptionAuthDir } from "./accountStore";

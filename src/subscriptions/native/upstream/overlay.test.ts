@@ -10,7 +10,7 @@ import { extractDeploymentCustomCost, extractDeploymentPeakPricing } from "../..
 import { applyUpstreamFills, buildUpstreamPayload } from "../../../proxy/upstreamModelOverlay";
 import { clampUpstreamOutputLimit } from "./limits";
 import type { UpstreamModelMetaRecord } from "./types";
-import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "./runtime";
+import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "../../../types/upstreamModelInfo";
 import type { UpstreamModelInfoService } from "./service";
 import type { SubscriptionSource } from "../types";
 

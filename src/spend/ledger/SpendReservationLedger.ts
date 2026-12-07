@@ -13,7 +13,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { ApiError } from "../../core/api/ApiError";
 import { createModuleLogger } from "../../core/utils/logger";
 import { costPerToken } from "../../cost/CostCalculator";
-import type { CustomCostPerToken } from "../../cost/CostCalculator";
+import type { CustomCostPerToken } from "../../types/pricing";
 import { adjustCost, costTrackingConfigService, resolveCostProvider } from "../../cost/CostTrackingConfig";
 import type * as schema from "../../db/schema";
 import { spendRepositoryFor } from "../../repositories/SpendRepository";

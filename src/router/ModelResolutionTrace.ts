@@ -1,54 +1,6 @@
-/** 单个逻辑模型位置的 alias 解析轨迹。 */
-export interface ModelResolutionChainEntry {
-	/**
-	 *
-	 */
-	readonly fallback_index: number;
-	/**
-	 *
-	 */
-	readonly input_model: string;
-	/**
-	 *
-	 */
-	readonly resolved_model: string;
-	/**
-	 *
-	 */
-	readonly resolution_path: readonly string[];
-}
-
-/** 触发一次跨模型 fallback 的错误摘要。 */
-export interface RoutingTraceErrorInformation {
-	/** Error class or name. */
-	readonly error_type: string;
-	/** Provider or HTTP error code, when available. */
-	readonly error_code: string | number | null;
-	/** Original error message. */
-	readonly error_message: string;
-}
-
-/** 请求从一个逻辑模型 fallback 到另一个逻辑模型的单跳决策。 */
-export interface RoutingTraceEntry {
-	/** 目标模型在 fallback_models 中的位置，首个 fallback 为 1。 */
-	readonly fallback_index: number;
-	/** Fallback 前的逻辑模型。 */
-	readonly from_model: string;
-	/** Fallback 配置中的目标模型（可能是 alias）。 */
-	readonly to_model: string;
-	/** Alias 展开后的目标模型。 */
-	readonly to_resolved_model: string;
-	/** 目标模型的完整 alias 展开路径。 */
-	readonly resolution_path: readonly string[];
-	/** 命中的 fallback 配置类型。 */
-	readonly routing_type: "general_fallback" | "context_window_fallback" | "content_policy_fallback";
-	/** 触发本跳 fallback 的规范原因。 */
-	readonly reason: "no_available_deployment" | "rate_limit" | "context_window_exceeded" | "content_policy_violation" | "upstream_error";
-	/** 本跳失败的实际 deployment。 */
-	readonly attempted_deployment?: string;
-	/** 触发本跳 fallback 的错误摘要。 */
-	readonly error_information: RoutingTraceErrorInformation;
-}
+// 轨迹的形状在叶子文件里：记账类型、在途登记与图表都消费它，不能让它们反向依赖路由层。
+import type { ModelResolutionChainEntry, RoutingTraceEntry, RoutingTraceErrorInformation } from "../types/routingTrace";
+export type { ModelResolutionChainEntry, RoutingTraceEntry, RoutingTraceErrorInformation };
 
 /** 一次解析跨过的 alias / override 边；只用于能力标记，不进入日志。 */
 export interface ModelGroupResolutionHop {

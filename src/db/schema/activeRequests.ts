@@ -1,5 +1,5 @@
 import { index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
-import type { UpstreamAccountKind } from "../../router/UpstreamKeyIdentity";
+import type { UpstreamAccountKind } from "../../types/upstreamAccount";
 import type { CallType } from "../../types/spendEnums";
 
 /**

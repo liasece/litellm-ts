@@ -17,7 +17,7 @@ import type {
 	SubscriptionWireProtocol,
 } from "../types";
 import type { UpstreamModelMetaRecord } from "../upstream/types";
-import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "../upstream/runtime";
+import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "../../../types/upstreamModelInfo";
 import { createOpenCodeProvider, OPENCODE_SOURCE, OPENCODE_USER_AGENT } from "./opencode";
 import { flattenToolName, unwrapCustomToolInput } from "./opencodeResponses";
 

@@ -8,7 +8,9 @@
 import type { WireDialect } from "../../protocol/dialect";
 
 /** 订阅账号来源；与公开的 custom_llm_provider 分开保存。 */
-export type SubscriptionSource = "codex" | "claude" | "kimi" | "antigravity" | "xai" | "commandcode" | "opencode-go";
+// 名字集合在叶子 types/subscriptionSource：元信息、记账与路由都要用，不能反向依赖运行时。
+import type { SubscriptionSource } from "../../types/subscriptionSource";
+export type { SubscriptionSource };
 
 /** 客户端入口协议。 */
 export type SubscriptionInboundProtocol = "chat" | "messages" | "responses" | "gemini";

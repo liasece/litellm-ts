@@ -1,4 +1,4 @@
-import { ApiError } from "../core/api/ApiError";
+import { ApiError } from "../api/ApiError";
 
 /**
  * @param alias

@@ -1,12 +1,7 @@
 import type { Message, ModelResponse } from "../types/openai";
 import type { ProviderRequest } from "../types/provider";
-import {
-	SUBSCRIPTION_PROVIDERS,
-	hostedProvider,
-	withoutProvider,
-	type SubscriptionConnection,
-	type SubscriptionProvider as SubscriptionProviderId,
-} from "../subscriptions/SubscriptionProviders";
+import { SUBSCRIPTION_PROVIDERS, type SubscriptionProvider as SubscriptionProviderId } from "../types/providerName";
+import { hostedProvider, withoutProvider, type SubscriptionConnection } from "../subscriptions/SubscriptionProviders";
 import { subscriptionBridgeUrl } from "../subscriptions/native/bridge";
 import { OpenAICompatProvider } from "./OpenAICompatProvider";
 

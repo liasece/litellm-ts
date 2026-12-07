@@ -14,13 +14,12 @@
  *   - SpendLogs.model_id = deployment model_info.id
  */
 
-import { defaultProviderRegistry } from "../providers/ProviderRegistry";
+import { parseProviderName } from "../types/providerName";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
 
-import { type CustomCostPerToken, type PeakPricingConfig } from "../cost/CostCalculator";
-import { upstreamRefForDeployment } from "../subscriptions/native/upstream/lookup";
-import { upstreamAdapterFor } from "../subscriptions/native/upstream/registry";
-import { upstreamSnapshotForRef } from "../subscriptions/native/upstream/runtime";
+import type { CustomCostPerToken, PeakPricingConfig } from "../types/pricing";
+import { UPSTREAM_PEAK_PRICING_AUTHORITIES, upstreamRefForDeployment } from "../types/upstreamModelInfo";
+import { upstreamSnapshotForRef } from "../types/upstreamModelInfo";
 import type { Deployment } from "../types/router";
 import { getUpstreamIdentity } from "./UpstreamKeyIdentity";
 
@@ -152,7 +151,7 @@ interface UpstreamPeakPricing {
  */
 function upstreamPeakPricing(deployment: Deployment): UpstreamPeakPricing {
 	const ref = upstreamRefForDeployment(deployment);
-	if (ref === undefined || upstreamAdapterFor(ref.source)?.peakPricingAuthority !== true) {
+	if (ref === undefined || !UPSTREAM_PEAK_PRICING_AUTHORITIES.includes(ref.source)) {
 		return { authoritative: false };
 	}
 	const snapshot = upstreamSnapshotForRef(ref);
@@ -191,7 +190,7 @@ export function extractDeploymentPeakPricing(deployment: Deployment): PeakPricin
  */
 export function resolveDeploymentProvider(deployment: Deployment): string {
 	const params = deployment.litellm_params;
-	return params.custom_llm_provider ?? defaultProviderRegistry.parseProviderName(params.model);
+	return params.custom_llm_provider ?? parseProviderName(params.model);
 }
 
 /**

@@ -6,11 +6,11 @@
  */
 
 import type { Request } from "express";
-import type { UpstreamAccountRef } from "../router/UpstreamKeyIdentity";
+import type { UpstreamAccountRef } from "./upstreamAccount";
 import type { UpstreamErrorRecord, UpstreamLogContext } from "./upstreamLog";
-import type { ModelResolutionChainEntry, RoutingTraceEntry } from "../router/ModelResolutionTrace";
+import type { ModelResolutionChainEntry, RoutingTraceEntry } from "./routingTrace";
 import type { UserAPIKeyAuth } from "./auth";
-import type { CustomCostPerToken } from "../cost/CostCalculator";
+import type { CustomCostPerToken } from "./pricing";
 import { CallType, SpendLogStatus } from "./spendEnums";
 
 export { CallType, SpendLogStatus };

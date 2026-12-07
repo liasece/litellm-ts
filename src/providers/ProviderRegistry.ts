@@ -5,6 +5,7 @@
  * 以及 custom_llm_provider 覆盖。
  */
 import { LlmProviders } from "../types/provider";
+import { parseProviderName } from "../types/providerName";
 import type { ProviderConfig } from "../types/provider";
 import { AnthropicProvider } from "./AnthropicProvider";
 import { DeepSeekProvider } from "./DeepSeekProvider";
@@ -16,7 +17,8 @@ import { MiMoProvider } from "./MiMoProvider";
 import { MiMoOpenAIProvider } from "./MiMoOpenAIProvider";
 import { OpenAICompatProvider } from "./OpenAICompatProvider";
 import { SubscriptionProvider } from "./SubscriptionProvider";
-import { isSubscriptionProvider, type SubscriptionConnection } from "../subscriptions/SubscriptionProviders";
+import { isSubscriptionProvider } from "../types/providerName";
+import { type SubscriptionConnection } from "../subscriptions/SubscriptionProviders";
 
 /** 默认 API Base 映射 */
 const DEFAULT_API_BASES: { [key in LlmProviders]?: string } = {
@@ -32,23 +34,6 @@ const DEFAULT_API_BASES: { [key in LlmProviders]?: string } = {
 	[LlmProviders.VLLM]: "http://localhost:8000/v1",
 	[LlmProviders.Gemini]: "https://generativelanguage.googleapis.com/v1beta",
 };
-
-/**
- * DIFF-PR-REGISTRY-01: prefix → provider 映射表。
- * 顺序：Anthropic → DeepSeek → GLM → MiMo → OpenAI（与原 if/else 顺序一致）。
- * 每个 provider 关联多个前缀（"foo/" + "foo-" 两种形态）。
- */
-const PREFIX_TO_PROVIDER: ReadonlyArray<{ prefixes: readonly string[]; provider: LlmProviders }> = [
-	{ prefixes: ["claude-", "anthropic/"], provider: LlmProviders.Anthropic },
-	{ prefixes: ["deepseek/", "deepseek-"], provider: LlmProviders.DeepSeek },
-	{ prefixes: ["minimax/", "minimax-"], provider: LlmProviders.MiniMax },
-	{ prefixes: ["glm/", "glm-", "chatglm-"], provider: LlmProviders.GLM },
-	{ prefixes: ["mimo/", "mimo-"], provider: LlmProviders.MiMo },
-	// Gemini 模型常直接以 gemini-… 出现；显式 custom_llm_provider 仍优先。
-	{ prefixes: ["gemini/", "gemini-"], provider: LlmProviders.Gemini },
-	{ prefixes: ["vllm/", "vllm-"], provider: LlmProviders.VLLM },
-	{ prefixes: ["gpt/", "gpt-", "o1/", "o1-", "o3/", "o3-"], provider: LlmProviders.OpenAI },
-];
 
 /**
  * Provider Registry
@@ -80,7 +65,7 @@ export class ProviderRegistry {
 	 */
 	getProvider(model: string, customProvider?: string, params?: Record<string, unknown>): ProviderConfig {
 		// 优先使用 deployment.params.custom_llm_provider，其次解析模型名
-		const providerName = customProvider ?? (params?.["custom_llm_provider"] as string | undefined) ?? this.parseProviderName(model);
+		const providerName = this.providerNameFor(model, customProvider, params);
 
 		// 检查已注册实例
 		const registered = this._providers.get(providerName);
@@ -122,24 +107,20 @@ export class ProviderRegistry {
 	 * @param model
 	 */
 	parseProviderName(model: string): string {
-		const slashIndex = model.indexOf("/");
-		if (slashIndex !== -1) {
-			return model.slice(0, slashIndex);
-		}
-		const lower = model.toLowerCase();
-		// DIFF-CFG-MIMO-01: mimo-global / mimo-international 走国际 region — 优先于普通 mimo
-		if (lower.includes("mimo-global") || lower.includes("mimo-international")) {
-			return LlmProviders.MiMoGlobal;
-		}
-		// 一次遍历所有 prefix → provider 映射，命中即返回
-		for (const { prefixes, provider } of PREFIX_TO_PROVIDER) {
-			for (const p of prefixes) {
-				if (lower.startsWith(p)) {
-					return provider;
-				}
-			}
-		}
-		return LlmProviders.OpenAI;
+		return parseProviderName(model);
+	}
+
+	/**
+	 * 按 deployment 参数解析 provider 名，与 `getProvider` 的第一段完全同源。
+	 *
+	 * Router 只需要知道「这个部署归哪个 provider」，不需要构造 provider 实例；
+	 * 把优先级留在这里，避免调用方自己拼 custom_llm_provider ?? parseProviderName。
+	 * @param model - deployment 的上游模型名
+	 * @param customProvider - deployment 的 custom_llm_provider
+	 * @param params - deployment 的 litellm_params
+	 */
+	providerNameFor(model: string, customProvider?: string, params?: Record<string, unknown>): string {
+		return customProvider ?? (params?.["custom_llm_provider"] as string | undefined) ?? parseProviderName(model);
 	}
 
 	/**
@@ -162,6 +143,7 @@ export class ProviderRegistry {
 		// PY: support dynamic api_base from deployment params or environment (transformation.py)
 		const dynamicApiBase = params?.["api_base"] as string | undefined;
 		if (isSubscriptionProvider(providerName)) {
+			// 判定函数是类型守卫，这里拿到的是订阅 Provider 的联合类型。
 			return new SubscriptionProvider(providerName, this._subscriptions);
 		}
 		switch (providerName) {
@@ -194,5 +176,5 @@ export class ProviderRegistry {
 	}
 }
 
-/** 默认单例 */
+/** 默认单例：装配点没有显式传入注册表时，Router 与各端点共用这一个。 */
 export const defaultProviderRegistry = new ProviderRegistry();

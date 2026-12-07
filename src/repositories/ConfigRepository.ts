@@ -1,5 +1,5 @@
-import { validateSpendMetadataFields } from "../spend/SpendMetadataFields";
-import { validateKeyAliasSettings } from "../management/KeyAliasPolicy";
+import { validateSpendMetadataFields } from "../core/validation/SpendMetadataFields";
+import { validateKeyAliasSettings } from "../core/validation/KeyAliasPolicy";
 import { ApiError } from "../core/api/ApiError";
 /**
  * LiteLLM_Config 仓库 — WebUI 配置参数的 DB 读写，也是该表的唯一访问点。

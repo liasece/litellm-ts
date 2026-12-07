@@ -2,7 +2,7 @@ import { Router, type Request } from "express";
 import { ApiError } from "../core/api/ApiError";
 import { registerRoute } from "../core/api/registerRoute";
 import { PROXY_ADMIN_ROLE } from "../types/webUiSession";
-import { SUBSCRIPTION_PROVIDERS, isSubscriptionProvider } from "../subscriptions/SubscriptionProviders";
+import { SUBSCRIPTION_PROVIDERS, isSubscriptionProvider } from "../types/providerName";
 import type { SubscriptionRuntimeManager } from "../subscriptions/native/SubscriptionRuntimeManager";
 import type { CliProxyOAuthProvider } from "./CliProxyTypes";
 

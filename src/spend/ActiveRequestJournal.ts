@@ -36,7 +36,7 @@ import { spendRepositoryFor } from "../repositories/SpendRepository";
 import type { ModelResolutionTraceCollector } from "../router/ModelResolutionTrace";
 import { copyModelResolutionChain, copyRoutingTrace } from "../router/ModelResolutionTrace";
 import { mergeAppliedFeatures, snapshotAppliedFeatures } from "../router/AppliedFeatures";
-import type { UpstreamAccountRef } from "../router/UpstreamKeyIdentity";
+import type { UpstreamAccountRef } from "../types/upstreamAccount";
 import type { AppliedFeatureRecord } from "../types/spend";
 import { getRecordedModelResolutionTrace, observeUpstreamExchange, type UpstreamExchangeObserver } from "../router/UpstreamExchange";
 import type { UpstreamLogContext } from "../types/upstreamLog";

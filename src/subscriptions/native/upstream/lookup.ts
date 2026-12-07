@@ -7,27 +7,15 @@
  */
 
 import type { Deployment } from "../../../types/router";
-import { SUBSCRIPTION_PROVIDERS, hostedProvider, withoutProvider } from "../../../subscriptions/SubscriptionProviders";
-import type { SubscriptionSource } from "../types";
+import { upstreamRefForDeployment as resolveUpstreamRef, type UpstreamModelRef } from "../../../types/upstreamModelInfo";
 
-/** 一个部署对应的上游元信息键。 */
-export interface UpstreamModelRef {
-	/** 订阅来源（与缓存表的 source 列一致）。 */
-	readonly source: SubscriptionSource;
-	/** 上游模型 ID（与缓存表的 model_id 列一致）。 */
-	readonly upstreamModel: string;
-}
+// 形状与「部署 → 上游键」的规则在叶子入口里；这里保留导出名，调用方不用改。
+export type { UpstreamModelRef };
 
 /**
  * 解析部署对应的上游元信息键。
  * @param deployment - 路由部署
  */
 export function upstreamRefForDeployment(deployment: Deployment): UpstreamModelRef | undefined {
-	const params = deployment.litellm_params;
-	const provider = hostedProvider({ model: params.model, custom_llm_provider: params.custom_llm_provider });
-	if (provider === undefined) {
-		return undefined;
-	}
-	const source = SUBSCRIPTION_PROVIDERS[provider].source as SubscriptionSource;
-	return { source: source, upstreamModel: withoutProvider(params.model, provider) };
+	return resolveUpstreamRef(deployment);
 }

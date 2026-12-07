@@ -17,7 +17,7 @@
  * 无法如实表达，直接放弃翻译。节假日同理，DSL 目前没有这个字段。
  */
 
-import type { PeakPricingConfig } from "../../../cost/CostCalculator";
+import type { PeakPricingConfig } from "../../../types/pricing";
 import { asNumber, asRecord, asTextArray } from "./normalize";
 
 /** DSL 里的星期英文缩写 → ISO 星期号（1 = 周一）。 */

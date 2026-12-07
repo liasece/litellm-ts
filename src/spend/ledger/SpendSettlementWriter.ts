@@ -16,7 +16,7 @@ import { ApiError } from "../../core/api/ApiError";
 import { dbConfigProvider } from "../../core/config/DbConfigProvider";
 import { createModuleLogger } from "../../core/utils/logger";
 import { costPerToken, resolvePeakMultiplier } from "../../cost/CostCalculator";
-import type { PeakPricingConfig } from "../../cost/CostCalculator";
+import type { PeakPricingConfig } from "../../types/pricing";
 import { adjustCost, costTrackingConfigService, resolveCostProvider } from "../../cost/CostTrackingConfig";
 import type * as schema from "../../db/schema";
 import { llmTokensTotal, spendWriteDuration, spendWriteFailuresTotal } from "../../observability/MetricCatalog";
@@ -37,7 +37,7 @@ import {
 	shouldDeduplicateSpendLogBlocks,
 	writeSpendLogBlocks,
 } from "../SpendLogBlocks";
-import { projectSpendMetadata, validateSpendMetadataFields } from "../SpendMetadataFields";
+import { projectSpendMetadata, validateSpendMetadataFields } from "../../core/validation/SpendMetadataFields";
 import { buildPriceSnapshot, chargedUnitPrices } from "../PriceSnapshot";
 import { publishSpendLogChange } from "../spendLogChangeFeed";
 import { normalizeUsageForSpend } from "../UsageNormalization";

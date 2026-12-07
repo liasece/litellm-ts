@@ -15,7 +15,7 @@ import { OPENCODE_API_BASE } from "../catalog/dynamicCatalog";
 import { openCodeRouteByFamily, openCodeWireProtocol } from "../opencodeProtocol";
 import { quotaForAccount } from "../quota/quota";
 import { headerValue, sanitizeHeaderValue, sessionKeyValue, stableDeviceId } from "../session";
-import { getUpstreamModelInfoService } from "../upstream/runtime";
+import { getUpstreamModelInfoService } from "../../../types/upstreamModelInfo";
 import { normalizeToolNames } from "../toolNames";
 import type {
 	SubscriptionAccount,

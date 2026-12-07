@@ -17,7 +17,7 @@ import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { BaseRepository } from "../core/db/BaseRepository";
 import type { DrizzleDb } from "../core/db/Database";
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
-import type { UpstreamAccountRef } from "../router/UpstreamKeyIdentity";
+import type { UpstreamAccountRef } from "../types/upstreamAccount";
 import type { CallType } from "../types/spend";
 import { singletonFor } from "./internal/registry";
 

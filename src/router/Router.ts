@@ -24,7 +24,7 @@ import type {
 	LitellmParams,
 } from "../types/router";
 import type { ProviderConfig as ProviderConfigType, ProviderRequest, ProviderResponseProtocol } from "../types/provider";
-import { ProviderRegistry } from "../providers/ProviderRegistry";
+import { defaultProviderRegistry, type ProviderRegistry } from "../providers/ProviderRegistry";
 import { CooldownManager } from "./CooldownManager";
 import { TPMRPMLimiter } from "./TPMRPMLimiter";
 import { FallbackHandler } from "./FallbackHandler";
@@ -82,7 +82,7 @@ import type { UpstreamLogContext } from "../types/upstreamLog";
 import { resolveDeploymentProvider } from "./RouterSpendInfo";
 import { attachUpstreamIdentity, type UpstreamIdentity } from "./UpstreamKeyIdentity";
 import { hashUpstreamKey, resolveDirectUpstreamSecret } from "../shared/UpstreamKeyHash";
-import { isSubscriptionProvider } from "../subscriptions/SubscriptionProviders";
+import { isSubscriptionProvider } from "../types/providerName";
 import { applyPrivacyMaskingToUpstream } from "../privacy/PrivacyDispatch";
 import { privacyScopeTargetOf } from "../privacy/PrivacyScope";
 
@@ -311,7 +311,7 @@ export class Router {
 		config: RouterConfig,
 		modelGroupAlias?: Record<string, RouterModelGroupAliasValue>,
 		credentialValues?: CredentialValuesAccessor,
-		providerRegistry = new ProviderRegistry(),
+		providerRegistry = defaultProviderRegistry,
 	) {
 		this._deployments = [...config.model_list];
 		this._routingStrategyArgs = config.routing_strategy_args;

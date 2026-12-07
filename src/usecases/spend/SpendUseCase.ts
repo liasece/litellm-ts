@@ -11,7 +11,7 @@
 
 import type { Request } from "express";
 import { requestArrivalTime } from "../../core/api/RequestArrival";
-import type { CustomCostPerToken } from "../../cost/CostCalculator";
+import type { CustomCostPerToken } from "../../types/pricing";
 import type { DrizzleDb } from "../../core/db/Database";
 import { createModuleLogger } from "../../core/utils/logger";
 import { queueSpendLog } from "../../spend/SpendSettlementQueue";

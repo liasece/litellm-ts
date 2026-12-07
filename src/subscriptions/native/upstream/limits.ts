@@ -14,7 +14,7 @@
  */
 
 import { asNumber, asRecord } from "./normalize";
-import { upstreamMetadataFor } from "./runtime";
+import { upstreamMetadataFor } from "../../../types/upstreamModelInfo";
 import type { SubscriptionSource } from "../types";
 
 /** 各入站协议里表示「最大输出」的字段。 */

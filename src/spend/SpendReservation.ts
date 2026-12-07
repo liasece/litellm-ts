@@ -7,7 +7,8 @@
 
 import type { Request } from "express";
 import type { BudgetGuardDecision } from "../auth/BudgetGuard";
-import { lookupModelCostPerToken, type CustomCostPerToken } from "../cost/CostCalculator";
+import type { CustomCostPerToken } from "../types/pricing";
+import { lookupModelCostPerToken } from "../cost/CostCalculator";
 import { ApiError } from "../core/api/ApiError";
 import { createModuleLogger } from "../core/utils/logger";
 import type { DrizzleDb } from "../core/db/Database";

@@ -1,14 +1,8 @@
 /**
  * CostCalculator 测试
  */
-import {
-	costPerToken,
-	lookupModelCostPerToken,
-	resolvePeakMultiplier,
-	ServiceTier,
-	type CustomCostPerToken,
-	type PeakPricingConfig,
-} from "./CostCalculator";
+import { costPerToken, lookupModelCostPerToken, resolvePeakMultiplier, ServiceTier } from "./CostCalculator";
+import type { CustomCostPerToken, PeakPricingConfig } from "../types/pricing";
 import { modelCostMapService } from "./ModelCostMapService";
 
 describe("costPerToken", () => {

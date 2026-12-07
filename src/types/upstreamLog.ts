@@ -5,7 +5,7 @@
  * 引用（记录通道 ↔ 上下文构造），而本文件只是数据。仓储、schema 与类型层要标注这些列时
  * 只依赖它，不会再被卷进 router 的依赖环。
  */
-import type { UpstreamAccountRef } from "../router/UpstreamKeyIdentity";
+import type { UpstreamAccountRef } from "./upstreamAccount";
 import type { DeploymentSpendInfo } from "./spendInfo";
 
 /** 可写入详细 SpendLog 的上游请求。 */

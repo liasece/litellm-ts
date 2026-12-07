@@ -7,11 +7,11 @@
  * 上游」的图标，而不是靠猜。
  */
 
-import type { PeakPricingConfig } from "../cost/CostCalculator";
+import type { PeakPricingConfig } from "../types/pricing";
 import type { Deployment } from "../types/router";
-import type { UpstreamModelMetaRecord, UpstreamModelMetadata } from "../subscriptions/native/upstream/types";
+import type { UpstreamModelMetadata, UpstreamRecord } from "../types/upstreamModelInfo";
 import { upstreamRefForDeployment, type UpstreamModelRef } from "../subscriptions/native/upstream/lookup";
-import { getUpstreamModelInfoService } from "../subscriptions/native/upstream/runtime";
+import { getUpstreamModelInfoService } from "../types/upstreamModelInfo";
 
 /** 上游字段 → model_info 字段。值统一用 LiteLLM 的 per-token / 布尔语义。 */
 export const UPSTREAM_MODEL_INFO_FIELDS: ReadonlyArray<readonly [string, keyof UpstreamModelMetadata]> = [
@@ -61,7 +61,7 @@ export interface UpstreamModelInfoPayload {
 	/** 上游展示名。 */
 	readonly display_name?: string;
 	/** 缓存状态；`ok` 以外没有可用的元信息。 */
-	readonly status: UpstreamModelMetaRecord["status"];
+	readonly status: UpstreamRecord["status"];
 	/** 是否已过期（仍展示旧值，后台在刷新）。 */
 	readonly stale: boolean;
 	/** 抓取时间（ISO）。 */
@@ -90,7 +90,7 @@ export interface UpstreamModelInfoPayload {
  */
 export function buildUpstreamPayload(
 	ref: UpstreamModelRef,
-	record: UpstreamModelMetaRecord,
+	record: UpstreamRecord,
 	filledFields: readonly string[],
 ): UpstreamModelInfoPayload {
 	const metadata = record.status === "ok" ? record.metadata : undefined;

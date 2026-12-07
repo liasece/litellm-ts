@@ -12,7 +12,7 @@ import { SubscriptionBridge } from "./bridge";
 import type { SubscriptionProviderLookup } from "./bridge";
 import { QuotaAvailability } from "./quota/QuotaAvailability";
 import { SubscriptionAccountScheduler } from "./scheduler";
-import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "./upstream/runtime";
+import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "../../types/upstreamModelInfo";
 import type { UpstreamModelInfoService } from "./upstream/service";
 import { noteRequestAliasAllocation, runWithRequestRoutingContext } from "../../router/RequestRoutingContext";
 import { runWithAppliedFeatures, snapshotAppliedFeatures } from "../../router/AppliedFeatures";

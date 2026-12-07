@@ -7,7 +7,8 @@
  * 一起写入 `LiteLLM_SpendLogs`。
  */
 
-import type { AppliedPrices, CustomCostPerToken, PriceSource } from "../cost/CostCalculator";
+import type { CustomCostPerToken } from "../types/pricing";
+import type { AppliedPrices, PriceSource } from "../cost/CostCalculator";
 
 /** 落库的单价快照结构。 */
 export interface PriceSnapshotPayload {

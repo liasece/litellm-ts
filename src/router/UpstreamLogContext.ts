@@ -2,7 +2,7 @@ import { redactErrorPayload } from "../core/api/redactConfiguredSecrets";
 import type { ProviderRequest } from "../types/provider";
 import type { UpstreamLogContext } from "../types/upstreamLog";
 import type { Deployment } from "../types/router";
-import { upstreamRefForDeployment } from "../subscriptions/native/upstream/lookup";
+import { upstreamRefForDeployment } from "../types/upstreamModelInfo";
 import { buildDeploymentSpendInfo } from "./RouterSpendInfo";
 import {
 	getRecordedUpstreamExchange,

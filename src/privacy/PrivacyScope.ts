@@ -1,4 +1,5 @@
-import { isSubscriptionProvider, withoutProvider } from "../subscriptions/SubscriptionProviders";
+import { isSubscriptionProvider } from "../types/providerName";
+import { withoutProvider } from "../subscriptions/SubscriptionProviders";
 /**
  * 脱敏生效范围。
  *

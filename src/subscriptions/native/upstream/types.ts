@@ -7,7 +7,7 @@
  * `undefined`——「上游没说不等于上游说没有」。
  */
 
-import type { PeakPricingConfig } from "../../../cost/CostCalculator";
+import type { PeakPricingConfig } from "../../../types/pricing";
 import type { SubscriptionAccount, SubscriptionSource, SubscriptionWireProtocol } from "../types";
 
 /** 归一化后的上游模型元信息；每个字段都可缺省。 */

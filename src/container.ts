@@ -1,5 +1,5 @@
-import { validateSpendMetadataFields } from "./spend/SpendMetadataFields";
-import { validateKeyAliasSettings } from "./management/KeyAliasPolicy";
+import { validateSpendMetadataFields } from "./core/validation/SpendMetadataFields";
+import { validateKeyAliasSettings } from "./core/validation/KeyAliasPolicy";
 /**
  * 服务容器
  * 集中管理所有运行时服务实例的创建和生命周期
@@ -32,7 +32,7 @@ import { ProviderQuotaService } from "./providerusage/ProviderQuotaService";
 import { upstreamModelMetaRepositoryFor } from "./repositories/UpstreamModelMetaRepository";
 import { UpstreamModelInfoService } from "./subscriptions/native/upstream/service";
 import { upstreamSourceAdapters } from "./subscriptions/native/upstream/registry";
-import { registerUpstreamModelInfoService } from "./subscriptions/native/upstream/runtime";
+import { registerUpstreamModelInfoService } from "./types/upstreamModelInfo";
 import { isCliProxyDeploymentParams } from "./cliproxy/CliProxyTypes";
 import { parseSessionDuration } from "./proxy/LoginEndpoints";
 import { DEFAULT_WEBUI_SESSION_DURATION, WEBUI_SESSION_DURATION_ENV_VAR } from "./types/webUiSession";

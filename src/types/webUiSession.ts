@@ -118,4 +118,12 @@ export interface WebUiSessionInfo {
 	 *
 	 */
 	readonly server_root_path: string;
+	/**
+	 * 能否创建虚拟密钥；由 `AuthorizationGuard` 的谓词计算，界面不再按角色名自行推断。
+	 */
+	readonly can_create_key: boolean;
+	/**
+	 * 能否修改虚拟密钥；具体某个 key 仍由对象级授权再判断。
+	 */
+	readonly can_modify_keys: boolean;
 }

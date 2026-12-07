@@ -13,7 +13,7 @@ import * as path from "node:path";
 import type { ServiceConfig } from "../../core/config";
 import { dbConfigProvider } from "../../core/config/DbConfigProvider";
 import { ApiError, HTTP_STATUS } from "../../core/api/ApiError";
-import { SUBSCRIPTION_PROVIDERS } from "../../subscriptions/SubscriptionProviders";
+import { SUBSCRIPTION_PROVIDERS } from "../../types/providerName";
 import providerCreateFieldsJson from "../../data/provider_create_fields.json";
 
 /**

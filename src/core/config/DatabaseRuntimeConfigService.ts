@@ -11,7 +11,6 @@ import { ApiError } from "../api/ApiError";
 import type { DrizzleDb } from "../db/Database";
 import { createModuleLogger } from "../utils/logger";
 import type { ServiceConfig } from "./index";
-import { CredentialRuntimeAccessor } from "../../credentials/CredentialRuntimeAccessor";
 import { proxyModelRowToDeployment } from "../../router/ProxyModelDeployment";
 import type { Router, RouterRuntimeSnapshot } from "../../router/Router";
 import { RoutingStrategyName } from "../../types/router";
@@ -131,14 +130,15 @@ export class DatabaseRuntimeConfigService {
 			}
 		}
 
-		const credentials = new CredentialRuntimeAccessor();
-		credentials.replaceAll(
-			credentialRows.map((row) => ({
-				credential_name: row.credential_name,
-				credential_values: isRecord(row.credential_values) ? structuredClone(row.credential_values) : {},
-				credential_info: isRecord(row.credential_info) ? structuredClone(row.credential_info) : {},
-			})),
+		// 只按部署名读凭据值：形状是 types/router 里的 CredentialValuesAccessor 接口，
+		// 具体怎么保存由装配点（container）决定，core 不认识凭据服务。
+		const credentialValues = new Map(
+			credentialRows.map((row) => [
+				row.credential_name,
+				isRecord(row.credential_values) ? structuredClone(row.credential_values) : {},
+			]),
 		);
+		const credentials = { getValues: (name: string) => credentialValues.get(name) };
 
 		const deployments = modelRows.map(proxyModelRowToDeployment);
 		return router.createRuntimeSnapshot(deployments, effectiveSettings, credentials, revision);

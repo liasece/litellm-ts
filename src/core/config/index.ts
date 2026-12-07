@@ -1,5 +1,5 @@
-import { validateKeyAliasSettings } from "../../management/KeyAliasPolicy";
-import { validateSpendMetadataFields } from "../../spend/SpendMetadataFields";
+import { validateKeyAliasSettings } from "../validation/KeyAliasPolicy";
+import { validateSpendMetadataFields } from "../validation/SpendMetadataFields";
 import { createModuleLogger } from "../utils/logger";
 /**
  * 服务配置管理模块
