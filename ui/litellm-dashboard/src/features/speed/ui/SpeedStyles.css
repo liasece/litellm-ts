@@ -80,6 +80,13 @@
 	width: 80px;
 	border-radius: 2px;
 }
+.speed-legend-ttft {
+	color: #6b7280;
+}
+.speed-legend-ttft-swatch {
+	background: #2563eb;
+	opacity: 0.75;
+}
 .speed-search {
 	max-width: 320px;
 }
@@ -222,6 +229,11 @@
 .speed-tooltip-average {
 	font-weight: 500;
 	color: #1f2937;
+}
+.speed-tooltip-ttft {
+	margin-top: 2px;
+	font-weight: 500;
+	color: #2563eb;
 }
 .speed-loading {
 	display: flex;

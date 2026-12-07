@@ -13,6 +13,11 @@
  * 200 token 的短请求与一条 2 万 token 的长请求等权，短样本的采样误差会主导整个点。
  * 也不用 sum(tokens)/sum(总耗时)：那不是生成速度，是并发吞吐。
  *
+ * 同一批可测算请求还给出首字延迟（TTFT = completionStartTime - startTime）：avg_ttft
+ * 是 ΣTTFT ÷ 请求数，p50_ttft 是逐请求中位数。TTFT 是逐请求指标，按请求数加权，
+ * 不能像 TPS 那样按生成秒数加权，否则长回答会独占读数。它与 TPS 同门槛而不是另设一套，
+ * 这样两条曲线描述同一组样本，同一时段可以直接对照「首字等了多久」与「首字之后多快」。
+ *
  * 可测算请求（eligible）必须同时满足：
  *   - completion_tokens >= 20（与 Logs 列一致，过短响应的 TPS 被首字等待主导）
  *   - startTime < completionStartTime < endTime（存在独立的生成窗口）
@@ -272,6 +277,11 @@ interface Accumulator {
 	/** p50 是逐请求指标，跨桶按请求数加权 */
 	p50Sum: number;
 	p50Weight: number;
+	/** 首字延迟合计（秒），按同一批可测算请求累加 */
+	ttftSeconds: number;
+	/** 首字延迟中位数之和，跨桶按请求数加权 */
+	ttftP50Sum: number;
+	ttftP50Weight: number;
 	points: SpeedPoint[];
 }
 
@@ -349,6 +359,9 @@ export function buildModelSpeedReport(
 				generationSeconds: 0,
 				p50Sum: 0,
 				p50Weight: 0,
+				ttftSeconds: 0,
+				ttftP50Sum: 0,
+				ttftP50Weight: 0,
 				points: [],
 			};
 			byModel.set(key, entry);
@@ -376,15 +389,27 @@ export function buildModelSpeedReport(
 		}
 		const avgTps = outputTokens / generationSeconds;
 		const p50Tps = finiteOr(row.p50_tps, avgTps);
+		// TTFT 与 TPS 同门槛：同一批 eligible 请求的首字等待。缺值（历史行或驱动差异）
+		// 时保留 null，页面对应时段只画 TPS 曲线，不把缺失当成 0 秒。
+		const ttftTotal = finiteOr(row.ttft_seconds, Number.NaN);
+		const avgTtft = Number.isFinite(ttftTotal) && ttftTotal >= 0 ? ttftTotal / requests : null;
+		const p50Ttft = avgTtft === null ? null : finiteOr(row.p50_ttft, avgTtft);
 		entry.requests += requests;
 		entry.outputTokens += outputTokens;
 		entry.generationSeconds += generationSeconds;
 		entry.p50Sum += p50Tps * requests;
 		entry.p50Weight += requests;
+		if (avgTtft !== null) {
+			entry.ttftSeconds += ttftTotal;
+			entry.ttftP50Sum += (p50Ttft ?? avgTtft) * requests;
+			entry.ttftP50Weight += requests;
+		}
 		entry.points.push({
 			bucket: bucketIso,
 			avg_tps: avgTps,
 			p50_tps: Number.isFinite(p50Tps) ? p50Tps : avgTps,
+			avg_ttft: avgTtft,
+			p50_ttft: p50Ttft,
 			requests: requests,
 		});
 	}
@@ -412,6 +437,10 @@ export function buildModelSpeedReport(
 			requests: entry.requests,
 			avg_tps: entry.outputTokens / entry.generationSeconds,
 			p50_tps: p50Weighted,
+			// 平均 TTFT 是「每个请求等了多久」：按请求数加权。中位数同样按请求数汇总，
+			// 与 p50_tps 的取法一致，避免不同桶的样本量差异被忽略。
+			avg_ttft: entry.ttftP50Weight > 0 ? entry.ttftSeconds / entry.ttftP50Weight : null,
+			p50_ttft: entry.ttftP50Weight > 0 ? entry.ttftP50Sum / entry.ttftP50Weight : null,
 			points: entry.points,
 		});
 	}

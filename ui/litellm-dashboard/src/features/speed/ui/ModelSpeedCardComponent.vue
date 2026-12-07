@@ -4,7 +4,7 @@ import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingL
 import { getProviderLogoAndName, modelSupplier } from "../../providers/logic/ProviderIdentityLogic";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import ProviderLogoComponent from "../../providers/ui/ProviderLogoComponent.vue";
-import { buildSpeedChartRows, formatTps } from "../logic/ModelSpeedLogic";
+import { buildSpeedChartRows, formatTps, formatTtft } from "../logic/ModelSpeedLogic";
 import type { SpeedBucket, SpeedModelSeries } from "../support/SpeedModels";
 import ModelSpeedChartComponent from "./ModelSpeedChartComponent.vue";
 const props = defineProps<{
@@ -13,6 +13,7 @@ const props = defineProps<{
 	bucket: SpeedBucket;
 	timezone: string;
 	yMax: number;
+	ttftMax: number;
 	saturationTps: number;
 }>();
 const rows = computed(() => buildSpeedChartRows(props.model.points, props.buckets, props.bucket, props.timezone));
@@ -49,7 +50,17 @@ const title = computed(() => (provider.value ? props.model.model + " · " + prov
 				<div>中位 TPS</div>
 			</div>
 		</div>
-		<ModelSpeedChartComponent :rows="rows" :bucket="bucket" :timezone="timezone" :y-max="yMax" :saturation-tps="saturationTps" />
-		<div class="speed-card-footer">平均 {{ formatTps(model.avg_tps) }} TPS · 全部调用 {{ formatNumberWithCommas(model.calls) }}</div>
+		<ModelSpeedChartComponent
+			:rows="rows"
+			:bucket="bucket"
+			:timezone="timezone"
+			:y-max="yMax"
+			:ttft-max="ttftMax"
+			:saturation-tps="saturationTps"
+		/>
+		<div class="speed-card-footer">
+			平均 {{ formatTps(model.avg_tps) }} TPS · 首字平均 {{ formatTtft(model.avg_ttft) }} s · 全部调用
+			{{ formatNumberWithCommas(model.calls) }}
+		</div>
 	</div>
 </template>

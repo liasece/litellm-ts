@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SPEED_TTFT_COLOR } from "../logic/ModelSpeedLogic";
 import type { SpeedChartGeometry } from "../support/SpeedChartModels";
 defineProps<{ geometry: SpeedChartGeometry; cursorX?: number }>();
 const coordinate = (value: number) => String(Math.round(value * 1000) / 1000);
@@ -37,6 +38,22 @@ const coordinate = (value: number) => String(Math.round(value * 1000) / 1000);
 				:y2="tick.coordinate"
 			/>
 		</g>
+		<g v-if="geometry.ttftMaximum > 0" :stroke="SPEED_TTFT_COLOR" fill="none" opacity="0.75">
+			<line
+				:x1="geometry.width - geometry.right"
+				:y1="geometry.top"
+				:x2="geometry.width - geometry.right"
+				:y2="geometry.height - geometry.bottom"
+			/>
+			<line
+				v-for="tick in geometry.ttftTicks"
+				:key="'ttft-' + tick.value"
+				:x1="geometry.width - geometry.right"
+				:x2="geometry.width - geometry.right + 6"
+				:y1="tick.coordinate"
+				:y2="tick.coordinate"
+			/>
+		</g>
 		<g fill="#9ca3af" stroke="none">
 			<text
 				v-for="tick in geometry.xTicks"
@@ -55,6 +72,17 @@ const coordinate = (value: number) => String(Math.round(value * 1000) / 1000);
 				text-anchor="end"
 			>
 				<tspan :x="geometry.left - 8" dy="0.355em">{{ tick.label }}</tspan>
+			</text>
+		</g>
+		<g :fill="SPEED_TTFT_COLOR" stroke="none">
+			<text
+				v-for="tick in geometry.ttftTicks"
+				:key="'ttft-label-' + tick.value"
+				:x="geometry.width - geometry.right + 8"
+				:y="tick.labelCoordinate"
+				text-anchor="start"
+			>
+				<tspan :x="geometry.width - geometry.right + 8" dy="0.355em">{{ tick.label }}</tspan>
 			</text>
 		</g>
 		<path

@@ -11,7 +11,9 @@ import { getProviderLogoAndName, modelSupplier } from "../../providers/logic/Pro
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import {
 	filterSpeedModels,
+	formatTtft,
 	resolveSpeedAxisMax,
+	resolveSpeedTtftMax,
 	SPEED_RANGE_OPTIONS,
 	sortSpeedModels,
 	speedModelKey,
@@ -24,6 +26,7 @@ const store = createModelSpeedStore(),
 	state = store.state;
 const models = computed(() => sortSpeedModels(filterSpeedModels(state.data?.models ?? [], state.query))),
 	axisMax = computed(() => resolveSpeedAxisMax(models.value)),
+	ttftMax = computed(() => resolveSpeedTtftMax(models.value)),
 	without = computed(() =>
 		(state.data?.models_without_speed ?? []).map((entry) => {
 			const supplier = modelSupplier(entry.model, entry.provider);
@@ -71,7 +74,8 @@ onBeforeUnmount(store.dispose);
 					（如非流式、上游缓冲整段回答）不计入。曲线点与卡片底部的平均值按 token 加权：Σ输出 token ÷ Σ生成秒数，不是各请求 TPS
 					的算术平均；卡片右上角取逐请求 TPS 的中位数，避免少数长请求把整体印象拉偏。每个时间段至少要有
 					{{ state.data?.min_bucket_requests ?? 3 }} 个请求才作为数据点，样本不足的时段留空、曲线在那里断开。 纵轴固定从 0
-					起，曲线越红表示越快；颜色在设定的上限处饱和（默认 250 TPS）。
+					起，曲线越红表示越快；颜色在设定的上限处饱和（默认 250 TPS）。右侧蓝色轴是同一批请求的首字延迟（TTFT = 首字时刻 −
+					请求到达），单位秒，越低越快，它与 TPS 共用左图的时段但不共用比例：TTFT 按请求数加权，长回答不会独占读数。
 				</p>
 			</div>
 			<div class="speed-header-controls">
@@ -119,6 +123,13 @@ onBeforeUnmount(store.dispose);
 						><span>越红越快</span><span aria-hidden="true" :style="{ background: gradient }" /><span
 							>0 / {{ state.saturationTps }} TPS</span
 						></span
+					><template v-if="ttftMax > 0"
+						><span class="speed-separator">|</span
+						><span class="speed-legend speed-legend-ttft"
+							><span>蓝线 TTFT</span><span aria-hidden="true" class="speed-legend-ttft-swatch" /><span
+								>0 / {{ formatTtft(ttftMax) }} s</span
+							></span
+						></template
 					></template
 				>
 			</div>
@@ -139,6 +150,7 @@ onBeforeUnmount(store.dispose);
 					:bucket="state.data.bucket"
 					:timezone="state.data.timezone"
 					:y-max="axisMax"
+					:ttft-max="ttftMax"
 					:saturation-tps="state.saturationTps"
 				/>
 			</div>

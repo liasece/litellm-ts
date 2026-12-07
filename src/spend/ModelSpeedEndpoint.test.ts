@@ -129,6 +129,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 8000,
 				generation_seconds: 80,
 				p50_tps: 90,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -139,6 +141,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 200,
 				generation_seconds: 4,
 				p50_tps: 40,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -149,6 +153,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 30,
 				generation_seconds: 3,
 				p50_tps: 9,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -175,6 +181,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 760,
 				generation_seconds: 8,
 				p50_tps: 90,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -185,6 +193,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 160,
 				generation_seconds: 4,
 				p50_tps: 38,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -207,6 +217,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 126,
 				generation_seconds: 3,
 				p50_tps: 41,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -227,6 +239,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 2100,
 				generation_seconds: 300,
 				p50_tps: 68,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -237,6 +251,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 1800,
 				generation_seconds: 20,
 				p50_tps: 88,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -263,6 +279,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 165,
 				generation_seconds: 5,
 				p50_tps: 32,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -273,6 +291,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 135,
 				generation_seconds: 3,
 				p50_tps: 44,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -294,6 +314,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 18000,
 				generation_seconds: 1000,
 				p50_tps: 18,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -304,6 +326,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 900,
 				generation_seconds: 5,
 				p50_tps: 175,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -323,6 +347,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 240,
 				generation_seconds: 4,
 				p50_tps: 60,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -333,6 +359,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 240,
 				generation_seconds: 4,
 				p50_tps: 60,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -343,6 +371,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 2400,
 				generation_seconds: 40,
 				p50_tps: 60,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -362,6 +392,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 1080,
 				generation_seconds: 12,
 				p50_tps: 85,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T01:00:00.000Z",
@@ -372,6 +404,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 400,
 				generation_seconds: 1,
 				p50_tps: 400,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -397,6 +431,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 240,
 				generation_seconds: 2,
 				p50_tps: 120,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -405,6 +441,70 @@ describe("buildModelSpeedReport", () => {
 		expect(report.models).toHaveLength(1);
 		expect(report.models[0]!.points).toHaveLength(1);
 		expect(report.models[0]!.avg_tps).toBeCloseTo(120, 6);
+	});
+
+	it("同一批可测算请求的首字延迟按请求数加权，中位数不按生成秒数", () => {
+		// 两桶样本量差别很大：若像 TPS 那样按生成秒数加权，20 秒生成窗口的那桶会
+		// 独占读数，页面「平均等了多久才看到首字」就会失真。
+		const rows: SpeedAggregateRow[] = [
+			{
+				bucket: "2026-11-02T00:00:00.000Z",
+				model: "steady",
+				provider: "minimax",
+				calls: 2,
+				requests: 2,
+				output_tokens: 240,
+				generation_seconds: 2,
+				p50_tps: 120,
+				ttft_seconds: 4,
+				p50_ttft: 1.8,
+			},
+			{
+				bucket: "2026-11-02T01:00:00.000Z",
+				model: "steady",
+				provider: "minimax",
+				calls: 10,
+				requests: 10,
+				output_tokens: 2000,
+				generation_seconds: 20,
+				p50_tps: 100,
+				ttft_seconds: 30,
+				p50_ttft: 3.2,
+			},
+		];
+
+		const report = buildModelSpeedReport(rows, OPTIONS);
+		const entry = report.models[0]!;
+
+		expect(entry.points.map((point) => point.avg_ttft)).toEqual([2, 3]);
+		expect(entry.points.map((point) => point.p50_ttft)).toEqual([1.8, 3.2]);
+		// (4 + 30) / 12，而不是 (4 + 30) / 22（生成秒数）
+		expect(entry.avg_ttft).toBeCloseTo(34 / 12, 6);
+		// (1.8 × 2 + 3.2 × 10) / 12
+		expect(entry.p50_ttft).toBeCloseTo((1.8 * 2 + 3.2 * 10) / 12, 6);
+	});
+
+	it("缺首字延迟的历史行保留 null，不把缺失当成 0 秒", () => {
+		const rows: SpeedAggregateRow[] = [
+			{
+				bucket: "2026-11-02T00:00:00.000Z",
+				model: "legacy",
+				provider: "minimax",
+				calls: 4,
+				requests: 4,
+				output_tokens: 400,
+				generation_seconds: 4,
+				p50_tps: 100,
+				ttft_seconds: null,
+				p50_ttft: null,
+			},
+		];
+
+		const report = buildModelSpeedReport(rows, OPTIONS);
+
+		expect(report.models[0]!.avg_ttft).toBeNull();
+		expect(report.models[0]!.p50_ttft).toBeNull();
+		expect(report.models[0]!.points[0]!.avg_ttft).toBeNull();
 	});
 
 	it("所有时段都样本不足时归入 without_speed，而不是画成空曲线", () => {
@@ -418,6 +518,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 120,
 				generation_seconds: 1,
 				p50_tps: 120,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -438,6 +540,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 320,
 				generation_seconds: 4,
 				p50_tps: 75,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -448,6 +552,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: null,
 				generation_seconds: null,
 				p50_tps: null,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -458,6 +564,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: null,
 				generation_seconds: null,
 				p50_tps: null,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -482,13 +590,17 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 2538,
 				generation_seconds: 27,
 				p50_tps: 79.1,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
 		const report = buildModelSpeedReport(rows, OPTIONS);
 
 		expect(report.models_without_speed).toHaveLength(0);
-		expect(report.models[0]!.points).toEqual([{ bucket: "2026-11-01T06:00:00.000Z", avg_tps: 94, p50_tps: 79.1, requests: 27 }]);
+		expect(report.models[0]!.points).toEqual([
+			{ bucket: "2026-11-01T06:00:00.000Z", avg_tps: 94, p50_tps: 79.1, avg_ttft: null, p50_ttft: null, requests: 27 },
+		]);
 	});
 
 	it("同时接受 ISO 与带分钟偏移的时间文本", () => {
@@ -502,6 +614,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 33,
 				generation_seconds: 3,
 				p50_tps: 11,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-01 10:00:00+08:00",
@@ -512,6 +626,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 36,
 				generation_seconds: 3,
 				p50_tps: 12,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 			{
 				bucket: "2026-11-01 03:00:00.123",
@@ -522,6 +638,8 @@ describe("buildModelSpeedReport", () => {
 				output_tokens: 39,
 				generation_seconds: 3,
 				p50_tps: 13,
+				ttft_seconds: null,
+				p50_ttft: null,
 			},
 		];
 
@@ -656,6 +774,8 @@ describe("GET /global/model_speed", () => {
 					output_tokens: 800,
 					generation_seconds: 8,
 					p50_tps: 90,
+					ttft_seconds: null,
+					p50_ttft: null,
 				},
 			],
 			[{ bucket_start: "2026-11-02T00:00:00.000Z" }, { bucket_start: "2026-11-02T01:00:00.000Z" }],
@@ -666,7 +786,9 @@ describe("GET /global/model_speed", () => {
 		expect(response.status).toBe(200);
 		expect(response.body.models).toHaveLength(1);
 		expect(response.body.models[0]).toMatchObject({ model: "MiniMax-M3", provider: "minimax", requests: 8, calls: 10 });
-		expect(response.body.models[0].points).toEqual([{ bucket: "2026-11-02T01:00:00.000Z", avg_tps: 100, p50_tps: 90, requests: 8 }]);
+		expect(response.body.models[0].points).toEqual([
+			{ bucket: "2026-11-02T01:00:00.000Z", avg_tps: 100, p50_tps: 90, avg_ttft: null, p50_ttft: null, requests: 8 },
+		]);
 		expect(response.body.buckets).toEqual(["2026-11-02T00:00:00.000Z", "2026-11-02T01:00:00.000Z"]);
 		expect(response.body.min_bucket_requests).toBe(2);
 	});
@@ -696,6 +818,9 @@ describe("GET /global/model_speed", () => {
 		expect(query).toContain("col:completionStartTime");
 		expect(query).toContain("col:endTime");
 		expect(query).toContain("0.01");
+		// 首字延迟与 TPS 同门槛：同一批 eligible 请求的 completionStartTime - startTime
+		expect(query).toContain("col:startTime");
+		expect(query).toContain("p50_ttft");
 	});
 
 	it("internal_user 只查询自己产生的调用", async () => {

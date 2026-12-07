@@ -1,6 +1,23 @@
 import { z } from "zod";
 import { requestJson } from "../../platform/api/HttpApiClient";
-const point = z.object({ bucket: z.string(), avg_tps: z.number().finite(), p50_tps: z.number().finite(), requests: z.number() });
+// avg_ttft / p50_ttft 是后加的字段：旧服务端或缓存响应里没有它们，用 nullish 归一成 null，
+// 图表据此只画 TPS 曲线，而不是因为解析失败让整页报错或把缺失画成 0 秒。
+const point = z.object({
+	bucket: z.string(),
+	avg_tps: z.number().finite(),
+	p50_tps: z.number().finite(),
+	avg_ttft: z
+		.number()
+		.finite()
+		.nullish()
+		.transform((value) => value ?? null),
+	p50_ttft: z
+		.number()
+		.finite()
+		.nullish()
+		.transform((value) => value ?? null),
+	requests: z.number(),
+});
 const report = z
 	.object({
 		start_date: z.string(),
@@ -19,6 +36,16 @@ const report = z
 				requests: z.number(),
 				avg_tps: z.number().finite(),
 				p50_tps: z.number().finite(),
+				avg_ttft: z
+					.number()
+					.finite()
+					.nullish()
+					.transform((value) => value ?? null),
+				p50_ttft: z
+					.number()
+					.finite()
+					.nullish()
+					.transform((value) => value ?? null),
 				points: z.array(point),
 			}),
 		),

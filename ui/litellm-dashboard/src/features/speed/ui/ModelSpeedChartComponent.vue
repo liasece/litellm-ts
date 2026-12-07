@@ -4,7 +4,14 @@ import { use, graphic, type ComposeOption } from "echarts/core";
 import { CustomChart, type CustomSeriesOption } from "echarts/charts";
 import { SVGRenderer } from "echarts/renderers";
 import VChart from "vue-echarts";
-import { buildSpeedStrokeStops, formatTps, speedStrokeColor, type SpeedChartRow } from "../logic/ModelSpeedLogic";
+import {
+	buildSpeedStrokeStops,
+	formatTps,
+	formatTtft,
+	SPEED_TTFT_COLOR,
+	speedStrokeColor,
+	type SpeedChartRow,
+} from "../logic/ModelSpeedLogic";
 import { speedChartGeometry, speedTooltipPosition } from "../logic/SpeedChartGeometryLogic";
 import { completeSpeedTickMeasurement, measureSpeedTickText } from "../render/SpeedChartTextRender";
 import type { SpeedBucket } from "../support/SpeedModels";
@@ -16,6 +23,8 @@ const props = defineProps<{
 	timezone: string;
 	yMax: number;
 	saturationTps: number;
+	/** 右轴（TTFT）上限，单位秒；0 表示本页没有可测算的首字延迟。 */
+	ttftMax: number;
 }>();
 const root = ref<HTMLElement>(),
 	tooltip = ref<HTMLElement>(),
@@ -35,6 +44,7 @@ const geometry = computed(() =>
 		bucket: props.bucket,
 		timezone: props.timezone,
 		maximum: props.yMax,
+		ttftMaximum: props.ttftMax,
 		width: width.value,
 		measureLabel: measureSpeedTickText,
 		height: narrow.value ? 180 : undefined,
@@ -79,27 +89,54 @@ const option = computed<ComposeOption<CustomSeriesOption>>(() => {
 		1,
 		buildSpeedStrokeStops(Math.min(...values.value), Math.max(...values.value), props.saturationTps),
 	);
-	return {
-		animation: false,
-		series: [
-			{
-				type: "custom",
-				coordinateSystem: "none",
-				data: [0],
-				silent: true,
-				renderItem: () => ({
-					type: "group",
-					children: [
-						{
-							type: "path",
-							shape: { pathData: layout.path },
-							style: { fill: "none", stroke: gradient, lineWidth: 2, lineCap: "butt", lineJoin: "miter" },
+	// 每条曲线一个 custom 系列：renderItem 返回的图形在系列内绘制，两条线各自独立。
+	const series: CustomSeriesOption[] = [
+		{
+			type: "custom",
+			coordinateSystem: "none",
+			data: [0],
+			silent: true,
+			renderItem: () => ({
+				type: "group",
+				children: [
+					{
+						type: "path",
+						shape: { pathData: layout.path },
+						style: { fill: "none", stroke: gradient, lineWidth: 2, lineCap: "butt", lineJoin: "miter" },
+					},
+				],
+			}),
+		},
+	];
+	// TTFT 用固定颜色而不是渐变：它与 TPS 方向相反，同一套「越红越快」的标尺会被读反。
+	// 虚线加半透明，让实线的 TPS 始终是主曲线，TTFT 作为参照叠在同一张图上。
+	if (layout.ttftMaximum > 0 && layout.ttftPath) {
+		series.push({
+			type: "custom",
+			coordinateSystem: "none",
+			data: [1],
+			silent: true,
+			renderItem: () => ({
+				type: "group",
+				children: [
+					{
+						type: "path",
+						shape: { pathData: layout.ttftPath },
+						style: {
+							fill: "none",
+							stroke: SPEED_TTFT_COLOR,
+							lineWidth: 1.5,
+							lineDash: [5, 4],
+							lineCap: "butt",
+							lineJoin: "miter",
+							opacity: 0.55,
 						},
-					],
-				}),
-			},
-		],
-	};
+					},
+				],
+			}),
+		});
+	}
+	return { animation: false, series };
 });
 function move(event: MouseEvent) {
 	const element = root.value;
@@ -182,11 +219,31 @@ watch(
 				:fill="speedStrokeColor(dot.row.tps!, saturationTps)"
 				stroke="none"
 			/>
+			<circle
+				v-for="dot in geometry.ttftDots"
+				:key="'ttft-' + dot.index"
+				:cx="dot.x"
+				:cy="dot.y"
+				:r="rows.length > 80 ? 1.2 : 1.8"
+				:fill="SPEED_TTFT_COLOR"
+				fill-opacity="0.55"
+				stroke="none"
+			/>
 		</svg>
-		<div v-if="activeRow && activeRow.tps !== null" ref="tooltip" class="speed-chart-tooltip" :style="position" role="tooltip">
+		<div
+			v-if="activeRow && (activeRow.tps !== null || activeRow.ttft !== null)"
+			ref="tooltip"
+			class="speed-chart-tooltip"
+			:style="position"
+			role="tooltip"
+		>
 			<div>{{ activeRow.label }}</div>
-			<div class="speed-tooltip-average">平均 {{ formatTps(activeRow.tps) }} TPS</div>
-			<div>中位 {{ formatTps(activeRow.p50) }} · {{ activeRow.requests.toLocaleString("en-US") }} 个请求</div>
+			<div v-if="activeRow.tps !== null" class="speed-tooltip-average">平均 {{ formatTps(activeRow.tps) }} TPS</div>
+			<div v-if="activeRow.tps !== null">
+				中位 {{ formatTps(activeRow.p50) }} · {{ activeRow.requests.toLocaleString("en-US") }} 个请求
+			</div>
+			<div v-if="activeRow.ttft !== null" class="speed-tooltip-ttft">首字平均 {{ formatTtft(activeRow.ttft) }} s</div>
+			<div v-if="activeRow.ttft !== null">首字中位 {{ formatTtft(activeRow.p50Ttft) }} s</div>
 		</div>
 	</div>
 </template>

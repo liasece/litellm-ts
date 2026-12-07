@@ -57,6 +57,15 @@ export interface SpeedChartRow {
 	/** 该时段没有可用样本时为 null，图表据此断线 */
 	readonly tps: number | null;
 	readonly p50: number | null;
+	/**
+	 * 该时段可测算请求的平均首字延迟（秒）；没有样本或响应缺该字段时为 null。
+	 *
+	 * 与 tps 来自同一批请求：后端用同一个 eligible 门槛筛出样本，两条曲线才能在同一
+	 * 时段直接对照。它是独立的量，不是 tps 的分母。
+	 */
+	readonly ttft: number | null;
+	/** 首字延迟中位数（秒） */
+	readonly p50Ttft: number | null;
 	readonly requests: number;
 }
 
@@ -143,10 +152,27 @@ export function buildSpeedChartRows(
 			label: formatSpeedBucketLabel(timestamp, bucket, timezone),
 			tps: point ? point.avg_tps : null,
 			p50: point ? point.p50_tps : null,
+			// 旧响应没有 avg_ttft 字段：按缺失处理，TTFT 曲线在该处断开，而不是画成 0 秒。
+			ttft: point && Number.isFinite(point.avg_ttft) ? (point.avg_ttft as number) : null,
+			p50Ttft: point && Number.isFinite(point.p50_ttft) ? (point.p50_ttft as number) : null,
 			requests: point ? point.requests : 0,
 		});
 	}
 	return rows;
+}
+
+/**
+ * 首字延迟（TTFT）的统一显示格式：保留两位小数，非有限值显示为 -。
+ *
+ * 与 TPS 一样是秒级读数，但 TTFT 常在 0.x 秒到几十秒之间，一位小数会把 0.4 与 0.6
+ * 显示成同值；Logs 页的 TTFT 列也保留两位。
+ * @param value - 秒数
+ */
+export function formatTtft(value: number | null): string {
+	if (value === null || !Number.isFinite(value)) {
+		return "-";
+	}
+	return value.toFixed(2);
 }
 
 /**
@@ -162,6 +188,25 @@ export function resolveSpeedAxisMax(models: readonly SpeedModelSeries[]): number
 		for (const point of model.points) {
 			if (Number.isFinite(point.avg_tps) && point.avg_tps > max) {
 				max = point.avg_tps;
+			}
+		}
+	}
+	return max;
+}
+
+/**
+ * 右轴（TTFT）的上限，单位秒。
+ *
+ * 与 TPS 共用纵轴的理由相同：所有卡片的 TTFT 必须用同一个比例，才能跨卡片比较。
+ * 没有 TTFT 样本时返回 0，图表不画右轴与第二条曲线。
+ * @param models - 当前显示的模型序列
+ */
+export function resolveSpeedTtftMax(models: readonly SpeedModelSeries[]): number {
+	let max = 0;
+	for (const model of models) {
+		for (const point of model.points) {
+			if (point.avg_ttft !== null && point.avg_ttft !== undefined && Number.isFinite(point.avg_ttft) && point.avg_ttft > max) {
+				max = point.avg_ttft;
 			}
 		}
 	}
@@ -270,4 +315,26 @@ export function buildSpeedStrokeStops(
 			offset: Math.min(1, Math.max(0, (domainMax - value) / span)),
 			color: speedStrokeColor(value, full),
 		}));
+}
+
+/**
+ * TTFT 曲线的固定颜色。
+ *
+ * 不与 TPS 共用红色渐变：TTFT 的方向相反（越长越慢），同一套「越红越快」的标尺会让
+ * 人读反。固定的蓝色在白色卡片上与红橙渐变区分明显，也不需要第二个饱和上限设置。
+ */
+export const SPEED_TTFT_COLOR = "#2563eb";
+
+/**
+ * TTFT 曲线与右轴刻度的统一格式：秒，10 秒以上取整、以下保留一位小数。
+ *
+ * 右轴刻度是密集的短标签，秒级读数保留两位会让轴变宽、挤占绘图区；tooltip 里仍用
+ * {@link formatTtft} 的两位小数。
+ * @param value - 秒数
+ */
+export function formatTtftAxis(value: number): string {
+	if (!Number.isFinite(value) || value <= 0) {
+		return "0";
+	}
+	return (value >= 10 ? String(Math.round(value)) : (Math.round(value * 10) / 10).toFixed(1)) + "s";
 }

@@ -62,6 +62,16 @@ export interface SpeedPoint {
 	readonly avg_tps: number;
 	/** 桶内可测算请求在生成窗口内的输出 TPS 中位数 */
 	readonly p50_tps: number;
+	/**
+	 * 桶内可测算请求的平均首字延迟（秒）：ΣTTFT 秒数 ÷ 请求数。
+	 *
+	 * 与 TPS 取同一批请求，两条曲线描述的是同一组样本；它不是 TPS 的分母
+	 * （TPS 只除以首字之后的生成窗口），而是同一批请求在首字之前等待了多久。
+	 * 没有样本或历史响应缺该字段时为 null，图表据此断线。
+	 */
+	readonly avg_ttft: number | null;
+	/** 桶内可测算请求首字延迟的中位数（秒） */
+	readonly p50_ttft: number | null;
 	/** 桶内可测算请求数 */
 	readonly requests: number;
 }
@@ -87,6 +97,15 @@ export interface SpeedModelSeries {
 	readonly avg_tps: number;
 	/** 按请求数加权的生成窗口输出 TPS 中位数 */
 	readonly p50_tps: number;
+	/**
+	 * 区间内可测算请求的平均首字延迟（秒）：ΣTTFT ÷ 请求数。
+	 *
+	 * 与 avg_tps 同一批请求。TTFT 是逐请求指标，按请求数加权与页面「平均每个请求等了多久
+	 * 才看到首字」的读法一致；用时长的 token 数加权会让长回答独占读数。
+	 */
+	readonly avg_ttft: number | null;
+	/** 按请求数加权的首字延迟中位数（秒） */
+	readonly p50_ttft: number | null;
 	/** 时间序列，按时间升序；样本不足的桶不出现 */
 	readonly points: SpeedPoint[];
 }

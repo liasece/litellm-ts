@@ -53,6 +53,10 @@ export interface SpeedAggregateRow {
 	readonly generation_seconds: number | null;
 	/** 桶内可测算请求的输出 TPS 中位数；无样本时为 null */
 	readonly p50_tps: number | null;
+	/** 桶内可测算请求的首字延迟（秒）合计；无样本时为 null */
+	readonly ttft_seconds: number | null;
+	/** 桶内可测算请求的首字延迟中位数（秒）；无样本时为 null */
+	readonly p50_ttft: number | null;
 }
 
 /** `/global/spend/report` 与各主体维度 `/spend/report` 共用的领域维度。 */
@@ -810,6 +814,9 @@ export class SpendAggregationRepository extends BaseRepository {
 			AND ${generationWindowExpr} >= ${MIN_GENERATION_WINDOW_MS / 1000})`;
 		// 分子分母都下发原始合计，桶内平均与跨桶平均都按生成秒数加权；只在 SQL 里逐行算
 		// TPS 再平均，会让短请求与长请求等权。中位数仍是逐请求指标，按行排序取分位。
+		// TTFT 取同一批 eligible 请求的「首字时刻 − 请求到达时刻」：与 TPS 同门槛，
+		// 两条曲线才描述同一组样本；它是逐请求指标，聚合时按请求数而不是生成秒数加权。
+		const ttftSecondsExpr = sql`EXTRACT(EPOCH FROM (${liteLLM_SpendLogs.completionStartTime} - ${liteLLM_SpendLogs.startTime}))`;
 		// 统一格式化成 UTC ISO 文本：驱动层对 timestamptz 的返回类型不一致（Date 或文本），
 		// 由 SQL 固化格式后前端才能稳定解析。
 		const attributedModelExpr = spendLogUpstreamModelProjection();
@@ -837,7 +844,8 @@ export class SpendAggregationRepository extends BaseRepository {
 					${attributedModelExpr} AS model,
 					${providerExpr} AS provider,
 					CASE WHEN ${eligible} THEN ${liteLLM_SpendLogs.completion_tokens}::double precision END AS output_tokens,
-					CASE WHEN ${eligible} THEN ${generationWindowExpr} END AS generation_seconds
+					CASE WHEN ${eligible} THEN ${generationWindowExpr} END AS generation_seconds,
+					CASE WHEN ${eligible} THEN ${ttftSecondsExpr} END AS ttft_seconds
 				FROM ${liteLLM_SpendLogs}
 				WHERE ${and(...conditions)!}
 			)
@@ -849,7 +857,9 @@ export class SpendAggregationRepository extends BaseRepository {
 				(COUNT(*) FILTER (WHERE generation_seconds IS NOT NULL))::int AS requests,
 				SUM(output_tokens) AS output_tokens,
 				SUM(generation_seconds) AS generation_seconds,
-				(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY output_tokens / generation_seconds) FILTER (WHERE generation_seconds IS NOT NULL)) AS p50_tps
+				(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY output_tokens / generation_seconds) FILTER (WHERE generation_seconds IS NOT NULL)) AS p50_tps,
+				SUM(ttft_seconds) AS ttft_seconds,
+				(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ttft_seconds) FILTER (WHERE ttft_seconds IS NOT NULL)) AS p50_ttft
 			FROM speed_rows
 			GROUP BY 1, 2, 3
 		`;
