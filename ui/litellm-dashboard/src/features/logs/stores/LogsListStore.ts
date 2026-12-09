@@ -4,6 +4,7 @@ import { openLogsSocket } from "../api/LogsSocketApi";
 import { createEmptyLogFilters, FILTER_KEYS, type LogFilterState } from "../logic/LogsFilterLogic";
 import { localDateTime, subtractInterval } from "../logic/LogsDateLogic";
 import { logsQuery } from "../logic/LogsQueryLogic";
+import { planLogStep } from "../logic/LogNavigationLogic";
 import { readLogsUrlState, writeLogsUrlState, type LogsUrlState } from "../logic/LogsUrlLogic";
 import type { LogsTimeRangeSelection } from "../logic/LogsTimeRangeLogic";
 import { shareLogRows } from "../logic/LogsIdentityLogic";
@@ -211,6 +212,38 @@ export function createLogsListStore(options: LogsListOptions) {
 		syncUrl();
 	}
 	/**
+	 * 在**当前筛选结果**里切换到上一条 / 下一条，供详情抽屉的 J/K 与翻页按钮使用。
+	 *
+	 * 详情抽屉原来自己按 `allLogs` 找相邻行，会话视图还会先走整组会话事件：会话接口只按
+	 * session_group 查询、不带列表筛选，于是筛选出某个模型后按 J 会跳到同会话里不符合筛选的
+	 * 请求。导航收归列表 store 之后，序列永远是当前筛选条件下的结果，筛选就是导航的边界。
+	 *
+	 * 走到当前页边缘时翻到相邻一页：列表是按筛选分页的服务端结果，停在页边界会让 J/K 在
+	 * 第 100 条之后突然没反应，读者会以为筛选把后面的行吃掉了。换页后选中态指向新页的目标行，
+	 * 页面按 `selectedRequestId` 恢复详情（见 LogsPageComponent 的 restoreSelectedLog）。
+	 * @param offset - 1 取下一条，-1 取上一条
+	 * @returns 切换后的目标行；已经在结果集边缘时返回 null
+	 */
+	async function navigateLog(offset: number): Promise<LogEntry | null> {
+		if (disposed || state.activeTab !== "request logs") return null;
+		const currentId = state.selectedRequestId;
+		if (!currentId) return null;
+		const plan = planLogStep(page.value.data, currentId, offset, state.currentPage, pageCount.value);
+		if (plan.blocked) return null;
+		if (plan.row) {
+			setSelectedRequestId(plan.row.request_id);
+			return plan.row;
+		}
+		state.currentPage = plan.page as number;
+		syncUrl();
+		await refresh(false);
+		// 目标行是新页的首行或末行；翻页途中列表可能被实时通知重排，所以按翻页方向取。
+		const landed = offset > 0 ? page.value.data[0] : page.value.data[page.value.data.length - 1];
+		if (!landed) return null;
+		setSelectedRequestId(landed.request_id);
+		return landed;
+	}
+	/**
 	 * 通过 request ID 找回当前页之外的日志，供 URL 深链接恢复详情抽屉。
 	 * 列表筛选保持当前视图不变；查询只带精确 request_id，并使用 All Time 避免旧日志被默认时间窗排除。
 	 */
@@ -391,6 +424,7 @@ export function createLogsListStore(options: LogsListOptions) {
 		restoreUrl,
 		setSelectedRequestId,
 		findLog,
+		navigateLog,
 		dispose,
 	};
 }

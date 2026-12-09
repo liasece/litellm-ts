@@ -25,8 +25,10 @@ const props = withDefaults(
 		endUnbounded: boolean;
 		customDate: boolean;
 		selectedInterval: { value: number; unit: string };
+		/** 详情抽屉当前打开的请求；命中的行高亮，读者才知道 J/K 走到哪一行。 */
+		selectedRequestId?: string;
 	}>(),
-	{ visibleColumns: () => [], filterFields: () => ({}), activeFilters: () => [] },
+	{ visibleColumns: () => [], filterFields: () => ({}), activeFilters: () => [], selectedRequestId: "" },
 );
 const emit = defineEmits<{
 	select: [log: LogEntry];
@@ -144,6 +146,7 @@ function changeSort(sort: UiTableSort): void {
 					:log="logRow(row)"
 					:columns="columns"
 					:live="live"
+					:selected="Boolean(props.selectedRequestId) && logRow(row).request_id === props.selectedRequestId"
 					@select="emit('select', $event)"
 					@key="emit('key', $event)"
 					@session="emit('session', $event)"

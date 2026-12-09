@@ -1,26 +1,49 @@
 import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
 import type { LogEntry } from "../support/LogsModels";
 
+/** 一次上一条 / 下一条切换的判定结果。 */
+export interface LogStepPlan {
+	/** 目标行；`null` 表示要换页，由调用方取新页的首行或末行。 */
+	row: LogEntry | null;
+	/** 换页时要去的页码；同页内切换或已到边缘时为 `null`。 */
+	page: number | null;
+	/** 已经在结果集边缘，切换无效。 */
+	blocked: boolean;
+}
 /**
- * 在若干条日志序列里按顺序找相邻的一条。
+ * 决定上一条 / 下一条落在当前页内还是要换页。
  *
- * 详情抽屉有两条导航序列：会话内的事件，以及当前页的日志列表。会话视图优先走会话内
- * 的事件，这样 J/K 与左侧 trace 列表同步；但一次调用就是一个 Session 时（生产上几乎
- * 都是如此），会话里只有当前这一行，只按会话走会让 J/K 看起来完全没反应。所以某条序列
- * 走到头或根本不含当前行时，继续试下一条序列，最后退回日志列表的相邻行。
- * @param sequences - 按优先级排列的序列，通常是 [会话行, 当前页列表]
- * @param currentId - 当前打开的 request_id
+ * 详情抽屉的 J/K 原来按「会话事件，然后当前页列表」找相邻行，会话接口只按 session_group
+ * 查询、不带列表筛选，所以筛选出某个模型后按 J 会跳到同会话里不符合筛选的请求。现在序列
+ * 只有当前筛选条件下的一页，筛选就是导航的边界；走到页边缘时换到相邻页，否则 J/K 在第 100
+ * 条之后会突然没反应，读者会以为筛选把后面的行吃掉了。
+ *
+ * 判定放在这里而不是 store 里，是因为「边缘要不要换页」是纯决策，可以脱离 Vue 响应式和
+ * 网络直接验证；store 只负责执行换页并把选中态写回。
+ * @param rows - 当前筛选条件下的当前页行，按列表排序
+ * @param currentId - 当前打开的 request_id；不在这一页时按页序取边缘
  * @param offset - 1 取下一条，-1 取上一条
- * @returns 相邻的一行；所有序列都没有相邻行时为 null
+ * @param currentPage - 当前页码
+ * @param totalPages - 服务端给出的总页数；筛选后的总数只有服务端知道
  */
-export function adjacentLog(sequences: readonly (readonly LogEntry[])[], currentId: string, offset: number): LogEntry | null {
-	for (const values of sequences) {
-		const index = values.findIndex((row) => row.request_id === currentId);
-		if (index < 0) continue;
-		const target = values[index + offset];
-		if (target) return target;
+export function planLogStep(
+	rows: readonly LogEntry[],
+	currentId: string,
+	offset: number,
+	currentPage: number,
+	totalPages: number,
+): LogStepPlan {
+	if (!currentId) return { row: null, page: null, blocked: true };
+	const index = rows.findIndex((row) => row.request_id === currentId);
+	if (index >= 0) {
+		const row = rows[index + offset];
+		// 同页内有相邻行就地切换，不惊动分页。
+		if (row) return { row, page: null, blocked: false };
 	}
-	return null;
+	const page = currentPage + offset;
+	// 越界判断用服务端的总页数：本地无法从当前页推断筛选后的总数。
+	if (page < 1 || page > totalPages) return { row: null, page: null, blocked: true };
+	return { row: null, page, blocked: false };
 }
 
 /**

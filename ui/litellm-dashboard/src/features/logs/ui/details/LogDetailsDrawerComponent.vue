@@ -7,7 +7,6 @@ import { createLogDetailsStore } from "../../stores/LogDetailsStore";
 import { loadCompleteSessionLogs } from "../../logic/SessionLogsLogic";
 import { eventDisplayName, guardrailEntries, isAgent, isMcp, sessionStats } from "../../logic/LogDetailsDisplayLogic";
 import { sessionGroupRef } from "../../logic/LogsIdentityLogic";
-import { adjacentLog } from "../../logic/LogNavigationLogic";
 import { safeSessionError } from "../../logic/SessionTimelineMergeLogic";
 import { useMoneyFormatter } from "../../../platform/stores/PriceDisplayStore";
 import UiDrawer from "../../../platform/ui/UiDrawer.vue";
@@ -34,8 +33,15 @@ const props = withDefaults(
 		/** 开区间起点不传，详情接口会省略 start_date；空串是 store 的内部缓存维度。 */
 		startTime?: string;
 		upstreamLogsEnabled?: boolean;
+		/**
+		 * 在当前筛选结果里切换上一条 / 下一条。
+		 *
+		 * 抽屉不再自己按 `allLogs` 或会话事件找相邻行：会话接口不带列表筛选，按会话走会跳到
+		 * 不符合筛选的请求。序列由列表 store 按当前筛选维护，抽屉只发起切换并接收结果。
+		 */
+		navigate?: (offset: number) => Promise<LogEntry | null> | LogEntry | null;
 	}>(),
-	{ sessionGroup: null, teamId: undefined, startTime: undefined, upstreamLogsEnabled: undefined },
+	{ sessionGroup: null, teamId: undefined, startTime: undefined, upstreamLogsEnabled: undefined, navigate: undefined },
 );
 const emit = defineEmits<{ close: []; select: [log: LogEntry]; refresh: []; "open-settings": [] }>();
 const money = useMoneyFormatter(),
@@ -177,10 +183,16 @@ function select(row: LogEntry) {
 	if (sessionMode.value) selectedId.value = row.request_id;
 	emit("select", row);
 }
-function navigate(offset: number) {
-	const from = current.value;
-	if (!from) return;
-	const target = adjacentLog(sessionMode.value ? [rows.value, props.allLogs] : [props.allLogs], from.request_id, offset);
+/**
+ * 发起一次上一条 / 下一条切换。
+ *
+ * 序列由调用方（列表 store）按当前筛选维护：会话视图也走这里，不再先走整组会话事件，
+ * 否则筛选出某个模型后会跳到同会话里不符合筛选的请求。左侧 trace 侧栏仍然显示完整会话，
+ * 点选不受影响，受限制的只有这个顺序切换。
+ */
+async function step(offset: number) {
+	if (!props.navigate) return;
+	const target = await props.navigate(offset);
 	if (target) select(target);
 }
 function refresh() {
@@ -197,8 +209,8 @@ function keydown(event: KeyboardEvent) {
 		(event.target instanceof HTMLElement && event.target.isContentEditable)
 	)
 		return;
-	if (event.key === "j" || event.key === "J") navigate(1);
-	else if (event.key === "k" || event.key === "K") navigate(-1);
+	if (event.key === "j" || event.key === "J") void step(1);
+	else if (event.key === "k" || event.key === "K") void step(-1);
 }
 function openTimelineLog(event: SessionTimelineEvent) {
 	selectedId.value = event.request_id;
@@ -338,8 +350,8 @@ onBeforeUnmount(() => {
 					:log="details.enriched.value ?? current"
 					:in-progress="details.inProgress.value"
 					@close="emit('close')"
-					@previous="navigate(-1)"
-					@next="navigate(1)"
+					@previous="step(-1)"
+					@next="step(1)"
 					@refresh="refresh"
 				/><UiAlert v-if="sessionMode && sessionError" type="warning" title="完整 Session 加载失败"
 					>当前仅显示单请求。{{ sessionError
