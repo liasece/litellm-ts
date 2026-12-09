@@ -15,6 +15,7 @@
  *   一次网络抖动变成推理失败。
  */
 
+import { logger } from "../../../core/utils/logger";
 import {
 	ANTIGRAVITY_FALLBACK_CLIENT_VERSION,
 	ANTIGRAVITY_HUB_CHANGELISTS,
@@ -215,17 +216,27 @@ export async function refreshAntigravityClientIdentity(fetchImpl: typeof fetch =
 			signal: controller.signal,
 		});
 		if (!response.ok) {
+			logger.warn("Antigravity 客户端版本清单返回异常状态，继续使用当前版本", { status: response.status });
 			return;
 		}
 		const text = (await response.text()).slice(0, MANIFEST_MAX_BYTES);
 		const version = parseAntigravityHubManifestVersion(text);
 		if (!version) {
+			logger.warn("Antigravity 客户端版本清单里没有合法版本号，继续使用当前版本");
 			return;
 		}
 		currentIdentity = resolveAntigravityClientIdentity(version);
 		identityExpiresAt = Date.now() + VERSION_TTL_MS;
-	} catch {
-		// 网络错误、超时、证书问题都按「这次没拉到」处理。
+		// 版本是伪装信号而不是功能依赖：记录下来，才能在发布后确认这条链路真的通了。
+		logger.info("Antigravity 客户端版本已刷新", {
+			manifestVersion: version,
+			version: currentIdentity.version,
+			changelist: currentIdentity.changelist,
+		});
+	} catch (error) {
+		logger.warn("Antigravity 客户端版本清单拉取失败，继续使用当前版本", {
+			error: error instanceof Error ? error.message : String(error),
+		});
 	} finally {
 		clearTimeout(timer);
 	}
