@@ -13,7 +13,8 @@ import { ApiError } from "./ApiError";
 import { mapToApiError } from "./ErrorResponseMapper";
 import { prepareProtocolResponse, sendProtocolError } from "./ProtocolErrorResponse";
 import { stripInternalFields } from "./stripInternalFields";
-import { createModuleLogger } from "../utils/logger";
+import { isClientAbortError } from "../../router/ProviderRequestExecutor";
+import { createModuleLogger, toErrorMessage } from "../utils/logger";
 
 const logger = createModuleLogger("API:Route");
 
@@ -70,7 +71,15 @@ export function registerRoute(router: Router, endpoint: EndpointDef, handler: Ro
 				return;
 			}
 			if (!(error instanceof ApiError)) {
-				logger.error(`路由处理异常: ${endpoint.method.toUpperCase()} ${endpoint.path}`, { error: error });
+				const route = `${endpoint.method.toUpperCase()} ${endpoint.path}`;
+				if (isClientAbortError(error)) {
+					// 客户端断开不是服务端故障：关页面、取消请求都会走到这里，而且这类请求已经
+					// 按 aborted 落账。记 error 加堆栈会让每次取消都留下一条待排查记录，也把
+					// 真正的 5xx 挤下去，所以只留一行不带堆栈的 warn。
+					logger.warn(`客户端在请求完成前断开连接: ${route}`, { error: toErrorMessage(error) });
+				} else {
+					logger.error(`路由处理异常: ${route}`, { error: error });
+				}
 			}
 			const apiError = mapToApiError(error);
 			sendProtocolError(req, res, apiError);

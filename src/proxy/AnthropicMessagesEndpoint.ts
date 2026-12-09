@@ -7,6 +7,7 @@ import { buildThinkingDowngradedAnthropicBody, isThinkingReplayRejection } from 
 import { llmThinkingReplayDowngradesTotal } from "../observability/MetricCatalog";
 import { startSseKeepalive } from "./SseKeepalive";
 import { AnthropicCapabilityStream, hasAnthropicContent } from "./AnthropicCapabilityStream";
+import { failureSpendOutcome } from "./spendOutcome";
 /**
  * Anthropic Messages API 原生端点
  *
@@ -621,7 +622,7 @@ export function registerAnthropicMessagesEndpoints(
 							proxyServerRequestBody: originalRequestBody,
 							error: error,
 							upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
-							status: SpendLogStatus.Failure,
+							...failureSpendOutcome(error),
 							attemptedRetries: streamFallbackStats.fallbackDepth,
 							maxRetries: litellmRouter.maxFallbacks,
 							fallbackModels: streamFallbackStats.fallbackModels,
@@ -672,7 +673,7 @@ export function registerAnthropicMessagesEndpoints(
 						proxyServerRequestBody: originalRequestBody,
 						error: error,
 						upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
-						status: SpendLogStatus.Failure,
+						...failureSpendOutcome(error),
 						modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
 						routingTrace: copyRoutingTrace(modelResolutionTrace),
 						attemptedRetries: streamFallbackStats.fallbackDepth,
@@ -803,7 +804,7 @@ export function registerAnthropicMessagesEndpoints(
 								upstreamLogContext: upstreamLogContext,
 								usage: streamAccumulator.usage,
 								error: streamError,
-								status: streamError === undefined ? SpendLogStatus.Success : SpendLogStatus.Failure,
+								...(streamError === undefined ? { status: SpendLogStatus.Success } : failureSpendOutcome(streamError)),
 							});
 						} catch (accountingError) {
 							// SSE headers 已发送，无法改写为 503；记录错误供账务补偿处理。
@@ -1048,7 +1049,7 @@ export function registerAnthropicMessagesEndpoints(
 					usage: initialNsResponse?.["usage"] as Record<string, unknown> | undefined,
 					error: error,
 					upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
-					status: SpendLogStatus.Failure,
+					...failureSpendOutcome(error),
 					modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
 					routingTrace: copyRoutingTrace(modelResolutionTrace),
 					attemptedRetries: nsFallbackStats.fallbackDepth,

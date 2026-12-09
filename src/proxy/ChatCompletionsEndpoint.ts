@@ -4,6 +4,7 @@ import { privacyScopeTargetOf } from "../privacy/PrivacyScope";
 import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
 import { noteUpstreamFirstChunk } from "../observability/RequestTrace";
 import { startSseKeepalive } from "./SseKeepalive";
+import { failureSpendOutcome } from "./spendOutcome";
 import { getDeploymentKey } from "../router/RouterModelGroupCache";
 import { noteResolutionAppliedFeatures } from "../router/AppliedFeatures";
 import { resolveCodingClientModel } from "./CodingClientModels";
@@ -619,7 +620,7 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 						usage: initialResult?.["usage"] as Record<string, unknown> | undefined,
 						error: error,
 						upstreamLogContext: getUpstreamLogContext(error),
-						status: SpendLogStatus.Failure,
+						...failureSpendOutcome(error),
 						modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
 						routingTrace: copyRoutingTrace(modelResolutionTrace),
 						attemptedRetries: modelResolutionTrace.fallbackDepth,
@@ -1036,7 +1037,7 @@ async function handleStreamingResponse(
 								: spend.fail({
 										...spendDetails,
 										error: streamError,
-										status: SpendLogStatus.Failure,
+										...failureSpendOutcome(streamError),
 										endTime: new Date(),
 									});
 						try {
@@ -1106,7 +1107,7 @@ async function handleStreamingResponse(
 		proxyServerRequestBody: originalRequestBody,
 		error: terminalError,
 		upstreamLogContext: getUpstreamLogContext(terminalError) ?? lastUpstreamLogContext,
-		status: SpendLogStatus.Failure,
+		...failureSpendOutcome(terminalError),
 		endTime: new Date(),
 		attemptedRetries: modelResolutionTrace.fallbackDepth,
 		maxRetries: litellmRouter.maxFallbacks,

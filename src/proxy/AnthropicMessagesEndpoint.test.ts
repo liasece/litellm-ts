@@ -185,6 +185,58 @@ describe("native Anthropic streaming SpendLog", () => {
 		});
 	});
 
+	it("客户端在建立上游连接前断开时按 aborted 落账，不算失败", async () => {
+		jest.spyOn(global, "fetch").mockRejectedValue(new DOMException("客户端在响应完成前断开连接（/v1/messages）", "AbortError"));
+		const app = buildApp();
+
+		await request(app)
+			.post("/v1/messages")
+			.send({ model: "native-group", messages: [{ role: "user", content: "hello" }], stream: true });
+
+		expect(spendSpy).toHaveBeenCalledTimes(1);
+		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
+			status: SpendLogStatus.Aborted,
+			metadata: { termination_reason: "client_disconnected" },
+		});
+	});
+
+	it("上游在流中因客户端取消而中断时按 aborted 落账，保留已产生的正文", async () => {
+		const encoder = new TextEncoder();
+		let emitted = false;
+		const stream = new ReadableStream<Uint8Array>({
+			pull: function (controller) {
+				if (emitted) {
+					controller.error(new DOMException("客户端在响应完成前断开连接（/v1/messages）", "AbortError"));
+					return;
+				}
+				emitted = true;
+				controller.enqueue(
+					encoder.encode(
+						[
+							`event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { id: "upstream", type: "message", role: "assistant", model: "upstream", content: [], usage: { input_tokens: 1, output_tokens: 0 } } })}\n\n`,
+							`event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })}\n\n`,
+							`event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "partial" } })}\n\n`,
+						].join(""),
+					),
+				);
+			},
+		});
+		jest.spyOn(global, "fetch").mockResolvedValue(new globalThis.Response(stream, { status: 200 }));
+		const app = buildApp();
+
+		await request(app)
+			.post("/v1/messages")
+			.send({ model: "native-group", messages: [{ role: "user", content: "hello" }], stream: true })
+			.expect(200);
+
+		expect(spendSpy).toHaveBeenCalledTimes(1);
+		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
+			status: SpendLogStatus.Aborted,
+			metadata: { termination_reason: "client_disconnected" },
+			response: expect.objectContaining({ content: [{ type: "text", text: "partial" }] }),
+		});
+	});
+
 	it("聚合标准事件、cache usage、thinking/signature 与 tool partial JSON", async () => {
 		jest.spyOn(global, "fetch").mockResolvedValue(
 			sseResponse([

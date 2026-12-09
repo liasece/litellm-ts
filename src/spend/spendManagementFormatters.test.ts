@@ -99,6 +99,20 @@ describe("historical client abort status", () => {
 	});
 
 	test.each([
+		"客户端在响应完成前断开连接（/v1/messages）",
+		"上游请求已取消：客户端在响应完成前断开连接（/v1/messages）（https://provider.example/v1/messages）",
+	])("treats the Anthropic/Chat disconnect reason as aborted: %s", (message) => {
+		const anthropicRow = {
+			...row,
+			metadata: { status: "failure", error_information: { error_type: "AbortError", error_message: message } },
+		};
+		expect(normalizeSpendLogRow(anthropicRow)).toMatchObject({
+			status: "aborted",
+			metadata: { status: "aborted", error_information: anthropicRow.metadata.error_information },
+		});
+	});
+
+	test.each([
 		{ error_type: "AbortError", error_message: "provider timeout" },
 		{ error_type: "AbortError", error_message: "This operation was aborted" },
 		{ error_type: "Error", error_message: "client aborted" },
