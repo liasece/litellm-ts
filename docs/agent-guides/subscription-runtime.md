@@ -50,6 +50,17 @@
 | CommandCode | `commandcode.responses`、`commandcode.messages`                       | responses / messages | Claude 家族转走 Messages、工具表单化、响应补 reasoning                              |
 | OpenCode Go | `opencode-go.chat`、`opencode-go.messages`、`opencode-go.responses`   | 模型元信息声明的协议 | `x-opencode-session` 会话头、按模型挑端点                                           |
 
+## Antigravity 的客户端身份
+
+Cloud Code 把请求当成官方客户端的私有协议来校验，所以 Antigravity 适配器除了套 `v1internal` 信封，还要在几个容易露馅的地方跟官方客户端保持一致。这些细节集中在 `providers/antigravity.ts`、`providers/antigravityPayloadOrder.ts` 与 `auth/antigravityVersion.ts`。
+
+- 版本号从官方 Hub 更新清单动态拉：`auth/antigravityVersion.ts` 在运行时启动阶段拉一次 `version:`，缓存 6 小时，请求路径只读内存值并在过期后顺便续期。清单里的版本必须能在 `ANTIGRAVITY_HUB_CHANGELISTS` 里查到配套 changelist 才会上报，否则退回「已映射的最高版本 + 它的 CL」，因为 changelist 属于具体构建，新版本配旧 CL 比版本落后更像伪造。Google 发布新构建后补一行映射即可，不用改代码。账号上的 `user_agent` 仍然优先，可以用它钉住某个已验证的版本。
+- 请求体按官方字段顺序序列化：`orderAntigravityPayload` 在信封、`request`、`contents`/`parts`、工具声明与 schema 上按固定键序重排，表外的键排在已知键之后。工具调用参数、`properties` 与 `$defs` 只递归不重排，因为那里的键序是用户数据。这样同一个对话每次发出去的字节形态一致，不会因为翻译器与 schema 清洗的插入顺序而漂移。
+- 生成类请求体按需 gzip：超过 1 KB 且压缩确有收益时压成 gzip，并带上 `Content-Encoding: gzip`；小请求体不压，因为压了反而多一层特征。计划的 `logBody` 保留明文，日志与排障读不到压缩字节。上游若回 415，桥接层用同一份请求的明文重放一次，编码协商失败不该变成推理失败。
+- 原生头透传：只放行 `X-Goog-Request-Reason` 与 `X-Vertex-AI-LLM-Shared-Request-Type`，值里带换行的一律丢弃。这两个头是官方客户端会带的请求来源标记，其余下游头不进来。
+- `TOS_VIOLATION` 即停用账号：适配器的 `suspendedReason` 从 400/403 的错误体里识别 `TOS_VIOLATION`、`TOS_VIOLATION_CONTACT_SUPPORT`、`WORKSPACE_TOS_VIOLATION_CONTACT_SUPPORT`，桥接层在凭据刷新分支之前拦下它，写入 `disabled: true` 与 `disabled (upstream suspension)`，然后换下一个账号；没有别的账号就把上游的 403 原样交回。停用是终态，刷新 token 与换号都不会让它恢复，多刷一次只会白打一次上游。
+- `endpoint_mode` 选择推理端点：缺省（或 `v1internal`）走 daily Cloud Code，`v1alpha`（别名 `aicode`）走 `aicode.googleapis.com` 的 `/v1alpha:*`。是否已迁移由 Google 侧决定，所以只接受账号上的显式配置，不做自动探测；`base_url` 仍然覆盖地址，但版本段跟随模式。
+
 ## 请求链路
 
 1. 标准端点（`/v1/chat/completions`、`/v1/messages`、`/v1/responses`、图片）选择 deployment；Gemini 客户端通过 `/v1beta/models/<model>:generateContent` 或 `:streamGenerateContent` 进入同一桥接层，`GET /v1beta/models` 返回 Antigravity 目录；Gemini 请求也按 `acompletion` 记录 SpendLogs。

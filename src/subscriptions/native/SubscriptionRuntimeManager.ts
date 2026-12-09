@@ -6,6 +6,7 @@
  */
 
 import { ApiError } from "../../core/api/ApiError";
+import { logger } from "../../core/utils/logger";
 import type { ConfigRepository } from "../../repositories/ConfigRepository";
 import {
 	SUBSCRIPTION_PROVIDERS,
@@ -214,6 +215,26 @@ export class SubscriptionRuntimeManager {
 		void this._refreshExpiringAccounts();
 		// 额度快照启动时先拉一遍：重启后不必用真实请求重新发现「哪些账号这周没额度」。
 		void this._refreshQuotaSnapshots();
+		this._warmUpProviders();
+	}
+
+	/**
+	 * 让各适配器预热只影响请求身份、不影响功能的外部状态。
+	 *
+	 * 结果不阻塞启动：预热失败只意味着这一轮继续用回退值，请求照常能走。
+	 */
+	private _warmUpProviders(): void {
+		for (const adapter of this._providers.list()) {
+			if (adapter.warmUp === undefined) {
+				continue;
+			}
+			void adapter.warmUp().catch((error: unknown) => {
+				logger.warn("订阅 Provider 预热失败", {
+					source: adapter.source,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		}
 	}
 
 	/**

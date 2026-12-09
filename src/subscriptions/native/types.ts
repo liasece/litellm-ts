@@ -165,6 +165,13 @@ export interface SubscriptionUpstreamPlan {
 	readonly model: string;
 	/** 安全工具名到客户端名称的映射；桥接层在响应/SSE 回到客户端前还原。 */
 	readonly toolNames?: ReadonlyMap<string, string>;
+	/**
+	 * gzip 压缩后的回退请求。
+	 *
+	 * 压缩是可选优化：上游若回 415 Unsupported Media Type，说明这个端点不接受压缩体，
+	 * 桥接层要能用同一份请求的明文重发一次，而不是把一次编码协商失败当成本次推理失败。
+	 */
+	readonly gzipFallback?: { readonly headers: Record<string, string>; readonly body: unknown };
 }
 
 /** 适配器构造上游请求时可见的上下文。 */
@@ -339,6 +346,21 @@ export interface SubscriptionProviderAdapter {
 	 * @param account - 选中账号
 	 */
 	quota(account: SubscriptionAccount): Promise<SubscriptionQuotaSnapshot>;
+	/**
+	 * 启动期预热：刷新只影响请求身份、不影响功能的外部状态。
+	 *
+	 * 运行时在启动阶段调用一次，失败只降级对应能力，不阻断启动。
+	 */
+	warmUp?(): Promise<void>;
+	/**
+	 * 判断上游错误是否表示该账号已被停用。
+	 *
+	 * 停用是终态：换号重试、冷却到期都不会让这个账号恢复，所以要停用账号而不是只记一次失败。
+	 * 返回字符串表示停用原因，缺省表示这次失败不属于停用。
+	 * @param status - 上游状态码
+	 * @param body - 已解析的错误体
+	 */
+	suspendedReason?(status: number, body: unknown): string | undefined;
 }
 
 /** 账号来源到公开 provider 的反向映射。 */

@@ -164,6 +164,12 @@ function harness(
 		onStateChange?: (source: SubscriptionSource, accountId: string) => void;
 		/** 指定后，恢复探针的 build 抛错，用来验证构造失败不会惩罚账号。 */
 		probeBuildError?: Error;
+		/** 账号仓库的写入记录；缺省时写入被忽略。 */
+		patched?: Record<string, unknown>[];
+		/** 适配器的停用判定；缺省表示该 Provider 不做停用识别。 */
+		suspendedReason?: (status: number, body: unknown) => string | undefined;
+		/** 覆盖 build 的返回，用来构造 gzip 这类特殊计划。 */
+		planOverride?: (context: import("./types").SubscriptionUpstreamContext) => import("./types").SubscriptionUpstreamPlan;
 	} = {},
 ): {
 	bridge: SubscriptionBridge;
@@ -172,6 +178,9 @@ function harness(
 	const store = {
 		list: async () => accounts,
 		findByKey: async (key: string) => accounts.find((item) => item.key === key),
+		patchRaw: async (key: string, patch: Record<string, unknown>) => {
+			options.patched?.push({ key: key, ...patch });
+		},
 	} as unknown as SubscriptionAccountStore;
 	const adapter: SubscriptionProviderAdapter = {
 		source: "commandcode",
@@ -187,6 +196,9 @@ function harness(
 			if (options.probeBuildError !== undefined && isRecoveryProbeBody(context.upstreamBody)) {
 				throw options.probeBuildError;
 			}
+			if (options.planOverride !== undefined) {
+				return options.planOverride(context);
+			}
 			return {
 				url: "https://upstream.test/provider/v1/responses",
 				method: "POST",
@@ -200,6 +212,7 @@ function harness(
 		catalog: async () => [],
 		// 额度查询不参与账号切换判定，这里只需满足适配器契约。
 		quota: async () => ({ fetchedAt: new Date().toISOString(), windows: [], balances: {} }),
+		...(options.suspendedReason === undefined ? {} : { suspendedReason: options.suspendedReason }),
 	};
 	const providers: SubscriptionProviderLookup = {
 		get: () => adapter,
@@ -665,6 +678,102 @@ describe("冷却到期后的账号恢复探针", () => {
 			expect(stub.probeCalls).toHaveLength(1);
 		} finally {
 			jest.useRealTimers();
+		}
+	});
+});
+
+describe("上游停用与请求体编码", () => {
+	/** 上游以 TOS_VIOLATION 拒绝时的真实错误体。 */
+	const TOS_VIOLATION = {
+		error: {
+			code: 403,
+			status: "PERMISSION_DENIED",
+			message: "Permission denied",
+			details: [{ reason: "TOS_VIOLATION", domain: "googleapis.com" }],
+		},
+	};
+
+	it("上游判定停用后停用账号并换下一个账号", async () => {
+		const first = account("commandcode-a.json", 10);
+		const second = account("commandcode-b.json", 1);
+		const patched: Record<string, unknown>[] = [];
+		const { bridge } = harness([first, second], {
+			patched: patched,
+			suspendedReason: (status, body) =>
+				status === 403 && JSON.stringify(body).includes("TOS_VIOLATION") ? "服务访问已被停用（TOS_VIOLATION）" : undefined,
+		});
+		const fetchStub = stubFetch([
+			{ status: 403, body: TOS_VIOLATION },
+			{ status: 200, body: { id: "resp-ok", output: [] } },
+		]);
+		try {
+			const result = await bridge.execute(REQUEST, { timeoutMs: 20_000 });
+			await result.body;
+
+			expect(result.response.status).toBe(200);
+			// 被停用的账号要写回账号文件：disabled 与原因，且不累加刷新失败次数（那不是刷新问题）。
+			expect(patched).toHaveLength(1);
+			expect(patched[0]).toMatchObject({ key: "commandcode-a.json", disabled: true });
+			expect(String(patched[0]?.last_error)).toContain("TOS_VIOLATION");
+			expect(patched[0]?.refresh_failures).toBeUndefined();
+			expect(fetchStub.calls).toHaveLength(2);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("没有其他账号时把上游的停用错误原样交回", async () => {
+		const only = account("commandcode-a.json");
+		const patched: Record<string, unknown>[] = [];
+		const { bridge } = harness([only], {
+			patched: patched,
+			suspendedReason: (status) => (status === 403 ? "服务访问已被停用（TOS_VIOLATION）" : undefined),
+		});
+		const fetchStub = stubFetch([{ status: 403, body: TOS_VIOLATION }]);
+		try {
+			const result = await bridge.execute(REQUEST, { timeoutMs: 20_000 });
+
+			expect(result.response.status).toBe(403);
+			// 换不换号都不改变「这套凭据被停用」的结论，但账号必须被摘掉。
+			expect(patched).toHaveLength(1);
+			expect(patched[0]?.disabled).toBe(true);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("上游回 415 时改发未压缩请求体并成功", async () => {
+		const only = account("commandcode-a.json");
+		const compressed = new Uint8Array([31, 139, 8, 0]);
+		const plaintext = { model: "deepseek/deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] };
+		const { bridge } = harness([only], {
+			planOverride: (context) => ({
+				url: "https://upstream.test/provider/v1/responses",
+				method: "POST",
+				headers: { "content-type": "application/json", "content-encoding": "gzip" },
+				body: compressed,
+				bodyEncoding: "raw",
+				logBody: plaintext,
+				stream: false,
+				protocol: "chat",
+				model: context.model,
+				gzipFallback: { headers: { "content-type": "application/json" }, body: plaintext },
+			}),
+		});
+		const fetchStub = stubFetch([
+			{ status: 415, body: { error: { message: "Unsupported Media Type" } } },
+			{ status: 200, body: { id: "resp-ok", output: [] } },
+		]);
+		try {
+			const result = await bridge.execute(REQUEST, { timeoutMs: 20_000 });
+
+			expect(result.response.status).toBe(200);
+			expect(fetchStub.calls).toHaveLength(2);
+			// 第二次是同一条请求的明文：不能带上 gzip 头，否则又会拿到 415。
+			expect(fetchStub.calls[1]?.body).toEqual(plaintext);
+			expect(fetchStub.calls[1]?.url).toBe(fetchStub.calls[0]?.url);
+		} finally {
+			fetchStub.restore();
 		}
 	});
 });

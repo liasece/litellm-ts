@@ -9,7 +9,8 @@
  * 字段单位是 token 数；`maxTokens` 是上下文窗口，`maxOutputTokens` 是输出上限。
  */
 
-import { ANTIGRAVITY_CLOUDCODE_ENDPOINT, ANTIGRAVITY_API_VERSION, ANTIGRAVITY_USER_AGENT } from "../auth/antigravityConstants";
+import { ANTIGRAVITY_CLOUDCODE_ENDPOINT, ANTIGRAVITY_API_VERSION } from "../auth/antigravityConstants";
+import { currentAntigravityUserAgent } from "../auth/antigravityVersion";
 import type { SubscriptionAccount } from "../types";
 import { asBoolean, asNumber, asRecord, asText, compactMetadata, extractEntries } from "./normalize";
 import { fetchUpstreamJson } from "./http";
@@ -65,7 +66,7 @@ export const antigravityUpstreamAdapter: UpstreamSourceAdapter = {
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",
 			Authorization: `Bearer ${credential}`,
-			"User-Agent": asText(raw?.["user_agent"]) ?? ANTIGRAVITY_USER_AGENT,
+			"User-Agent": asText(raw?.["user_agent"]) ?? currentAntigravityUserAgent(),
 			Accept: "application/json",
 		};
 		// 账号上配置的自定义头优先，与 provider 的请求头合并顺序一致。

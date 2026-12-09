@@ -36,6 +36,17 @@ export const ANTIGRAVITY_CLOUDCODE_ENDPOINT = "https://daily-cloudcode-pa.google
 /** Cloud Code API 版本段。 */
 export const ANTIGRAVITY_API_VERSION = "v1internal";
 
+/**
+ * aicode v1alpha 推理端点。
+ *
+ * 上游把消费级推理迁到 aicode 之后，v1internal 只是过渡协议；账号是否已经迁移由
+ * Google 侧决定，所以这里只提供端点，是否使用由账号上的 `endpoint_mode` 决定。
+ */
+export const ANTIGRAVITY_AICODE_ENDPOINT = "https://aicode.googleapis.com";
+
+/** aicode 推理端点使用的 API 版本段。 */
+export const ANTIGRAVITY_AICODE_API_VERSION = "v1alpha";
+
 /** 账号需要的 Google OAuth scope；顺序与 Go 实现一致。 */
 export const ANTIGRAVITY_SCOPES: readonly string[] = [
 	"https://www.googleapis.com/auth/cloud-platform",
@@ -47,18 +58,56 @@ export const ANTIGRAVITY_SCOPES: readonly string[] = [
 ];
 
 /**
- * 上报的 Antigravity Hub 客户端版本。
+ * 上报的 Antigravity Hub 客户端版本下限。
  *
- * Go 实现会定期从 hub manifest 拉取最新版本，取不到时回退到该值；这里只保留
- * 回退值，避免登录链路依赖额外网络与后台任务。
+ * 真实版本由 `antigravityVersion.ts` 从官方 Hub 更新清单拉取；这里只是拉不到时的
+ * 回退值，也是允许上报的最低版本（Cloud Code 会拒绝低于 2.23.0 的客户端访问新模型）。
  */
-export const ANTIGRAVITY_CLIENT_VERSION = "2.29.0";
+export const ANTIGRAVITY_FALLBACK_CLIENT_VERSION = "2.37.0";
 
-/** 2.29.0 对应的 Hub changelist，用于拼出与 Go 完全一致的 UA。 */
-const ANTIGRAVITY_CLIENT_CHANGELIST = "1013060670";
+/**
+ * Hub 版本到 changelist 的映射。
+ *
+ * changelist 属于具体的一次 Hub 构建，不能拿最新版本配旧构建的 CL，所以清单里没有的
+ * 版本一律退回「已映射的最高版本 + 它的 CL」。
+ */
+export const ANTIGRAVITY_HUB_CHANGELISTS: Readonly<Record<string, string>> = {
+	"2.23.0": "998057262",
+	"2.24.0": "1000335682",
+	"2.29.0": "1013060670",
+	"2.32.1": "1021296516",
+	"2.32.2": "1022991777",
+	"2.33.0": "1023160026",
+	"2.34.0": "1026637980",
+	"2.35.0": "1028447422",
+	"2.35.1": "1029194470",
+	"2.35.2": "1029311855",
+	"2.36.0": "1031268331",
+	"2.37.0": "1033035865",
+};
 
-/** Antigravity 运行时 User-Agent（loadCodeAssist / userinfo 使用）。 */
-export const ANTIGRAVITY_USER_AGENT = `antigravity/hub/${ANTIGRAVITY_CLIENT_VERSION} (aidev_client; os_type=darwin; arch=arm64; cl=${ANTIGRAVITY_CLIENT_CHANGELIST})`;
+/** Hub 自动更新清单地址；清单里只有一个 `version:` 字段。 */
+export const ANTIGRAVITY_HUB_MANIFEST_URL =
+	"https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-arm64-mac.yml";
+
+/** User-Agent 里上报的平台段。 */
+export const ANTIGRAVITY_HUB_PLATFORM = "os_type=darwin; arch=arm64";
+
+/**
+ * 回退版本对应的 Hub changelist。
+ *
+ * 保留这个导出是为了让仍按固定版本拼接 UA 的调用方（以及既有测试）拿到与
+ * {@link ANTIGRAVITY_USER_AGENT} 一致的值。
+ */
+const ANTIGRAVITY_FALLBACK_CHANGELIST = ANTIGRAVITY_HUB_CHANGELISTS[ANTIGRAVITY_FALLBACK_CLIENT_VERSION] ?? "";
+
+/**
+ * Antigravity 运行时 User-Agent 的回退值。
+ *
+ * 实际请求应该用 `antigravityVersion.ts` 的 `currentAntigravityUserAgent()`，它会带上
+ * 从 Hub 清单拉到的最新版本；这个常量只在版本尚未刷新时作为初值。
+ */
+export const ANTIGRAVITY_USER_AGENT = `antigravity/hub/${ANTIGRAVITY_FALLBACK_CLIENT_VERSION} (aidev_client; ${ANTIGRAVITY_HUB_PLATFORM}; cl=${ANTIGRAVITY_FALLBACK_CHANGELIST})`;
 
 /** onboardUser 使用的长 User-Agent（追加 Node 客户端标识）。 */
 export const ANTIGRAVITY_ONBOARD_USER_AGENT = `${ANTIGRAVITY_USER_AGENT} google-api-nodejs-client/10.3.0`;

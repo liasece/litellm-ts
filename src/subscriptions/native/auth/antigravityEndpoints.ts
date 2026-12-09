@@ -6,22 +6,20 @@
  */
 
 import { getJson, postForm, postJson, type TokenEndpointResponse } from "./http";
+import { currentAntigravityClientVersion, currentAntigravityUserAgent } from "./antigravityVersion";
 import {
 	ANTIGRAVITY_API_VERSION,
 	ANTIGRAVITY_AUTH_ENDPOINT,
 	ANTIGRAVITY_CLIENT_ID,
 	ANTIGRAVITY_CLIENT_SECRET,
-	ANTIGRAVITY_CLIENT_VERSION,
 	ANTIGRAVITY_CLOUDCODE_ENDPOINT,
 	ANTIGRAVITY_GOOG_API_CLIENT,
 	ANTIGRAVITY_LOAD_CODE_ASSIST_METADATA,
 	ANTIGRAVITY_ONBOARD_ATTEMPTS,
 	ANTIGRAVITY_ONBOARD_POLL_MS,
-	ANTIGRAVITY_ONBOARD_USER_AGENT,
 	ANTIGRAVITY_REDIRECT_URI,
 	ANTIGRAVITY_SCOPES,
 	ANTIGRAVITY_TOKEN_ENDPOINT,
-	ANTIGRAVITY_USER_AGENT,
 	ANTIGRAVITY_USERINFO_ENDPOINT,
 	antigravityControlPlaneMetadata,
 } from "./antigravityConstants";
@@ -135,7 +133,7 @@ export async function refreshAntigravityToken(
 export async function fetchAntigravityEmail(accessToken: string, options: AntigravityEndpointOptions = {}): Promise<string> {
 	const body = await getJson(
 		ANTIGRAVITY_USERINFO_ENDPOINT,
-		{ Authorization: `Bearer ${accessToken}`, "User-Agent": ANTIGRAVITY_USER_AGENT },
+		{ Authorization: `Bearer ${accessToken}`, "User-Agent": currentAntigravityUserAgent() },
 		{ fetch: options.fetch, timeoutMs: options.timeoutMs },
 	);
 	const email = trimmedString(body["email"]);
@@ -158,7 +156,7 @@ export async function loadAntigravityCodeAssist(
 	const response = await postJson(
 		url,
 		{ metadata: ANTIGRAVITY_LOAD_CODE_ASSIST_METADATA },
-		{ Authorization: `Bearer ${accessToken}`, "User-Agent": ANTIGRAVITY_USER_AGENT },
+		{ Authorization: `Bearer ${accessToken}`, "User-Agent": currentAntigravityUserAgent() },
 		{ fetch: options.fetch, timeoutMs: options.timeoutMs },
 	);
 	return response;
@@ -181,7 +179,7 @@ export async function onboardAntigravityUser(
 	const url = `${ANTIGRAVITY_CLOUDCODE_ENDPOINT}/${ANTIGRAVITY_API_VERSION}:onboardUser`;
 	const requestBody = {
 		tier_id: tierId,
-		metadata: antigravityControlPlaneMetadata(ANTIGRAVITY_CLIENT_VERSION),
+		metadata: antigravityControlPlaneMetadata(currentAntigravityClientVersion()),
 	};
 	for (let attempt = 1; attempt <= attempts; attempt += 1) {
 		const response = await postJson(
@@ -190,7 +188,7 @@ export async function onboardAntigravityUser(
 			{
 				Accept: "*/*",
 				Authorization: `Bearer ${accessToken}`,
-				"User-Agent": ANTIGRAVITY_ONBOARD_USER_AGENT,
+				"User-Agent": `${currentAntigravityUserAgent()} google-api-nodejs-client/10.3.0`,
 				"X-Goog-Api-Client": ANTIGRAVITY_GOOG_API_CLIENT,
 			},
 			{ fetch: options.fetch, timeoutMs: options.timeoutMs ?? 30_000 },

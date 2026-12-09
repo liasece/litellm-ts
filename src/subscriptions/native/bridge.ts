@@ -36,6 +36,7 @@ import {
 } from "./AccountRecoveryProbe";
 import type { SubscriptionAccountStore } from "./accountStore";
 import { disableInvalidAccount, isTerminalRefreshFailure } from "./auth/refreshFailure";
+import { disableSuspendedAccount } from "./auth/suspension";
 import type { QuotaAvailability } from "./quota/QuotaAvailability";
 import type { SubscriptionAccountScheduler, SubscriptionAccountSelection } from "./scheduler";
 import { createStreamTranslator, translateRequest, translateResponse } from "../../protocol/translate";
@@ -668,7 +669,34 @@ export class SubscriptionBridge {
 			// 会写入新的 identity。
 			recordUpstreamIdentity(undefined);
 			let plan = await this._buildPlan(executionContext, selection.account, upstreamModel, undefined);
-			let dispatched = await executeProviderRequest(this._planRequest(plan), plan.stream ? { ...options, readJson: false } : options);
+			let dispatched = await this._dispatchPlan(plan, options);
+			// 供应商明确说这套凭据的访问被停用了：这是终态，刷新 token 不会让它恢复，换号重试
+			// 也不会。所以必须在凭据刷新分支之前拦下来，否则会白刷一次 token、多打一次上游，
+			// 而账号仍然留在调度池里。
+			const suspension =
+				dispatched.response.status >= 400 ? adapter.suspendedReason?.(dispatched.response.status, dispatched.body) : undefined;
+			if (suspension !== undefined) {
+				const suspendedStatus = dispatched.response.status;
+				this._trackLastError(selection.account.id, suspendedStatus, describeUpstreamFailure(dispatched.body), upstreamModel);
+				await disableSuspendedAccount(this._accounts, selection.account, suspension).catch(() => undefined);
+				this._scheduler.markFailure(target.source, selection.account.id, suspendedStatus, undefined, upstreamModel, suspension);
+				this._scheduler.forget(target.source, sessionKey);
+				this._onStateChange?.(target.source, selection.account.id);
+				budgetUsed += 1;
+				excluded.add(selection.account.id);
+				logger.error("订阅账号已被上游停用", {
+					source: target.source,
+					account: selection.account.key,
+					status: suspendedStatus,
+					reason: suspension,
+				});
+				if (budgetUsed >= maxAttempts) {
+					return this._finalize(dispatched, executionContext, plan, startedAtMs);
+				}
+				lastDispatched = dispatched;
+				lastPlan = plan;
+				continue;
+			}
 			if (isCredentialFailure(dispatched.response.status)) {
 				try {
 					if (adapter.auth.refreshForRequest) {
@@ -684,10 +712,7 @@ export class SubscriptionBridge {
 						: await adapter.auth.ensureCredential(refreshed);
 					plan = await this._buildPlan(executionContext, refreshed, upstreamModel, refreshedCredential);
 					this._scheduler.forget(target.source, sessionKey);
-					dispatched = await executeProviderRequest(
-						this._planRequest(plan),
-						plan.stream ? { ...options, readJson: false } : options,
-					);
+					dispatched = await this._dispatchPlan(plan, options);
 				} catch (error) {
 					if (isTerminalRefreshFailure(error)) {
 						await disableInvalidAccount(this._accounts, selection.account, error).catch(() => undefined);
@@ -902,6 +927,42 @@ export class SubscriptionBridge {
 			model: plan.model,
 			stream: plan.stream,
 		};
+	}
+
+	/**
+	 * 发送一次上游请求，并在编码协商失败时按明文重发。
+	 *
+	 * 请求体压缩是可选的发送优化，能不能接受由上游决定。如果上游回 415，说明这个端点不认
+	 * `Content-Encoding: gzip`，那是编码协商的问题，不是推理失败；带着压缩体重试只会再次
+	 * 拿到 415，所以这里直接用同一份请求的明文重放一次，而且只重放一次。
+	 * @param plan - 上游计划
+	 * @param options - 执行选项
+	 */
+	private async _dispatchPlan(
+		plan: SubscriptionUpstreamPlan,
+		options: ProviderRequestExecutionOptions,
+	): Promise<ProviderRequestExecutionResult> {
+		const executionOptions = plan.stream ? { ...options, readJson: false } : options;
+		const dispatched = await executeProviderRequest(this._planRequest(plan), executionOptions);
+		const fallback = plan.gzipFallback;
+		if (fallback === undefined || dispatched.response.status !== 415) {
+			return dispatched;
+		}
+		await dispatched.response.body?.cancel().catch(() => undefined);
+		logger.warn("上游不接受 gzip 请求体，改发明文", { url: plan.url, model: plan.model });
+		return await executeProviderRequest(
+			{
+				url: plan.url,
+				method: plan.method,
+				headers: fallback.headers,
+				body: fallback.body,
+				bodyEncoding: "json",
+				logBody: redactPlanBody(fallback.body),
+				model: plan.model,
+				stream: plan.stream,
+			},
+			executionOptions,
+		);
 	}
 
 	/**

@@ -8,6 +8,7 @@ import type { SubscriptionAccount } from "../types";
 import { createAntigravityAuth } from "./antigravity";
 import {
 	ANTIGRAVITY_CLIENT_ID,
+	ANTIGRAVITY_FALLBACK_CLIENT_VERSION,
 	ANTIGRAVITY_ONBOARD_USER_AGENT,
 	ANTIGRAVITY_REDIRECT_URI,
 	ANTIGRAVITY_SCOPES,
@@ -360,7 +361,7 @@ it("刷新后缺 project_id 时用 onboardUser 轮询并写回", async () => {
 	expect(onboardCall.headers["x-goog-api-client"]).toBe("gl-node/22.21.1");
 	expect(JSON.parse(onboardCall.body)).toEqual({
 		tier_id: "free-tier",
-		metadata: { ide_type: "ANTIGRAVITY", ide_version: "2.29.0", ide_name: "antigravity" },
+		metadata: { ide_type: "ANTIGRAVITY", ide_version: ANTIGRAVITY_FALLBACK_CLIENT_VERSION, ide_name: "antigravity" },
 	});
 });
 

@@ -9,7 +9,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SubscriptionAccountStore } from "../accountStore";
-import { ANTIGRAVITY_API_VERSION, ANTIGRAVITY_CLOUDCODE_ENDPOINT, ANTIGRAVITY_USER_AGENT } from "../auth/antigravityConstants";
+import {
+	ANTIGRAVITY_AICODE_API_VERSION,
+	ANTIGRAVITY_AICODE_ENDPOINT,
+	ANTIGRAVITY_API_VERSION,
+	ANTIGRAVITY_CLOUDCODE_ENDPOINT,
+	ANTIGRAVITY_USER_AGENT,
+} from "../auth/antigravityConstants";
 import type {
 	SubscriptionAccount,
 	SubscriptionInboundProtocol,
@@ -18,6 +24,7 @@ import type {
 	SubscriptionUpstreamPlan,
 } from "../types";
 import { GEMINI_SKIP_THOUGHT_SIGNATURE_VALIDATOR } from "../../../protocol/signature/targets";
+import { gunzipSync } from "node:zlib";
 import { createAntigravityProvider } from "./antigravity";
 
 /** 一次被 stub 的 fetch 调用。 */
@@ -117,6 +124,7 @@ function contextOf(options: {
 	readonly inbound?: SubscriptionInboundProtocol;
 	readonly stream?: boolean;
 	readonly sessionKey?: string;
+	readonly headers?: Record<string, string>;
 }): SubscriptionUpstreamContext {
 	const body = options.body ?? {};
 	return {
@@ -125,7 +133,7 @@ function contextOf(options: {
 		model: options.model,
 		inbound: options.inbound ?? "chat",
 		body: body,
-		headers: {},
+		headers: options.headers ?? {},
 		stream: options.stream ?? false,
 		sessionKey: options.sessionKey ?? "session-1",
 		upstream: "gemini",
@@ -665,5 +673,127 @@ describe("createAntigravityProvider", () => {
 		expect(models.length).toBeGreaterThan(0);
 		expect(models.every((model) => model.protocol === "gemini")).toBe(true);
 		expect(models.some((model) => model.id === "claude-opus-4-6-thinking")).toBe(true);
+	});
+});
+
+describe("antigravity 请求形态对齐", () => {
+	/**
+	 * 构造一个足够大的对话体，让它越过 gzip 阈值。
+	 * @param size - 文本重复次数
+	 * @returns request 内容
+	 */
+	function largeBody(size: number): Record<string, unknown> {
+		return {
+			contents: Array.from({ length: size }, (_unused, index) => ({
+				role: index % 2 === 0 ? "user" : "model",
+				parts: [{ text: "请把这段内容原样重复一次：" + "x".repeat(20) }],
+			})),
+		};
+	}
+
+	it("大请求体压缩发送，日志仍读明文", async () => {
+		const { account } = await seedAccount();
+		const provider = createAntigravityProvider({ accounts: new SubscriptionAccountStore({ authDir: authDir }) });
+		const upstreamBody = largeBody(40);
+		const plan = await provider.build(
+			contextOf({ account: account, operation: "chat", model: "gemini-3-flash", upstreamBody: upstreamBody }),
+		);
+
+		expect(plan.bodyEncoding).toBe("raw");
+		expect(plan.headers["Content-Encoding"]).toBe("gzip");
+		expect(plan.body).toBeInstanceOf(Uint8Array);
+		const inflated = JSON.parse(gunzipSync(Buffer.from(plan.body as Uint8Array)).toString("utf8")) as Record<string, unknown>;
+		expect(inflated["project"]).toBe("proj-1");
+		expect(inflated["request"]).toMatchObject({ contents: upstreamBody["contents"] });
+		// 日志读的是明文，否则排障时看到的是一串压缩字节。
+		expect(plan.logBody).toEqual(inflated);
+		// 上游若回 415，桥接层要用同一份请求的明文重发。
+		expect(plan.gzipFallback?.headers["Content-Encoding"]).toBeUndefined();
+		expect(plan.gzipFallback?.body).toEqual(inflated);
+	});
+
+	it("小请求体不压缩，保持 JSON 直发", async () => {
+		const { account } = await seedAccount();
+		const provider = createAntigravityProvider({ accounts: new SubscriptionAccountStore({ authDir: authDir }) });
+		const plan = await provider.build(
+			contextOf({
+				account: account,
+				operation: "chat",
+				model: "gemini-3-flash",
+				upstreamBody: { contents: [{ role: "user", parts: [{ text: "hi" }] }] },
+			}),
+		);
+
+		expect(plan.bodyEncoding).toBe("json");
+		expect(plan.headers["Content-Encoding"]).toBeUndefined();
+		expect(plan.gzipFallback).toBeUndefined();
+	});
+
+	it("透传官方原生请求头，并拒绝带换行的值", async () => {
+		const { account } = await seedAccount();
+		const provider = createAntigravityProvider({ accounts: new SubscriptionAccountStore({ authDir: authDir }) });
+		const plan = await provider.build(
+			contextOf({
+				account: account,
+				operation: "chat",
+				model: "gemini-3-flash",
+				headers: {
+					"x-goog-request-reason": "  reason-1  ",
+					"X-Vertex-AI-LLM-Shared-Request-Type": "shared-1",
+					"x-other-header": "dropped",
+				},
+			}),
+		);
+
+		expect(plan.headers["X-Goog-Request-Reason"]).toBe("reason-1");
+		expect(plan.headers["X-Vertex-AI-LLM-Shared-Request-Type"]).toBe("shared-1");
+		expect(plan.headers["x-other-header"]).toBeUndefined();
+
+		const injected = await provider.build(
+			contextOf({
+				account: account,
+				operation: "chat",
+				model: "gemini-3-flash",
+				headers: { "X-Goog-Request-Reason": "ok\r\nX-Injected: 1" },
+			}),
+		);
+		expect(injected.headers["X-Goog-Request-Reason"]).toBeUndefined();
+		expect(injected.headers["X-Injected"]).toBeUndefined();
+	});
+
+	it("endpoint_mode 显式选择 aicode v1alpha 端点", async () => {
+		const { account } = await seedAccount({ endpoint_mode: "v1alpha" });
+		const provider = createAntigravityProvider({ accounts: new SubscriptionAccountStore({ authDir: authDir }) });
+		const plan = await provider.build(
+			contextOf({ account: account, operation: "chat", model: "gemini-3-flash", upstreamBody: { contents: [] } }),
+		);
+
+		expect(plan.url).toBe(`${ANTIGRAVITY_AICODE_ENDPOINT}/${ANTIGRAVITY_AICODE_API_VERSION}:generateContent`);
+	});
+
+	it("缺省仍走 v1internal", async () => {
+		const { account } = await seedAccount();
+		const provider = createAntigravityProvider({ accounts: new SubscriptionAccountStore({ authDir: authDir }) });
+		const plan = await provider.build(
+			contextOf({ account: account, operation: "chat", model: "gemini-3-flash", upstreamBody: { contents: [] } }),
+		);
+
+		expect(plan.url).toContain(ANTIGRAVITY_CLOUDCODE_ENDPOINT);
+		expect(plan.url).toContain(`/${ANTIGRAVITY_API_VERSION}:generateContent`);
+	});
+
+	it("把 TOS_VIOLATION 判定为账号停用，其他错误不算", async () => {
+		const provider = createAntigravityProvider({ accounts: new SubscriptionAccountStore({ authDir: authDir }) });
+
+		expect(
+			provider.suspendedReason?.(403, {
+				error: { code: 403, status: "PERMISSION_DENIED", details: [{ reason: "TOS_VIOLATION", domain: "googleapis.com" }] },
+			}),
+		).toContain("TOS_VIOLATION");
+		expect(
+			provider.suspendedReason?.(403, { error: { status: "PERMISSION_DENIED", details: [{ reason: "QUOTA_EXHAUSTED" }] } }),
+		).toBeUndefined();
+		expect(provider.suspendedReason?.(500, "TOS_VIOLATION")).toBeUndefined();
+		expect(provider.suspendedReason?.(403, "")).toBeUndefined();
 	});
 });
