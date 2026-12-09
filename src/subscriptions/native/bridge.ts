@@ -224,12 +224,27 @@ export function subscriptionSessionKey(headers: Record<string, string>, body: Re
 	return resolveSessionKey(headers, body);
 }
 
-/**
- * 判断状态码是否值得刷新凭据后重试。
- * @param status - 上游状态码
- */
-/** 可切换账号重试的操作；图片/视频会重复计费，不在此列。 */
-const ACCOUNT_RETRY_OPERATIONS = new Set<SubscriptionOperation>(["chat", "messages", "responses", "compact", "alpha.search"]);
+/** 可切换账号重试的操作，见 `isAccountRetryable` 里按操作区分的判定。 */
+const ACCOUNT_RETRY_OPERATIONS: ReadonlySet<SubscriptionOperation> = new Set<SubscriptionOperation>([
+	"chat",
+	"messages",
+	"responses",
+	"completions",
+	"compact",
+	"alpha.search",
+	"images.generations",
+	"images.edits",
+	"videos",
+	"speech",
+]);
+
+/** 会在上游真实创建生成任务的操作：失败重试的代价与对话类不同，判定要单独收窄。 */
+const BILLABLE_GENERATION_OPERATIONS: ReadonlySet<SubscriptionOperation> = new Set<SubscriptionOperation>([
+	"images.generations",
+	"images.edits",
+	"videos",
+	"speech",
+]);
 
 /**
  * 上游账号级失败：换账号通常可恢复，且不会重复已完成计费。
@@ -237,6 +252,27 @@ const ACCOUNT_RETRY_OPERATIONS = new Set<SubscriptionOperation>(["chat", "messag
  */
 function isAccountRetryableStatus(status: number): boolean {
 	return status === 401 || status === 402 || status === 403 || status === 408 || status === 429 || status >= 500;
+}
+
+/**
+ * 这次失败是否值得换下一个账号重试。
+ *
+ * 对话类操作一次尝试就是一次完整请求，失败后重试只会多打一次上游。图片、视频与语音
+ * 不同：它们在上游会创建生成任务，5xx 或 408 时任务可能已经开始甚至已经计费，换账号
+ * 重发就是第二份账单。所以只有上游在开工之前就明确拒绝的状态（401 凭证、402 付费、
+ * 403 权限、429 限流/额度）才换号；这类拒绝不产生费用，而换号往往正是有效的恢复手段——
+ * 图片与视频此前完全不换号，一个没额度的账号会让整个 Provider 的图片端点直接失败。
+ * @param operation - 订阅操作
+ * @param status - 上游状态码
+ */
+function isAccountRetryable(operation: SubscriptionOperation, status: number): boolean {
+	if (!isAccountRetryableStatus(status)) {
+		return false;
+	}
+	if (!BILLABLE_GENERATION_OPERATIONS.has(operation)) {
+		return true;
+	}
+	return status === 401 || status === 402 || status === 403 || status === 429;
 }
 
 /**
@@ -295,6 +331,53 @@ function isCreditExhaustion(status: number, body: unknown): boolean {
 		return false;
 	}
 	return CREDIT_EXHAUSTION_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/**
+ * 上游用 403 表达「这个模型在当前地区不可用」的错误体特征。
+ *
+ * opencode-go 对地区受限的模型返回 `403 {"type":"error","error":{"type":"RegionError",
+ * "message":"This model is not available in your country"}}`（生产请求 4ed5bd3d）。
+ * 这类拒绝的判定依据是出口地区，不是账号本身，所以它和凭证类 403 必须分开处理：
+ *   - 冷却只记在「账号 + 上游模型」上。按账号冷却会让同账号下别的模型在 60 秒内一起
+ *     不可用，生产上表现为 subq-savant 被地区拒绝后 muse-ember 的请求直接 429；
+ *   - 换账号不会改变结论（同一出口、同一个模型），所以不再刷新凭据、不再换号，
+ *     直接把 403 交回路由层，让别名/fallback 链换模型。少打两次注定失败的上游请求，
+ *     失败也能更早变成一次可用的 fallback。
+ */
+const MODEL_REGION_BLOCK_PATTERNS: readonly RegExp[] = [
+	/RegionError/i,
+	/not available in your (?:country|region)/i,
+	/(?:model|service)[^.]{0,32}not available (?:in|for) (?:your|this) (?:country|region)/i,
+];
+
+/**
+ * 判断一次 403 是否是「模型在当前地区不可用」。
+ *
+ * 只看错误体，不看状态码以外的信息：403 也可能是凭据失效，那种必须继续按账号级处理。
+ * @param status - 上游状态码
+ * @param body - 已解析的错误体；可能是对象也可能是纯文本
+ */
+function isModelRegionBlock(status: number, body: unknown): boolean {
+	if (status !== 403) {
+		return false;
+	}
+	let text: string;
+	if (typeof body === "string") {
+		text = body;
+	} else if (body === undefined || body === null) {
+		return false;
+	} else {
+		try {
+			text = JSON.stringify(body);
+		} catch {
+			return false;
+		}
+	}
+	if (text.length === 0) {
+		return false;
+	}
+	return MODEL_REGION_BLOCK_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 /**
@@ -697,7 +780,11 @@ export class SubscriptionBridge {
 				lastPlan = plan;
 				continue;
 			}
-			if (isCredentialFailure(dispatched.response.status)) {
+			// 地区限制类 403 与凭证类 403 用同一个状态码，但恢复手段完全不同：刷新凭据和
+			// 换账号都不会改变出口地区，只有换模型才行，所以这两种动作都要跳过。
+			const regionBlocked =
+				dispatched.response.status >= 400 ? isModelRegionBlock(dispatched.response.status, dispatched.body) : false;
+			if (!regionBlocked && isCredentialFailure(dispatched.response.status)) {
 				try {
 					if (adapter.auth.refreshForRequest) {
 						await adapter.auth.refreshForRequest(selection.account, context.headers);
@@ -760,20 +847,38 @@ export class SubscriptionBridge {
 				this._scheduler.forget(target.source, sessionKey);
 				this._onStateChange?.(target.source, selection.account.id);
 			} else {
-				this._scheduler.markFailure(
-					target.source,
-					selection.account.id,
-					status,
-					retryAfterMs(dispatched.response.headers),
-					upstreamModel,
-					failureDetail,
-				);
+				// 地区限制只挡住这个模型：换模型能恢复，同账号的其它模型也没问题，
+				// 所以冷却粒度收到模型级，其余失败仍按状态码默认的粒度记。
+				if (regionBlocked) {
+					this._scheduler.markModelFailure(
+						target.source,
+						selection.account.id,
+						status,
+						retryAfterMs(dispatched.response.headers),
+						upstreamModel,
+						failureDetail,
+					);
+					logger.warn("上游声明该模型在当前地区不可用，按模型级冷却并交给 fallback 链换模型", {
+						source: target.source,
+						account: selection.account.key,
+						model: upstreamModel,
+					});
+				} else {
+					this._scheduler.markFailure(
+						target.source,
+						selection.account.id,
+						status,
+						retryAfterMs(dispatched.response.headers),
+						upstreamModel,
+						failureDetail,
+					);
+				}
 				this._scheduler.forget(target.source, sessionKey);
 			}
 			if (!exhausted && status >= 400) {
 				budgetUsed += 1;
 			}
-			if (exhausted || isAccountRetryableStatus(status)) {
+			if (exhausted || (isAccountRetryable(target.operation, status) && !regionBlocked)) {
 				if (!exhausted && budgetUsed >= maxAttempts) {
 					return this._finalize(dispatched, executionContext, plan, startedAtMs);
 				}

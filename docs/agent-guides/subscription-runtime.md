@@ -11,7 +11,10 @@
   既能在多个目标之间分摊，也能在目标后面的多个账号之间分摊，不会出现「目标换了、账号仍固定在第一个」。
   冷却按失败归属分两级：408/429/5xx 记在「账号 + 上游模型」上（同账号其他模型不受影响），
   401/402/403 与额度耗尽记在账号上（换模型也不会好，整账号避开）；额度耗尽冷却默认 30 分钟，
-  上游错误里带重置时间时按重置时间冷却（上限 24 小时）。
+  上游错误里带重置时间时按重置时间冷却（上限 24 小时）。同样是 403，错误体说明「这个模型在当前地区
+  不可用」（如 opencode-go 的 `RegionError`）时改记在「账号 + 上游模型」上：这类拒绝取决于出口地区，
+  换账号换不掉，但同账号的其他模型是好的，所以既不刷新凭据、也不换号，直接交回路由层让别名或
+  fallback 链换模型（见 `isModelRegionBlock`）。
   选号顺序：从未失败过的账号优先；所有账号都失败过时，按「失败时间从远到近」挑，
   最近失败的账号最后才试。同组内再按 priority、会话亲和与加权轮询分散，不会把流量压死在一个账号上。
   会话亲和只在当前候选池内生效——把会话钉在刚失败过的账号上正是要避免的行为。
@@ -21,6 +24,9 @@
 - `quota/accountStatePersistence.ts` + `LiteLLM_SubscriptionAccountState`：最近失败时间与额度耗尽
   截止时间落盘，启动时恢复，重启后不必再用真实失败重新探路。
 - `bridge.ts`：解析 `litellm-subscription://<source>/<operation>`，选择账号、刷新凭据、按入口/上游协议翻译请求与响应；流式响应通过有状态 translator 转换。
+  失败换号的范围按操作区分：对话类（`chat`/`messages`/`responses`/`completions`/`compact`/`alpha.search`）任何账号级状态都换；
+  图片、视频与语音只在上游开工前就拒绝的状态（401/402/403/429）换，因为 5xx 与 408 时生成任务可能已经创建并计费。
+  判定集中在 `isAccountRetryable`，新增操作时先想清楚重试的副作用再决定是否加进 `ACCOUNT_RETRY_OPERATIONS`。
 - `providers/`：七家 Provider 适配器（Codex、Claude、Kimi、Antigravity、xAI、CommandCode、OpenCode Go），负责路由、上游 URL/头、协议特化、目录与额度。
 - 协议转换不在这里：桥接只决定「入口协议 → 上游协议」这条边，转换器在 `src/protocol/pairs/<inbound>-to-<wire>/`，每条有向边一份（请求、响应、流各一个文件），派发在 `src/protocol/translate.ts`；同协议直通只改写模型名。这里不设中间协议，读任意一对协议的行为不需要同时理解另外两种协议。以下跨协议语义由转换器负责：字段不保证一一对应，Anthropic 的 `output_config.format` 没有名称，转成 Responses 时由编码器补默认 `text.format.name`（`structured_output`），否则上游按缺参拒绝（Codex 报 `Missing required parameter: 'text.format.name'`）。`strict` 在 Responses 里省略即视为严格模式，而严格模式要求每个对象节点把属性列全并显式 `additionalProperties: false`；调用方多不写 `strict`，所以编码器按 schema 形态判定：可满足就显式 `true`，否则发 `false` 并保留原 schema，避免宽松 schema 被上游以 `Invalid schema for response_format` 拒掉。这里不替调用方改写 schema（那会把可选字段变成必填，改掉语义），显式 `strict: true` 也照原样保留。另外 `user` 是 OpenAI 的字段，上限 64 字符：Anthropic 入口把 `device_id/account_uuid/session_id` 打包进 `metadata.user_id`，编码器会截断后才外发，并从其中的 `session_id` 取会话标识作 `prompt_cache_key`（`user_id` 指人不指会话，直接拿它做缓存键会让同一用户的并行会话互撞）。
 - `SubscriptionRuntimeManager.ts`：设置、账号、OAuth、目录、额度、日志与管理 API 的后端；管理面展示账号 `status`/`last_error`/`refresh_failures` 与最近限流快照。初始化时注册 `SubscriptionDispatch` 处理器。

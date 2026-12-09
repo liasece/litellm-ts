@@ -101,10 +101,32 @@ interface WeightedState {
 }
 
 /**
- * 该状态码的失败是否只能按账号归属。
+ * 冷却粒度：账号级表示整套凭据或其付费主体失效，模型级表示只是某个模型在这个账号上不行。
+ */
+export type SubscriptionCooldownScope = "account" | "model";
+
+/** 一次失败在调度器里的归属信息。 */
+interface CooledFailure {
+	/** 账号来源。 */
+	readonly source: SubscriptionSource;
+	/** 账号 ID。 */
+	readonly accountId: string;
+	/** 上游状态码。 */
+	readonly status: number;
+	/** 上游 Retry-After 换算的毫秒数。 */
+	readonly retryAfterMs?: number;
+	/** 上游模型名；账号级冷却时忽略。 */
+	readonly model?: string;
+	/** 上游错误摘要。 */
+	readonly detail?: string;
+}
+
+/**
+ * 该状态码的失败默认是否只能按账号归属。
  *
  * 凭证/付费主体失效换模型也不会好，只能整账号避开；其余（限流、超时、5xx）
- * 只说明「这个账号上的这个模型此刻不行」。
+ * 只说明「这个账号上的这个模型此刻不行」。状态码分不出来的一类由调用方显式指定粒度：
+ * 同样是 403，「这个模型在你所在地区不可用」只跟出口地区有关，与账号无关。
  * @param status - 上游状态码
  */
 function isAccountScopedFailure(status: number): boolean {
@@ -320,6 +342,8 @@ export class SubscriptionAccountScheduler {
 	 * 冷却按「谁被上游拒绝」的粒度归属，而不是一律按账号：
 	 *   - 401/402/403 是凭证或付费主体失效，换模型也一样失败 → 账号级冷却；
 	 *   - 408/429/5xx 通常是某个模型在该账号上的限流或瞬时故障 → 模型级冷却。
+	 * 状态码分不出来的一类（同样是 403，但上游说的是「这个模型在你所在地区不可用」）
+	 * 由调用方改用 `markModelFailure` 指定粒度。
 	 *
 	 * 生产上 opencode-go 只有一个账号，按账号冷却会让免费模型的 429 把同账号下所有
 	 * 模型一起拖下水（hy4-flash 限流时 deepseek 模型也整段不可用），这正是要修的问题。
@@ -338,6 +362,47 @@ export class SubscriptionAccountScheduler {
 		model?: string,
 		detail?: string,
 	): void {
+		this._markCooled(
+			{ source: source, accountId: accountId, status: status, retryAfterMs: retryAfterMs, model: model, detail: detail },
+			isAccountScopedFailure(status) ? "account" : "model",
+		);
+	}
+
+	/**
+	 * 记录一次只影响单个模型的失败，并设置该模型的冷却窗口。
+	 *
+	 * 用于状态码本身讲不清归属的失败：「模型在当前地区不可用」同样是 403，但它取决于
+	 * 出口地区、与账号无关，换模型就行。若按账号冷却，一次地区拒绝会让同账号下别的模型
+	 * 一起停 60 秒——subq-savant 被地区拒绝后 muse-ember 的请求直接 429，就是生产请求
+	 * 4ed5bd3d 的连带现场。
+	 * @param source - 来源
+	 * @param accountId - 账号 ID
+	 * @param status - 上游状态码
+	 * @param retryAfterMs - 上游 Retry-After 换算的毫秒数
+	 * @param model - 上游模型名
+	 * @param detail - 上游错误摘要，拼进冷却原因
+	 */
+	markModelFailure(
+		source: SubscriptionSource,
+		accountId: string,
+		status: number,
+		retryAfterMs: number | undefined,
+		model: string,
+		detail?: string,
+	): void {
+		this._markCooled(
+			{ source: source, accountId: accountId, status: status, retryAfterMs: retryAfterMs, model: model, detail: detail },
+			"model",
+		);
+	}
+
+	/**
+	 * 写冷却窗口的公共实现；粒度由调用方决定。
+	 * @param failure - 一次失败的归属信息
+	 * @param scope - 冷却粒度
+	 */
+	private _markCooled(failure: CooledFailure, scope: SubscriptionCooldownScope): void {
+		const { source, accountId, status, retryAfterMs, model, detail } = failure;
 		this._touchFailure(source, accountId);
 		// 新冷却开始，上一轮的待验证结论作废：等这轮冷却到期后重新看探针结果，
 		// 否则一个刚被上游再次拒绝的账号会被旧的 settled 状态直接放回轮转。
@@ -349,7 +414,7 @@ export class SubscriptionAccountScheduler {
 		}
 		const until = Date.now() + Math.min(duration, 15 * 60 * 1000);
 		const reason = detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`;
-		if (isAccountScopedFailure(status) || model === undefined) {
+		if (scope === "account" || model === undefined) {
 			this._cooldown.set(this._cooldownKey(source, accountId), { until: until, reason: reason, status: status });
 			return;
 		}

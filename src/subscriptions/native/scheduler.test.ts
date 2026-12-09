@@ -221,6 +221,17 @@ it("凭证失败（401/403）仍按账号冷却，所有模型一起避开", () 
 	expect(() => scheduler.select("opencode-go", "", [only], undefined, "deepseek-v4.1-flash")).toThrow(ApiError);
 });
 
+it("地区限制的 403 可以按模型级冷却，同账号其他模型继续可调度", () => {
+	const scheduler = new SubscriptionAccountScheduler();
+	const only = account("only");
+	// 403 默认按账号冷却；地区限制由桥接层识别后显式降为模型级，
+	// 否则一次地区拒绝会让同账号下所有模型一起停 60 秒（生产请求 4ed5bd3d 的连带现场）。
+	scheduler.markModelFailure("opencode-go", "only", 403, undefined, "muse-ember-1.1-free", "RegionError");
+	expect(scheduler.select("opencode-go", "", [only], undefined, "subq-savant-1.4-free").account.id).toBe("only");
+	expect(() => scheduler.select("opencode-go", "", [only], undefined, "muse-ember-1.1-free")).toThrow(ApiError);
+	expect(scheduler.cooldown("opencode-go", "only")?.model).toBe("muse-ember-1.1-free");
+});
+
 it("markSuccess 清掉该模型的冷却，其他模型冷却保持原样", () => {
 	const scheduler = new SubscriptionAccountScheduler();
 	const only = account("only");

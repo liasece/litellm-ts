@@ -170,6 +170,8 @@ function harness(
 		suspendedReason?: (status: number, body: unknown) => string | undefined;
 		/** 覆盖 build 的返回，用来构造 gzip 这类特殊计划。 */
 		planOverride?: (context: import("./types").SubscriptionUpstreamContext) => import("./types").SubscriptionUpstreamPlan;
+		/** 覆盖适配器的路由，用来构造非对话操作的用例（图片、视频、语音）。 */
+		route?: (context: import("./types").SubscriptionRequestContext) => ReturnType<typeof wireDialect>;
 	} = {},
 ): {
 	bridge: SubscriptionBridge;
@@ -191,7 +193,7 @@ function harness(
 			refresh: async () => undefined,
 		},
 		supports: () => true,
-		route: () => wireDialect("fake.chat", "chat"),
+		route: (context) => options.route?.(context) ?? wireDialect("fake.chat", "chat"),
 		build: async (context) => {
 			if (options.probeBuildError !== undefined && isRecoveryProbeBody(context.upstreamBody)) {
 				throw options.probeBuildError;
@@ -240,6 +242,16 @@ const REQUEST = {
 	headers: {},
 	body: { model: "deepseek/deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] },
 	model: "deepseek/deepseek-v4.1-flash",
+	stream: false,
+};
+
+/** 一次图片生成桥接请求；重试判定按操作区分，媒体操作用它验证。 */
+const IMAGE_REQUEST = {
+	url: "litellm-subscription://commandcode/images/generations",
+	method: "POST" as const,
+	headers: {},
+	body: { model: "grok-imagine", prompt: "a cat" },
+	model: "grok-imagine",
 	stream: false,
 };
 
@@ -426,6 +438,71 @@ describe("订阅桥的账号切换", () => {
 		} finally {
 			fetchStub.restore();
 		}
+	});
+
+	it("图片生成被上游拒绝时换账号重试，一个空账号不再打死整个 Provider", async () => {
+		// 图片、视频与语音此前完全不在换号范围内：一个没额度的账号会让图片端点直接失败。
+		// 上游在开工前拒绝（429/401/402/403）不会产生生成任务，换号重发是安全的。
+		const first = account("commandcode-a.json", 10);
+		const second = account("commandcode-b.json", 1);
+		const { bridge } = harness([first, second], { route: () => wireDialect("fake.responses", "responses") });
+		const fetchStub = stubFetch([
+			{ status: 429, body: { error: { message: "rate limit exceeded for model" } } },
+			{ status: 200, body: { created: 1, data: [{ url: "https://images.test/1.png" }] } },
+		]);
+		try {
+			const result = await bridge.execute(IMAGE_REQUEST);
+			expect(fetchStub.calls).toHaveLength(2);
+			expect(result.response.status).toBe(200);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("图片生成上游 5xx 不换账号，避免重复创建生成任务", async () => {
+		// 5xx 与 408 时上游可能已经建好任务并开始计费，换号重发就是第二份账单；
+		// 这类失败原样交回调用方，由调用方决定是否重试。
+		const first = account("commandcode-a.json", 10);
+		const second = account("commandcode-b.json", 1);
+		const { bridge } = harness([first, second], { route: () => wireDialect("fake.responses", "responses") });
+		const fetchStub = stubFetch([{ status: 500, body: { error: { message: "upstream internal error" } } }]);
+		try {
+			const result = await bridge.execute(IMAGE_REQUEST);
+			expect(result.response.status).toBe(500);
+			expect(fetchStub.calls).toHaveLength(1);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("地区限制的 403 不刷新凭据、不换账号，只冷却该模型", async () => {
+		// 生产形态（2026-12-09，请求 4ed5bd3d）：opencode-go 对地区受限的模型返回
+		// 403 RegionError。换号与刷新凭据都不会改变出口地区，重试只是多打两次上游、
+		// 把 fallback 推迟四秒；按账号冷却还会让同账号其他模型一起停 60 秒。
+		const first = account("commandcode-a.json", 10);
+		const second = account("commandcode-b.json", 1);
+		const { bridge, scheduler } = harness([first, second]);
+		const regionBlocked = { type: "error", error: { type: "RegionError", message: "This model is not available in your country" } };
+		const fetchStub = stubFetch([{ status: 403, body: regionBlocked }]);
+		try {
+			const result = await bridge.execute(REQUEST);
+			expect(result.response.status).toBe(403);
+			expect(fetchStub.calls).toHaveLength(1);
+		} finally {
+			fetchStub.restore();
+		}
+		// 账号没有失效：同账号的另一个模型仍能选中它。
+		const other = { ...REQUEST, model: "deepseek/deepseek-v3", body: { ...REQUEST.body, model: "deepseek/deepseek-v3" } };
+		const otherStub = stubFetch([{ status: 200, body: { id: "resp-ok", output: [] } }]);
+		try {
+			const next = await bridge.execute(other);
+			expect(next.response.status).toBe(200);
+			expect(otherStub.calls).toHaveLength(1);
+		} finally {
+			otherStub.restore();
+		}
+		// 只有被地区拒绝的模型进入冷却。
+		expect(() => scheduler.select("commandcode", "", [first], undefined, REQUEST.model)).toThrow(ApiError);
 	});
 });
 
