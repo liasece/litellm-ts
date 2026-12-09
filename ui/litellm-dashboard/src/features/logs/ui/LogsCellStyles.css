@@ -1,0 +1,149 @@
+/*
+ * 日志单元格与详情顶部共用的视觉样式。
+ *
+ * 这里是用量条（LogsMetricComponent）、三段用量格子（LogsTpsMetricComponent）、等宽数字
+ * 和 Feature 徽标的唯一样式来源。列表行和详情顶部读的是同一份数据，也必须长得一样：
+ * 底色、图标位置和三段（缓存读取、输入、输出）读法完全一致，读者才不会把同一行数据
+ * 读成两种量级。
+ *
+ * 这些规则原先写在 LogsTableStyles.css 里，那张表只有日志页会加载，详情抽屉自己加载不到，
+ * 换任何一个入口挂载都会掉样式；拆出来之后由 LogsMetricComponent 自己引入，复用不再取决于
+ * 调用方恰好引入了哪张表。满格值集中在 LogsPresentationLogic 的 TOKEN_USAGE_SCALE /
+ * TPS_USAGE_SCALE，样式与刻度都不允许两处各写一份。
+ */
+.logs-mono {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+	font-variant-numeric: tabular-nums;
+}
+.logs-metric {
+	display: inline-flex;
+	position: relative;
+	height: 28px;
+	min-width: 80px;
+	align-items: center;
+	overflow: hidden;
+	border-radius: 4px;
+	padding: 0 8px;
+	font-size: 14px;
+	line-height: 20px;
+}
+.logs-metric-gradient {
+	pointer-events: none;
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(to right, transparent, #f8717126, #ef44444d);
+}
+.logs-metric-green .logs-metric-gradient {
+	background: linear-gradient(to right, transparent, #4ade8026, #22c55e4d);
+}
+.logs-metric-blue .logs-metric-gradient {
+	background: linear-gradient(to right, transparent, #60a5fa26, #3b82f64d);
+}
+.logs-metric-value {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.logs-tokens {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	width: 100%;
+	white-space: nowrap;
+	text-align: left;
+	font-size: 14px;
+	line-height: 20px;
+}
+.logs-tps {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.logs-tokens .logs-metric {
+	width: 100%;
+	min-width: 0;
+	padding: 0 4px;
+	height: auto;
+}
+.logs-tps-empty {
+	align-self: center;
+	padding-left: 8px;
+	color: #94a3b8;
+}
+/* Feature 列：同族同色系，图标格内换行，不推挤其它列 */
+.logs-features {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+}
+.logs-feature {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 4px;
+	border-radius: 6px;
+	line-height: 1;
+	cursor: default;
+}
+.logs-feature--privacy {
+	background: #ccfbf1;
+	color: #0f766e;
+}
+.logs-feature--redirect {
+	background: #ffedd5;
+	color: #c2410c;
+}
+.logs-feature--resolve {
+	background: #ede9fe;
+	color: #6d28d9;
+}
+.logs-feature--params {
+	background: #dbeafe;
+	color: #1d4ed8;
+}
+.logs-feature--select {
+	background: #cffafe;
+	color: #0e7490;
+}
+.logs-feature-count {
+	font-size: 10px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.logs-feature-empty {
+	color: #94a3b8;
+}
+/* 共用的深色气泡是 85% 黑，压在表头上会透出底下文字；这一列的气泡用实色，避免看起来像重影。 */
+.ui-popover--dark.logs-feature-tip {
+	background: #16181d;
+}
+.logs-feature-popover {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	max-width: 320px;
+}
+.logs-feature-popover-title {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+	color: #f8fafc;
+}
+.logs-feature-popover-count {
+	color: #cbd5e1;
+	font-weight: 500;
+}
+.logs-feature-popover-desc {
+	color: #cbd5e1;
+	line-height: 1.5;
+}
+.logs-feature-popover-detail {
+	color: #e2e8f0;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+	font-size: 12px;
+	word-break: break-all;
+}

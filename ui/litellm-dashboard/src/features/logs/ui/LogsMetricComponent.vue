@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
+// 用量条的底色与格子尺寸只在 LogsCellStyles.css 里定义一份；列表单元格与详情顶部都
+// 引入本组件，样式跟着组件走，任何一处挂载都不会漏掉样式。
+import "./LogsCellStyles.css";
 const props = withDefaults(
 	defineProps<{
 		value: number;

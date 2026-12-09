@@ -140,7 +140,11 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 			if (state.initialized) void refresh();
 		}
 	}
-	function format(value: number | string | null | undefined, decimals: number | "compact" = 4, model?: ModelPriceIdentity): string {
+	function format(
+		value: number | string | null | undefined,
+		decimals: number | "compact" | "significant" = 4,
+		model?: ModelPriceIdentity,
+	): string {
 		return formatPrice(value, state.settings, state.exchange, decimals, model);
 	}
 	function dispose(): void {

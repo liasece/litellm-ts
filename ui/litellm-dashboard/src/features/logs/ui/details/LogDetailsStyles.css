@@ -102,15 +102,54 @@
 	font-size: 16px;
 	line-height: 22px;
 }
-.ld-request-details__body {
+/*
+ * Request Details 的三列布局。
+ *
+ * 顶部信息区要一屏内看完一次请求的全部事实：请求身份与落点、调用方归属、用量与费用。
+ * 三列按这三类分，每列各自一个小标题，读者不用在字段名里猜它属于谁。列宽按内容需要分配：
+ * 请求列字段最多（模型、上游、API Base 都可能很长），用量列要容下三段进度条，调用方列
+ * 只有短标识，所以它最窄。
+ */
+.ld-request-details__columns {
+	display: grid;
+	grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1.15fr);
+	gap: 20px;
 	padding: 12px;
+	align-items: start;
 }
-.ld-descriptions {
+.ld-request-details__column {
+	min-width: 0;
+}
+/*
+ * 列内单列排布。
+ *
+ * 拆成三列之后每列只有抽屉的一半宽，列内再分两栏会把「标签: 值」挤成断字，所以字段在列内
+ * 竖着排。用量列的三段进度条要横向空间，例外地保留两栏，费用明细仍然横跨整列。
+ */
+.ld-request-details__column .ld-descriptions {
+	grid-template-columns: minmax(0, 1fr);
+}
+.ld-request-details__column > h4 {
+	margin: 0 0 8px;
+	color: #6b7280;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+}
+/* 列之间用细线分隔，宽屏下三列仍然分得清；窄屏改成单列时由媒体查询撤掉。 */
+.ld-request-details__column + .ld-request-details__column {
+	border-left: 1px solid #f0f0f0;
+	padding-left: 20px;
+}
+.ld-descriptions,
+.ld-usage-fields {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	column-gap: 16px;
 }
-.ld-descriptions > div {
+.ld-descriptions > div,
+.ld-usage-fields > div {
 	display: flex;
 	align-items: baseline;
 	gap: 8px;
@@ -118,15 +157,18 @@
 	min-width: 0;
 	font-size: 14px;
 }
-.ld-descriptions > div > span:first-child {
+.ld-descriptions > div > span:first-child,
+.ld-usage-fields > div > span:first-child {
 	color: rgb(0 0 0 / 45%);
 	flex: none;
 }
-.ld-descriptions > div > span:first-child::after {
+.ld-descriptions > div > span:first-child::after,
+.ld-usage-fields > div > span:first-child::after {
 	content: ":";
 	margin-left: 2px;
 }
-.ld-descriptions > div > :nth-child(2) {
+.ld-descriptions > div > :nth-child(2),
+.ld-usage-fields > div > :nth-child(2) {
 	min-width: 0;
 	overflow-wrap: break-word;
 }
@@ -175,44 +217,34 @@
 	font-size: 12px;
 	margin-left: 0;
 }
-.ld-info-heading {
-	display: flex;
-	width: 100%;
+/*
+ * 用量格子在详情里的落点。
+ *
+ * 列表把三段用量塞进单元格，格子宽度由列宽决定；详情的字段行是「标签 + 值」的横向排布，
+ * 值这一格还要容下 partial 标签。所以这里让值占满剩余宽度并允许换行，格子本身仍然用列表那套
+ * logs-tokens / logs-tps 网格，视觉与列表一致，只是宽度由详情列决定。
+ */
+.ld-descriptions__usage {
+	display: inline-flex;
+	flex: 1 1 auto;
+	min-width: 0;
 	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
 	gap: 8px;
 }
-.ld-info-summary {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 2px 12px;
-	margin-right: 8px;
-	color: #6b7280;
-	font-size: 12px;
+/* 气泡的锚点是 inline-flex，不会自己撑满字段行；不撑满时三段格子只按内容宽排，
+   同一个字段的 TPS 行却铺满整行，两行读起来就不是一套东西。 */
+.ld-descriptions__usage > .ui-popover-anchor {
+	flex: 1 1 auto;
+	min-width: 0;
 }
-.ld-info-summary > span {
-	white-space: nowrap;
-}
-.ld-info-summary strong {
-	font-weight: 600;
-	color: #111827;
-	font-variant-numeric: tabular-nums;
-}
-.ld-info-body {
-	padding: 16px;
-}
-.ld-token-flow {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	font-variant-numeric: tabular-nums;
-}
-.ld-info-costs {
+/* 费用区自己是一整块明细，横跨用量列两列，不跟着字段行分栏。 */
+.ld-usage-fields > .ld-usage-fields__costs {
+	grid-column: 1 / -1;
+	display: block;
 	border-top: 1px solid #f3f4f6;
-	padding-top: 16px;
-	margin-top: 8px;
+	padding-top: 12px;
+	margin-top: 4px;
+	padding-bottom: 0;
 }
 .ld-costs {
 	display: flex;
@@ -228,7 +260,6 @@
 	padding: 6px 8px;
 	border-radius: 6px;
 	background: var(--surface-subtle, rgba(15, 23, 42, 0.04));
-	font-size: 12px;
 	line-height: 1.5;
 }
 .ld-costs__prices-title {
@@ -281,22 +312,15 @@
 	width: 33.333333%;
 	flex: none;
 	color: #4b5563;
-	font-weight: 500;
 }
 .ld-costs__muted {
 	color: #6b7280;
-	font-weight: 400;
 	margin-left: 4px;
 }
 .ld-costs__original {
 	padding-top: 8px;
 	border-top: 1px solid #f3f4f6;
 	max-width: 672px;
-	font-weight: 600;
-}
-.ld-costs__original .ld-costs__row > span:first-child {
-	color: #111827;
-	font-weight: 600;
 }
 .ld-costs__adjustments {
 	padding-top: 8px;
@@ -309,11 +333,6 @@
 	margin-top: 0;
 	border-top: 1px solid #e5e7eb;
 	max-width: 672px;
-	font-weight: 700;
-}
-.ld-costs__final .ld-costs__row > span:first-child {
-	font-weight: 700;
-	color: #111827;
 }
 .ld-tags {
 	padding: 16px;

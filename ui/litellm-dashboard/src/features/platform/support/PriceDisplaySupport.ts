@@ -87,7 +87,7 @@ export function formatPrice(
 	value: number | string | null | undefined,
 	settings: PriceDisplaySettings,
 	exchange: ExchangeRates | null,
-	decimals: number | "compact" = 4,
+	decimals: number | "compact" | "significant" = 4,
 	model?: ModelPriceIdentity,
 	now = Date.now(),
 ): string {
@@ -103,11 +103,36 @@ export function formatPrice(
 	const amount = Number(value) * rate;
 	if (!Number.isFinite(amount)) return "-";
 	const symbol = currency === "USD" ? "$" : currency + " ";
-	if (decimals === "compact") {
+	if (decimals === "significant") {
+		/*
+		 * 有效数字格式给逐笔金额用：账单里一次请求的费用量级横跨六个数量级，固定小数位
+		 * 在两端都错。$0.0031 写成八位小数是 “$0.00310000”，五个零没有信息量；$0.00000012
+		 * 按八位小数又会显示成 “< $0.00000001”，把真实存在的费用抹成近似零。
+		 * 六位有效数字既保留费用能分辨的精度，又让每个量级都显示它自己的位数。
+		 */
+		if (amount === 0) return symbol + "0";
 		const magnitude = Math.abs(amount);
-		if (magnitude >= 1000000) return symbol + (amount / 1000000).toLocaleString("en-US", { maximumFractionDigits: 6 }) + "M";
-		if (magnitude >= 1000) return symbol + (amount / 1000).toLocaleString("en-US", { maximumFractionDigits: 6 }) + "k";
-		if (magnitude === 0 || magnitude >= 0.000001) return symbol + amount.toLocaleString("en-US", { maximumFractionDigits: 6 });
+		/*
+		 * 只有小到六位有效数字也写不出来的金额才降级成 “< $0.000001”。门槛取 1e-12 而不是
+		 * 1e-6：1e-7 这类费用虽然是零头，但它是真实发生的钱，显示成近似零会让人以为没计费。
+		 */
+		if (magnitude < 1e-12) return `${amount < 0 ? "> -" : "< "}${symbol}0.000001`;
+		return symbol + amount.toLocaleString("en-US", { maximumSignificantDigits: 6 });
+	}
+	if (decimals === "compact") {
+		/*
+		 * 紧凑格式专门给坐标轴和窄格子用，所以按**有效数字**收口，而不是固定保留几位小数。
+		 * 固定小数位会在缩放后留下 “$1.234568k” 这种七位有效数字：它比不缩写的 “$1234.57”
+		 * 还长，放进纵轴左槽会被卡片边缘裁掉。三位有效数字足够区分相邻刻度，又让最常见的
+		 * 几百、几千量级保持在五六个字符以内。
+		 */
+		const magnitude = Math.abs(amount),
+			compact = (divisor: number, suffix: string) =>
+				symbol + (amount / divisor).toLocaleString("en-US", { maximumSignificantDigits: 3 }) + suffix;
+		if (magnitude >= 1000000) return compact(1000000, "M");
+		if (magnitude >= 1000) return compact(1000, "k");
+		if (magnitude === 0) return symbol + "0";
+		if (magnitude >= 0.000001) return symbol + amount.toLocaleString("en-US", { maximumSignificantDigits: 3 });
 		decimals = 6;
 	}
 	const options = { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
