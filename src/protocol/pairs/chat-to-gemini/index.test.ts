@@ -736,7 +736,7 @@ describe("convertRequest", () => {
 	// max 是客户端表达「最强一档」的通用写法。它查不到预算时只剩 includeThoughts，
 	// 上游会按自己的默认等级跑，调用方以为开到最大，实际拿到的是默认值。
 	it.each([
-		["max", 32768],
+		["max", 24576],
 		["xhigh", 24576],
 	] as const)("思考档位 %s 换算成 %i token 预算", (effort, budget) => {
 		const converted = chatToGemini.request(

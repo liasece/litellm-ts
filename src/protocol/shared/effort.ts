@@ -24,6 +24,10 @@ export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
  * `max` 是客户端表达「最强一档」的通用写法（pi、部分 Claude Code 兼容层都这么发）。
  * 它必须落在最强一档上：表里查不到就只剩 `includeThoughts`，上游会按自己的默认等级
  * 跑，调用方以为已经开到最大，实际拿到的可能只是默认值。
+ *
+ * 上限取 `xhigh` 的同一档，不往 32768 再抬。这张表不认识具体模型，而 Gemini 2.5 Flash
+ * 的思考预算上限就是 24576，抬过它会把原本能用的请求变成 400；Gemini 3/4 走
+ * thinkingLevel，根本不吃这个预算值。
  */
 const EFFORT_TO_BUDGET: Readonly<Record<string, number>> = {
 	minimal: 1024,
@@ -31,7 +35,7 @@ const EFFORT_TO_BUDGET: Readonly<Record<string, number>> = {
 	medium: 8192,
 	high: 16384,
 	xhigh: 24576,
-	max: 32768,
+	max: 24576,
 };
 
 /**
