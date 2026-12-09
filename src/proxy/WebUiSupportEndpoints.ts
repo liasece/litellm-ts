@@ -25,7 +25,13 @@ import { webUiSupportRepositoryFor } from "../repositories/WebUiSupportRepositor
 import type { Router as LiteLLMRouter } from "../router/Router";
 import { buildModelGroupOverrides } from "../router/ModelOverrides";
 import { validateModelGroupAliases } from "../shared/ModelGroupAlias";
-import { auditModelReferences, isModelReferenceValidationPossible, loadModelReferenceState } from "../management/ModelReferences";
+import {
+	auditModelReferences,
+	describeDanglingReference,
+	isModelReferenceValidationPossible,
+	loadModelReferenceState,
+	type ModelReferenceState,
+} from "../management/ModelReferences";
 import { validateFallbackEntries } from "../shared/FallbackEntry";
 import { PROXY_ADMIN_USER_ID } from "../types/webUiSession";
 import { modelCostMapService, type ModelCostMapService } from "../cost/ModelCostMapService";
@@ -417,10 +423,13 @@ export function registerWebUiSupportRoutes(
 			if (isRecord(incoming) && Object.prototype.hasOwnProperty.call(incoming, "model_group_alias")) {
 				try {
 					validateModelGroupAliases(incoming.model_group_alias);
-					validateModelGroupAliases({
-						...incoming.model_group_alias,
-						...buildModelGroupOverrides(litellmRouter?.getDeployments?.() ?? []),
-					});
+					validateModelGroupAliases(
+						{
+							...incoming.model_group_alias,
+							...buildModelGroupOverrides(litellmRouter?.getDeployments?.() ?? []),
+						},
+						{ checkNameUniqueness: false },
+					);
 				} catch (error) {
 					throw ApiError.badRequest(error instanceof Error ? error.message : "Invalid model group aliases");
 				}
@@ -459,17 +468,20 @@ export function registerWebUiSupportRoutes(
 				const state = await loadModelReferenceState(db);
 				if (isModelReferenceValidationPossible(state)) {
 					const before = auditModelReferences(state);
-					const after = auditModelReferences({
+					const mergedState: ModelReferenceState = {
 						...state,
 						...(section === "router_settings" ? { routerSettings: merged } : {}),
 						...(section === "general_settings" ? { generalSettings: merged } : {}),
-					});
+					};
+					const after = auditModelReferences(mergedState);
 					const known = new Set(before.dangling.map((item) => `${item.surface}\0${item.path}\0${item.name}`));
 					const introduced = after.dangling.filter((item) => !known.has(`${item.surface}\0${item.path}\0${item.name}`));
 					if (introduced.length > 0) {
+						// 用合并后的状态描述：回退条目把目标链一起带出来，读者能直接看到
+						// 「哪个键失败后会落到谁」，而不是只看到一个悬空名字。
 						const summary = introduced
 							.slice(0, 5)
-							.map((item) => `${item.surface}: ${item.path} -> ${item.name}`)
+							.map((item) => describeDanglingReference(mergedState, item))
 							.join("; ");
 						throw ApiError.badRequest(
 							`配置引用了不存在的模型或别名（${summary}${introduced.length > 5 ? ` 等 ${introduced.length} 处` : ""}）。` +

@@ -1,7 +1,38 @@
+import type { Request } from "express";
 import { ModelsController } from "./ModelsEndpoint";
 import { Router } from "../router/Router";
 import { RoutingStrategyName } from "../types/router";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
+
+/** 列表端点可能返回的两种形状：OpenAI 兼容列表，或 Anthropic/Claude Code 协商后的列表。 */
+type ModelList = Awaited<ReturnType<ModelsController["listModels"]>>;
+/** 只有 OpenAI 兼容形状带 `object: "list"`；Codex 目录只出现在这一支。 */
+type OpenAiModelList = Extract<ModelList, { object: "list" }>;
+
+/**
+ * 伪造一个 Codex 客户端的请求对象。
+ *
+ * 只有 Codex 客户端会拿到 `models` 目录，所以凡是断言目录内容的用例都要带上它的身份头，
+ * 否则测的就不是真实客户端的响应。`extra` 可覆盖头或补上 auth 之类的字段。
+ */
+function codexRequest(extra: Record<string, unknown> = {}): Request {
+	const headers: Record<string, string> = { "user-agent": "codex_cli_rs/0.60.0 (Mac OS; arm64)" };
+	return { get: (name: string) => headers[name.toLowerCase()], ...extra } as unknown as Request;
+}
+
+/**
+ * 断言拿到的确实是 OpenAI 兼容列表，并把联合类型收窄。
+ *
+ * `listModels(request)` 的返回类型同时覆盖 Anthropic 协商形状，带 Codex 头的请求不会走那一支；
+ * 在这里断言一次，后续对 `models` 目录和模型字段的断言就不用每行都强转。
+ * @param response - 列表响应
+ */
+function openAiList(response: ModelList): OpenAiModelList {
+	if (!("object" in response) || response.object !== "list") {
+		throw new Error("expected the OpenAI-compatible model list, got the Anthropic shape");
+	}
+	return response;
+}
 
 function makeController(): { controller: ModelsController; router: Router } {
 	const router = new Router({
@@ -74,7 +105,7 @@ describe("ModelsEndpoint 单模型详情安全响应", () => {
 		});
 		const controller = new ModelsController(router);
 
-		const list = await controller.listModels();
+		const list = openAiList(await controller.listModels(codexRequest()));
 		expect(list.data).toEqual([
 			expect.objectContaining({
 				id: "text-with-vision",
@@ -88,7 +119,7 @@ describe("ModelsEndpoint 单模型详情安全响应", () => {
 				input_modalities: ["text", "image"],
 			}),
 		]);
-		expect(list.models[0]?.base_instructions.length).toBeGreaterThan(1_000);
+		expect(list.models?.[0]?.base_instructions.length).toBeGreaterThan(1_000);
 
 		const detail = await controller.getModel({ params: { model_id: "text-with-vision" } } as never);
 		expect(detail.model_info?.supports_vision).toBe(true);
@@ -123,11 +154,27 @@ describe("negotiated discovery and access scope", () => {
 			last_id: "visible",
 			data: [{ id: "visible", display_name: "Coding", type: "model" }],
 		});
-		const legacy = await controller.listModels();
-		expect(legacy.models.find((model) => model.slug === "visible")?.service_tiers).toEqual([
+		const legacy = openAiList(await controller.listModels(codexRequest()));
+		expect(legacy.models?.find((model) => model.slug === "visible")?.service_tiers).toEqual([
 			{ id: "priority", name: "priority", description: "" },
 		]);
 		expect(legacy.data.map((model) => model.id)).not.toContain("hidden");
+	});
+
+	it("Codex 目录只发给 Codex 客户端，其他调用方只拿 OpenAI 列表", async () => {
+		const router = new Router({
+			model_list: [{ model_name: "visible", litellm_params: { model: "openai/gpt-6-sol" } }],
+			routing_strategy: RoutingStrategyName.SimpleShuffle,
+			num_retries: 0,
+		});
+		const controller = new ModelsController(router);
+
+		// 目录条目带 base_instructions 这类大字段，普通客户端不消费，不该为它付带宽。
+		await expect(controller.listModels()).resolves.not.toHaveProperty("models");
+		await expect(controller.listModels(codexRequest())).resolves.toHaveProperty("models");
+		// originator 也是 Codex 的身份来源：订阅侧按同样的口径识别客户端。
+		const originatorOnly = { get: (name: string) => (name === "originator" ? "codex_cli_rs" : undefined) } as never;
+		await expect(controller.listModels(originatorOnly)).resolves.toHaveProperty("models");
 	});
 });
 
@@ -226,6 +273,7 @@ describe("别名出现在模型发现面", () => {
 			model_group_alias: {
 				cheap: "minimax",
 				"cost-aware": { model: "deepseek" },
+				multi: { targets: ["minimax"], names: ["multi-a", "multi-b"] },
 				"hidden-one": { model: "minimax", hidden: true },
 				dangling: "no-such-group",
 			},
@@ -236,7 +284,7 @@ describe("别名出现在模型发现面", () => {
 
 	it("列表按别名自己的名字给出一行，元信息照抄目标模型组", async () => {
 		const controller = new ModelsController(makeAliasRouter());
-		const list = await controller.listModels();
+		const list = openAiList(await controller.listModels(codexRequest()));
 
 		const aliasRow = list.data.find((model) => model.id === "cheap");
 		const targetRow = list.data.find((model) => model.id === "minimax");
@@ -253,19 +301,38 @@ describe("别名出现在模型发现面", () => {
 		});
 		expect(aliasRow!.context_window).toBe(200_000);
 		// Codex 目录同步出现，否则 Codex 客户端拿不到别名的上下文窗口。
-		expect(list.models.find((model) => model.slug === "cheap")?.context_window).toBe(200_000);
+		expect(list.models?.find((model) => model.slug === "cheap")?.context_window).toBe(200_000);
+	});
+
+	it("多名字 alias 的每个名字都独立成行，元信息与主名字一致", async () => {
+		const controller = new ModelsController(makeAliasRouter());
+		const list = openAiList(await controller.listModels(codexRequest()));
+		const primary = list.data.find((model) => model.id === "multi");
+
+		for (const id of ["multi", "multi-a", "multi-b"]) {
+			const row = list.data.find((model) => model.id === id);
+			expect(row).toBeDefined();
+			expect(row).toMatchObject({
+				owned_by: primary!.owned_by,
+				context_window: primary!.context_window,
+				max_output_tokens: primary!.max_output_tokens,
+				input_modalities: primary!.input_modalities,
+			});
+			expect(list.models?.find((model) => model.slug === id)).toBeDefined();
+			await expect(controller.getModel({ params: { model_id: id } } as never)).resolves.toMatchObject({ id: id });
+		}
 	});
 
 	it("隐藏别名只路由不列出，悬空别名不列出", async () => {
 		const controller = new ModelsController(makeAliasRouter());
-		const list = await controller.listModels();
+		const list = openAiList(await controller.listModels(codexRequest()));
 		const ids = list.data.map((model) => model.id);
 
 		expect(ids).toContain("cheap");
 		expect(ids).toContain("cost-aware");
 		expect(ids).not.toContain("hidden-one");
 		expect(ids).not.toContain("dangling");
-		expect(list.models.map((model) => model.slug)).not.toContain("hidden-one");
+		expect(list.models?.map((model) => model.slug)).not.toContain("hidden-one");
 	});
 
 	it("按别名查询详情返回它的目标部署，id 仍是别名", async () => {
@@ -294,5 +361,19 @@ describe("别名出现在模型发现面", () => {
 		await expect(controller.getModel({ params: { model_id: "cheap" }, auth: { models: ["minimax"] } } as never)).rejects.toMatchObject({
 			statusCode: 404,
 		});
+	});
+
+	it("多名字 alias 的授权按名字独立判断，不会因分组共享配置而扩大范围", async () => {
+		const controller = new ModelsController(makeAliasRouter());
+		const request = { auth: { models: ["multi-a"] } } as never;
+
+		const list = await controller.listModels(request);
+		expect(list.data.map((model) => model.id)).toEqual(["multi-a"]);
+		await expect(
+			controller.getModel({ params: { model_id: "multi-a" }, auth: { models: ["multi-a"] } } as never),
+		).resolves.toMatchObject({ id: "multi-a" });
+		await expect(
+			controller.getModel({ params: { model_id: "multi-b" }, auth: { models: ["multi-a"] } } as never),
+		).rejects.toMatchObject({ statusCode: 404 });
 	});
 });

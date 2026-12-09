@@ -597,6 +597,52 @@ describe("WebUiSupport 契约", () => {
 			expect(store.get("router_settings")).toEqual({ fallbacks: [{ "gpt-4o": ["gpt-4o-mini"] }] });
 		});
 
+		it("/config/update 悬空守卫报出整条回退链，而不只是悬空名字", async () => {
+			const modelRows = [
+				{ model_id: "m1", model_name: "gpt-4o", litellm_params: { model: "openai/gpt-4o" }, model_info: { id: "m1" } },
+				{ model_id: "m2", model_name: "gpt-4o-mini", litellm_params: { model: "openai/gpt-4o-mini" }, model_info: { id: "m2" } },
+			];
+			const store = new Map<string, unknown>();
+			const db = {
+				select: () => ({
+					from: (table: unknown) => {
+						const rows =
+							table === LiteLLM_ProxyModelTable
+								? modelRows
+								: table === LiteLLM_TeamTable || table === LiteLLM_VerificationToken
+									? []
+									: Array.from(store, ([param_name, param_value]) => ({ param_name, param_value }));
+						const promise = Promise.resolve(rows);
+						return Object.assign(promise, { where: () => promise, limit: () => promise });
+					},
+				}),
+				insert: () => ({
+					values: (row: { param_name: string; param_value: unknown }) => ({
+						onConflictDoUpdate: () => {
+							store.set(row.param_name, row.param_value);
+							return Promise.resolve();
+						},
+					}),
+				}),
+			};
+			await dbConfigProvider.initialize(db as never);
+			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
+
+			// 库里先有一条以 legacy 为键的回退链；保存时把 legacy 这个别名删掉，
+			// 键就悬空了。报错要带出整条链，让读者看到失败后会落到谁。
+			const rejected = await request(app)
+				.post("/config/update")
+				.send({
+					router_settings: {
+						fallbacks: [{ legacy: ["gpt-4o-mini"] }],
+						model_group_alias: {},
+					},
+				});
+			expect(rejected.status).toBe(400);
+			expect(rejected.body.error.message).toContain("router_settings.fallbacks: legacy -> [gpt-4o-mini]");
+			expect(store.get("router_settings")).toBeUndefined();
+		});
+
 		it("/config/update 对 model_group_alias 使用整体替换，允许删除旧 alias", async () => {
 			const { db, store } = makeMockConfigDb({
 				router_settings: {
@@ -615,6 +661,37 @@ describe("WebUiSupport 契约", () => {
 				num_retries: 2,
 				model_group_alias: { keep: "model-c" },
 			});
+		});
+
+		it("/config/update 保存多名字 alias 的 names 数组", async () => {
+			const { db, store } = makeMockConfigDb();
+			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
+			const value = { targets: ["minimax"], names: ["claude-quick", "claude-turbo"] };
+
+			const response = await request(app)
+				.post("/config/update")
+				.send({ router_settings: { model_group_alias: { "claude-fast": value } } });
+			expect(response.status).toBe(200);
+			expect(store.get("router_settings")).toEqual({ model_group_alias: { "claude-fast": value } });
+		});
+
+		it("/config/update 拒绝跨记录重复的公开名字，且不落库", async () => {
+			const { db, store } = makeMockConfigDb({ router_settings: { model_group_alias: { existing: "minimax" } } });
+			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
+
+			const response = await request(app)
+				.post("/config/update")
+				.send({
+					router_settings: {
+						model_group_alias: {
+							first: { targets: ["minimax"], names: ["shared"] },
+							second: { targets: ["minimax"], names: ["shared"] },
+						},
+					},
+				});
+			expect(response.status).toBe(400);
+			expect(response.body.error.message).toContain('"shared"');
+			expect(store.get("router_settings")).toEqual({ model_group_alias: { existing: "minimax" } });
 		});
 
 		it("persists daily alias schedules and removes them when replaced with a static target", async () => {

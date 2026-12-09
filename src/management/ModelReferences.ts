@@ -20,6 +20,8 @@ import { modelRepositoryFor } from "../repositories/ModelRepository";
 import { objectPermissionRepositoryFor } from "../repositories/ObjectPermissionRepository";
 import { teamRepositoryFor } from "../repositories/TeamRepository";
 import { BUILTIN_CAPABILITIES_CONFIG_PARAM } from "../capabilities/BuiltinCapabilitiesConfig";
+import { expandModelGroupAliases, getModelGroupAliasExtraNames } from "../shared/ModelGroupAlias";
+import type { ModelGroupAliases, ModelGroupAliasValue } from "../shared/ModelGroupAlias";
 
 /**
  * Python LiteLLM 的哨兵值：出现在密钥 models 白名单时表示「继承团队全部模型」，
@@ -59,9 +61,9 @@ export interface ModelReferenceState {
 
 /** 审计结果：dangling 是真正悬空的引用（哨兵不计入）。 */
 export interface ModelReferenceAudit {
-	/** 现行名字全集（组名 ∪ 别名键）。 */
+	/** 现行名字全集（组名 ∪ 所有公开别名名）。 */
 	readonly liveNames: readonly string[];
-	/** 现行别名键（区分「别名改名」与「组名引用重写」两种级联语义）。 */
+	/** 所有公开别名名（主名字与附加名字），用于区分别名改名与组名引用重写。 */
 	readonly aliasKeys: readonly string[];
 	/** 全部引用点。 */
 	readonly references: readonly ModelNameReference[];
@@ -110,14 +112,24 @@ function fallbackTargets(value: unknown): string[] {
 }
 
 /**
- * alias 值的目标列表（字符串、数组或 {targets, recurse} 形态）。
+ * alias 值的目标列表（字符串、数组、{targets, ...} 或旧式 {model, ...} 形态）。
+ *
+ * `model` 是对象形态的历史字段；忽略它会让旧配置在审计里看起来没有目标，
+ * 改名时还会被改写成空的 `targets`。
  * @param value - alias 值
  */
 function aliasTargets(value: unknown): string[] {
 	if (typeof value === "string") {
 		return [value];
 	}
-	return fallbackTargets(value);
+	if (Array.isArray(value)) {
+		return value.filter((target): target is string => typeof target === "string");
+	}
+	const record = asRecord(value);
+	if (Array.isArray(record["targets"])) {
+		return record["targets"].filter((target): target is string => typeof target === "string");
+	}
+	return typeof record["model"] === "string" && record["model"].trim().length > 0 ? [record["model"]] : [];
 }
 
 /**
@@ -195,12 +207,32 @@ function rewriteAliasMap(
 		const targets = aliasTargets(value);
 		const nextTargets = targets.map((target) => (target === from ? to : target));
 		changed += nextTargets.filter((target, index) => target !== targets[index]).length;
-		const entry =
-			typeof value === "string"
-				? (nextTargets[0] ?? value)
-				: Array.isArray(value)
-					? nextTargets
-					: { ...asRecord(value), targets: nextTargets };
+		let entry: unknown = value;
+		if (typeof value === "string") {
+			entry = nextTargets[0] ?? value;
+		} else if (Array.isArray(value)) {
+			entry = nextTargets;
+		} else {
+			const record = asRecord(value);
+			let rewritten: Record<string, unknown> | undefined;
+			if (Array.isArray(record["targets"])) {
+				rewritten = { ...record, targets: nextTargets };
+			} else if (typeof record["model"] === "string" && record["model"] === from) {
+				rewritten = { ...record, model: to };
+			}
+			// 附加名字改名只替换 names 里的条目，不移动 map key，也不把对象压成字符串。
+			const extraNames = getModelGroupAliasExtraNames(value as ModelGroupAliasValue);
+			if (renameKey && extraNames.includes(from)) {
+				rewritten = {
+					...(rewritten ?? record),
+					names: extraNames.map((name) => (name === from ? to : name)),
+				};
+				changed++;
+			}
+			if (rewritten !== undefined) {
+				entry = rewritten;
+			}
+		}
 		if (renameKey && key === from) {
 			changed++;
 			next[to] = entry;
@@ -308,27 +340,22 @@ export function collectModelReferences(state: ModelReferenceState): ModelNameRef
  */
 export function auditModelReferences(state: ModelReferenceState): ModelReferenceAudit {
 	const aliases = asRecord(asRecord(state.routerSettings)["model_group_alias"]);
-	const aliasKeys = Object.keys(aliases);
+	const expanded = expandModelGroupAliases(aliases as ModelGroupAliases);
+	const aliasKeys = Object.keys(expanded);
 	const liveNames = [...new Set([...state.groups, ...aliasKeys])];
 	const live = new Set(liveNames);
 	const references = collectModelReferences(state);
 	const cyclic = new Set<string>();
 	for (const alias of aliasKeys) {
-		const seen = new Set<string>([alias]);
-		let current = alias;
-		for (;;) {
-			const next = aliasTargets(aliases[current])[0];
-			if (next === undefined || seen.has(next)) {
-				if (next !== undefined && !state.groups.includes(next)) {
-					cyclic.add(alias);
-				}
+		const seen = new Set<string>();
+		let current: string | undefined = alias;
+		while (current !== undefined && !state.groups.includes(current)) {
+			if (seen.has(current)) {
+				cyclic.add(alias);
 				break;
 			}
-			seen.add(next);
-			current = next;
-			if (state.groups.includes(current)) {
-				break;
-			}
+			seen.add(current);
+			current = aliasTargets(expanded[current])[0];
 		}
 	}
 	const dangling = references.filter(
@@ -338,6 +365,79 @@ export function auditModelReferences(state: ModelReferenceState): ModelReference
 		dangling.push({ surface: "model_group_alias_cycle", path: alias, name: alias });
 	}
 	return { liveNames: liveNames, aliasKeys: aliasKeys, references: references, dangling: dangling };
+}
+
+/**
+ * 从一段回退配置里读出某个键的目标列表。
+ *
+ * fallback 段有两种存法：对象数组（`[{ "键": 目标 }]`，first-match-wins）与纯映射
+ * （`{ "键": 目标 }`）。两种都要能按键取到目标，报错才能把整条链显示出来。
+ * @param section - router_settings 里某一段回退配置的原始值
+ * @param key - 要查的模型组或别名键
+ */
+function fallbackEntryTargets(section: unknown, key: string): string[] | undefined {
+	if (Array.isArray(section)) {
+		for (const entry of section) {
+			const record = asRecord(entry);
+			if (Object.prototype.hasOwnProperty.call(record, key)) {
+				return fallbackTargets(record[key]);
+			}
+		}
+		return undefined;
+	}
+	const record = asRecord(section);
+	if (Object.prototype.hasOwnProperty.call(record, key)) {
+		return fallbackTargets(record[key]);
+	}
+	return undefined;
+}
+
+/**
+ * 把一条悬空引用描述成可读的一句话，带上它所在条目的完整目标链。
+ *
+ * 回退条目的键悬空时，只报「键 -> 键」看不出这是哪条链、失败后会落到谁；这里把键连同
+ * 它的目标一起列出，读者能直接定位到具体那条回退链。其它引用面保持「面: 位置 -> 名字」。
+ * @param state - 引用面快照（用合并后的状态，目标链以本次保存为准）
+ * @param reference - 悬空引用
+ */
+export function describeDanglingReference(state: ModelReferenceState, reference: ModelNameReference): string {
+	const prefix = "router_settings.";
+	if (reference.surface.startsWith(prefix)) {
+		const section = reference.surface.slice(prefix.length);
+		const targets = fallbackEntryTargets(asRecord(state.routerSettings)[section], reference.path);
+		if (targets !== undefined) {
+			return `${reference.surface}: ${reference.path} -> [${targets.join(", ")}]`;
+		}
+	}
+	return `${reference.surface}: ${reference.path} -> ${reference.name}`;
+}
+
+/**
+ * 名字删除之后还解不解析得到部署：本身就是组名，或沿别名链走到组名。
+ *
+ * 审计里的「活名字」是「被声明的名字」——别名键即使目标断链也算活，这是对的，因为
+ * 那属于别名自己的悬空问题。删除守卫问的是另一件事：删掉最后一行部署后，引用这个名字的
+ * 地方还能不能选到模型。同名 alias 接管公共名就是能：别名键仍然在，链走到原 override
+ * 目标组上，旧引用继续落在同一个模型；反之别名指向一个已经不存在、也不通向任何组的名，
+ * 就算不上接管，删除应当被拦住。
+ *
+ * 只沿别名的首个配置目标走，不看时段与分配规则：可解析性不该随当前时刻变化。
+ * @param state - 删除后的引用面快照（组名与行已去掉待删的部署）
+ * @param name - 待解析的名字
+ */
+export function isModelNameResolvable(state: ModelReferenceState, name: string): boolean {
+	const groups = new Set(state.groups);
+	const expanded = expandModelGroupAliases(asRecord(asRecord(state.routerSettings)["model_group_alias"]) as ModelGroupAliases);
+	const seen = new Set<string>();
+	let current: string | undefined = name;
+	while (current !== undefined && !seen.has(current)) {
+		if (groups.has(current)) {
+			return true;
+		}
+		seen.add(current);
+		current = aliasTargets(expanded[current])[0];
+	}
+	return false;
 }
 
 /**

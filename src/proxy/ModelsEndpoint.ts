@@ -22,7 +22,7 @@ import {
 } from "../capabilities/BuiltinCapabilitiesConfig";
 import { buildEnrichedModelInfo } from "./modelGroupBuilder";
 import { canAuthAccessModel } from "../auth/AuthChecks";
-import { claudeCodeModelId, isClaudeCodeClient } from "./CodingClientModels";
+import { claudeCodeModelId, isClaudeCodeClient, isCodexClient } from "./CodingClientModels";
 import codexModelDefaults from "../data/codex_model_defaults.json";
 
 /** OpenAI 兼容的模型对象定义 */
@@ -54,7 +54,7 @@ interface OpenAIModelListResponse {
 	/** 模型数据数组 */
 	data: OpenAIModel[];
 	/** Codex remote model-catalog shape, emitted alongside the OpenAI-compatible list. */
-	models: CodexModelInfo[];
+	models?: CodexModelInfo[];
 }
 
 interface AnthropicModelListResponse {
@@ -131,6 +131,9 @@ interface ModelDetailResponse {
  * GET /models — 同上（简写）
  * GET /v1/models/:model_id — 查询单个模型详情
  * GET /models/:model_id — 同上（简写）
+ *
+ * 列表除了 OpenAI 形状的 `data` 之外，还会在 Codex 客户端请求时附带 Codex 的远端模型目录
+ * `models`。目录条目带同一段大段提示词，所以按请求方区分，不让其他客户端承担这份体积。
  */
 export class ModelsController {
 	/** created 的稳定兜底值：进程启动时间，避免同一模型每次请求返回不同时间戳。 */
@@ -214,6 +217,12 @@ export class ModelsController {
 	 */
 	private async _buildModelList(request?: Request): Promise<ModelListResponse> {
 		const data: OpenAIModel[] = [];
+		// 展示名与目录分开记：Anthropic 协商形状要用 display_name，但它不该依赖 Codex 目录是否构造。
+		const displayNames = new Map<string, string>();
+		// Codex 目录每条都带同一段 base_instructions（约 18 KB），模型越多响应越大，
+		// 而只有 Codex 客户端的 /model 选单会消费它。其他调用方只要 data，不必为它付带宽，
+		// 所以连条目本身都不构造，而不是先建好再丢掉。
+		const wantsCodexCatalog = isCodexClient(request);
 		const models: CodexModelInfo[] = [];
 		const builtinCapabilities = await this._loadBuiltinCapabilities();
 		const deployments = this._router.getDeployments?.() ?? [];
@@ -264,20 +273,23 @@ export class ModelsController {
 				input_modalities: inputModalities,
 				supports_vision: supportsVision,
 			});
-			models.push(this._buildCodexModelInfo(modelName, enrichedGroup, inputModalities, models.length));
+			displayNames.set(modelName, this._displayName(enrichedGroup, modelName));
+			if (wantsCodexCatalog) {
+				models.push(this._buildCodexModelInfo(modelName, enrichedGroup, inputModalities, models.length));
+			}
 		}
 
 		if (request?.get?.("anthropic-version") || isClaudeCodeClient(request)) {
 			const listing = data.map((model) => ({
 				id: isClaudeCodeClient(request) ? claudeCodeModelId(model.id) : model.id,
 				type: "model" as const,
-				display_name: models.find((entry) => entry.slug === model.id)?.display_name ?? model.id,
+				display_name: displayNames.get(model.id) ?? model.id,
 				created_at: new Date(model.created * 1000).toISOString(),
 			}));
 			// Decorator handlers serialize both negotiated protocol shapes directly.
 			return { data: listing, has_more: false, first_id: listing[0]?.id ?? null, last_id: listing.at(-1)?.id ?? null };
 		}
-		return { object: "list", data: data, models: models };
+		return wantsCodexCatalog ? { object: "list", data: data, models: models } : { object: "list", data: data };
 	}
 
 	/**
@@ -389,6 +401,19 @@ export class ModelsController {
 		return max;
 	}
 
+	/**
+	 * 模型对外展示名：配置或价目表给了 display_name 就用它，否则用模型组名。
+	 *
+	 * 单独抽出来是因为它同时服务 Codex 目录条目和 Anthropic 协商列表，
+	 * 后者原先从目录里反查，目录改成按需构造后那条隐式依赖就断了。
+	 * @param enrichedGroup - 同组 enriched model_info
+	 * @param modelName - 模型组名
+	 */
+	private _displayName(enrichedGroup: Record<string, unknown>[], modelName: string): string {
+		const value = enrichedGroup[0]?.["display_name"];
+		return typeof value === "string" ? value : modelName;
+	}
+
 	private _buildCodexModelInfo(
 		modelName: string,
 		enrichedGroup: Record<string, unknown>[],
@@ -419,7 +444,7 @@ export class ModelsController {
 		});
 		return {
 			slug: modelName,
-			display_name: typeof info["display_name"] === "string" ? info["display_name"] : modelName,
+			display_name: this._displayName(enrichedGroup, modelName),
 			description: `LiteLLM logical model ${modelName}`,
 			supported_reasoning_levels: Array.isArray(info["supported_reasoning_levels"])
 				? (info["supported_reasoning_levels"] as Array<{ effort: string; description: string }>)

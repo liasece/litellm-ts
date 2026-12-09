@@ -17,13 +17,19 @@ import { currentRequestRoutingContext, noteRequestAliasAllocation } from "./Requ
 
 import {
 	DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
+	expandModelGroupAliases,
 	getModelGroupAliasAllocation,
 	getModelGroupAliasRecurse,
 	isModelGroupAliasHidden,
 	selectModelGroupAliasTargets,
 	validateModelGroupAliases,
 } from "../shared/ModelGroupAlias";
-import type { ModelGroupAliasListing, ModelGroupAliases, ModelGroupAliasSelection } from "../shared/ModelGroupAlias";
+import type {
+	ModelGroupAliasListing,
+	ModelGroupAliases,
+	ModelGroupAliasSelection,
+	ValidateModelGroupAliasOptions,
+} from "../shared/ModelGroupAlias";
 import { normalizeFallbackEntry } from "../shared/FallbackEntry";
 import type { FallbackEntriesSource, NormalizedFallbackEntry } from "../shared/FallbackEntry";
 
@@ -89,8 +95,10 @@ export class FallbackHandler {
 		this._fallbacks = this._mergeFallbacks(fallbacks);
 		const aliases = modelGroupAlias ?? {};
 		const overrides = modelOverrides ?? {};
-		this._validateModelGroupAlias({ ...aliases, ...overrides });
-		this._modelGroupAlias = aliases;
+		// override 与 alias 同名时本来就会遮蔽 alias，因此合并视图只跳过名字唯一性，
+		// 值形态、附加名字和环检测仍然执行。
+		this._validateModelGroupAlias({ ...aliases, ...overrides }, { checkNameUniqueness: false });
+		this._modelGroupAlias = expandModelGroupAliases(aliases);
 		this._modelOverrides = overrides;
 		this._contextWindowFallbacks = contextWindowFallbacks ?? {};
 		this._contentPolicyFallbacks = contentPolicyFallbacks ?? {};
@@ -491,8 +499,8 @@ export class FallbackHandler {
 		return this._resolveAliasWithTrace(model, aliases, at).resolvedModel;
 	}
 
-	private _validateModelGroupAlias(aliases: ModelGroupAliases): void {
-		validateModelGroupAliases(aliases);
+	private _validateModelGroupAlias(aliases: ModelGroupAliases, options: ValidateModelGroupAliasOptions = {}): void {
+		validateModelGroupAliases(aliases, options);
 	}
 
 	/**
@@ -754,8 +762,8 @@ export class FallbackHandler {
 	 */
 	setModelGroupAlias(modelGroupAlias?: ModelGroupAliases): void {
 		const aliases = modelGroupAlias ?? {};
-		this._validateModelGroupAlias({ ...aliases, ...this._modelOverrides });
-		this._modelGroupAlias = aliases;
+		this._validateModelGroupAlias({ ...aliases, ...this._modelOverrides }, { checkNameUniqueness: false });
+		this._modelGroupAlias = expandModelGroupAliases(aliases);
 		this.invalidateCache();
 	}
 
@@ -766,7 +774,7 @@ export class FallbackHandler {
 	 */
 	setModelOverrides(modelOverrides?: Record<string, string>): void {
 		const overrides = modelOverrides ?? {};
-		this._validateModelGroupAlias({ ...this._modelGroupAlias, ...overrides });
+		this._validateModelGroupAlias({ ...this._modelGroupAlias, ...overrides }, { checkNameUniqueness: false });
 		this._modelOverrides = overrides;
 		this.invalidateCache();
 	}

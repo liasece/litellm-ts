@@ -261,9 +261,10 @@ export interface RouterConfig {
 	 * 键为逻辑名（如 "gpt-4o"），值为 `RouterModelGroupAliasValue`：
 	 *   - `string`               — 单一目标模型名
 	 *   - `string[]`             — 有序目标：首项派发，其余在失败后按顺序尝试
-	 *   - `RouterModelGroupAliasItem` — `{ targets, recurse?, hidden?, timezone?, schedule? }`
+	 *   - `RouterModelGroupAliasItem` — `{ targets, names?, recurse?, hidden?, timezone?, schedule? }`
 	 *
-	 * 当 Router constructor 同时收到第二参数时，constructor 参数优先；否则用本字段。
+	 * `names` 是该记录额外的公开名字，与键共享同一份路由配置；运行时展开成
+	 * 每个名字一条 alias，因此模型发现和鉴权都按名字独立工作。
 	 */
 	model_group_alias?: Record<string, RouterModelGroupAliasValue>;
 

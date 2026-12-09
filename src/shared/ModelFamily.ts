@@ -53,6 +53,26 @@ const rules = families.map((family) => {
 	};
 });
 
+/**
+ * `local` 只说明模型部署在本地，不说明是哪个品牌；它今天指向千问、明天可能指向别的本地模型，
+ * 所以这个名字没有家族，也不能沿 base_model 或路径命名空间继承品牌。与 `terra` 这类为某代模型
+ * 起的代号不同，代号要沿目标识别家族，`local` 这类摆放位置的描述词不跟随。
+ */
+const familyLessNames = new Set(["local"]);
+
+// 模型名最后一段（剥掉 `ft:` 前缀），例如 `qwen/local` 与 `local` 都得到 `local`。
+function bareName(model: string): string {
+	return (model.trim().toLowerCase().split("/").at(-1) ?? "").replace(/^ft:/, "");
+}
+
+/**
+ * Check whether a name explicitly has no family, whatever it routes to or is based on.
+ * @param model
+ */
+export function isFamilyLessModelName(model: string): boolean {
+	return familyLessNames.has(bareName(model));
+}
+
 function identify(model: string): ModelFamily | undefined {
 	const segments = model.trim().toLowerCase().split("/");
 	const name = (segments.at(-1) ?? "")
@@ -60,6 +80,10 @@ function identify(model: string): ModelFamily | undefined {
 		// Bedrock 的模型 ID 是「区域.厂商.模型」三段式（us.anthropic.claude-…、google.gemma-3-27b-it），
 		// 先剥掉这两层前缀再按品牌名匹配。
 		.replace(/^(?:(?:us|eu|apac|global|jp|au)\.)?(?:amazon|anthropic|google|meta|mistral|cohere|deepseek)\./, "");
+	// 无家族的名字到此为止：连厂商层命名空间兜底也不走，避免 `qwen/local` 被路径带成千问。
+	if (familyLessNames.has(name)) {
+		return undefined;
+	}
 	const namespace = segments.at(-2) ?? "";
 	// 先看名字开头，再看名字中间（避免把 gpt-qwen-router 这种带前缀装饰的名字归错），
 	// 最后才用路径里的厂商层兜底；厂商层只是线索，不是品牌证据。
@@ -76,6 +100,10 @@ function identify(model: string): ModelFamily | undefined {
  * @param baseModel
  */
 export function resolveModelFamily(model: string, baseModel?: unknown): ModelFamily | undefined {
+	// 无家族的名字不能沿 base_model 继承品牌：`local` 即使底座是千问，名字本身仍无家族。
+	if (isFamilyLessModelName(model)) {
+		return undefined;
+	}
 	return identify(model) ?? (typeof baseModel === "string" ? identify(baseModel) : undefined);
 }
 

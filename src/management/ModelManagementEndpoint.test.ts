@@ -688,7 +688,9 @@ describe("模型引用面：审计与改名级联", () => {
 		const blocked = makeReferenceApp(referenceFixture());
 		const conflict = await request(blocked.app).post("/model/delete").send({ id: "model-1" });
 		expect(conflict.status).toBe(409);
-		expect(conflict.body.error.message).toContain("仍被");
+		// 唯一引用这个组名的是别名 deepseek-v4-flash 的目标；删掉行它就没有落点了。
+		expect(conflict.body.error.message).toContain("悬空");
+		expect(conflict.body.error.message).toContain("model_group_alias");
 
 		const forced = await request(blocked.app).post("/model/delete").send({ id: "model-1", force: true });
 		expect(forced.status).toBe(200);
@@ -704,7 +706,60 @@ describe("模型引用面：审计与改名级联", () => {
 		expect(allowed.status).toBe(200);
 		expect(allowed.body.message).toBe("Model: model-1 deleted successfully");
 	});
+
+	it("/model/delete 守卫：同名 alias 接管公共名后，删除旧部署行不再需要 force", async () => {
+		const group = "deepseek-v4.1-flash";
+		const target = "commandcode/deepseek-v4.1-flash";
+		const conversion = (aliases: Record<string, unknown>): ReferenceFixture =>
+			referenceFixtureWith({
+				models: [referenceModelRow("model-1", group, { override_model_name: target }), referenceModelRow("model-2", target)],
+				config: [
+					{
+						param_name: "router_settings",
+						param_value: { fallbacks: [{ [group]: [target] }], model_group_alias: aliases },
+					},
+				],
+				teams: [{ teamId: "team-1", models: [group] }],
+				tokens: [{ token: "key-b", models: [group] }],
+			});
+
+		// 转换对话框写下的同名 alias 让旧公共名继续解析到同一个目标组，
+		// 所以旧名的 fallback 键、团队与密钥白名单都还有落点，删除不应被拦。
+		const converted = makeReferenceApp(conversion({ [group]: target }));
+		const allowed = await request(converted.app).post("/model/delete").send({ id: "model-1" });
+		expect(allowed.status).toBe(200);
+		expect(allowed.body.message).toBe("Model: model-1 deleted successfully");
+
+		// 别名换了名字（对话框允许改）：旧公共名没人接管，删掉就是新的悬空引用。
+		const renamed = makeReferenceApp(conversion({ "deepseek-flash": target }));
+		const blocked = await request(renamed.app).post("/model/delete").send({ id: "model-1" });
+		expect(blocked.status).toBe(409);
+		expect(blocked.body.error.message).toContain("悬空");
+
+		// 同名 alias 在但目标已经断了：键活着不等于解析得到部署，同样要拦。
+		const broken = makeReferenceApp(conversion({ [group]: "gone-model" }));
+		expect((await request(broken.app).post("/model/delete").send({ id: "model-1" })).status).toBe(409);
+	});
 });
+
+/**
+ * 构造一条模型部署行；引用面测试只关心 model_name 与 model_info。
+ * @param modelId - 主键
+ * @param modelName - 模型组名
+ * @param modelInfo - 附加的 model_info 字段（override / fallbacks 等）
+ */
+function referenceModelRow(modelId: string, modelName: string, modelInfo: Record<string, unknown> = {}): Record<string, unknown> {
+	return {
+		model_id: modelId,
+		model_name: modelName,
+		litellm_params: { model: "deepseek/deepseek-v4.1-flash" },
+		model_info: { id: modelId, ...modelInfo },
+		created_at: new Date(),
+		created_by: "tester",
+		updated_at: new Date(),
+		updated_by: "tester",
+	};
+}
 
 function referenceFixtureWith(overrides: Partial<ReferenceFixture>): ReferenceFixture {
 	return { ...referenceFixture(), ...overrides };

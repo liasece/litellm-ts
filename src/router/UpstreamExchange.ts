@@ -16,10 +16,17 @@ import type { UpstreamIdentity } from "./UpstreamKeyIdentity";
  * 业务结果对象不再承载诊断状态，中间层怎么复制都不会影响观测。
  */
 /**
- * 上游交换的只读观察者；在传输层记录后同步调用，入参已经合并本轮实际身份
- * （`upstreamKeyHash` / `upstreamAccount`），异常不影响请求。
+ * 上游交换的只读观察者；在通道状态推进后同步调用，异常不影响请求。
+ *
+ * 入参是通道当前「最近一次真实交换」并与当前身份合并过；纯 alias 解析等还没有任何
+ * 上游交换的推进传 undefined，观察者据此只补写路由事实（执行模型名、解析链、账号），
+ * 不伪造上游请求与响应。
+ *
+ * 之所以让观察者接收三种推进而不只是上游交换：在途日志要反映「此刻已经确定的执行模型」，
+ * 而 alias 解析、fallback 决策与订阅换号都发生在交换之外，等待下一次交换会把行滞留在
+ * 客户端请求的别名上。
  */
-export type UpstreamExchangeObserver = (context: UpstreamLogContext) => void;
+export type UpstreamExchangeObserver = (context: UpstreamLogContext | undefined) => void;
 
 /**
  * 一次上游错误响应的可展示摘要。
@@ -149,6 +156,9 @@ function applyIdentity(context: UpstreamLogContext, identity: UpstreamIdentity |
  *
  * 订阅桥接层在每次 `_buildPlan` 后写入；直连在解析 deployment 时写入。
  * 重试前必须显式传 undefined 清空，避免上一账号的身份被记到新尝试上。
+ *
+ * 记录即通知：换号重试、凭据刷新与「清空后重新规划」都不会产生新的上游交换，
+ * 但账号归因已经变了，在途日志必须在换号的那一刻跟上，而不是等本轮请求发出后才更新。
  * @param identity - 本次实际身份；undefined 清空
  */
 export function recordUpstreamIdentity(identity: UpstreamIdentity | undefined): void {
@@ -160,6 +170,7 @@ export function recordUpstreamIdentity(identity: UpstreamIdentity | undefined): 
 	if (channel.latest !== undefined) {
 		channel.latest = applyIdentity(channel.latest, identity);
 	}
+	notifyObserver(channel);
 }
 
 /**
@@ -167,6 +178,30 @@ export function recordUpstreamIdentity(identity: UpstreamIdentity | undefined): 
  */
 export function getRecordedUpstreamIdentity(): UpstreamIdentity | undefined {
 	return channels.getStore()?.identity;
+}
+
+/**
+ * 通知请求级观察者：通道状态已经推进，可以按最新事实补写在途日志。
+ *
+ * 三种事实都会带来观察者需要的新信息，因此都必须通知：真实上游交换（包含响应）、
+ * 路由解析轨迹的新版本（纯 alias 展开时没有上游交换）、上游账号变化（换号重试与刷新）。
+ * 只通知「交换」会让行停在客户端请求的别名上：alias 解析、fallback 决策与订阅换号
+ * 都发生在交换之外，而它们在途期间就已经确定，不该等结算才出现。
+ *
+ * 入参是通道当前的 `latest`：观察者拿到的是最近一次真实交换加上当前身份；窗口内还没有
+ * 任何交换时传 undefined，由观察者自己判断有没有可写的事实。
+ * @param channel - 当前请求的上游交换通道
+ */
+function notifyObserver(channel: UpstreamExchangeChannel): void {
+	const observer = channel.observer;
+	if (observer === undefined) {
+		return;
+	}
+	try {
+		observer(channel.latest);
+	} catch {
+		// 观察者只做旁路记录，任何异常都不能影响真实上游调用与客户端响应。
+	}
 }
 
 /**
@@ -199,24 +234,16 @@ export function recordUpstreamExchange(context: UpstreamLogContext): void {
 			errors.push(error);
 		}
 	}
-	const observer = channel.observer;
-	if (observer === undefined) {
-		return;
-	}
-	try {
-		observer(latest);
-	} catch {
-		// 观察者只做旁路记录，任何异常都不能影响真实上游调用与客户端响应。
-	}
+	notifyObserver(channel);
 }
 
 /**
  * 注册当前请求作用域的上游交换观察者。
  *
- * 传输层在每次记录真实上游交换后同步调用它，调用方据此把已经确定的上游请求/响应
- * 补写进在途日志。子作用域（内置能力调用）不会继承观察者，内部调用的上游交换
- * 仍只归它自己的审计日志。
- * @param observer - 收到上游交换后执行的旁路逻辑
+ * 传输层在每次记录真实上游交换后同步调用它，观察者还会在路由解析轨迹与上游账号
+ * 推进时被再次调用，调用方据此把已经确定的上游信息补写进在途日志。子作用域
+ * （内置能力调用）不会继承观察者，内部调用的上游交换仍只归它自己的审计日志。
+ * @param observer - 通道状态推进后执行的旁路逻辑
  * @returns 当前不在请求作用域内时返回 false
  */
 export function observeUpstreamExchange(observer: UpstreamExchangeObserver): boolean {
@@ -229,14 +256,20 @@ export function observeUpstreamExchange(observer: UpstreamExchangeObserver): boo
 }
 
 /**
- * 记录当前请求的路由解析轨迹，供上游交换观察者读取最新进度。
+ * 发布当前请求的路由解析轨迹，供上游交换观察者读取最新进度。
+ *
+ * 发布即通知：endpoint 把轨迹容器在建立请求作用域时发布一次，之后每次向同一容器追加
+ * 都会重新发布，观察者因此能在 alias 展开、fallback 决策真正发生时补写，而不是等到
+ * 下一次上游交换（纯 alias 解析可能整条请求只有一次交换，甚至没有交换）。
  * @param collector - endpoint 持有的请求级可变轨迹容器
  */
 export function publishModelResolutionTrace(collector: ModelResolutionTraceCollector): void {
 	const channel = channels.getStore();
-	if (channel !== undefined) {
-		channel.resolutionTrace = collector;
+	if (channel === undefined) {
+		return;
 	}
+	channel.resolutionTrace = collector;
+	notifyObserver(channel);
 }
 
 /**
@@ -254,7 +287,7 @@ export function getRecordedModelResolutionTrace(): ModelResolutionTraceCollector
  * fallback 循环（流式 chat、/v1/messages、embeddings）不经过它：只创建不发布的轨迹会让
  * 上游交换观察者读不到进度，在途日志因此缺 `fallback_models` / `routing_trace`，
  * 列表里的 fallback 计数要等落账后才出现。endpoint 建立请求作用域时统一用它，
- * 之后对同一容器的追加会被观察者同步看到。
+ * 之后每次向同一容器追加后重新发布，观察者就能同步看到新的解析进度。
  * @returns 已发布（无请求作用域时仅创建）的轨迹容器
  */
 export function createPublishedModelResolutionTrace(): ModelResolutionTraceCollector {

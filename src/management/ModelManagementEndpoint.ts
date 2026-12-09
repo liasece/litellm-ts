@@ -16,9 +16,11 @@ import { modelRepositoryFor, type ModelRow, type ModelUpdateValues } from "../re
 import {
 	auditModelReferences,
 	collectModelReferences,
+	isModelNameResolvable,
 	loadModelReferenceState,
 	persistModelReferenceChanges,
 	planModelReferenceRename,
+	type ModelReferenceState,
 } from "./ModelReferences";
 import type { Router as LiteLLMRouter } from "../router/Router";
 import { proxyModelRowToDeployment } from "../router/ProxyModelDeployment";
@@ -391,9 +393,9 @@ export function createModelManagementRoutes(
 
 	// ─── POST /model/delete ─────────────────────────────────────
 	// 对齐 Python delete_model：请求 { id }，响应 { message: "Model: <id> deleted successfully" }。
-	// 删除守卫：这是组内最后一个部署行时，先查引用面；仍被 fallback 链、alias 目标、
-	// 密钥白名单等引用的组直接删除会留下悬空引用（生产上一次改名残留让旧名请求
-	// 静默改道后变 400）。需要带着引用删除时传 force=true。
+	// 删除守卫：删掉组内最后一行前，先算「删完之后」还留在引用面上的引用会不会悬空。名字仍然解析
+	// 得到时不能拦——同名 alias 接管公共名就是这种情况；只有真会悬空的引用才拦，因为生产上
+	// 2026-11-18 的改名残留让旧名请求先被静默改道、后来直接 400。确认要带着悬空引用删除时传 force=true。
 	registerRoute(
 		router,
 		{ method: "post", path: "/model/delete" },
@@ -411,16 +413,21 @@ export function createModelManagementRoutes(
 				const sameGroupRows = (await modelRepository.snapshotRows()).filter((candidate) => candidate.model_name === row.model_name);
 				if (sameGroupRows.length <= 1 && body["force"] !== true) {
 					const state = await loadModelReferenceState(db);
-					const blocking = collectModelReferences(state).filter(
-						(reference) =>
-							reference.name === row.model_name &&
-							!(reference.surface.startsWith("model_info.") && reference.path === row.model_name),
-					);
-					if (blocking.length > 0) {
+					// Dashboard「转成别名」先写 alias 再删部署行：alias 让旧公共名继续落到同一个目标，
+					// 所以删掉这一行不会让引用悬空，两个半程可以各自独立成功、不必要求 force。
+					const remainingRows = state.rows.filter((candidate) => candidate.modelId !== modelId);
+					const remaining: ModelReferenceState = {
+						...state,
+						groups: remainingRows.map((candidate) => candidate.modelName),
+						rows: remainingRows,
+					};
+					const blocking = collectModelReferences(remaining).filter((reference) => reference.name === row.model_name);
+					if (blocking.length > 0 && !isModelNameResolvable(remaining, row.model_name)) {
 						const surfaces = [...new Set(blocking.map((reference) => reference.surface))].join(", ");
 						throw new ApiError(
 							HTTP_STATUS.CONFLICT,
-							`模型组 ${row.model_name} 仍被 ${blocking.length} 处引用（${surfaces}）。改名请先 POST /model/rename；确认无引用后传 force=true 删除`,
+							`模型组 ${row.model_name} 删除后会让 ${blocking.length} 处引用悬空（${surfaces}）。` +
+								"先用 POST /model/rename 改写引用，或建同名 alias 接管这个公共名；确认要带着悬空引用删除时传 force=true",
 							"conflict",
 						);
 					}

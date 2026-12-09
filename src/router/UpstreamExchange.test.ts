@@ -7,6 +7,7 @@ import {
 	getRecordedUpstreamExchange,
 	getRecordedUpstreamIdentity,
 	observeUpstreamExchange,
+	publishModelResolutionTrace,
 	recordUpstreamExchange,
 	recordUpstreamIdentity,
 	runWithUpstreamExchangeScope,
@@ -91,28 +92,33 @@ describe("upstream exchange channel", () => {
 		expect(getRecordedUpstreamExchange()).toBeUndefined();
 	});
 
-	test("endpoint 自建的请求级轨迹被发布，观察者在每次上游交换都能读到 fallback 进度", () => {
-		const seen: Array<{ models: readonly string[]; depth: number; routing: number }> = [];
+	test("轨迹每推进一次就通知观察者，纯 alias 与 fallback 决策都不需要上游交换", () => {
+		const seen: Array<{ models: readonly string[]; depth: number; routing: number; hasContext: boolean }> = [];
 		runWithUpstreamExchangeScope(() => {
-			observeUpstreamExchange(() => {
+			observeUpstreamExchange((latest) => {
 				const trace = getRecordedModelResolutionTrace();
 				seen.push({
 					models: [...(trace?.fallbackModels ?? [])],
 					depth: trace?.fallbackDepth ?? -1,
 					routing: trace?.routingTrace.length ?? -1,
+					hasContext: latest !== undefined,
 				});
 			});
 
 			// endpoint 的 fallback 循环：建立请求作用域时创建并发布轨迹，不再等 Router 发布。
 			const trace = createPublishedModelResolutionTrace();
+			// 纯 alias 展开：只有解析轨迹，没有任何上游交换。修复前这里观察者一次都不会被调用，
+			// 在途行因此一直停在客户端请求的别名上。轨迹推进必须自己重新发布，
+			// 与端点一致的写法是 append 之后紧跟 publishModelResolutionTrace。
 			appendModelResolutionTrace(trace, 0, {
 				inputModel: "qwen3.8-27b",
 				resolvedModel: "anthropic/vllm-qwen3.8-27b",
 				resolutionPath: ["qwen3.8-27b", "anthropic/vllm-qwen3.8-27b"],
 			});
+			publishModelResolutionTrace(trace);
 			recordUpstreamExchange(context("https://provider.example/v1/chat/completions"));
 
-			// 首个上游失败后推进 fallback：追加第二项并记录决策。
+			// 首个上游失败后推进 fallback：追加第二项并记录决策，同样没有新的交换。
 			appendModelResolutionTrace(trace, 1, {
 				inputModel: "minimax-latest-anthropic",
 				resolvedModel: "minimax/MiniMax-M3.1-Flash",
@@ -128,12 +134,49 @@ describe("upstream exchange channel", () => {
 				routingType: "general_fallback",
 				error: new TypeError("fetch failed"),
 			});
+			publishModelResolutionTrace(trace);
 			recordUpstreamExchange(context("https://provider.example/v1/chat/completions"));
 		});
 
 		expect(seen).toEqual([
-			{ models: ["qwen3.8-27b"], depth: 0, routing: 0 },
-			{ models: ["qwen3.8-27b", "minimax/MiniMax-M3.1-Flash"], depth: 1, routing: 1 },
+			// 创建即发布：此时还没有解析结果，观察者收到的是「没有交换」的 undefined。
+			{ models: [], depth: 0, routing: 0, hasContext: false },
+			// 纯 alias 展开，同样没有交换。
+			{ models: ["qwen3.8-27b"], depth: 0, routing: 0, hasContext: false },
+			// 第一次真实交换。
+			{ models: ["qwen3.8-27b"], depth: 0, routing: 0, hasContext: true },
+			// fallback 决策：此时通道里还留着上一次（失败）的交换，观察者据此既能保留
+			// provider / model_id 的既有归因，又能看到刚刚推进的解析进度。
+			{ models: ["qwen3.8-27b", "minimax/MiniMax-M3.1-Flash"], depth: 1, routing: 1, hasContext: true },
+			// 第二次真实交换。
+			{ models: ["qwen3.8-27b", "minimax/MiniMax-M3.1-Flash"], depth: 1, routing: 1, hasContext: true },
+		]);
+	});
+
+	test("只换上游账号、没有新交换时观察者也会收到通知", () => {
+		const seen: Array<{ exchanges: number; account: string | undefined }> = [];
+		runWithUpstreamExchangeScope(() => {
+			let exchanges = 0;
+			observeUpstreamExchange(() => {
+				seen.push({ exchanges: exchanges, account: getRecordedUpstreamIdentity()?.account?.id });
+			});
+
+			// 订阅桥接层在换号重试前显式清空身份，随后用新账号重新规划：两次都改变了
+			// 「这条请求挂在哪个账号上」，修复前都不会通知观察者，在途行只能挂着旧账号。
+			recordUpstreamIdentity(undefined);
+			recordUpstreamIdentity({
+				keyHash: "a".repeat(64),
+				account: { kind: "subscription", id: "account-1", provider: "opencode-go" },
+			});
+			recordUpstreamIdentity(undefined);
+			// 这一段刻意没有 recordUpstreamExchange：通知必须来自身份变化本身。
+			expect(exchanges).toBe(0);
+		});
+
+		expect(seen).toEqual([
+			{ exchanges: 0, account: undefined },
+			{ exchanges: 0, account: "account-1" },
+			{ exchanges: 0, account: undefined },
 		]);
 	});
 

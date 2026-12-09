@@ -62,6 +62,22 @@ describe("model family", () => {
 		expect(resolveModelFamily("anthropic/")).toBeUndefined();
 	});
 
+	it("falls back to the base model for opaque deployment or alias code names", () => {
+		expect(resolveModelFamily("terra", "gpt-5.6-terra")).toBe("OpenAI");
+		expect(resolveModelFamily("hydrogen", "gemini-4-hydrogen")).toBe("Gemini");
+		expect(resolveModelFamily("gemini-4-hydrogen")).toBe("Gemini");
+	});
+
+	it("treats the bare name local as family-less instead of inheriting a brand", () => {
+		// `local` 只表示部署在本地；生产别名 local 指向 qwen4-35b-a3b，但这个名字本身没有家族，
+		// 不能因为底座或路径命名空间是千问就把它标成 Qwen。terra 这类代号仍沿 base_model 识别（见上）。
+		expect(resolveModelFamily("local")).toBeUndefined();
+		expect(resolveModelFamily("local", "qwen4-35b-a3b")).toBeUndefined();
+		expect(resolveModelFamily("qwen/local")).toBeUndefined();
+		// 只有最后一段是 local 时才无家族；local 命名空间下的真千问仍按模型名识别。
+		expect(resolveModelFamily("local/qwen3.8-27b")).toBe("Qwen");
+	});
+
 	it("recognizes the other real short forms each brand ships", () => {
 		expect(resolveModelFamily("sora")).toBe("OpenAI");
 		expect(resolveModelFamily("sora-2")).toBe("OpenAI");

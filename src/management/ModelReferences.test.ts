@@ -4,7 +4,7 @@
  * 覆盖生产事故的两类缺陷：引用悬空检测（fallback 键/目标、alias 目标、密钥白名单、
  * 环）与改名计划的重写完整性（形态保持、只动目标名字）。哨兵 all-team-models 不算悬空。
  */
-import { auditModelReferences, planModelReferenceRename, type ModelReferenceState } from "./ModelReferences";
+import { auditModelReferences, isModelNameResolvable, planModelReferenceRename, type ModelReferenceState } from "./ModelReferences";
 
 function state(overrides: Partial<ModelReferenceState> = {}): ModelReferenceState {
 	return {
@@ -80,6 +80,95 @@ describe("auditModelReferences", () => {
 				.sort(),
 		).toEqual(["alias-a", "alias-b"]);
 	});
+
+	it("附加名字也是现行名字，目标悬空只报一次", () => {
+		const audit = auditModelReferences(
+			state({
+				groups: ["model-a"],
+				rows: [{ modelId: "m", modelName: "model-a", modelInfo: {} }],
+				routerSettings: {
+					model_group_alias: { "alias-a": { targets: ["gone-model"], names: ["alias-b", "alias-c"] } },
+				},
+				tokens: [],
+				teams: [],
+				permissions: [],
+			}),
+		);
+		expect(audit.aliasKeys).toEqual(["alias-a", "alias-b", "alias-c"]);
+		expect(audit.liveNames).toEqual(expect.arrayContaining(["alias-b", "alias-c"]));
+		expect(audit.dangling).toEqual([{ surface: "model_group_alias", path: "alias-a", name: "gone-model" }]);
+	});
+
+	it("附加名字参与环检测", () => {
+		const audit = auditModelReferences(
+			state({
+				groups: ["model-a"],
+				rows: [{ modelId: "m", modelName: "model-a", modelInfo: {} }],
+				routerSettings: { model_group_alias: { "alias-a": { targets: ["alias-b"], names: ["alias-b"] } } },
+				tokens: [],
+				teams: [],
+				permissions: [],
+			}),
+		);
+		expect(
+			audit.dangling
+				.filter((item) => item.surface === "model_group_alias_cycle")
+				.map((item) => item.path)
+				.sort(),
+		).toEqual(["alias-a", "alias-b"]);
+	});
+});
+
+describe("isModelNameResolvable", () => {
+	it("组名直接可解析，别名沿主目标走到组名也可解析", () => {
+		const resolvable = (): ModelReferenceState =>
+			state({
+				groups: ["target-group"],
+				rows: [{ modelId: "m", modelName: "target-group", modelInfo: {} }],
+				routerSettings: { model_group_alias: { "public-name": "target-group", chained: "public-name" } },
+				teams: [],
+				tokens: [],
+				permissions: [],
+			});
+		expect(isModelNameResolvable(resolvable(), "target-group")).toBe(true);
+		expect(isModelNameResolvable(resolvable(), "public-name")).toBe(true);
+		expect(isModelNameResolvable(resolvable(), "chained")).toBe(true);
+	});
+
+	it("别名目标断链或成环都算解析不到", () => {
+		const dangling = state({
+			groups: [],
+			rows: [],
+			routerSettings: { model_group_alias: { "public-name": "gone-model" } },
+			teams: [],
+			tokens: [],
+			permissions: [],
+		});
+		expect(isModelNameResolvable(dangling, "public-name")).toBe(false);
+		expect(isModelNameResolvable(dangling, "unrelated")).toBe(false);
+
+		const cyclic = state({
+			groups: [],
+			rows: [],
+			routerSettings: { model_group_alias: { "alias-a": "alias-b", "alias-b": "alias-a" } },
+			teams: [],
+			tokens: [],
+			permissions: [],
+		});
+		expect(isModelNameResolvable(cyclic, "alias-a")).toBe(false);
+	});
+
+	it("多目标只看首个配置目标：第一目标断链就是解析不到", () => {
+		const target = state({
+			groups: ["target-group"],
+			rows: [{ modelId: "m", modelName: "target-group", modelInfo: {} }],
+			routerSettings: { model_group_alias: { "public-name": { targets: ["gone-model", "target-group"] } } },
+			teams: [],
+			tokens: [],
+			permissions: [],
+		});
+		expect(isModelNameResolvable(target, "public-name")).toBe(false);
+	});
 });
 
 describe("planModelReferenceRename", () => {
@@ -102,6 +191,43 @@ describe("planModelReferenceRename", () => {
 		expect(changes.tokens).toEqual([{ tokenId: "key-b", models: ["commandcode/deepseek-v4.1-flash"] }]);
 		expect(changes.counts).toContainEqual({ surface: "router_settings.fallbacks", rewritten: 1 });
 		expect(changes.counts).toContainEqual({ surface: "model_group_alias", rewritten: 1 });
+	});
+
+	it("附加名字改名：只改 names 数组，不移动 map key", () => {
+		const before = state({
+			routerSettings: {
+				model_group_alias: {
+					grouped: { targets: ["model-a"], names: ["old-name", "other"] },
+					consumer: { targets: ["old-name"] },
+				},
+			},
+			groups: ["model-a"],
+			tokens: [{ tokenId: "key", models: ["old-name"] }],
+			teams: [],
+			permissions: [],
+		});
+		const changes = planModelReferenceRename(before, "old-name", "new-name", true);
+		expect(changes.routerSettings).toMatchObject({
+			model_group_alias: {
+				grouped: { targets: ["model-a"], names: ["new-name", "other"] },
+				consumer: { targets: ["new-name"] },
+			},
+		});
+		expect(changes.tokens).toEqual([{ tokenId: "key", models: ["new-name"] }]);
+	});
+
+	it("改旧式 {model} 的目标时保留 model 字段，不凭空写 targets", () => {
+		const before = state({
+			routerSettings: { model_group_alias: { legacy: { model: "old-name", hidden: true } } },
+			tokens: [],
+			teams: [],
+			permissions: [],
+		});
+		const changes = planModelReferenceRename(before, "old-name", "new-name");
+		expect(changes.routerSettings).toMatchObject({
+			model_group_alias: { legacy: { model: "new-name", hidden: true } },
+		});
+		expect(changes.routerSettings?.model_group_alias).not.toHaveProperty("legacy.targets");
 	});
 
 	it("别名改名：连同别名键一起改写，目标名字不受影响", () => {

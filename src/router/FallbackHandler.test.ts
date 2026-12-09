@@ -85,6 +85,37 @@ describe("FallbackHandler", () => {
 		});
 	});
 
+	describe("多名字 alias", () => {
+		it("每个公开名字都能解析，并共享同一份目标和 metadata", () => {
+			const fh = new FallbackHandler({}, { "claude-fast": { targets: ["claude-sonnet"], names: ["claude-quick", "claude-turbo"] } });
+			expect(fh.getModelGroupAliasKeys()).toEqual(["claude-fast", "claude-quick", "claude-turbo"]);
+			expect(fh.resolveModelGroup("claude-quick")).toBe("claude-sonnet");
+			expect(fh.resolveModelGroup("claude-turbo")).toBe("claude-sonnet");
+			const listings = fh.getModelGroupAliasListings();
+			expect(listings.map((listing) => listing.alias)).toEqual(["claude-fast", "claude-quick", "claude-turbo"]);
+			expect(listings.every((listing) => listing.target === "claude-sonnet")).toBe(true);
+		});
+
+		it("附加名字参与环检测", () => {
+			expect(() => new FallbackHandler({}, { a: { targets: ["b"], names: ["b"] } })).toThrow(/cycle/i);
+		});
+
+		it("override 可以遮蔽同名附加名字，不触发唯一性误报", () => {
+			const fh = new FallbackHandler({}, { a: { targets: ["target"], names: ["b"] } }, undefined, undefined, {
+				b: "override-target",
+			});
+			expect(fh.resolveModelGroup("b")).toBe("override-target");
+		});
+
+		it("setModelGroupAlias 重新展开并让链缓存失效", () => {
+			const fh = new FallbackHandler({}, { a: "target" });
+			expect(fh.getModelGroupAliasKeys()).toEqual(["a"]);
+			fh.setModelGroupAlias({ a: { targets: ["target"], names: ["b"] } });
+			expect(fh.getModelGroupAliasKeys()).toEqual(["a", "b"]);
+			expect(fh.resolveModelGroup("b")).toBe("target");
+		});
+	});
+
 	describe("DIFF-RT-ALIAS-01: alias 多值数组 (string[])", () => {
 		it("alias 是 string[] 时 resolveModelGroup 返回 list[0]", () => {
 			const fh = new FallbackHandler({ "gpt-4o-mini": ["gpt-4o"] }, { "gpt-4o-mini": ["gpt-4-turbo", "gpt-4o"] });
