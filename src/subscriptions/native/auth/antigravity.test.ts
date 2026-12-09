@@ -413,6 +413,9 @@ it("Google OAuth PKCE 登录成功后写入稳定的 auth 文件和 project_id",
 	expect(started?.state).toBe("pending");
 	expect(started?.prompt).toBeTruthy();
 	expect(started?.url).toBeDefined();
+	// 授权 URL 必须出现在 output 里：Dashboard 登录弹窗只渲染 output，
+	// 会话视图又不透传 url 字段，缺失时用户看不到链接就无法完成授权。
+	expect(started?.output.some((line) => line === started?.url)).toBe(true);
 	const params = queryOf(started?.url as string);
 	expect(new URL(started?.url as string).pathname).toBe("/o/oauth2/v2/auth");
 	expect(params.get("client_id")).toBe(ANTIGRAVITY_CLIENT_ID);

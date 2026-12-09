@@ -194,15 +194,20 @@ class AntigravityAuthHandler implements SubscriptionAuthHandler {
 		this._pruneSessions(nowMs);
 		const pkce = createPkce();
 		const stateParam = createState();
+		// 授权 URL 必须进入 output：Dashboard 的登录弹窗只渲染会话 output，
+		// 而 SubscriptionRuntimeManager 的会话视图不透传 url 字段，所以不放进
+		// output 用户就看不到链接（与 Claude、Codex 一致）。
+		const authUrl = buildAntigravityAuthUrl(stateParam, pkce.challenge, this._redirectUri);
 		const record: AntigravityLoginSessionRecord = {
 			id: randomUUID(),
-			url: buildAntigravityAuthUrl(stateParam, pkce.challenge, this._redirectUri),
+			url: authUrl,
 			stateParam: stateParam,
 			pkce: pkce,
 			redirectUri: this._redirectUri,
 			createdAt: nowMs,
 			output: [
-				"已生成 Google OAuth 授权链接。",
+				"在浏览器打开以下地址完成 Google 授权：",
+				authUrl,
 				"完成授权后浏览器会跳转到本地回调地址；请把地址栏里的完整 URL（或授权码）粘贴回来。",
 			],
 			state: "pending",
