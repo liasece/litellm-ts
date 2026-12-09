@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPT 模型首字延迟诊断（2026-12-09 生产实测）</title>
+    <style>
+      :root {
+        --ink: #102033;
+        --muted: #5f6f80;
+        --line: #dfe6ee;
+        --paper: #f4f6f9;
+        --card: #fff;
+        --blue: #1f5eff;
+        --blue-soft: #eaf0ff;
+        --cyan: #0e7490;
+        --orange: #c2410c;
+        --orange-soft: #fff3e8;
+        --red: #b42318;
+        --green: #067647;
+        --green-soft: #eaf8f0;
+        --shadow: 0 14px 40px rgba(16, 32, 51, 0.08);
+        --radius: 18px;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+          "Microsoft YaHei", sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        line-height: 1.78;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 36px 22px 72px;
+      }
+      header .eyebrow {
+        font-size: 12.5px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 10px;
+      }
+      h1 {
+        font-size: 30px;
+        line-height: 1.35;
+        margin: 0 0 12px;
+        letter-spacing: -0.01em;
+      }
+      .lede {
+        font-size: 16.5px;
+        color: #2c3e50;
+        margin: 0 0 8px;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 13.5px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 14px;
+        margin: 26px 0 8px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 16px 18px;
+        box-shadow: var(--shadow);
+      }
+      .card .k {
+        font-size: 12.5px;
+        color: var(--muted);
+        letter-spacing: 0.04em;
+      }
+      .card .v {
+        font-size: 26px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+        margin-top: 4px;
+      }
+      .card .v small {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--muted);
+        margin-left: 4px;
+      }
+      .card .n {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .card.warn .v {
+        color: var(--orange);
+      }
+      .card.good .v {
+        color: var(--green);
+      }
+      section {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 24px 26px;
+        margin: 22px 0;
+        box-shadow: var(--shadow);
+      }
+      h2 {
+        font-size: 20px;
+        margin: 0 0 6px;
+        letter-spacing: -0.01em;
+      }
+      h2 .num {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 9px;
+        background: var(--blue-soft);
+        color: var(--blue);
+        font-size: 14px;
+        margin-right: 9px;
+        vertical-align: 2px;
+      }
+      h3 {
+        font-size: 15.5px;
+        margin: 22px 0 8px;
+      }
+      p {
+        margin: 10px 0;
+      }
+      ul,
+      ol {
+        margin: 10px 0;
+        padding-left: 22px;
+      }
+      li {
+        margin: 6px 0;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 13px;
+        background: #f1f4f8;
+        padding: 1px 5px;
+        border-radius: 5px;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 13.5px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+        margin: 14px 0 6px;
+      }
+      th,
+      td {
+        text-align: right;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 550;
+        font-size: 12.5px;
+        letter-spacing: 0.02em;
+        border-bottom: 1px solid #c9d3de;
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+      tbody tr:hover {
+        background: #fbfcfe;
+      }
+      td .small {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .stack {
+        margin: 16px 0 4px;
+      }
+      .stack-row {
+        display: grid;
+        grid-template-columns: 74px 1fr 132px;
+        align-items: center;
+        gap: 12px;
+        margin: 7px 0;
+        font-size: 13px;
+      }
+      .stack-row .label {
+        font-family: var(--mono);
+        color: var(--muted);
+      }
+      .bar {
+        display: flex;
+        height: 22px;
+        border-radius: 7px;
+        overflow: hidden;
+        background: #eef2f7;
+      }
+      .bar .up {
+        background: linear-gradient(180deg, #3b82f6, #1f5eff);
+      }
+      .bar .load {
+        background: repeating-linear-gradient(
+          135deg,
+          #f7b267,
+          #f7b267 7px,
+          #f2a04a 7px,
+          #f2a04a 14px
+        );
+      }
+      .stack-row .val {
+        text-align: right;
+        font-family: var(--mono);
+        font-size: 12.5px;
+        color: #33475b;
+      }
+      .legend {
+        display: flex;
+        gap: 18px;
+        font-size: 12.5px;
+        color: var(--muted);
+        margin: 10px 0 0;
+      }
+      .legend i {
+        display: inline-block;
+        width: 11px;
+        height: 11px;
+        border-radius: 3px;
+        margin-right: 6px;
+        vertical-align: -1px;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 22px;
+      }
+      .callout {
+        border-left: 4px solid var(--orange);
+        background: var(--orange-soft);
+        border-radius: 10px;
+        padding: 12px 16px;
+        margin: 16px 0;
+        font-size: 14.5px;
+      }
+      .callout.good {
+        border-left-color: var(--green);
+        background: var(--green-soft);
+      }
+      .callout.blue {
+        border-left-color: var(--blue);
+        background: var(--blue-soft);
+      }
+      .split {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin: 14px 0;
+      }
+      .kv {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px 14px;
+        background: #fcfdff;
+      }
+      .kv .k {
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .kv .v {
+        font-size: 17px;
+        font-weight: 600;
+        margin-top: 2px;
+      }
+      footer {
+        color: var(--muted);
+        font-size: 12.5px;
+        text-align: center;
+        margin-top: 30px;
+      }
+      @media (max-width: 720px) {
+        .cols {
+          grid-template-columns: 1fr;
+        }
+        .stack-row {
+          grid-template-columns: 60px 1fr 110px;
+        }
+        table {
+          font-size: 12.5px;
+        }
+        th,
+        td {
+          padding: 6px 7px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="eyebrow">生产诊断 · 首字延迟</div>
+        <h1>GPT 模型的首字延迟慢在哪里</h1>
+        <p class="lede">
+          结论先说：这段时间里 GPT 模型的 TTFT 几乎全部来自两段外部等待。一段是 ChatGPT 订阅后端迟迟不开口，
+          剔除上传后中位数 3.9 秒、p90 10.7 秒；另一段是客户端把 1.7～7.5 MB 的请求体传上来的时间，
+          中位数 0.9 秒、p90 18.5 秒。网关自己从请求体读完到发出上游只花 5 毫秒（p50）。
+        </p>
+        <p class="meta">
+          数据来源：生产 SpendLogs（2026-11-25 ~ 12-09）、容器内 <code>/metrics</code>、订阅账号实时快照、
+          容器日志。取数时间 2026-12-09 14:05（Asia/Shanghai）。本次只做只读取证，没有修改任何生产配置。
+        </p>
+      </header>
+
+      <div class="cards">
+        <div class="card warn">
+          <div class="k">gpt-6.2-astra · TTFT</div>
+          <div class="v">7.6 s<small>p50</small></div>
+          <div class="n">p90 26.9 s · p99 51.8 s · 24 小时 111 次</div>
+        </div>
+        <div class="card">
+          <div class="k">同一请求的上游首字</div>
+          <div class="v">3.9 s<small>p50</small></div>
+          <div class="n">7 天 2635 次 GPT 请求，已剔除请求体上传</div>
+        </div>
+        <div class="card good">
+          <div class="k">网关自身开销</div>
+          <div class="v">5 ms<small>p50</small></div>
+          <div class="n">p90 21 ms · p99 65 ms</div>
+        </div>
+        <div class="card warn">
+          <div class="k">请求体上传</div>
+          <div class="v">1.53 MB/s<small>p50</small></div>
+          <div class="n">p10 0.47 MB/s · 7.5 MB 请求体会吃掉数秒到上百秒</div>
+        </div>
+      </div>
+
+      <section>
+        <h2><span class="num">1</span>先把 TTFT 拆开：它由三段组成</h2>
+        <p>
+          网关记录的首字延迟从请求到达代理开始算，所以它天然包含三段：客户端把请求体传完的时间、
+          网关自己的处理时间、上游从收到请求到吐出第一个内容块的时间。三段可以完全分开测量，
+          因为 SpendLogs 里存了 <code>litellm_body_received_ms</code>（到达 → 请求体读完）和
+          <code>litellm_overhead_time_ms</code>（到达 → 上游请求发出）。
+        </p>
+        <div class="split">
+          <div class="kv">
+            <div class="k">请求体上传</div>
+            <div class="v">0.9 s / 18.5 s</div>
+            <div class="k">astra 24 小时 p50 / p90</div>
+          </div>
+          <div class="kv">
+            <div class="k">网关自身</div>
+            <div class="v">5 ms / 21 ms</div>
+            <div class="k">7 天 p50 / p90（不含上传）</div>
+          </div>
+          <div class="kv">
+            <div class="k">上游首字</div>
+            <div class="v">3.9 s / 10.7 s</div>
+            <div class="k">7 天 p50 / p90</div>
+          </div>
+        </div>
+        <p>
+          换句话说，用户看到的 7 到 18 秒等待里，网关真正干活的部分不到 1%，
+          其余都是等网络把请求送上去、等上游开口。
+        </p>
+      </section>
+
+      <section>
+        <h2><span class="num">2</span>第一段：客户端上传，体积越大越慢</h2>
+        <p>
+          慢请求几乎全部来自同一台 Claude Code 客户端（<code>claude-cli/2.1.339</code>，上海出口）。
+          它把整段会话原样重发，所以请求体就是整个上下文：会话进行到 15 万 token 时约 1.7 MB，
+          进行到 36 万 token 时约 7.5 MB。这些请求的头部里没有 <code>content-encoding</code>，
+          说明客户端发的是未压缩的 JSON。
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>请求体大小</th>
+              <th>请求数</th>
+              <th>上传 p50</th>
+              <th>上传 p90</th>
+              <th>最长</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>小于 256 KB</td>
+              <td>1173</td>
+              <td>0.12 s</td>
+              <td>0.25 s</td>
+              <td>3.1 s</td>
+            </tr>
+            <tr>
+              <td>256 KB – 1 MB</td>
+              <td>764</td>
+              <td>0.20 s</td>
+              <td>0.72 s</td>
+              <td>5.9 s</td>
+            </tr>
+            <tr>
+              <td>1 MB – 5 MB</td>
+              <td>455</td>
+              <td>1.31 s</td>
+              <td>6.07 s</td>
+              <td>16.9 s</td>
+            </tr>
+            <tr>
+              <td>大于 5 MB</td>
+              <td>242</td>
+              <td>4.14 s</td>
+              <td>18.9 s</td>
+              <td>107.5 s</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="hint">
+          口径：7 天内 <code>gpt-6.*</code> 请求，按 <code>content-length</code> 分桶，
+          时长取 <code>litellm_body_received_ms</code>。
+        </p>
+        <p>
+          这条链路的问题是速率不稳，而不是固定带宽：同样大小的 7.5 MB 请求体，一次 2.0 秒传完，
+          另一次用了 37.9 秒。7 天整体上行速率 p50 是 1.53 MB/s，p10 掉到 0.47 MB/s，
+          p90 能到 4.90 MB/s，相差十倍。客户端到 Cloudflare 边缘这段国际链路的状况决定这一项，
+          网关只能按收到的速率读取。
+        </p>
+        <div class="callout">
+          上传时间占 TTFT 的比例：中位 5.3%，p90 37.8%。也就是说多数请求里它不是主角，
+          但一次 36 万 token 的会话重发就能让首字推迟十几秒，这正是用户感觉「忽然很慢」的来源。
+        </div>
+      </section>
+
+      <section>
+        <h2><span class="num">3</span>第二段：订阅后端开口慢，且与上下文大小无关</h2>
+        <p>
+          这是最反直觉的一项。按未命中缓存的 token 数分桶看上游首字，等待几乎是一条水平线：
+          新增 token 从 0 到 4 万，上游首字中位数只在 2.7 到 4.3 秒之间，没有随规模上升。
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>新增（未命中缓存）token</th>
+              <th>请求数</th>
+              <th>上游首字 p50</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>0 – 8 K</td><td>2045</td><td>4.28 s</td></tr>
+            <tr><td>8 – 16 K</td><td>153</td><td>2.90 s</td></tr>
+            <tr><td>16 – 24 K</td><td>113</td><td>2.72 s</td></tr>
+            <tr><td>24 – 32 K</td><td>74</td><td>3.03 s</td></tr>
+            <tr><td>32 – 40 K</td><td>74</td><td>3.14 s</td></tr>
+            <tr><td>大于 40 K</td><td>250</td><td>3.48 s</td></tr>
+          </tbody>
+        </table>
+        <p>
+          也不是网关在排队：按到达时刻的并发数分桶，并发 1 到 4 条时上游首字中位数分别是
+          5.01、4.38、4.22、3.59 秒，没有随并发恶化。缓存命中率也已经很高，
+          24 小时内 astra 平均提示词 167.6 K token，其中 156.1 K 来自缓存命中（93.2%），
+          terra 是 40.4 K / 23.8 K（58.9%）。所以这段等待既不是预填充算力，也不是排队。
+        </p>
+        <div class="callout blue">
+          最干净的一个样本：14:02:28 那条请求，上下文 156.8 K token 里有 152.9 K 命中缓存，
+          新增只有 3.8 K，上传用了 1.94 秒，上游首字仍然要 4.96 秒，而输出 201 个 token 只用了 4.0 秒。
+          上游在开口之前的这段固定等待，是当前 GPT 首字的主要成分。
+        </div>
+        <p>
+          GPT 模型在这个网关上只有一条通路：四个部署
+          <code>gpt-6.2-astra</code>、<code>gpt-6.1-terra</code>、<code>gpt-6.2-sol</code>、
+          <code>gpt-6-luna</code> 全部是 <code>custom_llm_provider = codex-subscription</code>，
+          没有 OpenAI 官方 API 直连部署。用户看到的 <code>claude-opus</code>、
+          <code>claude-sonnet-5</code>、<code>claude-sonnet-5-5</code> 只是别名，
+          分别解析到 astra 和 terra。
+        </p>
+        <p>
+          账号的实时快照给出了一个可能的解释。这个 ChatGPT 账号返回的限流响应头是：
+          <code>x-codex-plan-type: prolite</code>、<code>x-codex-active-limit: premium</code>、
+          <code>x-codex-safety-buffering-enabled: true</code>、
+          <code>x-codex-safety-buffering-faster-model: gpt-6-luna</code>，
+          而 7 天窗口只用了 34%，额度并没有耗尽，也没有任何冷却或失败记录。
+          上游明确告诉调用方「安全缓冲已开启」，并且指定了一个「更快的模型」。
+          这与观测到的、和提示词规模无关的固定开口延迟吻合；不过我只能证明延迟来自上游，
+          无法从网关这一侧证明安全缓冲就是唯一原因，这一点需要上游侧的确认。
+        </p>
+      </section>
+
+      <section>
+        <h2><span class="num">4</span>同样规模的上下文，别的供应商快一个量级</h2>
+        <p>
+          把最近 24 小时的模型放在一起比较，能看出这不是「上下文太大所以慢」。
+          DeepSeek 直连在 12.2 万 token 的提示词上首字 0.94 秒，MiniMax-M4 在 14.9 万 token 上
+          1.43 秒，而 GPT 在 14.3 万 token 上要 7.68 秒。
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>模型</th>
+              <th>供应商</th>
+              <th>请求数</th>
+              <th>提示词 p50</th>
+              <th>TTFT p50</th>
+              <th>剔除上传后</th>
+              <th>输出 TPS p50</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>deepseek/deepseek-v4-flash</td>
+              <td>deepseek</td>
+              <td>62</td>
+              <td>122 K</td>
+              <td>0.94 s</td>
+              <td>0.94 s</td>
+              <td>227.5</td>
+            </tr>
+            <tr>
+              <td>minimax-m4</td>
+              <td>minimax</td>
+              <td>62</td>
+              <td>149 K</td>
+              <td>1.43 s</td>
+              <td>1.43 s</td>
+              <td>126.2</td>
+            </tr>
+            <tr>
+              <td>openai/qwen4-35b-a3b</td>
+              <td>openai（本地）</td>
+              <td>1543</td>
+              <td>75 K</td>
+              <td>0.94 s</td>
+              <td>0.94 s</td>
+              <td>104.1</td>
+            </tr>
+            <tr>
+              <td>deepseek-v4.1-flash</td>
+              <td>opencode-go</td>
+              <td>4752</td>
+              <td>110 K</td>
+              <td>3.69 s</td>
+              <td>3.69 s</td>
+              <td>103.5</td>
+            </tr>
+            <tr>
+              <td>meta/muse-ember-1.1:free</td>
+              <td>commandcode</td>
+              <td>582</td>
+              <td>114 K</td>
+              <td>5.90 s</td>
+              <td>5.90 s</td>
+              <td>627.0</td>
+            </tr>
+            <tr>
+              <td><strong>gpt-6.1-terra</strong></td>
+              <td>codex 订阅</td>
+              <td>73</td>
+              <td>23 K</td>
+              <td>2.63 s</td>
+              <td>2.30 s</td>
+              <td>65.8</td>
+            </tr>
+            <tr>
+              <td><strong>gpt-6.1-terra</strong></td>
+              <td>codex 订阅</td>
+              <td>102</td>
+              <td>43 K</td>
+              <td>3.38 s</td>
+              <td>3.01 s</td>
+              <td class="small">投递成簇，不可测</td>
+            </tr>
+            <tr>
+              <td><strong>gpt-6.2-astra</strong></td>
+              <td>codex 订阅</td>
+              <td>105</td>
+              <td>143 K</td>
+              <td>7.68 s</td>
+              <td>5.47 s</td>
+              <td>52.6</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          输出速度同样是这条通道的短板：astra 的中位输出速度是 52.6 token/s，
+          而 DeepSeek 和 MiniMax 在 103 到 227 之间。另一组 terra 请求的读数高得不可能，
+          因为上游把内容成簇投递，生成窗口只有几百毫秒，网关的 Speed 口径会把这些请求
+          判为「不可测」而不画点，所以表里没有给出数字。
+        </p>
+      </section>
+
+      <section>
+        <h2><span class="num">5</span>一次真实请求的时间线</h2>
+        <p>
+          下面是最近六条 astra 请求的分解，蓝色是上游首字，橙色斜纹是请求体上传。
+          两条都超过 14 秒的请求里，上传和上游各占一半左右。
+        </p>
+        <div class="stack">
+          <div class="stack-row">
+            <div class="label">13:45:42</div>
+            <div class="bar" style="width: 80.1%">
+              <div class="load" style="width: 35.8%"></div>
+              <div class="up" style="width: 64.2%"></div>
+            </div>
+            <div class="val">14.83 s</div>
+          </div>
+          <div class="stack-row">
+            <div class="label">13:56:39</div>
+            <div class="bar" style="width: 36.8%">
+              <div class="load" style="width: 51.4%"></div>
+              <div class="up" style="width: 48.6%"></div>
+            </div>
+            <div class="val">6.81 s</div>
+          </div>
+          <div class="stack-row">
+            <div class="label">13:59:45</div>
+            <div class="bar" style="width: 51.0%">
+              <div class="load" style="width: 70.1%"></div>
+              <div class="up" style="width: 29.9%"></div>
+            </div>
+            <div class="val">9.44 s</div>
+          </div>
+          <div class="stack-row">
+            <div class="label">14:02:00</div>
+            <div class="bar" style="width: 100%">
+              <div class="load" style="width: 25.1%"></div>
+              <div class="up" style="width: 74.9%"></div>
+            </div>
+            <div class="val">18.51 s</div>
+          </div>
+          <div class="stack-row">
+            <div class="label">14:02:28</div>
+            <div class="bar" style="width: 37.3%">
+              <div class="load" style="width: 28.1%"></div>
+              <div class="up" style="width: 71.9%"></div>
+            </div>
+            <div class="val">6.90 s</div>
+          </div>
+          <div class="stack-row">
+            <div class="label">14:02:47</div>
+            <div class="bar" style="width: 80.5%">
+              <div class="load" style="width: 63.9%"></div>
+              <div class="up" style="width: 36.1%"></div>
+            </div>
+            <div class="val">14.90 s</div>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i style="background: linear-gradient(180deg, #3b82f6, #1f5eff)"></i>上游首字</span>
+          <span
+            ><i
+              style="background: repeating-linear-gradient(135deg, #f7b267, #f7b267 4px, #f2a04a 4px, #f2a04a 8px)"
+            ></i
+            >请求体上传</span
+          >
+          <span>柱长按最大 TTFT（18.51 秒）归一化，误差以毫秒计</span>
+        </div>
+        <p class="hint">
+          同一会话在这几分钟内的缓存规模是 15.3 万到 36.5 万 token，上传耗时从 1.94 秒变到 9.53 秒，
+          差别来自上下文增长，而不是网关的处理节奏。
+        </p>
+      </section>
+
+      <section>
+        <h2><span class="num">6</span>这不是今天两次发布引起的</h2>
+        <p>
+          今天 13:37 和 13:51 生产容器各重建过一次，镜像来自工作区未提交的改动。
+          但同规律的慢请求在 12:00 到 13:34 就已经出现，比这两次发布都早，
+          而且本次取到的 7 天数据里，订阅通道的小提示词首字中位数在 2.0 到 11.4 秒之间波动，
+          今天（2.63 秒）反而处在偏好的一天。所以发布不是原因，可以排除。
+        </p>
+        <p>
+          还有一点需要说明：astra 的分时中位数今天一路从 5.9 秒（11 点，52 次）
+          抬到 8.4 秒（12 点，15 次）、9.3 秒（13 点，7 次）、13.0 秒（14 点，30 次），
+          上升的主因是同一会话的上下文从 14 万 token 涨到 36 万 token，
+          上传和上游首字都跟着变长，而不是某个指标突然劣化。
+        </p>
+      </section>
+
+      <section>
+        <h2><span class="num">7</span>能做什么</h2>
+        <p>有四个方向，代价各不相同。本次只做诊断，下面都不是已经执行的动作。</p>
+        <h3>降低上行体积</h3>
+        <p>
+          最直接的收益来自客户端的上下文管理：36 万 token 的会话每次重发 7.5 MB，
+          压到 15 万 token 就只剩 1.7 MB，上传时间从数秒量级回到 1 秒上下。
+          网关本身已经支持 zstd 压缩的请求体，但 Anthropic 协议客户端不会压缩请求体，
+          所以这条路要靠客户端或它前面的另一层代理。
+        </p>
+        <h3>给 GPT 增加官方直连部署</h3>
+        <p>
+          现在 GPT 只有订阅一条路，而订阅通道的开口延迟与上下文无关。
+          如果公司有 OpenAI 官方 API 的额度，可以给 <code>gpt-6.x</code> 增加一条直连部署，
+          让对延迟敏感的别名走直连、订阅继续承担额度兜底。代价是按量计费，需要新的上游凭据，
+          而且要重新核对费用口径与日志里的供应商归因。
+        </p>
+        <h3>把三段拆开展示</h3>
+        <p>
+          日志详情里已经有 Body Upload 这一项，但日志列表和 Speed 页面的主指标 TTFT 仍然把
+          上传算在内。用户从这两个入口看到 15 秒，很容易判断成网关慢。
+          把上传、网关、上游三段并排显示，可以让这类误读不再发生；
+          代价是要改前端和指标契约，属于产品口径调整，需要单独决定。
+        </p>
+        <h3>换用同一通道里更轻的模型</h3>
+        <p>
+          <code>gpt-6.2-sol</code> 在同一订阅通道上首字中位数是 1.1 秒，
+          说明这个通道里不同模型的开口延迟差别不小。不过 sol 的样本只有 10 条、
+          提示词都只有几个 token，用它推断大上下文下的表现并不可靠，
+          需要真实流量验证后才能当作结论。
+        </p>
+      </section>
+
+      <section>
+        <h2><span class="num">8</span>还没确认的部分</h2>
+        <ul>
+          <li>
+            安全缓冲是否就是那 3 到 5 秒等待的直接原因。上游只在响应头里声明它已开启，
+            没有说明它具体延迟了什么，网关这一侧看不到中间过程。
+          </li>
+          <li>
+            上游是否在某些请求上把回答换成了它指定的 <code>gpt-6-luna</code>。
+            这会影响费用与质量归因，需要抓几条请求的 SSE 事件里的模型标识来确认。
+          </li>
+          <li>
+            客户端到 Cloudflare 边缘的上行速率为什么在 0.2 到 5 MB/s 之间大幅波动。
+            现有的证据只能说明它在波动，无法判断是国际链路拥塞、客户端网络，
+            还是客户端侧的代理造成的。
+          </li>
+        </ul>
+      </section>
+
+      <footer>只读取证 · 2026-12-09 · jtllab/litellm-ts</footer>
+    </div>
+  </body>
+</html>

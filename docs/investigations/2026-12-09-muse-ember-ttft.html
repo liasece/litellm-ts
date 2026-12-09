@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>meta/muse-ember-1.1:free 首字延迟诊断（2026-12-09 生产实测）</title>
+    <style>
+      :root {
+        --ink: #102033;
+        --muted: #5f6f80;
+        --line: #dfe6ee;
+        --paper: #f4f6f9;
+        --card: #fff;
+        --blue: #1f5eff;
+        --cyan: #0e7490;
+        --orange: #c2410c;
+        --orange-soft: #fff3e8;
+        --red: #b42318;
+        --green: #067647;
+        --green-soft: #eaf8f0;
+        --shadow: 0 14px 40px rgba(16, 32, 51, 0.08);
+        --radius: 18px;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+          "Microsoft YaHei", sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        line-height: 1.75;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 36px 22px 72px;
+      }
+      header .eyebrow {
+        font-size: 12.5px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 10px;
+      }
+      h1 {
+        font-size: 30px;
+        line-height: 1.35;
+        margin: 0 0 12px;
+        letter-spacing: -0.01em;
+      }
+      .lede {
+        font-size: 16.5px;
+        color: #2c3e50;
+        margin: 0 0 8px;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 13.5px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin: 26px 0 8px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 18px 20px;
+        box-shadow: var(--shadow);
+      }
+      .card .k {
+        font-size: 13px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      .card .v {
+        font-size: 27px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .card .n {
+        font-size: 13px;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      .v.blue {
+        color: var(--blue);
+      }
+      .v.orange {
+        color: var(--orange);
+      }
+      .v.green {
+        color: var(--green);
+      }
+      .v.red {
+        color: var(--red);
+      }
+      section {
+        margin-top: 38px;
+      }
+      h2 {
+        font-size: 21px;
+        margin: 0 0 12px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      h3 {
+        font-size: 16.5px;
+        margin: 26px 0 8px;
+      }
+      p {
+        margin: 10px 0;
+        font-size: 15px;
+      }
+      ul {
+        margin: 10px 0;
+        padding-left: 22px;
+      }
+      li {
+        margin: 6px 0;
+        font-size: 15px;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 13px;
+        background: #eef2f7;
+        padding: 1px 5px;
+        border-radius: 5px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 14px 0 6px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        font-size: 14px;
+      }
+      th,
+      td {
+        padding: 9px 12px;
+        text-align: left;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        background: #f7f9fc;
+        font-weight: 600;
+        color: #33465a;
+        font-size: 13px;
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      td.num,
+      th.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        font-family: var(--mono);
+        font-size: 13px;
+      }
+      .note {
+        background: var(--orange-soft);
+        border-left: 4px solid var(--orange);
+        padding: 12px 16px;
+        border-radius: 10px;
+        margin: 16px 0;
+        font-size: 14.5px;
+      }
+      .ok {
+        background: var(--green-soft);
+        border-left: 4px solid var(--green);
+        padding: 12px 16px;
+        border-radius: 10px;
+        margin: 16px 0;
+        font-size: 14.5px;
+      }
+      .bars {
+        margin: 18px 0 6px;
+      }
+      .bar-row {
+        display: grid;
+        grid-template-columns: 190px 1fr 96px;
+        align-items: center;
+        gap: 12px;
+        margin: 7px 0;
+        font-size: 13.5px;
+      }
+      .bar-row .label {
+        color: #33465a;
+      }
+      .bar-track {
+        background: #eef2f7;
+        border-radius: 6px;
+        height: 20px;
+        overflow: hidden;
+      }
+      .bar-fill {
+        height: 100%;
+        border-radius: 6px;
+      }
+      .bar-row .val {
+        text-align: right;
+        font-family: var(--mono);
+        font-size: 12.5px;
+        color: #33465a;
+      }
+      .f-blue {
+        background: linear-gradient(90deg, #1f5eff, #4d86ff);
+      }
+      .f-cyan {
+        background: linear-gradient(90deg, #0e7490, #22a0bd);
+      }
+      .f-orange {
+        background: linear-gradient(90deg, #c2410c, #e8722f);
+      }
+      .f-gray {
+        background: linear-gradient(90deg, #94a3b8, #b7c2d0);
+      }
+      .f-green {
+        background: linear-gradient(90deg, #067647, #16a34a);
+      }
+      .legend {
+        font-size: 13px;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      .kicker {
+        font-size: 13px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        margin-bottom: 6px;
+      }
+      .fine {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      footer {
+        margin-top: 44px;
+        padding-top: 18px;
+        border-top: 1px solid var(--line);
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="eyebrow">性能诊断 · litellm-ts 生产</div>
+        <h1>muse-ember 的首字有 5 秒，其中 99% 在等 CommandCode，不在网关</h1>
+        <p class="lede">
+          这条模型只挂在 CommandCode 订阅上。同一条链路上，网关自己只花 27 到 35 毫秒，剩下接近 5 秒都在等上游把它需要的
+          第一帧发回来。同供应商的另一个模型在同一时段、同样 12 万 token 提示词下也只快 0.6 秒，所以这不是
+          muse-ember 特有的问题，而是这份订阅的固有首字延迟。
+        </p>
+        <div class="meta">
+          观测时间 2026-12-09 10:41 至 11:07（Asia/Shanghai）· 生产容器 litellm-prod · 数据源
+          LiteLLM_SpendLogs、/metrics、/metrics/summary、/metrics/slow、容器日志 · 全部为只读查询
+        </div>
+      </header>
+
+      <div class="cards">
+        <div class="card">
+          <div class="k">首字延迟 p50（24 小时，421 次）</div>
+          <div class="v orange">5.26 s</div>
+          <div class="n">p90 7.95 s，p99 15.3 s</div>
+        </div>
+        <div class="card">
+          <div class="k">网关自己花的时间</div>
+          <div class="v green">27 ms</div>
+          <div class="n">占 p50 首字的 0.6%，muse 自己约 35 ms</div>
+        </div>
+        <div class="card">
+          <div class="k">等上游返回响应头</div>
+          <div class="v blue">3.91 s</div>
+          <div class="n">占 91%，是最主要的一段</div>
+        </div>
+      </div>
+
+      <section>
+        <h2>一、先把一秒一秒地拆开</h2>
+        <p>
+          观测把一次推理请求的首字切成几段：请求到达网关到上游请求发出（本地前置）、上游请求发出到收到响应头、
+          响应头到上游吐出第一块内容、上游开始输出到网关把内容写给客户端。最近 30 分钟窗口的实测如下。
+        </p>
+
+        <div class="bars">
+          <div class="bar-row">
+            <div class="label">本地前置（鉴权、路由、预留）</div>
+            <div class="bar-track"><div class="bar-fill f-green" style="width: 0.6%"></div></div>
+            <div class="val">27 ms</div>
+          </div>
+          <div class="bar-row">
+            <div class="label">等上游响应头</div>
+            <div class="bar-track"><div class="bar-fill f-blue" style="width: 91%"></div></div>
+            <div class="val">3 911 ms</div>
+          </div>
+          <div class="bar-row">
+            <div class="label">响应头到上游首块内容</div>
+            <div class="bar-track"><div class="bar-fill f-cyan" style="width: 8.6%"></div></div>
+            <div class="val">370 ms</div>
+          </div>
+          <div class="bar-row">
+            <div class="label">网关写完首帧的开销</div>
+            <div class="bar-track"><div class="bar-fill f-green" style="width: 0.02%"></div></div>
+            <div class="val">0.8 ms</div>
+          </div>
+        </div>
+        <div class="legend">
+          数据来自容器 /metrics/summary 的 llm 段，窗口为最近 30 分钟。条形长度按首字 p50 4 307 毫秒归一。
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>阶段</th>
+              <th class="num">p50</th>
+              <th class="num">p95</th>
+              <th class="num">p99</th>
+              <th>说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>本地前置 pre_upstream</td>
+              <td class="num">27 ms</td>
+              <td class="num">468 ms</td>
+              <td class="num">878 ms</td>
+              <td>包含请求体解析、鉴权、运行时配置与在途登记；这段时间里数据库往返 p50 是 0 条</td>
+            </tr>
+            <tr>
+              <td>等上游响应头 upstream_headers</td>
+              <td class="num">3 911 ms</td>
+              <td class="num">7 277 ms</td>
+              <td class="num">9 350 ms</td>
+              <td>SSE 上游通常要等模型开始产出才发响应头，所以这段时间就是上游的排队加预填充</td>
+            </tr>
+            <tr>
+              <td>响应头到首块内容</td>
+              <td class="num">≈370 ms</td>
+              <td class="num">—</td>
+              <td class="num">—</td>
+              <td>由首字总量减去前两段得到</td>
+            </tr>
+            <tr>
+              <td>网关写出开销 proxy_overhead</td>
+              <td class="num">0.8 ms</td>
+              <td class="num">2.5 ms</td>
+              <td class="num">151 ms</td>
+              <td>上游已经开始输出之后，网关转成客户端协议并写出的耗时</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <p>
+          这条请求链路上还有两个数字可以佐证网关没有参与等待：最近 30 分钟的推理请求里，负责鉴权与路由的数据库语句
+          p50 是 0 条、p95 是 1.9 条；连接池上限 10 个、实际只用了 3 个、等待数为 0。也就是说，慢的部分不在我们
+          这一层，继续在网关里找优化点不会改变这 5 秒的体感。
+        </p>
+      </section>
+
+      <section>
+        <h2>二、这到底是模型的锅还是订阅的锅</h2>
+        <p>
+          同一个供应商同一时段还有另一个模型在跑：<code>commandcode/deepseek-v4.1-flash</code>。把两边按提示词规模
+          分桶对齐之后，差距只有 0.6 秒左右，而它们都要比直连 DeepSeek 慢上三秒多。
+        </p>
+
+        <table>
+          <thead>
+            <tr>
+              <th>模型与入口</th>
+              <th class="num">请求数</th>
+              <th class="num">平均提示词</th>
+              <th class="num">首字 p50</th>
+              <th>判断</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>muse-ember /responses</td>
+              <td class="num">308</td>
+              <td class="num">124 871</td>
+              <td class="num">4 780 ms</td>
+              <td>本报告讨论的对象</td>
+            </tr>
+            <tr>
+              <td>deepseek-v4.1-flash /responses（同供应商）</td>
+              <td class="num">211</td>
+              <td class="num">119 654</td>
+              <td class="num">4 183 ms</td>
+              <td>同规模只快 597 毫秒，说明主体开销在供应商那一层</td>
+            </tr>
+            <tr>
+              <td>muse-ember /v1/messages</td>
+              <td class="num">113</td>
+              <td class="num">124 291</td>
+              <td class="num">5 878 ms</td>
+              <td>走 cheap 别名，比 /responses 入口再慢 1.1 秒</td>
+            </tr>
+            <tr>
+              <td>DeepSeek 直连 /responses（对照，24 小时）</td>
+              <td class="num">99</td>
+              <td class="num">95 198</td>
+              <td class="num">906 ms</td>
+              <td>提示词更小但快 5 倍，说明慢的不是「大提示词」本身</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="legend">前四行取最近 40 分钟的同窗口数据，最后一行取 24 小时，因为直连流量最近 12 小时已经停了。</div>
+
+        <h3>提示词很小的时候，差距更明显</h3>
+        <p>
+          为了剔除提示词长度的影响，我把提示词小于 6 000 token 的请求单独挑出来看。这时 muse-ember 的首字中位数
+          是 3 091 毫秒、最快也要 2 645 毫秒，而同供应商的 deepseek-v4.1-flash 中位数只有 1 719 毫秒、最快 846 毫秒。
+          提示词几乎可以忽略，差距却还在，说明这两秒多花在模型开始产出第一个可见 token 之前的环节。
+        </p>
+
+        <table>
+          <thead>
+            <tr>
+              <th>模型（提示词 &lt; 6 000）</th>
+              <th class="num">请求数</th>
+              <th class="num">平均提示词</th>
+              <th class="num">首字 p50</th>
+              <th class="num">首字最小</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>deepseek-v4.1-flash /responses</td>
+              <td class="num">319</td>
+              <td class="num">3 511</td>
+              <td class="num">1 719 ms</td>
+              <td class="num">846 ms</td>
+            </tr>
+            <tr>
+              <td>muse-ember /responses</td>
+              <td class="num">15</td>
+              <td class="num">934</td>
+              <td class="num">3 091 ms</td>
+              <td class="num">2 645 ms</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>三、我排除了三个看起来很像的原因</h2>
+
+        <h3>不是思考过程把首字拖长</h3>
+        <p>
+          这条模型确实是推理模型：它返回的响应里有 <code>reasoning</code> 条目，思考内容是加密的、摘要为空，
+          一次典型请求输出 274 个 token 里有 209 个是思考 token。第一反应会怀疑「网关把整段思考算进了首字」。
+          但实测不支持：思考 token 数量与首字延迟的相关系数是 0.03，而且有思考的请求反而比没有思考的快一点
+          （提示词 10 万以上时 5 426 毫秒对 6 544 毫秒）。如果是思考时长在主导，这两个结论都会反过来。
+        </p>
+
+        <h3>不是提示词太大所以预填充慢</h3>
+        <p>
+          如果预填充是主因，命中缓存的请求应该明显更快。实际把请求按缓存命中比例分组之后，95% 以上命中、平均
+          14 万 token 的那组首字是 5 268 毫秒，而完全没命中、平均只有 3.7 万 token 的那组是 4 700 毫秒。
+          缓存命中没有把等待降下来，说明每一请求都要付一笔固定开销，这笔开销与预填充关系不大。
+        </p>
+
+        <h3>不是请求体传不上去</h3>
+        <p>
+          这条链路的提示词 p50 是 11.6 万 token、p90 是 24.3 万、最大 31.3 万，单次请求体接近一兆。我从生产容器
+          往 Cloudflare 的测速端点上传了 512 KB，耗时 0.36 秒、速率约 0.9 MB/s，所以上传不是那几秒的来源。
+        </p>
+
+        <h3>也不是重试或多跳</h3>
+        <p>
+          慢请求日志里这条模型的 <code>attempts</code> 都是 1，说明每次请求只打了一次上游，没有失败重试，也没有
+          fallback 换目标。最慢的一条首字 53 秒，其中等响应头 54 秒、本地前置 0.46 秒、网关写出 1.8 毫秒，
+          时间同样全在上游。
+        </p>
+      </section>
+
+      <section>
+        <h2>四、那 5 秒是怎么涨上去的</h2>
+        <p>
+          既然固定开销解释了大半，剩下的部分有三个可测量的放大器。它们都不改变「慢在供应商」这个结论，
+          但决定了这条模型在不同用法下是 3 秒还是 7 秒。
+        </p>
+
+        <div class="grid2">
+          <div class="card">
+            <div class="kicker">放大器一 · 提示词规模</div>
+            <table>
+              <thead>
+                <tr>
+                  <th>提示词</th>
+                  <th class="num">请求数</th>
+                  <th class="num">首字 p50</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>&lt; 20k</td>
+                  <td class="num">24</td>
+                  <td class="num">3 187 ms</td>
+                </tr>
+                <tr>
+                  <td>20k 到 60k</td>
+                  <td class="num">24</td>
+                  <td class="num">4 250 ms</td>
+                </tr>
+                <tr>
+                  <td>60k 到 120k</td>
+                  <td class="num">70</td>
+                  <td class="num">4 614 ms</td>
+                </tr>
+                <tr>
+                  <td>120k 到 200k</td>
+                  <td class="num">47</td>
+                  <td class="num">5 642 ms</td>
+                </tr>
+                <tr>
+                  <td>200k 以上</td>
+                  <td class="num">40</td>
+                  <td class="num">6 822 ms</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="fine">从 2 万到 20 万 token，首字多等 3.6 秒。</div>
+          </div>
+
+          <div class="card">
+            <div class="kicker">放大器二 · 同时在跑的请求数</div>
+            <table>
+              <thead>
+                <tr>
+                  <th>到达时在途数</th>
+                  <th class="num">请求数</th>
+                  <th class="num">首字 p50</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>1</td>
+                  <td class="num">36</td>
+                  <td class="num">4 004 ms</td>
+                </tr>
+                <tr>
+                  <td>2</td>
+                  <td class="num">87</td>
+                  <td class="num">5 005 ms</td>
+                </tr>
+                <tr>
+                  <td>3</td>
+                  <td class="num">102</td>
+                  <td class="num">5 379 ms</td>
+                </tr>
+                <tr>
+                  <td>4</td>
+                  <td class="num">81</td>
+                  <td class="num">5 642 ms</td>
+                </tr>
+                <tr>
+                  <td>5 及以上</td>
+                  <td class="num">45</td>
+                  <td class="num">5 192 ms</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="fine">并发从 1 涨到 4，首字多等约 1.6 秒，符合上游排队。</div>
+          </div>
+        </div>
+
+        <h3>放大器三 · 到供应商的网络路径比直连差一个档次</h3>
+        <p>
+          从生产容器发起 TLS 握手，到 <code>api.commandcode.ai</code> 需要 0.2 到 0.66 秒，到
+          <code>api.deepseek.com</code> 只要 0.032 秒。这条路径的往返时间明显更差。不过它只影响新建连接：
+          我在容器内连续采样 20 秒，到 443 端口的已建立连接一直保持在 9 到 14 条，说明连接池在复用，
+          握手成本被摊到了少数请求上，不是那 4 秒的来源。它解释的是尾部抖动，不是主体。
+        </p>
+      </section>
+
+      <section>
+        <h2>五、把这条模型放进全局看</h2>
+        <p>
+          同一台网关最近 12 小时里，四个来源的首字中位数差了两个数量级。这个对比说明：所谓「首字很长」在这套环境里
+          主要不是代码问题，而是选错了上游。
+        </p>
+
+        <div class="bars">
+          <div class="bar-row">
+            <div class="label">OpenAI 官方</div>
+            <div class="bar-track"><div class="bar-fill f-green" style="width: 2.4%"></div></div>
+            <div class="val">227 ms</div>
+          </div>
+          <div class="bar-row">
+            <div class="label">DeepSeek 直连</div>
+            <div class="bar-track"><div class="bar-fill f-green" style="width: 9.7%"></div></div>
+            <div class="val">906 ms</div>
+          </div>
+          <div class="bar-row">
+            <div class="label">MiniMax</div>
+            <div class="bar-track"><div class="bar-fill f-cyan" style="width: 17.5%"></div></div>
+            <div class="val">1 645 ms</div>
+          </div>
+          <div class="bar-row">
+            <div class="label">CommandCode 订阅</div>
+            <div class="bar-track"><div class="bar-fill f-orange" style="width: 51%"></div></div>
+            <div class="val">4 773 ms</div>
+          </div>
+          <div class="bar-row">
+            <div class="label">OpenCode 订阅</div>
+            <div class="bar-track"><div class="bar-fill f-orange" style="width: 100%"></div></div>
+            <div class="val">9 380 ms</div>
+          </div>
+        </div>
+        <div class="legend">
+          前三行取 24 小时窗口，后两行取最近 12 小时窗口，因为直连流量最近 12 小时已经停了。口径为
+          completionStartTime 减 startTime。
+        </div>
+
+        <p>
+          这条模型目前只有一个部署，provider 是 <code>commandcode</code>，没有配置 rpm 或 tpm 限速，六个订阅账号
+          都没有处于额度耗尽状态。也就是说，慢不是因为我们限流，也不是因为某个账号被打爆。
+        </p>
+      </section>
+
+      <section>
+        <h2>六、要不要处理，怎么处理</h2>
+        <p>
+          按照现有证据，能改变体感的只有三件事，而且前两件都不是改代码。
+        </p>
+        <ul>
+          <li>
+            <strong>对延迟敏感的场景换直连。</strong>DeepSeek 直连的首字是 0.9 秒，比这份订阅快 5 倍。
+            代价是按 token 付费，而且这条模型在直连上没有同名部署。
+          </li>
+          <li>
+            <strong>交互式使用就让这条模型独享并发。</strong>同时压 4 个请求会让首字多等 1.6 秒，
+            单路串行时中位数能从 5.6 秒回到 4 秒左右。这条模型当前的调用方是 jansen 这个 key 的 agent 会话
+            （299 次）和 cc-server 经 cheap 别名（97 次），两者叠在一起正好是三到四路并发。
+          </li>
+          <li>
+            <strong>降低单次提示词规模。</strong>提示词从 20 万降到 2 万，首字能省 3.6 秒。当前 agent 会话的
+            提示词 p50 已经到 11.6 万、p90 到 24.3 万，这是首字最容易被放大的地方。
+          </li>
+        </ul>
+
+        <div class="note">
+          还有一件事没有验证：CommandCode 内部到底在做什么。我们的观测只能证明时间花在对方的响应头之前，
+          不能区分那是排队、是它自己再转发一跳、还是它对 <code>:free</code> 档做了限速。要区分，需要对方提供
+          队列或限流的响应头，或者我们在一个受控窗口里用极小提示词各打一次 muse-ember 与 deepseek-v4.1-flash
+          做对照。后一种做法会产生真实计费和额度消耗，本次诊断没有执行。
+        </div>
+
+        <div class="ok">
+          结论：这次的 5 秒不是网关的问题，也不是提示词太大或者思考过程导致的。它是「这条模型只挂在 CommandCode
+          订阅上」和「这份订阅的固有首字延迟就是三到五秒」共同造成的，我们的网关在这条链路上只贡献了 0.6%。
+        </div>
+      </section>
+
+      <footer>
+        <p>
+          数据采集全部为只读操作：查询生产库 LiteLLM_SpendLogs、LiteLLM_SubscriptionAccount 与部署表，
+          读取生产容器的 /metrics、/metrics/summary、/metrics/slow 与容器日志，从容器内向 Cloudflare 测速端点
+          做过一次 512 KB 上传用于排除带宽因素。没有发起推理请求，没有修改配置，没有重启服务。
+        </p>
+      </footer>
+    </div>
+  </body>
+</html>

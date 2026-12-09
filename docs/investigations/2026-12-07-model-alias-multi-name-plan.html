@@ -1,0 +1,1694 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Model Group Alias 多名字支持 · 实现方案</title>
+		<style>
+			:root {
+				--ink: #172033;
+				--muted: #5b6b82;
+				--faint: #8290a6;
+				--line: #dbe3ee;
+				--line-strong: #c3cfdf;
+				--bg: #f4f7fb;
+				--card: #ffffff;
+				--blue: #2457d6;
+				--blue-soft: #eaf0ff;
+				--green: #087a55;
+				--green-soft: #e8f7f0;
+				--amber: #9a5b00;
+				--amber-soft: #fff5df;
+				--red: #b42318;
+				--red-soft: #fff0ee;
+				--mono: "SFMono-Regular", "Cascadia Code", "Liberation Mono", Menlo, Consolas, monospace;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			html {
+				scroll-behavior: smooth;
+			}
+			body {
+				margin: 0;
+				background: var(--bg);
+				color: var(--ink);
+				font-family:
+					-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+					sans-serif;
+				font-size: 15px;
+				line-height: 1.8;
+			}
+			main {
+				max-width: 1160px;
+				margin: 0 auto;
+				padding: 44px 28px 96px;
+			}
+			a {
+				color: var(--blue);
+				text-decoration: none;
+			}
+			a:hover {
+				text-decoration: underline;
+			}
+			p {
+				margin: 10px 0;
+			}
+			code {
+				font-family: var(--mono);
+				font-size: 0.9em;
+				background: #f1f4f9;
+				border: 1px solid var(--line);
+				border-radius: 5px;
+				padding: 1px 5px;
+			}
+			pre {
+				margin: 14px 0;
+				padding: 16px 18px;
+				background: #10182a;
+				color: #dce7f7;
+				border-radius: 10px;
+				overflow-x: auto;
+				line-height: 1.65;
+			}
+			pre code {
+				background: none;
+				border: 0;
+				padding: 0;
+				color: inherit;
+				font-size: 13px;
+			}
+			.hero {
+				background: linear-gradient(135deg, #0e1d3a 0%, #17356b 55%, #2457d6 100%);
+				color: #fff;
+				border-radius: 18px;
+				padding: 38px 40px 32px;
+				box-shadow: 0 18px 50px rgba(20, 45, 100, 0.2);
+			}
+			.eyebrow {
+				margin: 0 0 10px;
+				font-size: 12px;
+				letter-spacing: 0.14em;
+				text-transform: uppercase;
+				color: #a9c2f5;
+			}
+			h1 {
+				margin: 0;
+				font-size: 34px;
+				line-height: 1.3;
+				letter-spacing: -0.01em;
+			}
+			.lead {
+				margin: 16px 0 0;
+				max-width: 900px;
+				color: #dbe5f8;
+				font-size: 15.5px;
+			}
+			.meta {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 8px;
+				margin-top: 22px;
+			}
+			.meta span {
+				border: 1px solid rgba(255, 255, 255, 0.22);
+				background: rgba(255, 255, 255, 0.08);
+				border-radius: 999px;
+				padding: 3px 11px;
+				font-size: 12px;
+				color: #e6edfb;
+			}
+			.decision-grid {
+				display: grid;
+				grid-template-columns: repeat(4, minmax(0, 1fr));
+				gap: 12px;
+				margin-top: 28px;
+			}
+			.decision {
+				background: rgba(255, 255, 255, 0.09);
+				border: 1px solid rgba(255, 255, 255, 0.16);
+				border-radius: 12px;
+				padding: 15px 15px 13px;
+			}
+			.decision .num {
+				font-family: var(--mono);
+				font-size: 11px;
+				color: #9fb9ef;
+			}
+			.decision h2 {
+				margin: 4px 0 6px;
+				font-size: 15px;
+				line-height: 1.45;
+				color: #fff;
+			}
+			.decision p {
+				margin: 0;
+				font-size: 12.5px;
+				line-height: 1.65;
+				color: #cbd8f2;
+			}
+			nav.toc {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 6px 16px;
+				margin: 26px 0 8px;
+				padding: 12px 16px;
+				background: var(--card);
+				border: 1px solid var(--line);
+				border-radius: 10px;
+				font-size: 13px;
+			}
+			section {
+				margin-top: 28px;
+				background: var(--card);
+				border: 1px solid var(--line);
+				border-radius: 14px;
+				padding: 28px 32px 30px;
+				box-shadow: 0 2px 6px rgba(25, 50, 90, 0.03);
+			}
+			h2 {
+				margin: 0 0 6px;
+				font-size: 23px;
+				line-height: 1.4;
+				letter-spacing: -0.01em;
+			}
+			h2 .no {
+				color: var(--blue);
+				font-family: var(--mono);
+				font-size: 15px;
+				margin-right: 8px;
+				vertical-align: 2px;
+			}
+			h3 {
+				margin: 24px 0 4px;
+				font-size: 16.5px;
+			}
+			.sub {
+				margin: 0 0 18px;
+				color: var(--muted);
+				font-size: 13.5px;
+			}
+			.callout {
+				margin: 16px 0;
+				padding: 14px 16px;
+				border-left: 4px solid var(--blue);
+				background: var(--blue-soft);
+				border-radius: 0 8px 8px 0;
+			}
+			.callout.green {
+				border-left-color: var(--green);
+				background: var(--green-soft);
+			}
+			.callout.amber {
+				border-left-color: #c47a00;
+				background: var(--amber-soft);
+			}
+			.callout.red {
+				border-left-color: var(--red);
+				background: var(--red-soft);
+			}
+			.callout p {
+				margin: 4px 0;
+			}
+			.callout strong {
+				font-weight: 650;
+			}
+			table {
+				width: 100%;
+				border-collapse: collapse;
+				margin: 14px 0;
+				font-size: 13.5px;
+				line-height: 1.65;
+			}
+			th,
+			td {
+				border: 1px solid var(--line);
+				padding: 9px 11px;
+				text-align: left;
+				vertical-align: top;
+			}
+			th {
+				background: #f7f9fc;
+				font-weight: 600;
+				color: #2b3a52;
+				white-space: nowrap;
+			}
+			tr:nth-child(even) td {
+				background: #fcfdff;
+			}
+			td code {
+				white-space: nowrap;
+			}
+			.badge {
+				display: inline-block;
+				border-radius: 999px;
+				padding: 1px 8px;
+				font-size: 11.5px;
+				font-weight: 600;
+				line-height: 1.7;
+				white-space: nowrap;
+			}
+			.badge.ok {
+				background: var(--green-soft);
+				color: var(--green);
+			}
+			.badge.warn {
+				background: var(--amber-soft);
+				color: var(--amber);
+			}
+			.badge.no {
+				background: #eef1f6;
+				color: var(--faint);
+			}
+			.badge.core {
+				background: var(--blue-soft);
+				color: var(--blue);
+			}
+			.flow {
+				margin: 16px 0;
+				padding: 18px;
+				background: #f8fafd;
+				border: 1px solid var(--line);
+				border-radius: 10px;
+			}
+			.flow-row {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				flex-wrap: wrap;
+			}
+			.flow-box {
+				flex: 1 1 210px;
+				background: #fff;
+				border: 1px solid var(--line-strong);
+				border-radius: 8px;
+				padding: 10px 12px;
+				font-size: 13px;
+				line-height: 1.6;
+			}
+			.flow-box strong {
+				display: block;
+				font-size: 12px;
+				color: var(--muted);
+				font-weight: 600;
+				letter-spacing: 0.02em;
+				margin-bottom: 2px;
+			}
+			.flow-box code {
+				white-space: normal;
+			}
+			.flow-arrow {
+				color: var(--faint);
+				font-size: 18px;
+				flex: 0 0 auto;
+			}
+			.flow-branch {
+				display: grid;
+				grid-template-columns: repeat(4, minmax(0, 1fr));
+				gap: 8px;
+				margin-top: 12px;
+			}
+			.flow-branch div {
+				background: #fff;
+				border: 1px solid var(--line);
+				border-left: 3px solid #8aa8e8;
+				border-radius: 7px;
+				padding: 8px 10px;
+				font-size: 12.5px;
+				line-height: 1.55;
+			}
+			.wire {
+				margin: 16px 0;
+				border: 1px solid var(--line-strong);
+				border-radius: 10px;
+				overflow: hidden;
+				background: #fff;
+			}
+			.wire-title {
+				padding: 8px 13px;
+				background: #f3f6fb;
+				border-bottom: 1px solid var(--line);
+				font-size: 12px;
+				color: var(--muted);
+				font-family: var(--mono);
+			}
+			.wire table {
+				margin: 0;
+				border: 0;
+				font-size: 13px;
+			}
+			.wire th {
+				background: #fbfcfe;
+				border-left: 0;
+				border-right: 0;
+			}
+			.wire td {
+				border-left: 0;
+				border-right: 0;
+			}
+			.wire tr:last-child td {
+				border-bottom: 0;
+			}
+			.name-line {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				flex-wrap: wrap;
+			}
+			.name-line + .name-line {
+				margin-top: 6px;
+			}
+			.name-line .primary {
+				font-weight: 650;
+			}
+			.icon-btn {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				width: 22px;
+				height: 22px;
+				border: 1px solid var(--line);
+				border-radius: 5px;
+				background: #fff;
+				color: #52637d;
+				font-size: 12px;
+				font-family: var(--mono);
+			}
+			.icon-btn.split {
+				color: var(--amber);
+				border-color: #ecd4a8;
+				background: #fffaf0;
+			}
+			.icon-btn.merge {
+				color: var(--blue);
+				border-color: #c9d6f6;
+				background: #f5f8ff;
+			}
+			.icon-btn.promote {
+				color: var(--green);
+				border-color: #cce8d8;
+				background: #f4fbf7;
+			}
+			.icon-btn.copy {
+				color: #64748b;
+			}
+			.hint {
+				color: var(--faint);
+				font-size: 12.5px;
+			}
+			.two-col {
+				display: grid;
+				grid-template-columns: 1fr 1fr;
+				gap: 22px;
+			}
+			.card {
+				border: 1px solid var(--line);
+				border-radius: 10px;
+				padding: 16px 18px;
+				background: #fbfcfe;
+			}
+			.card h3 {
+				margin-top: 0;
+			}
+			.card p:last-child {
+				margin-bottom: 0;
+			}
+			ul,
+			ol {
+				margin: 8px 0;
+				padding-left: 22px;
+			}
+			li {
+				margin: 5px 0;
+			}
+			footer {
+				margin-top: 26px;
+				color: var(--faint);
+				font-size: 12.5px;
+				text-align: center;
+			}
+			@media (max-width: 900px) {
+				.decision-grid,
+				.flow-branch {
+					grid-template-columns: 1fr 1fr;
+				}
+				.two-col {
+					grid-template-columns: 1fr;
+				}
+				section {
+					padding: 22px 20px 24px;
+				}
+				.hero {
+					padding: 28px 22px 24px;
+				}
+				h1 {
+					font-size: 27px;
+				}
+				table {
+					display: block;
+					overflow-x: auto;
+					white-space: nowrap;
+				}
+				.wire table {
+					display: table;
+					white-space: normal;
+				}
+			}
+			@media (max-width: 560px) {
+				.decision-grid,
+				.flow-branch {
+					grid-template-columns: 1fr;
+				}
+			}
+			@media print {
+				body {
+					background: #fff;
+				}
+				main {
+					max-width: none;
+					padding: 0;
+				}
+				section,
+				.hero {
+					box-shadow: none;
+					break-inside: avoid;
+				}
+				.hero {
+					background: #17356b !important;
+					-webkit-print-color-adjust: exact;
+					print-color-adjust: exact;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<header class="hero">
+				<p class="eyebrow">设计稿 · LiteLLM TS</p>
+				<h1>Model Group Alias 多名字支持</h1>
+				<p class="lead">
+					同一个目标需要多个公开名字时，现在只能在 <code>model_group_alias</code> 里重复写多条记录。每条记录各自保存
+					targets、recurse、allocation、schedule 和 hidden，改一处必须记得改另一处，引用审计也只能看到几条互不相关的
+					alias。这个方案把多个名字收进同一条 alias 记录，并在运行时投影成「每个名字一条 alias」，让路由、模型发现和鉴权继续按名字工作。
+				</p>
+				<div class="meta">
+					<span>2026-12-07</span>
+					<span>状态：待评审</span>
+					<span>范围：配置模型 / 路由投影 / Dashboard / 引用审计 / 回滚</span>
+				</div>
+				<div class="decision-grid">
+					<div class="decision">
+						<span class="num">01 · 存储</span>
+						<h2>一条记录持有多个名字</h2>
+						<p>map key 是主名字，value 上的 <code>names</code> 保存附加名字；所有名字共享同一份路由配置。</p>
+					</div>
+					<div class="decision">
+						<span class="num">02 · 运行时</span>
+						<h2>FallbackHandler 单点展开</h2>
+						<p>在 alias 进入运行时的地方展开成扁平表，路由、模型列表、鉴权、健康检查都按名字看到它。</p>
+					</div>
+					<div class="decision">
+						<span class="num">03 · 交互</span>
+						<h2>多行名字 + 拆分 / 合并</h2>
+						<p>Alias 列按名字分行；第二个名字起可拆，也可直接设为主名字；每个名字都能合并到等价 alias，或在两边都没有 Model Override、目标没有 fallback 等安全条件下压平直接跳转，被指向的一端允许静态多目标，直接相连的两个方向都可用；每个名字还能转移到任意其它 alias。合并和转移在源记录有多个名字时都会询问是否携带整组名字。</p>
+					</div>
+					<div class="decision">
+						<span class="num">04 · 写入</span>
+						<h2>沿用整表替换</h2>
+						<p>拆分、合并和设为主名字都计算出一张新表，走现有 <code>/config/update</code>；不新增外部 API。</p>
+					</div>
+				</div>
+			</header>
+
+			<nav class="toc" aria-label="目录">
+				<a href="#summary">结论</a>
+				<a href="#current">现状</a>
+				<a href="#model">数据模型</a>
+				<a href="#runtime">运行时投影</a>
+				<a href="#cache">缓存与失效</a>
+				<a href="#ui">Dashboard 交互</a>
+				<a href="#code">代码落点</a>
+				<a href="#edges">边界与异常</a>
+				<a href="#tests">测试与验收</a>
+				<a href="#release">发布与回滚</a>
+				<a href="#alternatives">备选方案</a>
+				<a href="#decisions">待确认</a>
+			</nav>
+
+			<section id="summary">
+				<h2><span class="no">01</span>结论</h2>
+				<p class="sub">先把最终形态说清楚，后面的章节解释为什么这样选，以及每一层改哪里。</p>
+				<p>
+					一条 alias 记录由一个主名字和若干附加名字组成。主名字继续做 map 的 key，附加名字放在 value 的
+					<code>names</code> 数组里。所有名字共享同一份 targets、recurse、allocation、hidden 和
+					schedule，因此不会出现「同一条 alias 的不同名字路由到不同目标」这种需要额外解释的状态。
+				</p>
+				<p>
+					运行时把分组形态展开成「每个名字一条普通 alias」。展开点放在
+					<code>FallbackHandler</code>，因为它是 alias 解析、模型发现列表和健康检查共同经过的入口。展开之后，现有
+					Router、<code>/v1/models</code>、鉴权、日志和 fallback 都不需要理解「分组」这个概念，它们看到的仍然是一个个独立名字。
+				</p>
+				<p>
+					Dashboard 读取的仍是数据库里的原始分组形态。Alias 列按名字逐行显示，第二个名字起提供拆分按钮；每一行先根据「规范化后的配置签名」找出其他等价 alias，再检查它是否只直接指向某条可以安全压平的 alias，合并按钮打开弹窗选择目标，确认后只移动当前这个名字。拆分和合并都不新增接口，它们只是计算一张新的完整 alias 表，然后复用现有的整表替换保存。
+				</p>
+				<div class="callout green">
+					<p>
+						<strong>外部行为的关键结论：</strong>对客户端来说，每个公开名字仍然是一个独立的模型名。它出现在
+						<code>/v1/models</code> 里，能用 <code>/v1/models/{name}</code> 查询，能用这个名字发请求，也仍然按名字单独做虚拟密钥授权。响应字段和协议形状不变，变化只是「本来就该出现的名字现在真的出现了」。
+					</p>
+				</div>
+				<h3>这次不做什么</h3>
+				<ul>
+					<li>不自动合并存量重复 alias。哪些记录应该合并是人的判断，自动合并会悄悄改变配置归属，也会让「拆回来」失去依据。</li>
+					<li>不改变 <code>/v1/models</code>、Anthropic 模型列表、Codex 模型列表的响应结构，也不新增模型字段。</li>
+					<li>不做「每个名字独立的 targets / schedule / hidden」。一条记录只有一份配置，这是本方案的核心约束。</li>
+					<li>不新增数据库表或迁移。<code>model_group_alias</code> 本来就是 <code>LiteLLM_Config</code> 里的 JSONB 配置。</li>
+					<li>不新增专门的 merge / split 后端接口。管理面继续用整表替换，避免多一套只服务于 UI 的写接口。</li>
+				</ul>
+			</section>
+
+			<section id="current">
+				<h2><span class="no">02</span>现状与问题</h2>
+				<p class="sub">问题不是「列表不好看」，而是同一份路由配置被复制成了多条独立记录。</p>
+				<p>
+					当前 <code>router_settings.model_group_alias</code> 是一个从名字到配置的 map。同一个目标想要多个名字，就只能写多条记录，例如：
+				</p>
+				<pre><code>{
+  "claude-fast":  { "targets": ["gpt-5.6-terra"] },
+  "claude-quick": { "targets": ["gpt-5.6-terra"] },
+  "claude-turbo": { "targets": ["gpt-5.6-terra"] }
+}</code></pre>
+				<p>
+					这三条记录的路由结果完全一样，但是它们各自保存一份 targets。只要有人改了一条的 schedule、allocation
+					或 hidden，另外两条就开始漂移，而列表上没有任何结构能提示它们本来属于同一组。引用审计也只会看到三个独立名字，无法表达「它们其实是一条规则」。
+				</p>
+				<p>
+					运行时目前把每个 map key 当成一条独立 alias：<code>FallbackHandler</code> 按名字解析目标，
+					<code>Router.getModelGroupAliasTargets()</code> 把每条 alias 追加到模型发现列表，
+					<code>ModelsEndpoint</code> 再逐个输出。也就是说，外部模型列表里一个名字一行，是现有实现的自然结果；本方案要保留这个结果，只是让多个名字来自同一条记录。
+				</p>
+				<div class="callout amber">
+					<p>
+						<strong>为什么不能只在 Dashboard 里按目标分组展示？</strong>因为展示层分组不会改变持久化结构：编辑其中一行仍然只改一条记录，其他同名记录继续漂移；拆分也没有一个明确的「拆出去」动作，只能靠复制配置再删除，失败时还会留下中间状态。分组必须成为存储事实，快捷操作才有稳定的语义。
+					</p>
+				</div>
+				<p>
+					另一个容易想到的方向是「保存时自动把相同配置的 alias 合并」。这个方向被否掉了，因为两条配置相同可能是有意保留的两个独立入口，例如它们属于不同的变更节奏，或者其中一个准备单独改 schedule。自动合并会替用户做归属决定，而且用户想拆回来时，原记录已经不存在了。
+				</p>
+			</section>
+
+			<section id="model">
+				<h2><span class="no">03</span>数据模型</h2>
+				<p class="sub">主名字仍是 map key，附加名字进入 value；这是对现有形态的最小扩展。</p>
+				<p>上面的三条记录在方案落地后变成一条：</p>
+				<pre><code>{
+  "claude-fast": {
+    "targets": ["gpt-5.6-terra"],
+    "names": ["claude-quick", "claude-turbo"]
+  }
+}</code></pre>
+				<table>
+					<thead>
+						<tr>
+							<th>字段 / 规则</th>
+							<th>含义与约束</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td><code>map key</code></td>
+							<td>主名字，也是这条记录的编辑身份。它继续承担现有 map 的定位职责，不复制进 <code>names</code>。</td>
+						</tr>
+						<tr>
+							<td><code>names</code></td>
+							<td>附加公开名字，字符串数组，顺序就是列表里的显示顺序。没有附加名字时省略该字段，不写空数组。</td>
+						</tr>
+						<tr>
+							<td>值的形态</td>
+							<td>
+								继续支持 <code>string</code>、<code>string[]</code> 和对象三种形态。只有对象形态能携带
+								<code>names</code>；字符串或数组形态表示单名字 alias。
+							</td>
+						</tr>
+						<tr>
+							<td>配置共享</td>
+							<td>
+								同一条记录的所有名字共享 targets、recurse、allocation、hidden、timezone 和
+								schedule。没有「某个名字单独一套目标」的入口。
+							</td>
+						</tr>
+						<tr>
+							<td>全局唯一</td>
+							<td>
+								主名字、其他记录的 key、所有 <code>names</code> 条目一起构成 alias 名字集合。集合内不允许重复；附加名字也不能等于自己记录的主名字。部署组和 alias 重名时沿用现有的名字优先级，不在本次改动范围内。
+							</td>
+						</tr>
+						<tr>
+							<td>持久化</td>
+							<td>
+								仍然写在 <code>LiteLLM_Config.router_settings.model_group_alias</code> 的 JSONB
+								里，不需要数据库迁移。旧镜像能读出主名字，但会忽略 <code>names</code>，这带来回滚注意事项，见第 10 节。
+							</td>
+						</tr>
+						<tr>
+							<td>兼容读取</td>
+							<td>
+								现有的 <code>string</code> / <code>string[]</code> / <code>{ targets, ... }</code>
+								配置全部继续有效。没有 <code>names</code> 的记录就是单名字记录，不需要数据迁移脚本。
+							</td>
+						</tr>
+					</tbody>
+				</table>
+
+				<h3>为什么主名字不放进 <code>names</code></h3>
+				<p>
+					现有所有读写路径都用 map key 定位一条记录：编辑器保存时替换 key，引用审计按 key 判断 alias
+					是否存在，重命名接口也按 key 查找。如果主名字同时出现在 key 和 <code>names</code>
+					里，同一个名字就有了两个真相源，任何一次编辑都要同步两处，校验也必须回答「两处不一致时听谁的」。把主名字留在 key
+					上，附加名字只保存「其余名字」，记录的身份和公开名字集合就都只有一个来源。
+				</p>
+
+				<h3>为什么不做成顶层数组</h3>
+				<p>
+					顶层数组看起来更整齐，但它会同时打破后端读取、Dashboard 读取、配置整表替换、引用审计和已有文档示例。收益只是列表数据更集中，而当前 map
+					形态已经能表达分组。把附加名字放进 value，是在不改变外层协议的前提下增加一层信息，改动面最小。
+				</p>
+			</section>
+
+			<section id="runtime">
+				<h2><span class="no">04</span>运行时投影</h2>
+				<p class="sub">存储保持分组，运行时保持扁平；两者在 FallbackHandler 的入口处完成转换。</p>
+				<p>
+					请求快照构建时，数据库里的分组配置会被送进 <code>FallbackHandler</code>。它在构造或
+					<code>setModelGroupAlias</code> 时先做完整校验，再调用共享的展开函数，把每个附加名字也变成 map
+					里的一条普通 alias。展开后的 value 会去掉 <code>names</code>，因此后续路由代码看到的仍是熟悉的 targets /
+					recurse / allocation / schedule。展开顺序固定为主名字在前、附加名字按数组顺序，模型列表也按这个顺序追加，测试和排查都依赖这个稳定顺序。
+				</p>
+				<div class="flow">
+					<div class="flow-row">
+						<div class="flow-box">
+							<strong>持久化</strong>
+							<code>LiteLLM_Config.router_settings.model_group_alias</code><br />
+							分组形态，包含 <code>names</code>
+						</div>
+						<span class="flow-arrow" aria-hidden="true">→</span>
+						<div class="flow-box">
+							<strong>快照</strong>
+							<code>DatabaseRuntimeConfigService</code><br />
+							把生效的 router settings 交给 Router
+						</div>
+						<span class="flow-arrow" aria-hidden="true">→</span>
+						<div class="flow-box">
+							<strong>展开</strong>
+							<code>FallbackHandler</code><br />
+							<code>expandModelGroupAliases()</code>
+						</div>
+						<span class="flow-arrow" aria-hidden="true">→</span>
+						<div class="flow-box">
+							<strong>运行时</strong>
+							扁平 map<br />
+							每个公开名字一条 alias
+						</div>
+					</div>
+					<div class="flow-branch">
+						<div><strong>解析</strong><br />按名字查 alias targets，进入既有 fallback 链</div>
+						<div><strong>模型发现</strong><br />每个名字追加一行 <code>/v1/models</code></div>
+						<div><strong>鉴权</strong><br />虚拟密钥的模型范围按名字独立判断</div>
+						<div><strong>健康检查</strong><br />按主名字检查，附加名字共享同一目标</div>
+					</div>
+				</div>
+				<p>
+					把展开放在 <code>FallbackHandler</code>，而不是放到每个消费方，是因为它是 alias
+					进入运行时的唯一入口。这样 Router、模型列表、鉴权、日志和健康检查都自动看到完整名字集合，不需要每个地方都记得调用一次展开函数。以后新增一个读取 alias 的功能，只要它经过 Router 的 alias
+					列表，就天然支持多名字。
+				</p>
+
+				<h3>外部端口看到什么</h3>
+				<table>
+					<thead>
+						<tr>
+							<th>入口</th>
+							<th>多名字后的行为</th>
+							<th>协议变化</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td><code>GET /v1/models</code>、<code>GET /models</code></td>
+							<td>每个公开名字各一行，metadata 相同；主名字和附加名字没有优先级差异。</td>
+							<td><span class="badge ok">无</span></td>
+						</tr>
+						<tr>
+							<td><code>GET /v1/models/{name}</code>、<code>GET /models/{name}</code></td>
+							<td>
+								任意公开名字都能查到；返回的 <code>id</code> 是请求时用的名字，其余 metadata
+								来自同一目标部署。
+							</td>
+							<td><span class="badge ok">无</span></td>
+						</tr>
+						<tr>
+							<td>Anthropic / Claude Code 模型列表</td>
+							<td>沿用同一份 alias listing，因此每个名字一行，字段形状不变。</td>
+							<td><span class="badge ok">无</span></td>
+						</tr>
+						<tr>
+							<td>Codex 模型列表</td>
+							<td>同上；列表里出现的名字都可以直接用于推理请求。</td>
+							<td><span class="badge ok">无</span></td>
+						</tr>
+						<tr>
+							<td>推理请求</td>
+							<td>用任意公开名字请求，路由到同一目标；日志里的请求名仍是客户端实际写的名字。</td>
+							<td><span class="badge ok">无</span></td>
+						</tr>
+						<tr>
+							<td>虚拟密钥模型范围</td>
+							<td>
+								每个名字独立判断。只授权主名字的 key 不会因为附加名字共享配置就自动获得附加名字的权限。
+							</td>
+							<td><span class="badge ok">无</span></td>
+						</tr>
+						<tr>
+							<td><code>hidden</code> alias</td>
+							<td>一条记录的所有名字一起隐藏；不会出现主名字隐藏、附加名字却出现在列表里的情况。</td>
+							<td><span class="badge ok">无</span></td>
+						</tr>
+						<tr>
+							<td><code>GET /model/references/audit</code></td>
+							<td>
+								<code>aliases</code> 会列出所有公开名字，不再只列主名字；改名和悬空审计都按名字工作。这是管理面的语义扩展，不是模型发现协议。
+							</td>
+							<td><span class="badge warn">管理面语义扩展</span></td>
+						</tr>
+						<tr>
+							<td>管理面 <code>/get/config/callbacks</code>、<code>/router/settings</code>、<code>/config/list</code></td>
+							<td>
+								仍返回原始分组形态，<code>names</code> 会出现在这些配置响应里。它们服务于 Dashboard
+								和配置查看，不是模型发现协议。
+							</td>
+							<td><span class="badge warn">配置字段增加</span></td>
+						</tr>
+					</tbody>
+				</table>
+				<p>
+					这里要特别区分「模型发现协议」和「配置读取接口」。前者是客户端用来发现可用模型的公共协议，本方案不改变它的字段和形状；后者是管理面读取配置的接口，它本来就会原样暴露
+					<code>model_group_alias</code> 的结构，新增一个配置字段属于预期变化，需要在专题文档中写明。
+				</p>
+			</section>
+
+			<section id="cache">
+				<h2><span class="no">05</span>缓存、快照与失效</h2>
+				<p class="sub">多名字只增加名字数量，不应该多出一份需要同步的缓存；方案把展开限制在请求级。</p>
+
+				<h3>结论</h3>
+				<p>
+					不给展开后的 alias 表增加跨请求缓存。数据库里仍然只有一份原始分组配置，每个请求快照在
+					<code>FallbackHandler</code> 里展开一次。拆分和合并通过现有的 <code>/config/update</code>
+					写入，配置仓储写穿副本并递增版本号，下一个请求自然重建快照，不需要重启、手工清缓存或等待 TTL。
+				</p>
+
+				<h3>配置到请求的路径</h3>
+				<table>
+					<thead>
+						<tr>
+							<th>层</th>
+							<th>保存什么</th>
+							<th>生命周期</th>
+							<th>变更如何生效</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td><code>LiteLLM_Config</code> 行</td>
+							<td>原始分组 JSONB，包含 <code>names</code></td>
+							<td>数据库持久；<code>ConfigRepository</code> 的整表副本随进程存活</td>
+							<td>
+								应用内写入走 <code>upsertParam</code>：SQL 成功后，副本已装载时写穿并递增版本号；绕过应用的 SQL
+								默认要等约 5 分钟的兜底刷新，而且刷新后的下一次读取才切换，或者等进程重启。
+							</td>
+						</tr>
+						<tr>
+							<td>请求级快照</td>
+							<td>合并后的 settings，其中 alias 仍是分组形态</td>
+							<td>一次 HTTP 请求；同一请求链按 revision 复用</td>
+							<td>
+								中间件比较 revision，不一致就重新装载；配置写完后，下一个请求看到新值。同一请求不会因为写到一半看到两种配置。
+							</td>
+						</tr>
+						<tr>
+							<td><code>FallbackHandler</code> 的 alias map</td>
+							<td>展开后的扁平 map，每个公开名字一条</td>
+							<td>每个请求快照一份</td>
+							<td>
+								构造时展开；<code>setModelGroupAlias</code> 被调用时重新展开并清空链缓存。它不跨请求保存，所以没有“展开表过期”这一层。
+							</td>
+						</tr>
+						<tr>
+							<td>Router 的 alias listing</td>
+							<td>名字 → 解析目标 → 部署组</td>
+							<td>每次调用重新计算</td>
+							<td>
+								依赖当前快照的 alias map 与部署列表；alias 配置或部署任一变化都会让快照重建，列表随之刷新。
+							</td>
+						</tr>
+						<tr>
+							<td><code>FallbackHandler</code> 的链 / 计划缓存</td>
+							<td>按模型名缓存的 fallback 链与展开计划</td>
+							<td>每个 handler，通常就是一个请求</td>
+							<td>
+								setter 和分钟边界清空；请求结束随 handler 丢弃。展开后的附加名字只是新的缓存键，不会复用主名字的错误结果。
+							</td>
+						</tr>
+						<tr>
+							<td>目标分配器状态</td>
+							<td>会话亲和、轮转游标、LRU 时间戳</td>
+							<td>Router 进程生命周期，跨请求共享</td>
+							<td>
+								按公开别名名隔离；合并 / 拆分不改变请求实际使用的名字，所以状态继续跟着名字走，不需要迁移，也不会因为记录换锚点而重置。
+							</td>
+						</tr>
+						<tr>
+							<td>健康检查 latest</td>
+							<td>按模型名保存的最近一次检查结果</td>
+							<td>进程生命周期</td>
+							<td>
+								不是配置缓存；旧名字的条目可能留到进程重启，只影响 <code>/health/latest</code> 的展示，不参与路由。别名页只读取当前行对应的主名字。
+							</td>
+						</tr>
+						<tr>
+							<td>Dashboard catalog</td>
+							<td>页面加载时取到的 <code>router_settings</code></td>
+							<td>页面生命周期，无持久化</td>
+							<td>
+								保存后由别名组件通过 <code>changed</code> 事件把新表交回父级更新 catalog（本方案补上的同步）；否则切走再切回会读到旧副本。其他管理员修改需要刷新页面。
+							</td>
+						</tr>
+					</tbody>
+				</table>
+
+				<h3>为什么不再加一层展开缓存</h3>
+				<p>
+					把展开后的 map 单独缓存起来并不是不能做，但模型列表不只依赖 alias 配置：它还依赖部署表、部署级
+					override 和 hidden / 可见性。如果只按配置 revision 缓存展开 map，map 本身或许是对的，一旦把 listing
+					或解析结果一起缓存，部署变化后就仍可能给出旧的目标元信息。要把键做对，就得把部署 revision 和
+					override 也纳入，等于复制一套快照失效逻辑。
+				</p>
+				<p>
+					当前配置规模只有几十条 alias，每个请求展开一次的成本远小于维护第二套缓存的风险。如果将来
+					<code>getModelGroupAliasTargets</code> 的 O(alias × deployment) 真的成为热点，正确的优化是在单次请求快照内做
+					memo，而不是加跨请求缓存；快照本来就会因 revision 变化而重建，不需要额外的失效代码。
+				</p>
+
+				<h3>合并 / 拆分后的生效顺序</h3>
+				<ol>
+					<li>Dashboard 计算新表并 <code>POST /config/update</code>；<code>model_group_alias</code> 是整表替换，不是 patch。</li>
+					<li><code>ConfigRepository.upsertParam</code> 写一行 JSONB；副本已装载时写穿并递增版本号。</li>
+					<li>发起保存的请求仍持有旧快照，但保存响应不需要重新读取 alias；它只确认写入成功。</li>
+					<li>下一个请求进入中间件时发现 revision 不一致，重建快照；<code>FallbackHandler</code> 校验并展开新表。</li>
+					<li>该请求的模型列表、解析和鉴权看到新的分组；整个过程不需要重启或手工失效。</li>
+				</ol>
+				<p>
+					因为整张 alias 表只是某一行配置（通常是 <code>router_settings</code>）里的一个 JSONB 字段，合并随该行一次写入；要么全部生效，要么保持旧值，不会出现“源记录已经少了一个名字、目标还没拿到”的中间状态。
+				</p>
+
+				<h3>旁路写入与回滚脚本</h3>
+				<p>
+					flatten 脚本如果直接执行 SQL，就绕过了 <code>ConfigRepository</code> 的写穿。运行中的进程要等整表副本的默认 5
+					分钟兜底刷新，或者等进程重启，才能看到脚本写入的值。因此回滚的标准做法是：停止服务（或进入替换容器的窗口），运行脚本压平配置，再启动旧镜像；旧进程冷启动时会直接读到压平后的配置。
+				</p>
+				<p>
+					如果脚本在新镜像仍在服务时执行，新镜像可能继续使用旧的分组配置约 5 分钟，直到兜底刷新后的下一次读取才切换。这个窗口不会让主名字失效，但会让“已经压平”的预期和实际观测不一致，排查时容易误判。脚本应同时检查
+					<code>general_settings</code> 和 <code>router_settings</code> 两处 alias 配置，保留其它字段，并在写入前输出将展开的记录数。
+				</p>
+
+				<h3>前端状态</h3>
+				<p>
+					Dashboard 没有为 alias 配置做持久化缓存；<code>loadModelCatalog</code> 在页面挂载时取一次 callbacks。别名组件把
+					<code>catalog.router.model_group_alias</code> 复制到本地状态，保存后只更新本地副本。这样在当前停留期间是对的，但切到别的分区再切回来时组件会重新挂载，读到父级
+					catalog 里的旧值。这个问题在原单名字编辑时就存在，拆分 / 合并会让它更明显。
+				</p>
+				<p>
+					实现时让别名组件在保存成功后 <code>emit("changed", updated)</code>，父级像处理
+					<code>converted</code> 一样更新 <code>catalog.router</code>。这样无需额外请求，也不会因为组件重建而回退。健康检查结果按名字存在组件本地，保存后清空；旧名字的残留条目不会被当前行引用。其他管理员并发修改不会实时推送，刷新页面后才会看到，这是现有配置页面的行为。
+				</p>
+
+				<h3>性能边界</h3>
+				<p>
+					展开会把 alias 数量从 A 增加到 A 加附加名字数。模型列表要对每个名字做一次目标解析，并对每个目标过滤部署，复杂度约为
+					O(A × D)。当前 A 是几十、D 是几百，单次请求的这点计算可以忽略；真正需要关注的是不要把它变成每个请求都扫全表并重复构造大对象。
+				</p>
+				<p>
+					如果以后名字数量显著增长，优先在单次快照内做两件事：按目标模型预索引部署，避免每个名字都
+					<code>filter</code> 一遍；同一记录的多个名字共享同一份 targets，可以复用一次解析结果。两者都不引入跨请求失效问题。分配器的游标和
+					LRU 状态按公开名字增长，规模受配置约束；改名会留下旧名字的状态，和现有 alias 改名行为一致，暂不需要专门清理。
+				</p>
+
+				<h3>这部分要守住的测试</h3>
+				<ul>
+					<li>
+						写后读：保存分组 alias 后，下一个请求的 <code>/v1/models</code> 必须出现附加名字，证明写穿和版本号路径确实把新配置带进了新快照。
+					</li>
+					<li>
+						同一请求链复用快照：现有 <code>DatabaseRuntimeConfigService</code> 的 revision 判断不应被改动破坏，避免同一请求里两次读到不同配置。
+					</li>
+					<li>
+						<code>setModelGroupAlias</code> 替换后链缓存被清空，旧名字的 fallback 结果不会残留；这是运行时热替换路径，不是请求级路径。
+					</li>
+					<li>
+						浏览器手工验证：保存、拆分或合并后切到 Models 再切回 Aliases，列表仍是最新分组，而不是父级 catalog 的旧副本。
+					</li>
+					<li>
+						回滚演练：停服务、运行 flatten 脚本、启动旧镜像，确认主名字仍可用，附加名字按旧镜像能力预期不再出现。
+					</li>
+				</ul>
+			</section>
+
+			<section id="ui">
+				<h2><span class="no">06</span>Dashboard 交互</h2>
+				<p class="sub">列表负责看清结构，快捷操作负责移动名字；两者都不能让用户猜当前动作影响哪些名字。</p>
+
+				<h3>列表：一行记录，多行名字</h3>
+				<p>
+					Alias 列仍然按记录渲染，但单元格里每个公开名字占一行。第一行是主名字，后面的行是附加名字。每个名字后面都有复制按钮；第二个名字起额外显示设为主名字和拆分按钮；只要存在配置等价的另一条
+					alias，每个名字后面都显示合并按钮。Resolution、Health 和行级编辑 / 删除仍然按整条记录显示，因为同一条记录的所有名字共享同一份配置。
+				</p>
+				<div class="wire">
+					<div class="wire-title">Models → Aliases（示意，不是最终像素稿）</div>
+					<table>
+						<thead>
+							<tr>
+								<th>Alias</th>
+								<th>Resolution</th>
+								<th>Health · current target</th>
+								<th>Actions</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>
+									<div class="name-line">
+										<span class="primary">claude-fast</span>
+										<span class="icon-btn copy" title="Copy">⧉</span>
+										<span class="icon-btn merge" title="Merge this name">⇄</span>
+									</div>
+									<div class="name-line">
+										<span>claude-quick</span>
+										<span class="icon-btn copy" title="Copy">⧉</span>
+										<span class="icon-btn promote" title="Set as primary">↑</span>
+										<span class="icon-btn split" title="Split out">✂</span>
+										<span class="icon-btn merge" title="Merge this name">⇄</span>
+									</div>
+									<div class="name-line">
+										<span>claude-turbo</span>
+										<span class="icon-btn copy" title="Copy">⧉</span>
+										<span class="icon-btn promote" title="Set as primary">↑</span>
+										<span class="icon-btn split" title="Split out">✂</span>
+										<span class="icon-btn merge" title="Merge this name">⇄</span>
+									</div>
+								</td>
+								<td><code>gpt-5.6-terra</code></td>
+								<td><span class="badge ok">healthy</span></td>
+								<td><span class="icon-btn" title="Edit">✎</span> <span class="icon-btn" title="Delete">🗑</span></td>
+							</tr>
+							<tr>
+								<td>
+									<div class="name-line">
+										<span class="primary">claude-sonnet</span>
+										<span class="icon-btn copy" title="Copy">⧉</span>
+									</div>
+								</td>
+								<td><code>claude-4.5-sonnet</code></td>
+								<td><span class="badge warn">not checked</span></td>
+								<td><span class="icon-btn" title="Edit">✎</span> <span class="icon-btn" title="Delete">🗑</span></td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p class="hint">
+					图示里的符号只表达位置和含义。实现时使用项目现有的 <code>UiIcon</code> /
+					<code>UiHeroIcon</code>（例如分支、链接、复制、编辑、删除），并为每个按钮补上包含名字的
+					<code>aria-label</code>。
+				</p>
+
+				<h3>动作可用性</h3>
+				<table>
+					<thead>
+						<tr>
+							<th>名字位置</th>
+							<th>复制</th>
+							<th>设为主名字</th>
+							<th>拆分</th>
+							<th>合并</th>
+							<th>转移</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td>单名字记录的主名字</td>
+							<td><span class="badge ok">有</span></td>
+							<td><span class="badge no">不适用</span></td>
+							<td><span class="badge no">不适用</span></td>
+							<td><span class="badge core">存在等价或安全直连目标时</span></td>
+							<td><span class="badge ok">存在其它 alias 时</span></td>
+						</tr>
+						<tr>
+							<td>多名字记录的主名字</td>
+							<td><span class="badge ok">有</span></td>
+							<td><span class="badge no">无</span></td>
+							<td><span class="badge no">无</span></td>
+							<td><span class="badge core">存在等价或安全直连目标时</span></td>
+							<td><span class="badge ok">存在其它 alias 时</span></td>
+						</tr>
+						<tr>
+							<td>多名字记录的第 2+ 个名字</td>
+							<td><span class="badge ok">有</span></td>
+							<td><span class="badge warn">有</span></td>
+							<td><span class="badge warn">有</span></td>
+							<td><span class="badge core">存在等价或安全直连目标时</span></td>
+							<td><span class="badge ok">存在其它 alias 时</span></td>
+						</tr>
+					</tbody>
+				</table>
+				<p>
+					合并和转移默认按「当前这个名字」工作，而不是按整行工作。这样做是因为你选择的是「只移动当前这个名字」：一条多名字记录可以只把其中一个名字移到另一条记录，剩下的名字仍留在原记录里。这个默认语义让合并和拆分成为一对对称操作，都只移动一个名字，不会整行吞并。因为源记录可能带有多个名字，合并和转移弹窗都会在源记录有多个名字时询问是否「携带全部名字」；勾选后整组名字一起移动，源记录删除。
+				</p>
+
+				<h3>设为主名字</h3>
+				<p>
+					点击附加名字后面的提升按钮后，这个名字成为记录的 map 键，旧主名字回到 <code>names</code> 首位，其余附加名字保持原顺序。路由值本身不动，所以所有公开名字的解析结果、<code>hidden</code>、时段和 fallback 都不变，外部模型列表也不会增减。它只重排记录的锚点，因此直接保存并提示成功，不需要确认；主名字行不显示这个按钮，避免把自己提升成自己。
+				</p>
+
+				<h3>拆分</h3>
+				<p>
+					点击某个附加名字后面的拆分按钮后，前端从原记录的 <code>names</code> 里移除这个名字，再以它为 key
+					新建一条配置完全相同的记录。新记录没有附加名字；如果原记录已经没有附加名字，就把 <code>names</code>
+					字段删掉。新记录插在原记录后面，保持列表位置的连贯。拆分不改变任何名字的路由结果，因此立即保存并给出成功提示即可，不需要二次确认。
+				</p>
+
+				<h3>合并</h3>
+				<p>
+					点击某个名字后面的合并按钮后，前端先用「规范化配置签名」找出其他等价记录；如果当前名字只有一个目标，并且这个目标是另一条 alias，再额外检查是否可以把这一跳安全压平。反过来，如果另一条 alias 当前只指向这个公开名字，也把它列为反向候选。弹窗列出等价目标，以及通过检查的正向和反向直连目标。目标可以是单名字记录，也可以是多名字记录；用户选择目标并确认后，当前这个名字从源记录移到目标记录的
+					<code>names</code> 末尾。目标原本是字符串或数组时，转换成正的 targets 对象再附加名字。等价目标的最终路由不变；正向直接合并去掉当前名字到目标的这一跳；反向直接合并不把名字直接挂到仍保留旧目标的锚点记录上，而是让目标保留主名字、用当前记录的路由替换目标原来的单目标值，再把当前名字追加到目标，因此不会形成自指，也不会多出一个中间节点。两个方向都要保证最终落点、fallback 展开和隐藏状态不变。
+				</p>
+				<div class="wire">
+					<div class="wire-title">Merge “claude-quick”</div>
+					<table>
+						<thead>
+							<tr>
+								<th style="width: 36%">Source</th>
+								<th>Target alias with identical configuration or a safe direct link in either direction</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>
+									<div><strong>claude-fast</strong></div>
+									<div class="hint">names: claude-quick, claude-turbo</div>
+									<div class="hint">Remaining after merge: claude-fast, claude-turbo</div>
+								</td>
+								<td>
+									<div class="name-line"><span class="icon-btn">◉</span><strong>claude-4-sonnet</strong> <span class="hint">(claude-sonnet)</span></div>
+									<div class="name-line"><span class="icon-btn">○</span><strong>claude-4.5</strong> <span class="hint">(claude-opus)</span></div>
+									<div class="name-line"><span class="icon-btn">○</span><strong>claude-4.5-haiku</strong></div>
+									<p class="hint">Equivalent aliases are listed first; a direct forward or reverse target is listed only when flattening it cannot drop fallback, override, hidden or recurse behavior.</p>
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p>
+					直接跳转候选是双向的：当前名字直接指向目标时，可以把当前名字并入目标；上游 alias 直接指向当前记录时，也可以把当前记录并入上游。反向不能采用「只把名字挂到上游、保留上游原来的目标」的做法，因为上游会指向已经成为自己附加名字的键，形成自指；实现必须同时把上游原来的单目标值替换成当前记录的路由。两个方向都只去掉一跳。直接跳转还会检查发起跳转的一端只有单目标且没有时段，被指向的一端没有时段、<code>hidden</code> 相同、源关闭 <code>recurse</code> 时目标不能开启、参与直连的两个公开名字都没有 Model Override、被指向的 alias 没有显式 fallback，并且两边都没有未知字段；被指向的一端允许有静态多目标，因为它已经是源当前解析到的完整目标列表。任何一项不满足就不提供这个候选。
+				</p>
+				<p>
+					合并需要处理一个边界：如果被合并的是多名字记录的主名字，源记录还剩下别的名字，那么源记录不能凭空消失。方案让剩余名字里的第一个接任主名字，也就是把 map key
+					改成它，其余名字继续作为附加名字；原主名字移到目标记录。因为所有名字的路由配置相同，这个「换锚点」不会改变任何名字的可调用性，但列表里的主名字会变，所以弹窗需要明确提示「合并后这条 alias 将以
+					<code>claude-turbo</code> 继续存在」。如果源记录只剩这一个名字，就直接删除源记录。
+				</p>
+				<div class="callout amber">
+					<p>
+						<strong>合并目标为什么默认必须配置完全一致？</strong>因为合并的本质通常是让一个名字改用另一条记录的路由配置。如果两条记录的 targets、recurse、allocation、hidden 或
+						schedule 有任何差异，合并就会悄悄改变这个名字的行为，而用户看到的只是「合并成功」。因此严格候选只展示签名相同的记录，签名比较会把缺省值规范化，也会把未知字段纳入比较，避免把未来新增的行为字段丢掉。
+						直接跳转是唯一的例外：直连的两个名字只差一跳，压平它只是去掉中间节点。正向只移动名字；反向必须替换锚点记录原来的单目标值，才能避免自指。两个方向仍然要逐项检查参与直连的两个公开名字都没有 Model Override，以及被指向节点自己的 fallback、hidden 和 recurse；只要有一项可能改变行为，就退回严格候选，宁可少给一个按钮，也不静默改路由。
+					</p>
+				</div>
+
+				<h3>转移</h3>
+				<p>
+					点击名字后面的转移按钮后，弹窗列出除当前记录之外的每一条 alias，不要求目标配置等价。转移的语义是明确改写这个名字的路由：确认后名字被追加到目标的 <code>names</code>，请求会使用目标记录的完整路由值、<code>hidden</code> 和时段，而不是保留源记录的落点。因此弹窗必须先把「这会改变请求落点」写在确认按钮之前，并在目标隐藏时说明这个名字会从公开模型列表消失；保存仍然是一次整表保存，失败时本地分组不变。
+				</p>
+				<p>
+					转移也支持携带整组名字。默认只移动被点击的名字；如果记录还有别的名字，勾选后源记录的全部公开名字一起移到目标，源记录随之删除。携带整组名字时不再有「剩余名字接任主名字」这一步，因为源记录已经不存在。
+				</p>
+				<div class="wire">
+					<div class="wire-title">Transfer “claude-quick”</div>
+					<table>
+						<thead>
+							<tr>
+								<th style="width: 42%">Source</th>
+								<th>Any other alias</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>
+									<div><strong>claude-fast</strong></div>
+									<div class="hint">names: claude-quick, claude-turbo</div>
+									<div class="hint">Default: only claude-quick moves</div>
+								</td>
+								<td>
+									<div class="name-line"><span class="icon-btn">◉</span><strong>other-route</strong> <span class="hint">(different route is allowed)</span></div>
+									<div class="hint">The target keeps its configuration and gains the moved names.</div>
+									<div class="hint">Carry all names: claude-fast, claude-quick, claude-turbo also move, then the source record is deleted.</div>
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+
+				<h3>完整走一遍</h3>
+				<p>假设已有下面这条多名字记录，并且另有一条配置完全相同、主名字为 <code>claude-sonnet</code> 的记录：</p>
+				<pre><code>{
+  "claude-fast": {
+    "targets": ["gpt-5.6-terra"],
+    "names": ["claude-quick", "claude-turbo"]
+  },
+  "claude-sonnet": { "targets": ["gpt-5.6-terra"] }
+}</code></pre>
+				<p>
+					在 <code>claude-fast</code> 这一行点击主名字的合并，选择 <code>claude-sonnet</code>。源记录剩下的第一个名字
+					<code>claude-quick</code> 接任主名字，<code>claude-turbo</code> 继续作为它的附加名字；<code>claude-fast</code>
+					移到目标记录。结果是：
+				</p>
+				<pre><code>{
+  "claude-quick": {
+    "targets": ["gpt-5.6-terra"],
+    "names": ["claude-turbo"]
+  },
+  "claude-sonnet": {
+    "targets": ["gpt-5.6-terra"],
+    "names": ["claude-fast"]
+  }
+}</code></pre>
+				<p>
+					接着在 <code>claude-quick</code> 这一行的 <code>claude-turbo</code> 后面点击拆分。原记录只剩主名字，新记录以
+					<code>claude-turbo</code> 为 key，插在原记录后面：
+				</p>
+				<pre><code>{
+  "claude-quick":  { "targets": ["gpt-5.6-terra"] },
+  "claude-turbo":  { "targets": ["gpt-5.6-terra"] },
+  "claude-sonnet": { "targets": ["gpt-5.6-terra"], "names": ["claude-fast"] }
+}</code></pre>
+				<p>
+					整个过程里，五个公开名字在任何一步都能解析到同一个目标；变的只是它们归属于哪条记录。这就是「拆分和合并只移动名字、不改变路由」的具体含义。
+				</p>
+
+				<h3>编辑器</h3>
+				<p>
+					别名编辑弹窗增加「其他名字」区域：主名字输入框保留，下面是一组可增删的附加名字输入框。保存时，草稿对象的
+					<code>names</code> 会写进 value；没有附加名字就不写这个字段。目标下拉框的候选集合需要包含所有公开名字，而不仅仅是主名字，否则用户无法把 alias
+					指向一个附加名字。编辑器还要把「目标不能等于本记录的任何名字」纳入校验，避免保存出一个自己指向自己的环。
+				</p>
+				<p>
+					模型覆盖转换弹窗复用同一个编辑器表单，因此它也会获得「其他名字」区域。转换产生的草稿初始 <code>names</code>
+					为空；如果转换出来的名字和已有公开名字冲突，校验会阻止保存，并给出具体冲突名字。
+				</p>
+
+				<h3>展示上的两个近似</h3>
+				<p>
+					第一，行仍然按主名字所属的模型 family 分带。附加名字如果属于另一个 family，不会把这一行拆到两个带里，因为一条记录只有一个配置归属，拆开显示会让人误以为它们有独立配置。第二，Resolution 和 Health
+					按行显示一次，不按名字重复，因为同一行的名字共享同一个目标；但每个名字仍然可以单独复制、拆分和合并。
+				</p>
+			</section>
+
+			<section id="code">
+				<h2><span class="no">07</span>代码落点</h2>
+				<p class="sub">核心改动集中在共享契约、运行时入口、引用审计和别名页面；模型发现与路由本身不需要认识 <code>names</code>。</p>
+
+				<h3>后端</h3>
+				<table>
+					<thead>
+						<tr>
+							<th>文件</th>
+							<th>改动</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td><code>src/shared/ModelGroupAlias.ts</code></td>
+							<td>
+								给对象形态增加 <code>names?: string[]</code>；增加读取公开名字、展开分组、校验名字唯一性的辅助函数。环校验改为在展开后的 map
+								上走，这样通过附加名字形成的环也能被发现。校验函数支持关闭名字唯一性检查，供「alias + deployment
+								override」合并后的视图使用，避免 override 的 key 与某个附加名字同名时被误判为重复。
+							</td>
+						</tr>
+						<tr>
+							<td><code>src/router/FallbackHandler.ts</code></td>
+							<td>
+								构造和 <code>setModelGroupAlias</code> 时先校验原始分组，再展开成扁平 map 存起来。
+								<code>getModelGroupAliasKeys()</code> 和 <code>getModelGroupAliasListings()</code>
+								因此自然返回所有公开名字。alias 解析、fallback 链和健康检查不需要改逻辑。
+							</td>
+						</tr>
+						<tr>
+							<td><code>src/management/ModelReferences.ts</code></td>
+							<td>
+								<code>liveNames</code> 和 <code>aliasKeys</code> 改为包含所有公开名字；审计和环检测用展开后的 map；改名计划要能处理「改附加名字」和「改主名字」两种情况，前者替换
+								<code>names</code> 里的条目，后者移动 map key 并保留其余字段。引用守卫因此能接受「把 key 移进 names」这种合并写入。顺带让
+								<code>aliasTargets</code> 识别对象上的旧 <code>model</code> 字段，并让改名在 <code>model</code> / <code>targets</code>
+								两种写法下都保持原形态，避免把合法的旧配置改写成空 targets。
+							</td>
+						</tr>
+						<tr>
+							<td><code>src/proxy/WebUiSupportEndpoints.ts</code></td>
+							<td>
+								<code>/config/update</code> 对用户提交的 alias 表做完整校验；对「alias + override」的合并视图关闭名字唯一性检查，只按展开后的有效 map
+								做环校验，避免 override 的 key 与某个附加名字同名时被误判为重复名字。引用悬空守卫沿用现有流程。
+							</td>
+						</tr>
+						<tr>
+							<td><code>src/types/router.ts</code></td>
+							<td>
+								更新 <code>RouterConfig.model_group_alias</code> 的文档注释，说明对象形态可以携带
+								<code>names</code>。类型本身继续复用共享的 <code>ModelGroupAliasValue</code>。
+							</td>
+						</tr>
+						<tr>
+							<td><code>src/management/ModelManagementEndpoint.ts</code></td>
+							<td>
+								预计不需要改逻辑：<code>/model/rename</code> 用 <code>audit.aliasKeys</code> 判断是否 alias，用
+								<code>planModelReferenceRename</code> 生成改写。补测试确认附加名字和主名字两条路径都正确；如果发现碰撞检查仍只看 key，再补一行判断。
+							</td>
+						</tr>
+						<tr>
+							<td><code>src/router/Router.ts</code>、<code>src/proxy/ModelsEndpoint.ts</code></td>
+							<td>
+								不改变逻辑。它们消费的是 FallbackHandler 的 listing / 解析结果；补测试证明附加名字会出现在模型发现里即可。
+							</td>
+						</tr>
+						<tr>
+							<td><code>scripts/flatten-model-group-aliases.cjs</code>（建议新增）</td>
+							<td>
+								回滚辅助脚本：默认只读打印将要把分组展开成多少条记录，带 <code>--write</code>
+								才写库。旧镜像不认识 <code>names</code>，回滚前用它把配置压平，比在页面上逐条拆分更可靠。是否需要纳入本次交付见第 12 节。
+							</td>
+						</tr>
+					</tbody>
+				</table>
+
+				<h3>前端</h3>
+				<table>
+					<thead>
+						<tr>
+							<th>文件</th>
+							<th>改动</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td><code>ui/litellm-dashboard/src/features/models/logic/ModelGroupAliasLogic.ts</code></td>
+							<td>
+								镜像后端的契约和校验：<code>names</code>、公开名字展开、名字唯一性、展开后的环校验。文件头注释继续标明它与
+								<code>src/shared/ModelGroupAlias.ts</code> 的对应关系。
+							</td>
+						</tr>
+						<tr>
+							<td><code>ui/litellm-dashboard/src/features/models/logic/ModelAliasDraftLogic.ts</code></td>
+							<td>
+								草稿增加 <code>names</code>；序列化时写入或删除该字段；<code>aliasDraftError</code>
+								校验空名字、重复名字、与已有公开名字冲突，以及目标不能是本记录的任何名字；目标候选函数返回所有公开名字；合并草稿时保留其他记录的名字。
+							</td>
+						</tr>
+						<tr>
+							<td><code>ui/litellm-dashboard/src/features/models/logic/ModelAliasGroupingLogic.ts</code>（新增）</td>
+							<td>
+								纯函数：计算配置签名、按签名找等价候选、拆分一个名字、合并一个名字。它不碰 Vue、不碰 API，便于用 Vitest
+								覆盖主名字换锚点、目标字符串转对象、源记录删空等分支。
+							</td>
+						</tr>
+						<tr>
+							<td><code>ui/litellm-dashboard/src/features/models/ui/ModelAliasesComponent.vue</code></td>
+							<td>
+								Alias 单元格改成多行名字；增加复制、拆分、合并按钮和保存中的禁用态；增加合并弹窗状态与成功后清理；健康检查和解析仍按主名字执行；删除多名字记录时考虑二次确认。保存成功后通过
+								<code>changed</code> 事件把新表交给父级，更新 <code>catalog.router</code>，避免切换分区后组件重建读到旧副本。
+							</td>
+						</tr>
+						<tr>
+							<td><code>ui/litellm-dashboard/src/features/models/ui/ModelAliasEditorFormComponent.vue</code></td>
+							<td>
+								增加附加名字列表的增删输入；主名字仍然必填；输入框和按钮的 aria-label 要能区分第几个附加名字。
+							</td>
+						</tr>
+						<tr>
+							<td><code>ui/litellm-dashboard/src/features/models/ui/ModelAliasMergeDialogComponent.vue</code>（新增）</td>
+							<td>
+								展示源名字、源记录剩余名字、候选目标及其名字列表；确认按钮在未选择目标或保存中禁用；保存失败时在弹窗内显示错误，不直接关闭。
+							</td>
+						</tr>
+						<tr>
+							<td><code>ui/litellm-dashboard/src/features/models/ui/ModelAliasConvertDialogComponent.vue</code></td>
+							<td>
+								初始草稿补 <code>names: []</code>；目标候选改用包含附加名字的集合；其余流程不变。它复用编辑器表单，因此表单改动会自动生效。
+							</td>
+						</tr>
+						<tr>
+							<td><code>ui/litellm-dashboard/src/features/models/logic/ModelAliasDraftLogic.test.ts</code></td>
+							<td>
+								补多名字序列化、字段删除、未知字段保留、冲突校验、目标校验的用例。
+							</td>
+						</tr>
+						<tr>
+							<td><code>ui/litellm-dashboard/src/features/models/logic/ModelAliasGroupingLogic.test.ts</code>（新增）</td>
+							<td>
+								覆盖签名等价、候选过滤、拆分、合并、主名字换锚点、目标形态转换和空记录删除。
+							</td>
+						</tr>
+					</tbody>
+				</table>
+
+				<h3>文档</h3>
+				<table>
+					<thead>
+						<tr>
+							<th>文件</th>
+							<th>更新内容</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td><code>docs/model-group-alias.md</code></td>
+							<td>
+								增加「一条 alias 多个名字」的配置格式、主名字与附加名字的定义、运行时展开、拆分 / 合并语义、外部模型发现行为，以及回滚前的压平步骤。这是本功能的专题真源。
+							</td>
+						</tr>
+						<tr>
+							<td><code>docs/fallback-routing.md</code></td>
+							<td>
+								补一段说明：附加名字只是同一条 alias 的其他入口名，不是 targets 的候选；展开后每个名字按原有候选树解析，候选顺序不变。
+							</td>
+						</tr>
+						<tr>
+							<td><code>docs/development.md</code></td>
+							<td>
+								在关键逻辑入口里补共享契约与展开函数的位置，并在历史表记录这次配置形态变化的原因和影响面。
+							</td>
+						</tr>
+						<tr>
+							<td><code>docs/operations.md</code></td>
+							<td>
+								在回滚章节写明：旧镜像忽略 <code>names</code>，回滚前必须拆分或用脚本压平，并保留执行前的配置快照。
+							</td>
+						</tr>
+						<tr>
+							<td><code>docs/product.md</code></td>
+							<td>
+								在目标场景或决策表补一行「同一目标需要多个公开叫法」的产品判断，链接到专题，避免以后又用复制 configure 的方式绕开。
+							</td>
+						</tr>
+						<tr>
+							<td><code>docs/README.md</code></td>
+							<td>
+								更新 Model Group Alias 专题的一句话用途，从「每日时段路由」扩展到「多名字与每日时段路由」。
+							</td>
+						</tr>
+					</tbody>
+				</table>
+
+				<h3>实现顺序</h3>
+				<ol>
+					<li>先改共享契约和校验，补后端与前端镜像的单元测试；这一步先把「什么算合法配置」定下来。</li>
+					<li>再改 FallbackHandler 的展开和 listing，补解析、模型发现、鉴权、schedule 的回归测试。</li>
+					<li>然后改引用审计、改名和 <code>/config/update</code> 的守卫；这一步保证合并写入不会被误判为悬空引用。</li>
+					<li>接着实现前端纯逻辑（草稿、签名、拆分、合并），先用 Vitest 把边界跑通。</li>
+					<li>最后接 UI 和弹窗，做浏览器手工核验，再更新文档和发布。</li>
+				</ol>
+			</section>
+
+			<section id="edges">
+				<h2><span class="no">08</span>边界与异常</h2>
+				<p class="sub">多名字把「一个名字」变成「一组名字」，风险主要集中在唯一性、引用和回滚三处。</p>
+
+				<h3>名字冲突与非法配置</h3>
+				<p>
+					保存时，后端会拒绝以下情况：<code>names</code> 不是字符串数组；数组里有空字符串；同一条记录内重复；附加名字等于自己的主名字；附加名字与其他记录的主名字或附加名字重复。错误信息带上冲突的名字和所属记录，前端直接展示。运行期如果遇到手工改库留下的非法配置，沿用现有环校验的失败方式：快照构建失败并记录错误，不静默挑一个名字。
+				</p>
+				<p>
+					共享的展开函数本身不负责抛错，它按确定规则投影：显式 key 优先，重复的附加名字跳过。这样审计和 Dashboard 读取脏配置时不会崩，而真正进入运行时之前仍会经过完整校验。这个分工要在代码注释里写清楚，避免以后有人把校验删掉。
+				</p>
+
+				<h3>引用审计与悬空守卫</h3>
+				<p>
+					<code>ModelReferences</code> 的 <code>liveNames</code> 要包含所有公开名字，否则合并时把主名字移进
+					<code>names</code> 会被判定为「名字消失了」，保存被守卫拒绝。审计里的 alias 环检测也要用展开后的 map，才能发现「A 的目标是 B 的附加名字，B 又指回 A」这种环。
+				</p>
+				<p>
+					改名要分两种情况。改附加名字时，替换所属记录 <code>names</code> 数组里的条目，并改写其他引用面里指向旧名字的地方；改主名字时，移动 map key，保留 <code>names</code>
+					数组和其余字段，再改写引用。两种情况都不能丢掉 <code>recurse</code>、<code>allocation</code>、<code>schedule</code>
+					等字段，也不能把对象形态压成字符串。旧配置可能用 <code>model</code> 而不是 <code>targets</code>，改名时要更新实际存在的那一个字段；如果原来的目标字段缺失或为空，宁可拒绝这次改名，也不要写出一条没有目标的 alias。
+				</p>
+
+				<h3>删除</h3>
+				<p>
+					删除按钮仍然删除整条记录，因此一条多名字记录会一次性移除所有名字。这个行为本身是合理的，但破坏面比单名字记录大。建议在记录有多个名字时加一个轻量确认，列出将失效的名字；单名字记录维持现有的一键删除。这个确认不改变数据语义，只是把后果说清楚。
+				</p>
+
+				<h3>合并的等价判断</h3>
+				<p>
+					签名比较先规范化：字符串、单元素数组和 <code>{ targets: [...] }</code> 视为同一种目标写法；<code>model</code>
+					旧字段按单目标处理；<code>recurse</code> 缺省按 true，<code>allocation</code> 缺省按
+					<code>ordered</code>，<code>hidden</code> 缺省按 false；schedule 按时间窗口排序后比较；没有 schedule
+					时忽略 timezone；未知字段用稳定序列化纳入比较。这样既不会因为写法差异漏掉真正等价的记录，也不会把行为不同的记录错误地列为候选。
+				</p>
+				<p>
+					服务端只保证形状、名字唯一性和引用完整，「源和目标等价」是 Dashboard 的候选过滤，不是
+					<code>/config/update</code> 强制的写入条件。原因在于这个接口是通用管理接口，管理员本来就可以任意改 alias；如果只对合并动作强制等价，反而要新增一套识别「这是一次合并」的协议。手写配置仍然可以改变某个名字的路由，这和直接编辑 alias 的后果一样，需要在操作时自己确认。
+				</p>
+
+				<h3>分配与会话亲和</h3>
+				<p>
+					目标分配器和会话亲和按公开名字分别记账，因为每个名字在模型列表里就是一个独立模型名，客户端会把它们当作不同入口。同一个 session 用主名字请求和用附加名字请求，会各自走自己的轮转 / 亲和状态；两条状态不共享，但都指向同一组 targets。这与现有「alias 是独立鉴权单元」的语义一致，也避免把两个不同模型名的会话意外绑到同一个目标。如果以后希望同一组名字共享分配状态，需要单独引入分组键，不能靠当前的 map 结构隐式实现。
+				</p>
+
+				<h3>并发与整表替换</h3>				<p>
+					现有保存就是整张 alias 表替换。拆分和合并同样读取当前本地表、计算新表、整表提交。如果另一个管理员在两次操作之间改了配置，后提交的人会覆盖前一个人的改动；这是现有行为，不是本方案引入的。合并弹窗确认前会重新检查源和目标是否仍然等价，降低在陈旧数据上移动名字的概率，但无法替代服务端的并发控制。
+				</p>
+
+				<h3>回滚边界</h3>
+				<p>
+					旧镜像读取对象形态时会忽略未知的 <code>names</code>，所以主名字继续工作，附加名字会从路由和模型发现里消失。回滚前必须先把所有多名字记录拆平，或者运行 flatten 脚本把分组配置展开成多条单名字记录。这个限制来自「一条记录持有多名字」的存储选择，无法靠前端兼容解决；发布说明和运维文档都要写明。
+				</p>
+
+				<h3>主名字换锚点</h3>
+				<p>
+					合并多名字记录的主名字时，剩余名字里的第一个会接任 key。这个动作只改变记录的编辑身份，不改变任何公开名字的解析结果。弹窗必须告诉用户新的主名字是谁；如果用户不希望记录换锚点，可以选择合并它的附加名字；如果它正好位于一条可安全压平的直接链路上，也可以使用反向直接合并，让上游保留主名字。实现上这段逻辑放在纯函数里，独立测试，不散落在组件事件中。
+				</p>
+			</section>
+
+			<section id="tests">
+				<h2><span class="no">09</span>测试与验收</h2>
+				<p class="sub">每个新增测试都要能回答「修复前为什么失败、修复后守住了什么真实行为」。</p>
+				<table>
+					<thead>
+						<tr>
+							<th>要守住的行为</th>
+							<th>测试位置</th>
+							<th>修复前 / 修复后的差别</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td>附加名字可以解析到目标，并且形成环时被拒绝</td>
+							<td><code>src/router/FallbackHandler.test.ts</code>、共享校验测试</td>
+							<td>
+								修复前 <code>getModelGroupAliasKeys()</code> 只有主名字，附加名字解析不到；修复后两个名字都能解析，且通过附加名字形成的环会在构造期报错。
+							</td>
+						</tr>
+						<tr>
+							<td><code>/v1/models</code> 每个名字一行，metadata 相同</td>
+							<td><code>src/proxy/ModelsEndpoint.test.ts</code></td>
+							<td>
+								修复前列表里只有主名字；修复后附加名字出现，<code>/v1/models/{附加名字}</code> 返回的
+								<code>id</code> 是请求名，context window 等字段与主名字一致。
+							</td>
+						</tr>
+						<tr>
+							<td>虚拟密钥的模型范围按名字独立生效</td>
+							<td><code>src/proxy/ModelsEndpoint.test.ts</code> 或鉴权测试</td>
+							<td>
+								修复前附加名字不在列表里，鉴权路径也看不到它；修复后只授权主名字的 key 看不到附加名字，授权附加名字的 key 能正常拿到它。
+							</td>
+						</tr>
+						<tr>
+							<td>schedule alias 的每个名字都按同一时段规则解析</td>
+							<td><code>src/router/ScheduledModelGroupAlias.test.ts</code></td>
+							<td>
+								修复前只有主名字会按时段切换；修复后附加名字在同样时间点解析到同一目标。
+							</td>
+						</tr>
+						<tr>
+							<td>合并写入不会被引用守卫误判为悬空</td>
+							<td><code>src/proxy/WebUiSupportEndpoints.test.ts</code></td>
+							<td>
+								修复前把 key 移进 <code>names</code> 后，守卫只认 key，保存被拒绝；修复后所有公开名字都算 live，保存成功。
+							</td>
+						</tr>
+						<tr>
+							<td>改名能处理附加名字和主名字</td>
+							<td><code>src/management/ModelReferences.test.ts</code>、<code>ModelManagementEndpoint.test.ts</code></td>
+							<td>
+								修复前附加名字不在 <code>aliasKeys</code> 里，改名被当作普通模型名处理；修复后它能走 alias 改名分支，<code>names</code> 数组和引用都被正确改写。另加一条旧 <code>model</code> 写法的改名用例，防止改写后目标字段丢失。
+							</td>
+						</tr>
+						<tr>
+							<td><code>/config/update</code> 接受分组形态并拒绝重复名字</td>
+							<td><code>src/proxy/WebUiSupportEndpoints.test.ts</code></td>
+							<td>
+								修复前对象上的 <code>names</code> 是未知字段，配置能存但运行时看不到附加名字；修复后合法分组被接受，重复名字和跨记录冲突返回 400。
+							</td>
+						</tr>
+						<tr>
+							<td>草稿序列化保留名字和未知字段</td>
+							<td><code>ModelAliasDraftLogic.test.ts</code></td>
+							<td>
+								修复前保存编辑器会把 <code>names</code> 丢掉；修复后 <code>names</code> 能往返，<code>hidden</code>
+								和未知字段继续保留。
+							</td>
+						</tr>
+						<tr>
+							<td>保存分组配置后，下一个请求的模型列表看到附加名字</td>
+							<td><code>src/proxy/WebUiSupportEndpoints.test.ts</code> 或 <code>ModelsEndpoint.test.ts</code></td>
+							<td>
+								新增集成用例：<code>POST /config/update</code> 写入带 <code>names</code> 的完整表，随后重建快照并请求
+								<code>/v1/models</code>，所有名字都要出现。它守住的是仓储写穿、revision 递增和运行时展开三段链路，避免只把配置写进数据库、模型发现却仍然用旧快照。
+							</td>
+						</tr>
+						<tr>
+							<td>拆分 / 合并的纯逻辑</td>
+							<td><code>ModelAliasGroupingLogic.test.ts</code></td>
+							<td>
+								新增测试。覆盖：两名字记录拆分后两边都是单名字；合并附加名字；合并主名字后剩余第一个名字接任 key；目标从字符串转成对象；源记录删空；签名不同不能作为候选。
+							</td>
+						</tr>
+					</tbody>
+				</table>
+				<h3>手工核验</h3>
+				<ul>
+					<li>打开别名页，确认多名字记录按行显示所有名字，按钮只出现在正确的位置。</li>
+					<li>拆分第二个名字后，列表多出一条记录，两个名字都仍然能解析到原目标。</li>
+					<li>合并时弹窗只列出配置等价的目标；确认后名字移动到目标，源记录剩余名字不变。</li>
+					<li>编辑多名字记录，增加、删除、重命名附加名字，刷新页面后配置仍然正确。</li>
+					<li>保存、拆分或合并后先切到 Models 分区，再切回 Aliases，列表必须还是最新分组；这一步专门检查父级 catalog 没有被组件重建带回旧值。</li>
+					<li>用只授权主名字的虚拟密钥请求模型列表，确认附加名字没有泄露；再授权附加名字，确认它能出现并可用。</li>
+					<li>手机宽度下检查多行名字、按钮换行和弹窗宽度，避免操作按钮挤在一起。</li>
+				</ul>
+			</section>
+
+			<section id="release">
+				<h2><span class="no">10</span>发布、核验与回滚</h2>
+				<p class="sub">配置结构变化属于高风险面，本地门禁、生产部署和线上行为核验要连在一起做。</p>
+				<h3>发布前</h3>
+				<ol>
+					<li>运行 <code>git diff --check</code>，确保没有空白错误和冲突标记。</li>
+					<li>运行 <code>make ci</code>；因为改了前端和测试类型，再运行 <code>make ci-full</code>。</li>
+					<li>用 <code>~/bin/jl3-sync ~/src/jtllab/litellm-ts</code> 把本机源码同步到 JL3，再按标准流程构建部署。</li>
+				</ol>
+				<h3>线上核验</h3>
+				<ol>
+					<li>在别名页创建一条临时多名字 alias，或者把现有的两条等价 alias 合并；确认保存后列表和配置读取都显示分组形态。</li>
+					<li>用主密钥请求 <code>/v1/models</code>，确认每个公开名字各出现一次，metadata 与主名字一致。</li>
+					<li>用附加名字发一条最小推理请求，确认返回成功；在日志里确认请求名是附加名字，实际执行目标与主名字相同。</li>
+					<li>请求 <code>/model/references/audit</code>，确认没有因为名字移动新增悬空引用。</li>
+					<li>把临时名字拆回去或删除临时 alias，避免把测试数据留在生产配置里。</li>
+				</ol>
+				<h3>回滚</h3>
+				<p>
+					如果发布后需要回到旧镜像，先处理多名字记录：在页面上逐个拆分，或者运行 flatten
+					脚本把分组配置展开成多条单名字记录。旧镜像会忽略 <code>names</code>，如果不先压平，附加名字会从模型列表和路由中消失，但主名字仍然可用。这个步骤要写进发布记录，不能等到回滚时才发现。
+				</p>
+				<div class="callout red">
+					<p>
+						<strong>回滚不是「镜像换回去就完了」。</strong>配置是数据库里的 JSONB，旧代码不会主动改写它；多名字记录会一直留在库里。压平脚本默认只读，确认输出后再带
+						<code>--write</code> 执行，并保留执行前的配置快照。
+					</p>
+				</div>
+			</section>
+
+			<section id="alternatives">
+				<h2><span class="no">11</span>备选方案</h2>
+				<p class="sub">这些方案都能让列表显示多个名字，但它们在「配置归属」和「回滚安全」上的取舍不同。</p>
+				<table>
+					<thead>
+						<tr>
+							<th>方案</th>
+							<th>做法</th>
+							<th>优点</th>
+							<th>代价 / 结论</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td><strong>A. 一条记录 + names</strong>（本方案）</td>
+							<td>主名字做 key，附加名字放 value；运行时展开。</td>
+							<td>配置只有一份，编辑和审计都有明确归属；拆分/合并语义干净；外部模型发现自然满足。</td>
+							<td>旧镜像忽略 names，回滚前要压平；管理面配置响应多一个字段。</td>
+						</tr>
+						<tr>
+							<td>B. 扁平记录 + 组标识</td>
+							<td>仍然一条名字一条记录，额外加 <code>group_id</code> 之类的元数据，由 UI 聚合。</td>
+							<td>旧镜像完全兼容，回滚不需要压平。</td>
+							<td>同一份路由配置仍然复制在多条记录里，改一处必须同步其他条；合并和拆分要维护组标识，反而更容易漂移。否掉。</td>
+						</tr>
+						<tr>
+							<td>C. 指针 / 镜像兼容</td>
+							<td>新增一条分组记录，同时为每个附加名字保留一条指向它的旧记录，旧镜像读旧记录。</td>
+							<td>旧镜像仍能看到所有名字，回滚安全。</td>
+							<td>原始配置里同时存在分组和镜像，编辑时要同步两套；删除、改名、引用审计都要处理镜像，长期维护成本高。否掉。</td>
+						</tr>
+						<tr>
+							<td>D. 顶层数组</td>
+							<td>把 alias 配置改成记录数组，每条记录带 <code>names</code>。</td>
+							<td>数据结构最直观。</td>
+							<td>所有读者和写者要同时改，已有配置要迁移，收益只是列表更整齐。否掉。</td>
+						</tr>
+						<tr>
+							<td>E. 只做展示层聚合</td>
+							<td>前端按目标把相同配置的记录合并显示。</td>
+							<td>后端零改动。</td>
+							<td>没有持久化归属，编辑和拆分仍然操作多条独立记录，无法解决漂移。否掉。</td>
+						</tr>
+					</tbody>
+				</table>
+				<p>
+					选择 A 的关键理由不是「字段最少」，而是它让「一条规则拥有多个公开名字」成为可以持久化、可以审计、可以回滚（配合压平）的事实。B 和 C 把兼容性放在第一位，但把配置一致性留给了人和 UI；这正是当前问题的根源。
+				</p>
+			</section>
+
+			<section id="decisions">
+				<h2><span class="no">12</span>需要你确认的点</h2>
+				<p class="sub">下面几项会直接影响交互细节和交付范围；括号里是方案当前的默认选择。</p>
+				<ol>
+					<li>
+						<strong>多名字记录的主名字是否允许直接合并？</strong>当前方案允许：如果它是主名字且记录还有别的名字，剩余名字的第一个接任主名字，原主名字移到目标。另一种做法是主名字不显示合并按钮，只允许合并附加名字或单名字记录，避免记录换锚点。你更希望哪一种？
+					</li>
+					<li>
+						<strong>删除多名字记录是否加确认？</strong>当前建议加一个轻量确认，列出会一起失效的名字；单名字记录保持现在的一键删除。如果不想增加点击，也可以不加，但删除的破坏面会变大。
+					</li>
+					<li>
+						<strong>回滚压平脚本是否纳入本次交付？</strong>当前建议纳入：默认只读，<code>--write</code> 才写库。它只在回滚时使用，但能把「旧镜像看不到附加名字」的风险从人工操作变成可重复执行的步骤。
+					</li>
+					<li>
+						<strong>字段名是否用 <code>names</code>？</strong>当前方案用 <code>names</code>，含义是「除主名字外的附加公开名字」。如果担心和「所有名字」混淆，也可以叫 <code>extra_names</code> 或 <code>aliases</code>；我倾向于保留 <code>names</code>，因为它在 value 上已经隐含「附加」。
+					</li>
+				</ol>
+				<div class="callout">
+					<p>
+						这四项确认不会改变整体架构；其中第 1 项影响合并按钮的分布和纯函数的换锚点分支，第 3 项影响交付文件数量。你确认后，我再按这份方案进入实现、门禁和部署核验。
+					</p>
+				</div>
+			</section>
+
+			<footer>
+				<p>LiteLLM TS · Model Group Alias 多名字支持 · 2026-12-07 · 设计稿，待评审</p>
+			</footer>
+		</main>
+	</body>
+</html>
