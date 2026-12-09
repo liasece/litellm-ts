@@ -224,7 +224,12 @@ describe("ModelCostMapService 价格补丁", () => {
 	});
 
 	it("仓库补丁表覆盖 opencode-go 目录里上游缺失的模型", async () => {
-		const service = new ModelCostMapService({ bundledRawJson: JSON.stringify(bundledMap) });
+		// 断言的是仓库自带的 bundled 数据与补丁表，与远端无关。不注入 fetch 就会真的去拉
+		// 上游目录：网络慢时这条用例挂在 5s 超时上，网络通时也只是白拉一遍再回退。
+		const service = new ModelCostMapService({
+			bundledRawJson: JSON.stringify(bundledMap),
+			fetchImpl: jest.fn().mockRejectedValue(new Error("offline")) as unknown as typeof fetch,
+		});
 		const snapshot = await service.initialize();
 		const expected = {
 			"opencode-go/hy4": [8.34e-7, 2.501e-6],
