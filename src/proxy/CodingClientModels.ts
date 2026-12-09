@@ -12,6 +12,19 @@ export function isClaudeCodeClient(req?: Request): boolean {
 }
 
 /**
+ * 判断请求是否来自 Codex 客户端。
+ *
+ * 口径与订阅侧一致：订阅鉴权（auth/codex.ts）用它在两层 token 之间选一层，
+ * WebSocket 入口用它决定是否转发 response.metadata，两处都是「user-agent 或 originator
+ * 含 codex」。模型发现面复用同一口径，因为 Codex 的远端目录形状只有 Codex 客户端会消费。
+ * @param req
+ */
+export function isCodexClient(req?: Request): boolean {
+	const identity = `${req?.get?.("user-agent") ?? ""} ${req?.get?.("originator") ?? ""}`;
+	return identity.toLowerCase().includes("codex");
+}
+
+/**
  * @param model
  */
 export function claudeCodeModelId(model: string): string {

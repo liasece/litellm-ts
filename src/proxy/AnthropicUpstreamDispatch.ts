@@ -41,6 +41,7 @@ import {
 	type ModelResolutionTraceCollector,
 	type RoutingTraceEntry,
 } from "../router/ModelResolutionTrace";
+import { publishModelResolutionTrace } from "../router/UpstreamExchange";
 import type { Deployment } from "../types/router";
 import type { ProviderConfig } from "../types/provider";
 import { attachUpstreamLogContext, getUpstreamLogContext } from "../router/UpstreamLogContext";
@@ -348,6 +349,9 @@ export async function executeWithFallbackChain<T>(
 		};
 		appendModelResolutionTrace(modelResolutionTrace, fallbackDepth, resolution);
 		noteResolutionAppliedFeatures(resolution);
+		// 每次解析推进都重新发布：在途日志补写器据此在本轮请求发出之前就写出
+		// 执行模型名与解析链，而不是等这一轮的上游交换（可能整条请求都没有）。
+		publishModelResolutionTrace(modelResolutionTrace);
 		attemptedGroups.add(resolution.resolvedModel);
 		if (fallbackStats) {
 			fallbackStats.fallbackDepth = fallbackDepth;
@@ -427,6 +431,8 @@ export async function executeWithFallbackChain<T>(
 				error: routingError,
 				attemptedDeployment: lastAttemptedDeployment,
 			});
+			// fallback 决策本身就是路由变化：不重新发布，在途行要等下一轮交换才知道换了模型。
+			publishModelResolutionTrace(modelResolutionTrace);
 			currentModel = nextResolution.inputModel;
 			fallbackModels.push(nextResolution.resolvedModel);
 		} else {

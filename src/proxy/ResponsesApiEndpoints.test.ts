@@ -2015,6 +2015,9 @@ describe("Responses API contract matrix", () => {
 					},
 				],
 			}),
+			// 第四个参数是请求级解析轨迹：端点建立请求作用域时创建并发布它，Router 每次推进
+			// 解析都往里追加，在途日志因此能在上游响应之前显示实际执行模型。
+			expect.objectContaining({ fallbackDepth: 0, fallbackModels: [], entries: [], routingTrace: [] }),
 		);
 		expect(completion.mock.calls[0]?.[1][1].content).not.toContain("input_text");
 		expect(response.body).toMatchObject({

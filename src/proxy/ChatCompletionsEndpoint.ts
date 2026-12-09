@@ -49,7 +49,7 @@ import {
 	getResultModelResolutionMetadata,
 	type ModelResolutionTraceCollector,
 } from "../router/ModelResolutionTrace";
-import { createPublishedModelResolutionTrace } from "../router/UpstreamExchange";
+import { createPublishedModelResolutionTrace, publishModelResolutionTrace } from "../router/UpstreamExchange";
 import { getConfig } from "../core/config";
 import {
 	buildOpenAISearchContinuation,
@@ -735,6 +735,9 @@ async function handleStreamingResponse(
 		};
 		appendModelResolutionTrace(modelResolutionTrace, fallbackDepth, resolution);
 		noteResolutionAppliedFeatures(resolution);
+		// 解析推进即发布：流式 fallback 循环不经过 Router._executeWithFallback，
+		// 只创建不发布会让在途行一直停在客户端请求的别名上。
+		publishModelResolutionTrace(modelResolutionTrace);
 		const candidate = litellmRouter.getAvailableDeployment(currentModel, messages, optionalParams);
 		if (!candidate) {
 			const nextFallback = getNextStreamingFallback(litellmRouter, currentModel, model, fallbackModels);
@@ -757,6 +760,8 @@ async function handleStreamingResponse(
 			fallbackDepth++;
 			currentModel = nextFallback.inputModel;
 			fallbackModels.push(nextFallback.resolvedModel);
+			// 换模型是路由变化，本轮到下一轮之间没有交换，必须在决策发生时就重新发布。
+			publishModelResolutionTrace(modelResolutionTrace);
 			continue;
 		}
 
@@ -1077,6 +1082,8 @@ async function handleStreamingResponse(
 			fallbackDepth++;
 			currentModel = nextFallback.inputModel;
 			fallbackModels.push(nextFallback.resolvedModel);
+			// 上游失败导致的换模型同样要立刻反映到在途行，不能等下一个成功交换。
+			publishModelResolutionTrace(modelResolutionTrace);
 		} finally {
 			stopKeepalive();
 			litellmRouter.trackActiveRequest(getDeploymentKey(deployment), -1);

@@ -21,6 +21,7 @@ import type { DeploymentSpendInfo } from "../types/spendInfo";
 import type { ModelResponse } from "../types/openai";
 import { CallType, SpendLogStatus } from "../types/spend";
 import { SpendUseCase } from "../usecases/spend/SpendUseCase";
+import { createPublishedModelResolutionTrace } from "../router/UpstreamExchange";
 import { canAuthAccessModel, runCommonChecks } from "../auth/AuthChecks";
 import { countInputTokens } from "../core/utils/inputTokens";
 import { createImageCompletionHistory } from "../capabilities/ImageCompletionHistory";
@@ -160,6 +161,10 @@ function createResponsesHandler(litellmRouter: LiteLLMRouter | undefined, db: Dr
 			startTime: startTime,
 		});
 		const requestId = spend?.requestId;
+		// Responses 的解析轨迹在这里创建并发布：非流式直接传给 Router，流式交给中转模块。
+		// 请求作用域一建立就发布，Router 每次推进解析都会重新发布，在途行因此在本轮上游
+		// 请求发出之前就能显示实际执行模型，而不是一直停在客户端请求的别名上。
+		const modelResolutionTrace = createPublishedModelResolutionTrace();
 		const visionAudit = createVisionCapabilityAuditHook({ db: db, req: req, parentRequestId: requestId });
 		const imageGenerationAudit = createImageGenerationCapabilityAuditHook({ db: db, req: req, parentRequestId: requestId });
 		const webAudit = createWebCapabilityAuditHook({ db: db, req: req, parentRequestId: requestId });
@@ -183,6 +188,7 @@ function createResponsesHandler(litellmRouter: LiteLLMRouter | undefined, db: Dr
 					spend: spend,
 					visionImageStore: visionImageStore,
 					toolRegistry: toolRegistry,
+					modelResolutionTrace: modelResolutionTrace,
 				});
 				return undefined;
 			}
@@ -235,7 +241,7 @@ function createResponsesHandler(litellmRouter: LiteLLMRouter | undefined, db: Dr
 									workerComplete: createPlainWorkerCompletion(litellmRouter),
 								},
 							)
-						: await litellmRouter.completion(model, messages as never, optionalParams);
+						: await litellmRouter.completion(model, messages as never, optionalParams, modelResolutionTrace);
 				providerCompleted = true;
 				const responseReceivedAt = markFirstContentFrame(req);
 				const spendInfo = (result as { _spendInfo?: DeploymentSpendInfo })._spendInfo;

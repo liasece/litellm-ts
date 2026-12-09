@@ -62,8 +62,21 @@ import type { ResponsesStreamContext, ResponsesStreamState } from "./types";
  * @param context - 端点装配好的请求上下文
  */
 export async function handleResponsesStream(context: ResponsesStreamContext): Promise<void> {
-	const { litellmRouter, model, messages, optionalParams, requestBody, req, res, db, requestId, spend, visionImageStore, toolRegistry } =
-		context;
+	const {
+		litellmRouter,
+		model,
+		messages,
+		optionalParams,
+		requestBody,
+		req,
+		res,
+		db,
+		requestId,
+		spend,
+		visionImageStore,
+		toolRegistry,
+		modelResolutionTrace,
+	} = context;
 	const state: ResponsesStreamState = {
 		responseId: `resp_${randomUUID()}`,
 		createdAt: Math.floor(Date.now() / 1000),
@@ -290,7 +303,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 				stream: modelResponseToSyntheticStream(finalResult, capabilityVisibleDeltas),
 			};
 		} else {
-			streamResult = await litellmRouter.completion(model, messages as never, optionalParams);
+			streamResult = await litellmRouter.completion(model, messages as never, optionalParams, modelResolutionTrace);
 		}
 	} catch (error) {
 		// 能力分支会先写出 response.created / response.in_progress，再逐块下发真实上游增量。

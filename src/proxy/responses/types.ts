@@ -10,6 +10,7 @@ import type { Request, Response } from "express";
 import type { ImageCompletionHistory } from "../../capabilities/ImageCompletionHistory";
 import type { VisionImageStore } from "../../capabilities/VisionImageStore";
 import type { DrizzleDb } from "../../core/db/Database";
+import type { ModelResolutionTraceCollector } from "../../router/ModelResolutionTrace";
 import type { Router as LiteLLMRouter } from "../../router/Router";
 import type { ToolCall, Usage } from "../../types/openai";
 import type { SpendSession } from "../../usecases/spend/SpendUseCase";
@@ -318,6 +319,14 @@ export interface ResponsesStreamContext {
 	visionImageStore: VisionImageStore;
 	/** 本次请求的工具名映射表。 */
 	toolRegistry: ResponsesToolRegistry;
+	/**
+	 * 本次请求已发布的路由解析轨迹。
+	 *
+	 * 端点创建并发布之后交给中转模块，让普通链路的上游调用与端点共用同一个收集器：
+	 * 收集器是引用语义，Router 每次推进解析都会往里写，在途日志因此能在请求发出之前
+	 * 就补写到实际执行模型。字段可选，缺少时中转模块自建一个本地收集器。
+	 */
+	modelResolutionTrace?: ModelResolutionTraceCollector;
 }
 
 /**
