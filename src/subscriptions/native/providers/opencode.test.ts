@@ -269,6 +269,7 @@ function registerDeclaredProtocols(entries: Record<string, unknown>): void {
 		get: () => undefined,
 		record: (source, modelId) => (source === OPENCODE_SOURCE && modelId in entries ? metaRecord(modelId, entries[modelId]) : undefined),
 		metadata: () => undefined,
+		models: () => [],
 	});
 }
 

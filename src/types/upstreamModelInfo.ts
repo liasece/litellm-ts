@@ -124,6 +124,13 @@ export interface UpstreamModelInfoLookup {
 	metadata(source: SubscriptionSource, modelId: string): UpstreamModelMetadata | undefined;
 	/** 取某个上游模型的缓存记录（含抓取时间）。 */
 	record(source: SubscriptionSource, modelId: string): UpstreamRecord | undefined;
+	/**
+	 * 列出某来源缓存里已知的上游模型 ID（不含来源级状态行）。
+	 *
+	 * 目录侧用它把「上游实际返回、静态快照还没有」的模型补进来：静态快照随发布固化，
+	 * 上游上的新模型只有这条路径能发现。
+	 */
+	models(source: SubscriptionSource): readonly string[];
 }
 
 let activeService: UpstreamModelInfoLookup | undefined;

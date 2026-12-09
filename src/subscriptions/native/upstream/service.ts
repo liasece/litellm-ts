@@ -213,6 +213,17 @@ export class UpstreamModelInfoService {
 	}
 
 	/**
+	 * 列出某来源缓存里已知的上游模型 ID。
+	 *
+	 * 只读内存、不触发刷新：调用方是同步的目录接口，刷新失败也不该让下拉变空或变慢。
+	 * 来源级状态行（`*`）描述的是整次抓取，不是模型，这里排除。
+	 * @param source - 来源
+	 */
+	models(source: SubscriptionSource): readonly string[] {
+		return [...this._stateFor(source).records.keys()].filter((id) => id !== UPSTREAM_SOURCE_STATUS_ID);
+	}
+
+	/**
 	 * 来源级快照；用于诊断接口。
 	 * @param source - 来源
 	 */

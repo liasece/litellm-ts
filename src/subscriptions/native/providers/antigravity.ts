@@ -34,6 +34,7 @@ import {
 } from "../auth/antigravityVersion";
 import { orderAntigravityEnvelope } from "./antigravityPayloadOrder";
 import { catalogForSource } from "../catalog/catalog";
+import { getUpstreamModelInfoService } from "../../../types/upstreamModelInfo";
 import { quotaForAccount } from "../quota/quota";
 import type {
 	SubscriptionAccount,
@@ -833,14 +834,83 @@ function prepareClaudeStructuredOutput(request: Record<string, unknown>, model: 
 }
 
 /**
- * 读取目录中某个模型的最大输出 token。
+ * 读取某个模型的最大输出 token。
+ *
+ * 先查静态快照，再查上游缓存：动态补进目录的模型（静态快照还没收录的那些）只有上游
+ * 记录里有上限，不查这里的话请求侧的输出上限钳制会整体失效。
  * @param model - 上游模型
  * @returns 上限；未知时缺省
  */
 function catalogMaxOutputTokens(model: string): number | undefined {
 	const entry = catalogForSource("antigravity").find((candidate) => candidate.id === model);
-	const value = asNumber(entry?.metadata?.["maxOutputTokens"]);
-	return value !== undefined && value > 0 ? value : undefined;
+	const fromCatalog = asNumber(entry?.metadata?.["maxOutputTokens"]);
+	if (fromCatalog !== undefined && fromCatalog > 0) {
+		return fromCatalog;
+	}
+	const fromUpstream = getUpstreamModelInfoService()?.metadata("antigravity", model)?.maxOutputTokens;
+	return fromUpstream !== undefined && fromUpstream > 0 ? fromUpstream : undefined;
+}
+
+/** 上游用该后缀标记「当前账号没有这个模型资格」。 */
+const DISABLED_MODEL_SUFFIX = "-disabled";
+
+/** `tab_` 是编辑器补全模型，不接受对话请求。 */
+const NON_CHAT_MODEL_PREFIX = "tab_";
+
+/**
+ * 上游拉到、但静态快照还没有的模型。
+ *
+ * 静态快照随 CPA 包一起发布、不会自己更新，新模型（例如 Gemini 4 Hydrogen）永远
+ * 不会出现在里面；上游 `v1internal:fetchAvailableModels` 已经由 UpstreamModelInfoService
+ * 按账号拉回并缓存，这里把它补进目录。跳过两类 ID：`-disabled` 后缀表示当前账号没有
+ * 该模型资格，`tab_` 前缀是补全模型而不是对话模型，列进对话目录只会让人选到跑不通的名字。
+ * @param known - 静态快照里已有的模型 ID
+ */
+function upstreamCatalogExtras(known: ReadonlySet<string>): SubscriptionCatalogModel[] {
+	const service = getUpstreamModelInfoService();
+	if (service === undefined) {
+		return [];
+	}
+	const extras: SubscriptionCatalogModel[] = [];
+	for (const id of service.models("antigravity")) {
+		if (known.has(id) || id.endsWith(DISABLED_MODEL_SUFFIX) || id.startsWith(NON_CHAT_MODEL_PREFIX)) {
+			continue;
+		}
+		const record = service.record("antigravity", id);
+		const upstream = record?.metadata;
+		const metadata: Record<string, unknown> = { source: "upstream" };
+		if (upstream?.contextWindow !== undefined) {
+			metadata["contextLength"] = upstream.contextWindow;
+		}
+		if (upstream?.maxOutputTokens !== undefined) {
+			metadata["maxOutputTokens"] = upstream.maxOutputTokens;
+		}
+		if (upstream?.supportsVision !== undefined) {
+			metadata["supportsVision"] = upstream.supportsVision;
+		}
+		if (upstream?.supportsReasoning !== undefined) {
+			metadata["supportsReasoning"] = upstream.supportsReasoning;
+		}
+		extras.push({
+			id: id,
+			upstreamId: id,
+			displayName: record?.displayName ?? upstream?.displayName ?? id,
+			protocol: "gemini",
+			metadata: metadata,
+		});
+	}
+	return extras;
+}
+
+/**
+ * Antigravity 模型目录：静态快照在前，上游新发现的模型追加在后。
+ *
+ * 顺序保持稳定，静态条目优先——它们的展示名和上限是人工整理过的，上游只用来补新模型。
+ */
+function antigravityCatalog(): readonly SubscriptionCatalogModel[] {
+	const base = catalogForSource("antigravity");
+	const extras = upstreamCatalogExtras(new Set(base.map((model) => model.id)));
+	return extras.length === 0 ? base : [...base, ...extras];
 }
 
 /**
@@ -1179,10 +1249,10 @@ class AntigravitySubscriptionProvider implements SubscriptionProviderAdapter {
 	}
 
 	/**
-	 * 拉取模型目录。
+	 * 拉取模型目录：静态快照加上上游实际返回、快照里还没有的模型。
 	 */
 	async catalog(): Promise<readonly SubscriptionCatalogModel[]> {
-		return catalogForSource("antigravity");
+		return antigravityCatalog();
 	}
 
 	/**

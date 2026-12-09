@@ -103,6 +103,8 @@ describe("UpstreamModelInfoService", () => {
 		const record = service.get("opencode-go", "glm-5.3");
 		expect(record?.status).toBe("ok");
 		expect(service.metadata("opencode-go", "glm-5.3")).toMatchObject({ contextWindow: 1_000_000, maxOutputTokens: 131_072 });
+		// 来源级状态行描述整次抓取，不是模型，不能混进目录。
+		expect(service.models("opencode-go")).toEqual(["glm-5.3"]);
 		expect(service.snapshot("opencode-go").status).toBe("ok");
 	});
 

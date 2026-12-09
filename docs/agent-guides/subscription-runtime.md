@@ -74,7 +74,7 @@ Cloud Code 把请求当成官方客户端的私有协议来校验，所以 Antig
 6. 适配器 `build()` 成功后，桥接层把实际发送的 credential 哈希与最新账号 ID 写入请求作用域。Usage 的账号归因只认这组事实；token 刷新后账号 ID 可能变化，不能沿用调用方最初选中的快照。这组事实同时写进在途行的 `upstream_account_kind/id/provider`（`ActiveRequestJournal`），所以请求还没结算时，账号卡片上的「In progress · N」入口就已经能按账号统计它属于谁，点开的侧边窗口里能看到具体几行；换账号重试会改写这三列，按钮与窗口随后跟着换。
 7. 上游 JSON/SSE 经适配器钩子与协议 translator 回到入口协议；Codex 的 SSE 可能不带 `Content-Type`，桥接层以流式计划和入口流式请求共同判定，不能只依赖响应头。`ProviderRequestExecutor` 之外的重试、fallback、冷却、spend 仍由 Router/端点负责。
 8. Codex 凭据带 `use_siwc` 时，非 Codex 客户端使用嵌套 `siwc` token（`chatgpt.tokens.use.direct`），Codex 客户端固定外层 token；两层分别刷新并共用同一账号的进程内锁。
-9. 模型目录：Codex 先用静态快照（`src/data/subscription-models.json`）与内置图片模型，再用账号 token 调 `GET {base}/models?client_version=…` 补入上游刚发布的模型（10 分钟缓存，`catalog/codexCatalog.ts`）；拉取失败只回退静态快照。CommandCode / OpenCode Go 同样走上游 `/models`（`catalog/dynamicCatalog.ts`），其余来源仍只有静态快照。加新模型时先看这里：静态文件是某一时刻的快照，不该靠手改 JSON 追新模型。
+9. 模型目录：Codex 先用静态快照（`src/data/subscription-models.json`）与内置图片模型，再用账号 token 调 `GET {base}/models?client_version=…` 补入上游刚发布的模型（10 分钟缓存，`catalog/codexCatalog.ts`）；拉取失败只回退静态快照。CommandCode / OpenCode Go 同样走上游 `/models`（`catalog/dynamicCatalog.ts`）。Antigravity 的静态快照只作为基底，适配器再把上游元信息服务已经缓存、快照里还没有的模型追加进来（`providers/antigravity.ts` 的 `antigravityCatalog`），跳过账号没有资格的 `-disabled` 条目与不接受对话的 `tab_` 补全模型；其余来源仍只有静态快照。静态文件是某一时刻的快照，加新模型时不要靠手改 JSON 追新模型。
 
 - OpenCode Go 的上游端点由模型条目自己声明：`recommended_api`（`chat-completions` / `messages` / `responses`）优先，`api` 表作为次级依据，名称前缀只在元信息尚未到达时兜底。只按名字猜家族会让上游新上架的免费模型（`hungerg-free`、`beam-free`、`iceman-contributor-free` 都没有已知前缀）被判成「不支持该模型」，整条部署随即冷却——这类 400 发生在预检，日志里只有冷却原因。判定集中在 `src/subscriptions/native/opencodeProtocol.ts`，目录与上游元信息解析共用它；声明 `systemone`、`interactions` 等非对话协议的条目（decision、embedding）仍然不承接。
 

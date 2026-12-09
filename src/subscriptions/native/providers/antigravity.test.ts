@@ -26,6 +26,8 @@ import type {
 import { GEMINI_SKIP_THOUGHT_SIGNATURE_VALIDATOR } from "../../../protocol/signature/targets";
 import { gunzipSync } from "node:zlib";
 import { createAntigravityProvider } from "./antigravity";
+import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "../../../types/upstreamModelInfo";
+import type { UpstreamModelMetadata, UpstreamRecord } from "../../../types/upstreamModelInfo";
 
 /** 一次被 stub 的 fetch 调用。 */
 interface StubCall {
@@ -51,8 +53,39 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	resetUpstreamModelInfoService();
 	rmSync(authDir, { recursive: true, force: true });
 });
+
+/**
+ * 注册只含给定上游模型的元信息桩。
+ *
+ * 真实服务由容器注册并落库；这里只要回答「上游见过哪些 id」和「某个 id 的元信息」，
+ * 目录合并逻辑需要的正是这两件事。
+ * @param entries - 模型 ID → 归一化元信息
+ */
+function registerUpstreamModels(entries: Record<string, Record<string, unknown>>): void {
+	const recordOf = (modelId: string): UpstreamRecord | undefined => {
+		if (!(modelId in entries)) {
+			return undefined;
+		}
+		return {
+			source: "antigravity",
+			modelId: modelId,
+			status: "ok",
+			metadata: entries[modelId] as unknown as UpstreamModelMetadata,
+			fetchedAt: new Date(0),
+			expiresAt: new Date(0),
+		};
+	};
+	registerUpstreamModelInfoService({
+		get: (source, modelId) => (source === "antigravity" ? recordOf(modelId) : undefined),
+		metadata: (source, modelId) =>
+			source === "antigravity" ? (entries[modelId] as unknown as UpstreamModelMetadata | undefined) : undefined,
+		record: (source, modelId) => (source === "antigravity" ? recordOf(modelId) : undefined),
+		models: (source) => (source === "antigravity" ? Object.keys(entries) : []),
+	});
+}
 
 /**
  * 构造一个按顺序返回固定响应的 fetch 替身。
@@ -673,6 +706,32 @@ describe("createAntigravityProvider", () => {
 		expect(models.length).toBeGreaterThan(0);
 		expect(models.every((model) => model.protocol === "gemini")).toBe(true);
 		expect(models.some((model) => model.id === "claude-opus-4-6-thinking")).toBe(true);
+	});
+
+	it("catalog 把上游新发现、静态快照还没有的模型补进来", async () => {
+		registerUpstreamModels({
+			"gemini-4-hydrogen-high": {
+				displayName: "Gemini 4 Hydrogen (High)",
+				contextWindow: 1_048_576,
+				maxOutputTokens: 262_144,
+				supportsVision: true,
+				upstream: true,
+			},
+			"gemini-4-neon-disabled": { displayName: "Gemini 4 Neon", contextWindow: 1_048_576 },
+			tab_flash_lite_preview: { contextWindow: 16_384, maxOutputTokens: 4_096 },
+		});
+		const provider = createAntigravityProvider({ accounts: new SubscriptionAccountStore({ authDir: authDir }) });
+		const models = await provider.catalog();
+
+		const hydrogen = models.find((model) => model.id === "gemini-4-hydrogen-high");
+		expect(hydrogen?.displayName).toBe("Gemini 4 Hydrogen (High)");
+		expect(hydrogen?.protocol).toBe("gemini");
+		expect(hydrogen?.metadata).toMatchObject({ contextLength: 1_048_576, maxOutputTokens: 262_144 });
+		// 静态快照的条目继续保留，合并只做加法。
+		expect(models.some((model) => model.id === "claude-opus-4-6-thinking")).toBe(true);
+		// 账号没资格的模型与 Tab 补全模型都不该出现在对话目录里。
+		expect(models.some((model) => model.id === "gemini-4-neon-disabled")).toBe(false);
+		expect(models.some((model) => model.id.startsWith("tab_"))).toBe(false);
 	});
 });
 
