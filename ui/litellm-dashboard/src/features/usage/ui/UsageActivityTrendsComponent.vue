@@ -38,12 +38,9 @@ function rateRows(row: ChartRow) {
 <template>
 	<section class="usage-trends">
 		<UiCard appearance="tremor" class="usage-trends-card" data-testid="activity-tokens-trend">
-			<UsageSeriesCard chart="tokens" :series="series" :entity-kind="entityKind" :dates="dates" />
+			<UsageSeriesCard :series="series" :entity-kind="entityKind" :dates="dates" />
 		</UiCard>
-		<UiCard appearance="tremor" class="usage-trends-card" data-testid="activity-spend-trend">
-			<UsageSeriesCard chart="spend" :series="series" :entity-kind="entityKind" :dates="dates" />
-		</UiCard>
-		<UiCard appearance="tremor" class="usage-trends-card usage-trends-card--wide" data-testid="activity-hit-rate-trend">
+		<UiCard appearance="tremor" class="usage-trends-card" data-testid="activity-hit-rate-trend">
 			<div class="usage-trends-head">
 				<h2>Cache Hit Rate Over Time by {{ noun }}</h2>
 				<p class="usage-trends-hint">

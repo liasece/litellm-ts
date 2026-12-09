@@ -218,11 +218,6 @@
 	min-width: 0;
 }
 
-/* 命中率要并排放多条线，独占一行才放得下足够多的日期刻度。 */
-.usage-trends-card--wide {
-	grid-column: 1 / -1;
-}
-
 /* 图例里的区间命中率跟实体名同一行，用深一档的字重和颜色区分。 */
 .usage-trends-legend b {
 	color: #374151;
@@ -325,6 +320,83 @@
 	flex: none;
 	font-weight: 500;
 	color: #374151;
+}
+
+/*
+ * 合并图的悬浮明细：左列按 token 排序、右列按花费排序，两列各自带名字与色点。
+ *
+ * 两列的排序不同，所以两列必须把名字写全：只写数值的话，读者会把左列第 3 行当成右列
+ * 第 3 行的同一项，而它其实是另一个实体。表头带当日合计，省一次心算。
+ *
+ * 两列要并排放得下完整的模型名：`.usage-chart-tooltip` 默认 420px 的上限会把两列各切掉
+ * 一半、名字只剩前缀，这里放宽上限；多带一个类名是为了压过默认宽度，免得受两份样式表
+ * 的引入顺序影响。行数多时在 70vh 以内竖向滚动，不把浮层撑得比视口还高。
+ */
+.usage-chart-tooltip.usage-chart-tooltip--merged {
+	max-width: min(880px, 92vw);
+}
+
+.usage-merged-tooltip {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: min(70vh, 560px);
+	overflow-y: auto;
+	font-size: 12.4px;
+	line-height: 16px;
+}
+
+.usage-merged-tooltip-columns {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 28px;
+}
+
+.usage-merged-tooltip-column > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+}
+
+.usage-merged-tooltip-column > div > span {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: #6b7280;
+}
+
+.usage-merged-tooltip-column > div > span > i {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 9999px;
+}
+
+.usage-merged-tooltip-column > div > b {
+	flex: none;
+	font-weight: 500;
+	color: #374151;
+}
+
+/* 表头写清这一列是哪一个指标，并把当日合计放在右侧，与下面各行的数值对齐。 */
+.usage-merged-tooltip-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 16px;
+	padding-bottom: 4px;
+	border-bottom: 1px solid #f3f4f6;
+	color: #111827;
+	font-weight: 500;
+}
+
+.usage-merged-tooltip-head > b {
+	color: #111827;
 }
 
 /* 该维度在当前区间没有任何用量时，卡片保留标题并给出明确空态，而不是整块消失。 */

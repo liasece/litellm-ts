@@ -1,4 +1,5 @@
 import { chartValue } from "./UsageChartLogic";
+import { usageBarSize, usagePlotPadding, usageSlotCenters } from "./UsagePlotSlotLogic";
 import { equidistantStartTicks, preserveEndTicks, usageAxisScale, usageCategoryMetricSize } from "./UsageAxisScaleLogic";
 import type { UsageAxisTick, UsageBarGeometry, UsageBarGeometryInput, UsageBarShape } from "../support/UsageBarGeometryModels";
 function finite(value: unknown) {
@@ -37,14 +38,18 @@ export function usageBarGeometry(input: UsageBarGeometryInput): UsageBarGeometry
 				maximum = Math.max(maximum, value);
 			}
 	}
-	const scale = usageAxisScale(minimum, maximum),
+	const scale = usageAxisScale(minimum, maximum, input.tickCount),
 		valuePosition = (value: number) =>
 			horizontal
 				? left + ((value - scale.min) / (scale.max - scale.min)) * plotWidth
 				: top + plotHeight - ((value - scale.min) / (scale.max - scale.min)) * plotHeight;
-	const padding = horizontal ? 0 : 20,
-		band = Math.max(0, ((horizontal ? plotHeight : plotWidth) - 2 * padding) / Math.max(1, data.length));
-	const categoryPositions = data.map((_, index) => (horizontal ? top : left) + padding + band * (index + 0.5));
+	const padding = horizontal ? 0 : usagePlotPadding,
+		{ band, centers: categoryPositions } = usageSlotCenters(
+			horizontal ? top : left,
+			horizontal ? plotHeight : plotWidth,
+			data.length,
+			padding,
+		);
 	// 灰带与柱子同槽位：第一个槽位从 padding 之后开始，最后一个也留着同样的内边距。
 	const categoryBands = data.map((_, index) => ({
 		index,
@@ -127,7 +132,7 @@ export function usageBarGeometry(input: UsageBarGeometryInput): UsageBarGeometry
 		categoryGap = band * 0.1,
 		barGap = 4,
 		available = (band - 2 * categoryGap - barGap * (groups - 1)) / groups,
-		size = Math.max(0, Math.floor(available));
+		size = usageBarSize(band, groups, barGap);
 	const bars: UsageBarShape[] = [];
 	for (let rowIndex = 0; rowIndex < data.length; rowIndex++) {
 		let positive = 0,

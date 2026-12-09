@@ -314,17 +314,6 @@ function icon(value: unknown) {
 								/>
 								<UiCard class="usage-panel usage-global-half" appearance="tremor">
 									<UsageSeriesCard
-										chart="spend"
-										:series="modelSeries"
-										entity-kind="model"
-										:dates="dayRange"
-										:loading="costSeriesLoading"
-										:is-date-changing="dateChanging"
-									/>
-								</UiCard>
-								<UiCard class="usage-panel usage-global-half" appearance="tremor">
-									<UsageSeriesCard
-										chart="tokens"
 										:series="modelSeries"
 										entity-kind="model"
 										:dates="dayRange"
@@ -351,16 +340,16 @@ function icon(value: unknown) {
 									:loading="overview.state.loading"
 									:is-date-changing="dateChanging"
 								/>
+								<UiCard class="usage-panel usage-global-half" appearance="tremor"
+									><h2>Top Virtual Keys</h2>
+									<UsageTopKeys :rows="keys"
+								/></UiCard>
 								<UsageProviderSpend
-									class="usage-global-left"
+									class="usage-global-wide"
 									:provider-spend="providers"
 									:loading="overview.state.loading"
 									:is-date-changing="dateChanging"
 								/>
-								<UiCard class="usage-panel usage-global-right" appearance="tremor"
-									><h2>Top Virtual Keys</h2>
-									<UsageTopKeys :rows="keys"
-								/></UiCard>
 							</div>
 							<UsageActivity
 								v-if="section === 'models'"

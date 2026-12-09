@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import UsageChart from "./charts/UsageChartComponent.vue";
+import UsageMergedChart from "./charts/UsageMergedChartComponent.vue";
 import UsageChartLoader from "./UsageChartLoaderComponent.vue";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
@@ -8,13 +8,19 @@ import { activityTooltipRows, type ActivitySeries, type ActivitySeriesChart } fr
 import type { ChartRow } from "../logic/UsageChartLogic";
 import { padUsageRows } from "../logic/UsageEmptyDaysLogic";
 /**
- * 一张「按实体分色的每日堆叠柱状图」。
+ * 一张「Token 柱 + 花费流量带」的合并日图。
  *
- * Cost 页的两个每日图与 Activity 页的趋势图共用这里的标题、图例、刻度与悬浮提示，
- * 两处看同一份数据的读法才不会分叉；差异只在外面包哪张卡片、用什么栅格。
+ * 这里原本是并排两张卡：一张 Token 堆叠柱、一张花费堆叠柱。读者关心的是「同一个实体这段
+ * 时间用了多少 token、又花了多少钱」，两张并排的图要求眼神在左右之间来回对齐日期，实体
+ * 一多还容易看串行。合并之后图例只有一份，悬浮时同一天的 token 与花费并排给出。
+ *
+ * 花费做成流量带而不是第二组柱子：花费是连续消耗，平滑的堆叠带比一摞柱子更能说明「这段
+ * 时间一直在花钱」；token 仍用柱子，因为它是按天结算的量，柱子的离散感更准确。
+ *
+ * 两块楼层各有一条刻度。token 是十亿级、花费是百美元级，共用一根轴会把花费压成贴着零线
+ * 的平线，所以合并图必须双纵轴。
  */
 const props = defineProps<{
-	chart: "tokens" | "spend";
 	series: ActivitySeries;
 	entityKind: "model" | "key" | "mcp" | "endpoint" | "agent" | "account";
 	/** 所选范围内每一天；用来给没有请求的日子补占位。 */
@@ -31,21 +37,50 @@ const NOUNS = { model: "Model", key: "Key", mcp: "MCP Server", endpoint: "Endpoi
 const LOWER = { model: "model", key: "key", mcp: "MCP server", endpoint: "endpoint", agent: "agent", account: "account" } as const;
 const noun = computed(() => NOUNS[props.entityKind]);
 const nounLower = computed(() => LOWER[props.entityKind]);
-const current = computed<ActivitySeriesChart>(() => props.series[props.chart]);
-const rows = computed(() => padUsageRows(current.value.rows, props.dates ?? []));
-const title = computed(() => (props.chart === "tokens" ? `Tokens Over Time by ${noun.value}` : `Spend Over Time by ${noun.value}`));
+const tokensChart = computed<ActivitySeriesChart>(() => props.series.tokens);
+const spendChart = computed<ActivitySeriesChart>(() => props.series.spend);
 /**
- * 全区间花费都是 0：图例照列实体（免费模型、按 $0 记账的请求），但柱高只能是零，
- * 图呈现一条 $0 基线。补一句说明，读者才不会把它当成图没画出来。
+ * 花费系列在合并行里的键前缀。
+ *
+ * 两张图用的是同一批实体名，直接摊进同一行会让「花费」覆盖「token」。加前缀之后一份行
+ * 数组同时装两套指标，槽位、日期标签和 No data 判定就只有一个来源。
  */
-const noSpend = computed(
-	() => props.chart === "spend" && current.value.slices.length > 0 && current.value.slices.every((slice) => slice.spend === 0),
+const SPEND_PREFIX = "spend:";
+const tokenRows = computed(() => padUsageRows(tokensChart.value.rows, props.dates ?? []));
+const spendRowsByDate = computed(() => new Map(spendChart.value.rows.map((row) => [String(row.date ?? ""), row])));
+const rows = computed(() =>
+	tokenRows.value.map((row) => {
+		const spendRow = spendRowsByDate.value.get(String(row.date ?? "")),
+			merged: ChartRow = { ...row };
+		for (const label of spendChart.value.categories) merged[SPEND_PREFIX + label] = spendRow ? (spendRow[label] ?? null) : null;
+		return merged;
+	}),
 );
+const bandCategories = computed(() => spendChart.value.categories.map((label) => SPEND_PREFIX + label));
+/**
+ * 图例取两张图实体的并集并按 Token 榜排序。
+ *
+ * 颜色由 `activitySeriesColors` 按「Token 榜 → 花费榜」的顺序一次分配，同一实体在两套指标
+ * 里同色，所以图例只需要一份名字，不必分别标注「哪个颜色是 token、哪个是花费」。
+ */
+const legend = computed(() => {
+	const entries = tokensChart.value.slices.map((slice) => ({ label: slice.label, color: slice.color })),
+		seen = new Set(entries.map((entry) => entry.label));
+	for (const slice of spendChart.value.slices) {
+		if (seen.has(slice.label)) continue;
+		seen.add(slice.label);
+		entries.push({ label: slice.label, color: slice.color });
+	}
+	return entries;
+});
+const title = computed(() => `Tokens & Spend Over Time by ${noun.value}`);
+/**
+ * 全区间花费都是 0：图例照列实体（免费模型、按 $0 记账的请求），但带子只能贴着零线。
+ * 补一句说明，读者才不会把它当成下方那层没画出来。
+ */
+const noSpend = computed(() => spendChart.value.slices.length > 0 && spendChart.value.slices.every((slice) => slice.spend === 0));
 const hint = computed(() => {
-	const base =
-		props.chart === "tokens"
-			? `Daily total tokens, one color per ${nounLower.value}.`
-			: `Daily spend, one color per ${nounLower.value}.`;
+	const base = `Bars are daily tokens; the smooth bands are daily spend, one color per ${nounLower.value}.`;
 	return noSpend.value ? `${base} No spend was recorded in this range.` : base;
 });
 /**
@@ -68,14 +103,17 @@ function spend(value: number): string {
 function axisSpend(value: number): string {
 	return money(value, "compact");
 }
-function format(value: number): string {
-	return props.chart === "tokens" ? tokens(value) : axisSpend(value);
+/** 某一行的花费视图：把合并行还原成花费图认识的行，复用它的排序与过滤规则。 */
+function spendRowOf(row: ChartRow): ChartRow {
+	const restored: ChartRow = { date: row.date };
+	for (const label of spendChart.value.categories) restored[label] = row[SPEND_PREFIX + label] ?? null;
+	return restored;
 }
-function tooltipRows(row: ChartRow) {
-	return activityTooltipRows(current.value, row);
+function tokenTotal(entries: { value: number }[]): string {
+	return exactTokens(entries.reduce((sum, entry) => sum + entry.value, 0));
 }
-function day(row: ChartRow): string {
-	return String(row.date ?? "");
+function spendTotal(entries: { value: number }[]): string {
+	return spend(entries.reduce((sum, entry) => sum + entry.value, 0));
 }
 </script>
 <template>
@@ -86,35 +124,51 @@ function day(row: ChartRow): string {
 		</div>
 		<UsageChartLoader v-if="loading" :is-date-changing="isDateChanging" />
 		<template v-else>
-			<div v-if="current.slices.length" class="usage-trends-legend">
-				<span v-for="slice in current.slices" :key="slice.label" :title="slice.label"
-					><i :style="{ backgroundColor: slice.color }" />{{ slice.label }}</span
+			<div v-if="legend.length" class="usage-trends-legend">
+				<span v-for="entry in legend" :key="entry.label" :title="entry.label"
+					><i :style="{ backgroundColor: entry.color }" />{{ entry.label }}</span
 				>
 			</div>
 			<p v-else class="usage-trends-empty">No {{ nounLower }} usage in the selected range.</p>
-			<UsageChart
-				v-if="current.slices.length"
+			<UsageMergedChart
+				v-if="legend.length"
 				:data="rows"
 				index="date"
-				:categories="current.categories"
-				:colors="current.colors"
-				kind="bar"
-				stack
-				:legend="false"
-				:height="height ?? 260"
-				:y-axis-width="chart === 'tokens' ? 72 : 76"
-				:format="format"
+				:categories="tokensChart.categories"
+				:band-categories="bandCategories"
+				:colors="tokensChart.colors"
+				:band-colors="spendChart.colors"
+				:height="height ?? 380"
+				:y-axis-width="76"
+				:format="tokens"
+				:band-format="axisSpend"
 			>
-				<template #tooltip="{ row }"
-					><div class="usage-trends-tooltip">
-						<p class="usage-trends-tooltip-date">{{ day(row) }}</p>
-						<div v-for="entry in tooltipRows(row)" :key="entry.label">
-							<span :title="entry.label"><i :style="{ backgroundColor: entry.color }" />{{ entry.label }}</span
-							><b>{{ chart === "tokens" ? exactTokens(entry.value) : spend(entry.value) }}</b>
+				<template #tooltip="{ row }">
+					<div class="usage-merged-tooltip">
+						<p class="usage-trends-tooltip-date">{{ String(row.date ?? "") }}</p>
+						<div class="usage-merged-tooltip-columns">
+							<div class="usage-merged-tooltip-column">
+								<p class="usage-merged-tooltip-head">
+									<span>Tokens</span><b>{{ tokenTotal(activityTooltipRows(tokensChart, row)) }}</b>
+								</p>
+								<div v-for="entry in activityTooltipRows(tokensChart, row)" :key="entry.label">
+									<span :title="entry.label"><i :style="{ backgroundColor: entry.color }" />{{ entry.label }}</span
+									><b>{{ exactTokens(entry.value) }}</b>
+								</div>
+							</div>
+							<div class="usage-merged-tooltip-column">
+								<p class="usage-merged-tooltip-head">
+									<span>Spend</span><b>{{ spendTotal(activityTooltipRows(spendChart, spendRowOf(row))) }}</b>
+								</p>
+								<div v-for="entry in activityTooltipRows(spendChart, spendRowOf(row))" :key="entry.label">
+									<span :title="entry.label"><i :style="{ backgroundColor: entry.color }" />{{ entry.label }}</span
+									><b>{{ spend(entry.value) }}</b>
+								</div>
+							</div>
 						</div>
-					</div></template
-				>
-			</UsageChart>
+					</div>
+				</template>
+			</UsageMergedChart>
 		</template>
 	</div>
 </template>

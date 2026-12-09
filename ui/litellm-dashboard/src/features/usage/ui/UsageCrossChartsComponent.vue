@@ -40,15 +40,18 @@ const breakdown = ref<UsageCrossBreakdown | null>(null),
 /** teams 只用来把 Key 指纹换成可读名称；与折叠列表用的是同一份数据。 */
 const teams = computed<UsageTeam[]>(() => app.state.teams);
 const dimensions = computed<UsageCrossDimension[]>(() => crossDimensions(props.kind, props.allowAccounts));
+/**
+ * 每个维度一张合并图。
+ *
+ * 这里原本每个维度出两张卡（花费一张、Token 一张），四个维度就是八张并排的图。合并之后
+ * 一张卡同时给出 token 柱与花费带，维度数量直接减半，宽屏下两列也还装得下。
+ */
 const cards = computed(() =>
-	dimensions.value.flatMap((dimension) =>
-		(["spend", "tokens"] as const).map((chart) => ({
-			key: dimension + ":" + chart,
-			chart: chart,
-			kind: crossDimensionKind(dimension),
-			series: crossActivitySeries(breakdown.value, dimension, teams.value),
-		})),
-	),
+	dimensions.value.map((dimension) => ({
+		key: dimension,
+		kind: crossDimensionKind(dimension),
+		series: crossActivitySeries(breakdown.value, dimension, teams.value),
+	})),
 );
 const hasData = computed(() => hasCrossData(breakdown.value, dimensions.value));
 let controller: AbortController | null = null;
@@ -97,14 +100,7 @@ onBeforeUnmount(() => controller?.abort());
 <template>
 	<div v-if="!failed && (loading || hasData)" class="usage-cross-charts" data-testid="usage-cross-charts">
 		<UiCard v-for="card in cards" :key="card.key" appearance="tremor" class="usage-trends-card">
-			<UsageSeriesCard
-				:chart="card.chart"
-				:series="card.series"
-				:entity-kind="card.kind"
-				:dates="dates"
-				:height="200"
-				:loading="loading"
-			/>
+			<UsageSeriesCard :series="card.series" :entity-kind="card.kind" :dates="dates" :height="300" :loading="loading" />
 		</UiCard>
 	</div>
 	<p v-else-if="!failed" class="usage-cross-empty">
