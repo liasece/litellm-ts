@@ -51,14 +51,14 @@ export function speedChartGeometry(input: {
 	bucket: SpeedBucket;
 	timezone: string;
 	measureLabel: (label: string) => { width: number; height: number };
-	/** 图形高度；默认沿用桌面的 88px，手机版传入更高的值。 */
+	/** 图形高度；默认桌面 150px，手机版传入更高的值。 */
 	height?: number;
 	/** 轴标签字号；默认 10，手机版传 12。 */
 	labelSize?: number;
 }): SpeedChartGeometry {
 	const { rows, width, bucket, timezone, measureLabel } = input;
 	const labelSize = input.labelSize ?? 10,
-		height = input.height ?? 88,
+		height = input.height ?? 150,
 		scale = labelSize / 10,
 		left = 34 + (labelSize - 10) * 2,
 		top = 4,

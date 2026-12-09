@@ -29,7 +29,7 @@ const props = defineProps<{
 const root = ref<HTMLElement>(),
 	tooltip = ref<HTMLElement>(),
 	width = ref(0);
-// 手机版需要更高的图和更大的轴标签；桌面版保持原有的 88px/10px。
+// 手机版需要更高的图和更大的轴标签；桌面版是 150px/10px，手机版取两倍高度。
 const narrow = ref(false);
 let media: MediaQueryList | undefined;
 function syncNarrow(): void {
@@ -47,7 +47,7 @@ const geometry = computed(() =>
 		ttftMaximum: props.ttftMax,
 		width: width.value,
 		measureLabel: measureSpeedTickText,
-		height: narrow.value ? 180 : undefined,
+		height: narrow.value ? 300 : undefined,
 		labelSize: narrow.value ? 12 : undefined,
 	}),
 );
@@ -161,6 +161,30 @@ function move(event: MouseEvent) {
 	hover.value = { index, y };
 }
 const activeRow = computed(() => (hover.value ? props.rows[hover.value.index] : undefined));
+// 十字准线的纵坐标取鼠标位置并夹在绘图区内：靠近上下边缘时线不会画到坐标轴外。
+const crosshair = computed(() => {
+	const layout = geometry.value,
+		active = hover.value;
+	if (!active) return undefined;
+	return {
+		x: layout.coordinates[active.index] ?? layout.left,
+		y: Math.min(Math.max(active.y, layout.top), layout.height - layout.bottom),
+	};
+});
+// 鼠标处的取值按所在纵轴的比例反算：左轴是 TPS，右轴是 TTFT 秒数。取整到轴刻度的
+// 显示精度，读数才不会出现 412.8374 这类比曲线本身更精确的假精度。
+const cursorValues = computed(() => {
+	const marker = crosshair.value,
+		layout = geometry.value;
+	if (!marker) return undefined;
+	const plotHeight = layout.height - layout.top - layout.bottom;
+	if (!(plotHeight > 0)) return undefined;
+	const ratio = (layout.height - layout.bottom - marker.y) / plotHeight;
+	return {
+		tps: Math.max(0, ratio * props.yMax),
+		ttft: layout.ttftMaximum > 0 ? Math.max(0, ratio * layout.ttftMaximum) : null,
+	};
+});
 watch(
 	[tooltip, activeRow],
 	async () => {
@@ -200,7 +224,13 @@ watch(
 		@mousemove="move"
 		@mouseleave="hover = null"
 	>
-		<SpeedChartAxesComponent v-if="width" :geometry="geometry" :cursor-x="hover ? geometry.coordinates[hover.index] : undefined" />
+		<SpeedChartAxesComponent
+			v-if="width"
+			:geometry="geometry"
+			:cursor="crosshair"
+			:cursor-values="cursorValues"
+			:cursor-label="activeRow?.label"
+		/>
 		<VChart v-if="width" class="speed-chart-drawing" :option="option" :init-options="{ renderer: 'svg' }" autoresize />
 		<svg
 			v-if="width"
