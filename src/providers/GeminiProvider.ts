@@ -18,6 +18,7 @@ import { createStreamTranslator, translateRequest, translateResponse } from "../
 import type { ProtocolEvent } from "../protocol/types";
 import { DUMMY_THOUGHT_SIGNATURE } from "../protocol/shared/thoughtSignature";
 import { asRecord } from "../protocol/shared/access";
+import { isGeminiThinkingLevelModel } from "../protocol/shared/effort";
 
 /** AI Studio 默认 base；与 litellm Python `gemini/` 路由一致。 */
 const DEFAULT_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
@@ -47,9 +48,6 @@ const SUPPORTED_PARAMS = [
 	"thinking",
 ] as const;
 
-/** Gemini 3 起用 thinkingLevel 取代 thinkingBudget。 */
-const THINKING_LEVEL_MODEL = /^gemini-(?:3|4)(?:[.-]|$)/i;
-
 /** Gemini 4 Hydrogen 是当前唯一接受 xhigh 的 Gemini 4 模型。 */
 const XHIGH_MODEL = /gemini-4-hydrogen(?:[.-]|$)/i;
 
@@ -68,7 +66,7 @@ function upstreamModelOf(model: string): string {
  * @param model - 上游模型 ID
  */
 function usesThinkingLevel(model: string): boolean {
-	return THINKING_LEVEL_MODEL.test(upstreamModelOf(model));
+	return isGeminiThinkingLevelModel(model);
 }
 
 /**
@@ -107,8 +105,10 @@ function requestedThinking(params: Record<string, unknown>): { level: string; in
 /**
  * 把 OpenAI 的思考档位映射到 Gemini thinkingLevel。
  *
- * Hydrogen 拒绝 minimal；4 Argon/Carbon 与 Gemini 3 没有 xhigh。无法映射的档位
- * 保持原样交给上游，让 400 暴露真实参数错误，而不是静默改成别的等级。
+ * Hydrogen 拒绝 minimal；4 Argon/Carbon 与 Gemini 3 没有 xhigh。`max` 是调用方表达
+ * 「最强一档」的写法，落到该模型最强的档位上，否则调用方以为开到了最大，上游却按
+ * 默认等级跑。无法映射的档位保持原样交给上游，让 400 暴露真实参数错误，而不是静默
+ * 改成别的等级。
  * @param level - 调用方档位
  * @param model - 上游模型 ID
  */
@@ -119,6 +119,7 @@ function mapThinkingLevel(level: string, model: string): string | undefined {
 		case "high":
 			return level;
 		case "xhigh":
+		case "max":
 			return XHIGH_MODEL.test(model) ? "xhigh" : "high";
 		case "minimal":
 			// Gemini 3 Flash 支持 minimal；Hydrogen 明确拒绝，回退到 low。

@@ -34,15 +34,7 @@ import { inlineDataOf } from "../../shared/media";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
 import type { RequestTranslator } from "../../types";
 import { stopSequences } from "../../shared/sampling";
-
-/** chat 采样档位到 Gemini thinkingBudget 的换算；未知档位不设预算，只要求回传思考。 */
-const EFFORT_TO_BUDGET: Readonly<Record<string, number>> = {
-	minimal: 1024,
-	low: 2048,
-	medium: 8192,
-	high: 16384,
-	xhigh: 24576,
-};
+import { effortToBudget } from "../../shared/effort";
 
 /** 工具选择模式；与 chat 的 auto/none/required/指定函数四种形态一一对应。 */
 type ToolChoiceMode = "auto" | "none" | "required" | "tool";
@@ -553,7 +545,7 @@ function reasoningConfigOf(body: Record<string, unknown>): Record<string, unknow
 	// disabled 表示明确关闭，enabled 或给出预算表示开启；三者同时出现时以「开启」为准，
 	// 因为调用方既然给了预算就是想让模型思考，丢掉预算比丢掉开关更违背意图。
 	const enabled = thinkingType === "enabled" || budgetTokens !== undefined ? true : thinkingType === "disabled" ? false : undefined;
-	const budget = budgetTokens ?? (effort === undefined ? undefined : EFFORT_TO_BUDGET[effort.toLowerCase()]);
+	const budget = budgetTokens ?? (effort === undefined ? undefined : effortToBudget(effort));
 	return {
 		...(enabled === false ? { thinkingBudget: 0 } : {}),
 		...(budget === undefined || enabled === false ? {} : { thinkingBudget: budget }),

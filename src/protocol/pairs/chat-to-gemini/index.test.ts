@@ -732,6 +732,21 @@ describe("convertRequest", () => {
 	it("历史思考不回放，allowed_tools 收窄工具声明，无主工具结果降级为文本", () => {
 		expect(chatToGemini.request(REQUEST_THINKING_AND_ALLOWED_TOOLS_BODY, CONTEXT)).toEqual(REQUEST_THINKING_AND_ALLOWED_TOOLS_EXPECTED);
 	});
+
+	// max 是客户端表达「最强一档」的通用写法。它查不到预算时只剩 includeThoughts，
+	// 上游会按自己的默认等级跑，调用方以为开到最大，实际拿到的是默认值。
+	it.each([
+		["max", 32768],
+		["xhigh", 24576],
+	] as const)("思考档位 %s 换算成 %i token 预算", (effort, budget) => {
+		const converted = chatToGemini.request(
+			{ ...REQUEST_SYSTEM_AND_SAMPLING_BODY, reasoning_effort: effort },
+			CONTEXT,
+		) as unknown as Record<string, unknown>;
+		expect(converted["generationConfig"]).toMatchObject({
+			thinkingConfig: { thinkingBudget: budget, includeThoughts: true },
+		});
+	});
 });
 
 describe("convertResponse", () => {

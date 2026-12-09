@@ -95,6 +95,22 @@ describe("GeminiProvider", () => {
 			});
 		});
 
+		it("max 落在该模型最强的一档上", () => {
+			const hydrogen = provider.transformRequest("gemini/gemini-4-hydrogen", [{ role: "user", content: "hi" }], {
+				reasoning_effort: "max",
+			}).body as Record<string, unknown>;
+			expect(hydrogen["generationConfig"]).toMatchObject({
+				thinkingConfig: { thinkingLevel: "xhigh", includeThoughts: true },
+			});
+
+			const carbon = provider.transformRequest("gemini/gemini-4-carbon", [{ role: "user", content: "hi" }], {
+				reasoning_effort: "max",
+			}).body as Record<string, unknown>;
+			expect(carbon["generationConfig"]).toMatchObject({
+				thinkingConfig: { thinkingLevel: "high", includeThoughts: true },
+			});
+		});
+
 		it("其它 Gemini 4 模型把 xhigh 收敛到 high", () => {
 			const body = provider.transformRequest("gemini/gemini-4-carbon", [{ role: "user", content: "hi" }], {
 				reasoning_effort: "xhigh",

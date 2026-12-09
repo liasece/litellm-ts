@@ -24,6 +24,18 @@ import { buildEnrichedModelInfo } from "./modelGroupBuilder";
 import { canAuthAccessModel } from "../auth/AuthChecks";
 import { claudeCodeModelId, isClaudeCodeClient, isCodexClient } from "./CodingClientModels";
 import codexModelDefaults from "../data/codex_model_defaults.json";
+import { isGeminiThinkingLevelModel } from "../protocol/shared/effort";
+
+/** 网关认识的思考档位，从弱到强。 */
+const REASONING_EFFORT_LADDER = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+/**
+ * Gemini 3/4 对外声明的完整档位。
+ *
+ * `xhigh` 只有 Hydrogen 真收，`max` 一律收敛到该模型最强的一档；网关用收敛代替报错，
+ * 所以对外可以照实声明，客户端也就不会在发请求之前把用户的选择砍掉。
+ */
+const GEMINI_REASONING_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 /** OpenAI 兼容的模型对象定义 */
 interface OpenAIModel {
@@ -45,6 +57,16 @@ interface OpenAIModel {
 	input_modalities: Array<"text" | "image">;
 	/** Whether image input is accepted natively or through built-in vision. */
 	supports_vision: boolean;
+	/**
+	 * 兼容扩展：是否接受 `reasoning_effort`。
+	 *
+	 * 编码客户端（pi、Codex 一类）会在发请求之前按这个字段和下面的档位表做校验，
+	 * 缺字段时它们退回自己的默认表，往往只认到 `high`，于是把用户选的 `xhigh`、
+	 * `max` 直接拦下，请求根本到不了网关。
+	 */
+	supports_reasoning: boolean;
+	/** 兼容扩展：网关会兑现的思考档位；空数组表示这个模型不接受思考档位。 */
+	supported_reasoning_levels: Array<{ effort: string; description: string }>;
 }
 
 /** OpenAI 兼容的模型列表响应 */
@@ -262,6 +284,7 @@ export class ModelsController {
 			const enrichedGroup = group.map((candidate) => this._enrichedModelInfo(candidate, builtinCapabilities));
 			const supportsVision = enrichedGroup.some((info) => info["supports_vision"] === true);
 			const inputModalities: Array<"text" | "image"> = supportsVision ? ["text", "image"] : ["text"];
+			const reasoningLevels = this._supportedReasoningLevels(dep, enrichedGroup[0] ?? {});
 			data.push({
 				id: modelName,
 				object: "model",
@@ -272,10 +295,12 @@ export class ModelsController {
 				max_output_tokens: this._maxNumericField(enrichedGroup, ["max_output_tokens", "max_completion_tokens"]),
 				input_modalities: inputModalities,
 				supports_vision: supportsVision,
+				supports_reasoning: reasoningLevels.length > 0,
+				supported_reasoning_levels: reasoningLevels,
 			});
 			displayNames.set(modelName, this._displayName(enrichedGroup, modelName));
 			if (wantsCodexCatalog) {
-				models.push(this._buildCodexModelInfo(modelName, enrichedGroup, inputModalities, models.length));
+				models.push(this._buildCodexModelInfo(modelName, enrichedGroup, inputModalities, models.length, reasoningLevels));
 			}
 		}
 
@@ -414,11 +439,56 @@ export class ModelsController {
 		return typeof value === "string" ? value : modelName;
 	}
 
+	/**
+	 * 模型对外声明的思考档位。
+	 *
+	 * 越接近部署配置的来源越可信：先看部署自己写的 `supported_reasoning_levels`，再看
+	 * Dashboard 里按档位分开的 `supports_<effort>_reasoning_effort` 开关，最后才按
+	 * `supports_reasoning` 推断。只有能力开关时按模型族推断：Gemini 3/4 把不认的档位
+	 * 收敛到最接近的一档而不是报错，所以完整声明；其它模型只声明通用的三档，因为它们的
+	 * 上游多半会直接拒绝更高的档位。部署强制指定的档位一并列出，网关自己强制的东西不
+	 * 可能不被支持。
+	 * @param dep - 部署；用上游模型名判断模型族
+	 * @param info - 该部署 enriched 后的 model_info
+	 */
+	private _supportedReasoningLevels(dep: Deployment, info: Record<string, unknown>): Array<{ effort: string; description: string }> {
+		const explicit = info["supported_reasoning_levels"];
+		if (Array.isArray(explicit) && explicit.length > 0) {
+			return explicit.flatMap((entry: unknown) => {
+				if (typeof entry === "string") {
+					return [{ effort: entry, description: entry }];
+				}
+				const row = typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>) : undefined;
+				const effort = row?.["effort"];
+				if (typeof effort !== "string") {
+					return [];
+				}
+				const description = row?.["description"];
+				return [{ effort: effort, description: typeof description === "string" ? description : effort }];
+			});
+		}
+		const flagged = REASONING_EFFORT_LADDER.filter((effort) => info[`supports_${effort}_reasoning_effort`] === true);
+		if (flagged.length > 0) {
+			return flagged.map((effort) => ({ effort: effort, description: effort }));
+		}
+		if (info["supports_reasoning"] !== true) {
+			return [];
+		}
+		const model = typeof dep.litellm_params?.model === "string" ? dep.litellm_params.model : "";
+		const levels: string[] = [...(isGeminiThinkingLevelModel(model) ? GEMINI_REASONING_LEVELS : ["low", "medium", "high"])];
+		const forced = info["force_reasoning_effort"];
+		if (typeof forced === "string" && !levels.includes(forced)) {
+			levels.push(forced);
+		}
+		return levels.map((effort) => ({ effort: effort, description: effort }));
+	}
+
 	private _buildCodexModelInfo(
 		modelName: string,
 		enrichedGroup: Record<string, unknown>[],
 		inputModalities: Array<"text" | "image">,
 		priority: number,
+		reasoningLevels: Array<{ effort: string; description: string }>,
 	): CodexModelInfo {
 		const contextWindows = enrichedGroup
 			.map((info) => info["max_input_tokens"])
@@ -446,15 +516,7 @@ export class ModelsController {
 			slug: modelName,
 			display_name: this._displayName(enrichedGroup, modelName),
 			description: `LiteLLM logical model ${modelName}`,
-			supported_reasoning_levels: Array.isArray(info["supported_reasoning_levels"])
-				? (info["supported_reasoning_levels"] as Array<{ effort: string; description: string }>)
-				: ["low", "medium", "high", "xhigh", "max"]
-						.filter(
-							(effort) =>
-								info[`supports_${effort}_reasoning_effort`] === true ||
-								(info["supports_reasoning"] === true && ["low", "medium", "high"].includes(effort)),
-						)
-						.map((effort) => ({ effort: effort, description: effort })),
+			supported_reasoning_levels: reasoningLevels,
 			shell_type: "unified_exec",
 			visibility: "list",
 			supported_in_api: true,

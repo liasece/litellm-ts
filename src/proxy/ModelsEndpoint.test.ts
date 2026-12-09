@@ -377,3 +377,45 @@ describe("别名出现在模型发现面", () => {
 		).rejects.toMatchObject({ statusCode: 404 });
 	});
 });
+
+describe("思考档位声明", () => {
+	it("Gemini 3/4 声明完整档位，客户端不会在发请求前砍掉 xhigh 与 max", async () => {
+		const router = new Router({
+			model_list: [
+				{
+					model_name: "gemini-4-hydrogen",
+					litellm_params: { model: "gemini-4-hydrogen-high", custom_llm_provider: "antigravity-subscription" },
+					model_info: { supports_reasoning: true, force_reasoning_effort: "max" } as never,
+				},
+			],
+			routing_strategy: RoutingStrategyName.SimpleShuffle,
+			num_retries: 0,
+		});
+		const controller = new ModelsController(router);
+
+		const list = openAiList(await controller.listModels(codexRequest()));
+		expect(list.data[0]?.supports_reasoning).toBe(true);
+		expect(list.data[0]?.supported_reasoning_levels.map((level) => level.effort)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+		// Codex 目录与 OpenAI 列表必须同源，否则两个客户端看到的档位不一样。
+		expect(list.models?.[0]?.supported_reasoning_levels.map((level) => level.effort)).toEqual([
+			"low",
+			"medium",
+			"high",
+			"xhigh",
+			"max",
+		]);
+	});
+
+	it("不接受思考档位的模型给出空表，避免客户端误发 reasoning_effort", async () => {
+		const router = new Router({
+			model_list: [{ model_name: "plain-model", litellm_params: { model: "openai/gpt-4o" } }],
+			routing_strategy: RoutingStrategyName.SimpleShuffle,
+			num_retries: 0,
+		});
+		const controller = new ModelsController(router);
+
+		const list = openAiList(await controller.listModels());
+		expect(list.data[0]?.supports_reasoning).toBe(false);
+		expect(list.data[0]?.supported_reasoning_levels).toEqual([]);
+	});
+});
