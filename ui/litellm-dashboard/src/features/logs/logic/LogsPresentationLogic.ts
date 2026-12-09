@@ -44,6 +44,31 @@ export interface TokenMetrics {
 	input: number;
 	output: number;
 }
+/**
+ * token 用量条的满格值。
+ *
+ * 进度底色只表达「相对量级」，所以满格值必须和列表一致，否则同一个数在列表里半格、
+ * 在详情里满格，读者会把详情当成更大的用量。三个量级取自实际分布：缓存读取通常最大，
+ * 输入次之，输出最小。详情顶部与列表列共用这组常量，不要各自写一个字面量。
+ */
+export const TOKEN_USAGE_SCALE = { cacheRead: 600000, input: 20000, output: 2000 } as const;
+/**
+ * TPS 用量条的满格值：输入覆盖预填充阶段、输出覆盖生成阶段，两段速度量级不同，
+ * 与 token 一样由列表与详情共用。
+ */
+export const TPS_USAGE_SCALE = { input: 2000, output: 200 } as const;
+/**
+ * 三段用量的气泡文案：说明 cache read 与 input 的关系，并在有缓存写入时补一行。
+ *
+ * 列表和详情顶部都挂这同一段文案，避免两处的解释性文字各自演化。
+ * @param metrics - 由 tokenMetrics 得到的三段用量
+ */
+export function tokenUsageTooltip(metrics: TokenMetrics): string {
+	return (
+		"Cache read + input / output" +
+		(metrics.creation > 0 ? "\nCache creation: " + metrics.creation.toLocaleString("en-US") + " (included in input)" : "")
+	);
+}
 export function tokenMetrics(log: LogEntry): TokenMetrics {
 	const safe = (value: unknown) => {
 		const n = Number(value ?? 0);
@@ -62,9 +87,20 @@ export function tokenDataPending(log: LogEntry): boolean {
 	const metrics = tokenMetrics(log);
 	return isInProgressLog(log) && metrics.cacheRead === 0 && metrics.input === 0 && metrics.output === 0;
 }
-export function localLogTime(value: string): string {
+/**
+ * 把日志时间转成本地时区的可读时间。
+ *
+ * 后端下发的是 UTC 时刻，直接显示会和本地钟点差一个时区，读者要自己换算才知道请求发生在
+ * 自己的什么时候；列表列和详情字段都用这里的换算，两处不会出现两种时区读法。
+ * @param value - 日志时间（UTC ISO 字符串或 Date）；缺失时返回占位符，调用方不必先判空
+ * @param milliseconds - 是否带毫秒；详情里的起止时间要能对上下游日志，列表列不需要
+ */
+export function localLogTime(value: string | null | undefined, milliseconds = false): string {
+	if (!value) return "-";
 	try {
-		return new Date(value)
+		const date = new Date(value);
+		if (!Number.isFinite(date.getTime())) return "Invalid time";
+		return date
 			.toLocaleString("en-US", {
 				year: "numeric",
 				month: "2-digit",
@@ -73,6 +109,7 @@ export function localLogTime(value: string): string {
 				minute: "2-digit",
 				second: "2-digit",
 				hour12: false,
+				...(milliseconds ? { fractionalSecondDigits: 3 as const } : {}),
 			})
 			.replace(",", "");
 	} catch {
@@ -81,6 +118,24 @@ export function localLogTime(value: string): string {
 }
 export function logStatus(log: LogEntry): string {
 	return String(log.metadata?.status || log.status || "success").toLowerCase();
+}
+/**
+ * 状态的展示映射：列表行、详情标题栏与 Request Details 共用同一口径。
+ * `aborted` 必须单独呈现，不能和成功合并：被中止的请求没有正常结算，
+ * 费用与 token 都是不完整结果，标成 Success 会误导复盘。
+ * @param log - 日志行
+ * @param inProgress - 详情侧实时状态；为 true 时优先于行内状态显示进行中
+ */
+export function logStatusView(log: LogEntry, inProgress = false): { label: string; color: string } {
+	if (inProgress || logStatus(log) === "in_progress") return { label: "In Progress", color: "processing" };
+	switch (logStatus(log)) {
+		case "aborted":
+			return { label: "Aborted", color: "warning" };
+		case "failure":
+			return { label: "Failure", color: "error" };
+		default:
+			return { label: "Success", color: "success" };
+	}
 }
 /**
  * 取本次请求最终执行到的模型名。

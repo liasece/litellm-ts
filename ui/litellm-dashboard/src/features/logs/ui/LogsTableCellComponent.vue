@@ -14,12 +14,16 @@ import {
 	buildModelResolutionLines,
 	localLogTime,
 	logStatus,
+	logStatusView,
 	modelIdentity,
 	record,
+	TOKEN_USAGE_SCALE,
 	tokenCostBreakdown,
 	tokenDataPending,
 	tokenMetrics,
+	tokenUsageTooltip,
 	tpsMetrics,
+	TPS_USAGE_SCALE,
 	ttftMs,
 } from "../logic/LogsPresentationLogic";
 import { isInProgressLog, sessionGroupRef } from "../logic/LogsIdentityLogic";
@@ -35,6 +39,7 @@ const emit = defineEmits<{ key: [hash: string]; session: [group: SessionGroupRef
 const money = useMoneyFormatter();
 const priceIdentity = computed(() => ({ model_id: props.log.model_id ?? undefined, model: props.log.model ?? undefined }));
 const status = computed(() => logStatus(props.log));
+const statusView = computed(() => logStatusView(props.log));
 const group = computed(() => sessionGroupRef(props.log));
 const costs = computed(() => tokenCostBreakdown(props.log));
 const model = computed(() => modelIdentity(props.log));
@@ -51,11 +56,7 @@ const fallbackText = computed(() =>
 );
 const hash = computed(() => String(props.log.metadata?.user_api_key || ""));
 const alias = computed(() => String(props.log.key_alias || props.log.metadata?.user_api_key_alias || "-"));
-const tokenTooltip = computed(
-	() =>
-		"Cache read + input / output" +
-		(tokens.value.creation > 0 ? "\nCache creation: " + tokens.value.creation.toLocaleString("en-US") + " (included in input)" : ""),
-);
+const tokenTooltip = computed(() => tokenUsageTooltip(tokens.value));
 // 费用来源只看请求时冻结的单价快照；没有快照的历史行不显示任何来源标记。
 const snapshot = computed(() => priceSnapshot(props.log));
 const priceRows = computed(() => (snapshot.value === undefined ? [] : priceSnapshotRows(snapshot.value)));
@@ -69,9 +70,7 @@ const costFields = computed(() => [
 <template>
 	<span v-if="column === 'startTime'" class="logs-time-cell">{{ localLogTime(log.startTime) }}</span>
 	<LogsTypeBadgeComponent v-else-if="column === 'call_type'" :call-type="log.call_type" :count="log.session_total_count" />
-	<span v-else-if="column === 'status'" class="logs-status" :class="'logs-status-' + status">{{
-		status === "in_progress" ? "In Progress" : status === "aborted" ? "Aborted" : status === "failure" ? "Failure" : "Success"
-	}}</span>
+	<span v-else-if="column === 'status'" class="logs-status" :class="'logs-status-' + status">{{ statusView.label }}</span>
 	<template v-else-if="column === 'session_id'">
 		<UiTooltip v-if="group" :content="group.id"
 			><a
@@ -263,7 +262,7 @@ const costFields = computed(() => [
 			>
 				<LogsMetricComponent
 					:value="tokens.cacheRead"
-					:max-value="600000"
+					:max-value="TOKEN_USAGE_SCALE.cacheRead"
 					color="green"
 					:label="'Cache read ' + tokens.cacheRead + ' tokens'"
 					test-id="cache-tokens-progress"
@@ -271,7 +270,7 @@ const costFields = computed(() => [
 				>
 				<LogsMetricComponent
 					:value="tokens.input"
-					:max-value="20000"
+					:max-value="TOKEN_USAGE_SCALE.input"
 					color="green"
 					:label="'Input ' + tokens.input + ' tokens'"
 					test-id="input-tokens-progress"
@@ -279,7 +278,7 @@ const costFields = computed(() => [
 				>
 				<LogsMetricComponent
 					:value="tokens.output"
-					:max-value="2000"
+					:max-value="TOKEN_USAGE_SCALE.output"
 					color="green"
 					:label="'Output ' + tokens.output + ' tokens'"
 					test-id="output-tokens-progress"
@@ -298,7 +297,7 @@ const costFields = computed(() => [
 		>
 			<LogsMetricComponent
 				:value="tps.input.value"
-				:max-value="2000"
+				:max-value="TPS_USAGE_SCALE.input"
 				color="blue"
 				:label="'Input TPS ' + tps.input.value.toFixed(1)"
 				:display="tps.input.value.toFixed(1)"
@@ -309,7 +308,7 @@ const costFields = computed(() => [
 			<LogsMetricComponent
 				v-if="tps.output"
 				:value="tps.output.value"
-				:max-value="200"
+				:max-value="TPS_USAGE_SCALE.output"
 				color="blue"
 				:label="'Output TPS ' + tps.output.value.toFixed(1)"
 				:display="tps.output.value.toFixed(1)"

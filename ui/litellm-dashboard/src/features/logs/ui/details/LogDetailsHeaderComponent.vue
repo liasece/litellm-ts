@@ -4,7 +4,7 @@ import type { LogEntry } from "../../support/LogsModels";
 import ModelName from "../../../providers/ui/ModelNameComponent.vue";
 import ProviderLogo from "../../../providers/ui/ProviderLogoComponent.vue";
 import { getProviderLogoAndName } from "../../../providers/logic/ProviderIdentityLogic";
-import { modelIdentity } from "../../logic/LogsPresentationLogic";
+import { logStatusView, modelIdentity } from "../../logic/LogsPresentationLogic";
 import { detailDate, relativeDetailDate } from "../../logic/LogDetailsDisplayLogic";
 import UiButton from "../../../platform/ui/UiButton.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
@@ -18,6 +18,8 @@ const provider = computed(() => {
 	return source ? getProviderLogoAndName(source) : null;
 });
 const providerName = computed(() => provider.value?.displayName || "");
+// 状态与列表行、Request Details 共用同一映射：被中止的请求在标题栏也显示 Aborted，而不是 Success。
+const statusView = computed(() => logStatusView(props.log, props.inProgress));
 </script>
 <template>
 	<header class="ld-header">
@@ -60,9 +62,7 @@ const providerName = computed(() => provider.value?.displayName || "");
 			</div>
 		</div>
 		<div class="ld-header__status">
-			<UiTag :color="inProgress ? 'processing' : log.metadata?.status === 'failure' ? 'error' : 'success'">{{
-				inProgress ? "In Progress" : log.metadata?.status === "failure" ? "Failure" : "Success"
-			}}</UiTag
+			<UiTag :color="statusView.color">{{ statusView.label }}</UiTag
 			><UiTag>Env: {{ log.metadata?.user_api_key_team_alias || "default" }}</UiTag
 			><span class="ld-header__time"
 				>{{ detailDate(log.startTime) }}<span>({{ relativeDetailDate(log.startTime) }})</span></span
