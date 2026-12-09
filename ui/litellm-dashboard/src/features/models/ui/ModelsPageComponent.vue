@@ -98,6 +98,10 @@ function converted(aliases: Record<string, unknown>) {
 	catalog.router = { ...catalog.router, model_group_alias: aliases };
 	void refresh();
 }
+/** 别名页保存后同步父级 catalog，避免切换分区后组件重建读到旧副本。 */
+function aliasesChanged(aliases: Record<string, unknown>) {
+	catalog.router = { ...catalog.router, model_group_alias: aliases };
+}
 async function credentials() {
 	catalog.credentials = await modelsApi.fetchCredentials();
 }
@@ -193,7 +197,7 @@ onBeforeUnmount(() => {
 				/>
 				<ModelCredentials v-else-if="section === 'credentials' && ready" :catalog="catalog" @changed="credentials" />
 				<ModelRetrySettings v-else-if="section === 'retries' && ready" :catalog="catalog" :model-groups="modelGroups" />
-				<ModelAliases v-else-if="section === 'aliases' && ready" :catalog="catalog" />
+				<ModelAliases v-else-if="section === 'aliases' && ready" :catalog="catalog" @changed="aliasesChanged" />
 				<ModelPriceData v-else-if="section === 'prices'" @reloaded="refresh" />
 			</div>
 			<!-- 表单自带「Add Model」提交按钮；弹窗默认页脚的 OK 没有绑定任何动作，点了不会提交也不会关闭，所以整条页脚关掉。 -->

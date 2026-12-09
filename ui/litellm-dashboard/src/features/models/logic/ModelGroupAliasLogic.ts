@@ -32,6 +32,8 @@ export interface ModelGroupAliasConfig {
 	model?: string;
 	/** Ordered targets: the first is the primary target, the rest are same-level candidates. */
 	targets?: string[];
+	/** Additional public names, excluding the map key itself. */
+	names?: string[];
 	/** Whether a failed target may continue along its own fallback entry; defaults to true. */
 	recurse?: boolean;
 	/** How sessions pick among equivalent targets; defaults to `ordered`. */
@@ -195,6 +197,42 @@ function isModel(value: unknown): value is string {
 	return typeof value === "string" && value.trim().length > 0;
 }
 
+/** 该 alias 声明的附加公开名字，不含 map key 本身；非对象形态返回空数组。 */
+export function getModelGroupAliasExtraNames(value: ModelGroupAliasValue | undefined): string[] {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return [];
+	}
+	return Array.isArray(value.names) ? [...value.names] : [];
+}
+
+function withoutNames(value: ModelGroupAliasValue): ModelGroupAliasValue {
+	if (!value || typeof value !== "object" || Array.isArray(value) || value.names === undefined) {
+		return value;
+	}
+	const rest = { ...value };
+	delete rest.names;
+	return rest;
+}
+
+/**
+ * 把分组 alias 展开成每个公开名字一条；显式 key 优先，重复名字防御性跳过。
+ * @param aliases - 原始分组 map
+ */
+export function expandModelGroupAliases(aliases: ModelGroupAliases): ModelGroupAliases {
+	const expanded: ModelGroupAliases = {};
+	for (const [name, value] of Object.entries(aliases)) {
+		expanded[name] = withoutNames(value);
+	}
+	for (const value of Object.values(aliases)) {
+		for (const name of getModelGroupAliasExtraNames(value)) {
+			if (!Object.prototype.hasOwnProperty.call(expanded, name)) {
+				expanded[name] = withoutNames(value);
+			}
+		}
+	}
+	return expanded;
+}
+
 function validateValue(name: string, value: unknown): void {
 	const label = `Model group alias "${name}"`;
 	if (typeof value === "string" || Array.isArray(value)) {
@@ -219,6 +257,24 @@ function validateValue(name: string, value: unknown): void {
 		}
 	} else if (!isModel(value.model)) {
 		throw new Error(`${label} requires a default model`);
+	}
+	if (value.names !== undefined) {
+		if (!Array.isArray(value.names)) {
+			throw new Error(`${label} names must be an array`);
+		}
+		const seen = new Set<string>();
+		for (const extra of value.names) {
+			if (!isModel(extra)) {
+				throw new Error(`${label} names must be non-empty model names`);
+			}
+			if (extra === name) {
+				throw new Error(`${label} names must not repeat its map key`);
+			}
+			if (seen.has(extra)) {
+				throw new Error(`${label} names must not contain duplicates`);
+			}
+			seen.add(extra);
+		}
 	}
 	if (value.recurse !== undefined && typeof value.recurse !== "boolean") {
 		throw new Error(`${label} recurse must be a boolean`);
@@ -305,6 +361,20 @@ export function validateModelGroupAliases(value: unknown): asserts value is Mode
 		validateValue(name, entry);
 	}
 	const aliases = value as ModelGroupAliases;
+	const owners = new Map<string, string>();
+	for (const name of Object.keys(aliases)) {
+		owners.set(name, name);
+	}
+	for (const [owner, entry] of Object.entries(aliases)) {
+		for (const name of getModelGroupAliasExtraNames(entry)) {
+			const existing = owners.get(name);
+			if (existing !== undefined) {
+				throw new Error(`Model group alias name "${name}" is declared by both "${existing}" and "${owner}"`);
+			}
+			owners.set(name, owner);
+		}
+	}
+	const expanded = expandModelGroupAliases(aliases);
 	const complete = new Set<string>();
 	const active = new Set<string>();
 	const path: string[] = [];
@@ -312,19 +382,19 @@ export function validateModelGroupAliases(value: unknown): asserts value is Mode
 		if (active.has(name)) {
 			throw new Error(`Model group alias cycle detected: ${[...path, name].join(" -> ")}`);
 		}
-		if (complete.has(name) || !Object.prototype.hasOwnProperty.call(aliases, name)) {
+		if (complete.has(name) || !Object.prototype.hasOwnProperty.call(expanded, name)) {
 			return;
 		}
 		active.add(name);
 		path.push(name);
-		for (const target of allTargets(aliases[name]!)) {
+		for (const target of allTargets(expanded[name]!)) {
 			visit(target);
 		}
 		path.pop();
 		active.delete(name);
 		complete.add(name);
 	};
-	for (const name of Object.keys(aliases)) {
+	for (const name of Object.keys(expanded)) {
 		visit(name);
 	}
 }

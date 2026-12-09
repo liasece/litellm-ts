@@ -14,18 +14,4 @@ export const routerSettingsApi = {
 			const parsed = Array.isArray(value) ? value : record.parse(value).data;
 			return z.array(z.object({ model_name: z.string(), type: z.string().optional() }).passthrough()).parse(parsed || []);
 		}),
-	hub: () => requestJson("/model_group/info", {}, (value) => z.object({ data: z.array(record) }).parse(value).data),
-	testFallback: (name: string) =>
-		requestJson(
-			"/chat/completions",
-			{
-				method: "POST",
-				body: JSON.stringify({
-					model: name,
-					messages: [{ role: "user", content: "Hi, this is a test message" }],
-					mock_testing_fallbacks: true,
-				}),
-			},
-			(value) => record.parse(value),
-		),
 };

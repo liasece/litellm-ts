@@ -4,7 +4,6 @@ import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import RoutingForm from "./RoutingFormComponent.vue";
 import RouterGeneral from "./RouterGeneralComponent.vue";
-import RouterFallbacks from "./RouterFallbacksComponent.vue";
 import { routerSettingsApi } from "../api/RouterSettingsApi";
 import { routerRecord, routerString, routerSettingsOnly, type RouterValues } from "../support/RouterSettingsModels";
 import { routerPayload } from "../logic/RouterPayloadLogic";
@@ -50,7 +49,6 @@ function reset() {
 			appearance="tremor"
 			:items="[
 				{ key: 'loadbalancing', label: 'Loadbalancing' },
-				{ key: 'fallbacks', label: 'Fallbacks' },
 				{ key: 'general', label: 'General' },
 			]"
 			><div class="router-settings-panel">
@@ -68,7 +66,7 @@ function reset() {
 						><UiButton appearance="tremor" size="small" variant="primary" @click="save">Save Changes</UiButton>
 					</footer>
 				</div>
-				<RouterFallbacks v-if="tab === 'fallbacks'" /><RouterGeneral v-if="tab === 'general'" /></div
+				<RouterGeneral v-if="tab === 'general'" /></div
 		></UiTabs>
 	</div>
 </template>

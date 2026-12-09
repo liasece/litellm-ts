@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { aliasDraft, aliasValueFromDraft, conversionAliasDraft } from "./ModelAliasDraftLogic";
+import { aliasDraft, aliasDraftError, aliasEditorRouterSettings, aliasValueFromDraft, conversionAliasDraft } from "./ModelAliasDraftLogic";
 import { DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION, getModelGroupAliasAllocation, validateModelGroupAliases } from "./ModelGroupAliasLogic";
 
 const DRAFT_BASE = {
 	name: "free-model",
+	names: [],
 	targets: ["upstream-a", "upstream-b"],
 	recurse: true,
 	allocation: DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
 	timezone: "Asia/Shanghai",
 	schedule: [],
+	fallbackTargets: [],
+	fallbackRecurse: true,
 };
 
 describe("alias draft allocation round-trip", () => {
@@ -45,6 +48,55 @@ describe("alias draft allocation round-trip", () => {
 			model_info: { override_model_name: "upstream-a" },
 		} as never);
 		expect(draft.allocation).toBe(DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION);
+		expect(draft.names).toEqual([]);
+	});
+
+	it("round-trips additional names and drops the field when they are removed", () => {
+		const draft = aliasDraft("claude-fast", { targets: ["claude-sonnet"], names: ["claude-quick", "claude-turbo"] });
+		expect(draft.names).toEqual(["claude-quick", "claude-turbo"]);
+		expect(aliasValueFromDraft(draft)).toEqual({ targets: ["claude-sonnet"], names: ["claude-quick", "claude-turbo"] });
+		expect(aliasValueFromDraft({ ...draft, names: [] })).toBe("claude-sonnet");
+	});
+
+	it("reads the alias fallback chain from router_settings", () => {
+		const router = { fallbacks: [{ "free-model": ["upstream-c"] }] };
+		const draft = aliasDraft("free-model", { targets: ["upstream-a"] }, router);
+		expect(draft.fallbackTargets).toEqual(["upstream-c"]);
+		expect(draft.fallbackRecurse).toBe(true);
+	});
+
+	it("defaults the fallback chain to empty when router_settings is absent", () => {
+		const draft = aliasDraft("free-model", { targets: ["upstream-a"] });
+		expect(draft.fallbackTargets).toEqual([]);
+	});
+
+	it("writes the alias table and its fallback chain together", () => {
+		const router = { fallbacks: [{ "free-model": ["old-target"] }, { other: ["other-target"] }] };
+		const draft = aliasDraft("free-model", { targets: ["upstream-a"] }, router);
+		const body = aliasEditorRouterSettings(router, { "free-model": { targets: ["upstream-a"] } }, draft, "free-model");
+		expect(body.model_group_alias).toEqual({ "free-model": { targets: ["upstream-a"] } });
+		expect(body.fallbacks).toEqual([{ "free-model": ["old-target"] }, { other: ["other-target"] }]);
+	});
+
+	it("migrates the chain to the new key when the alias is renamed", () => {
+		const router = { fallbacks: [{ "old-name": ["target-a"] }, { keep: ["target-b"] }] };
+		const draft = { ...DRAFT_BASE, name: "new-name", fallbackTargets: ["target-c"] };
+		const body = aliasEditorRouterSettings(router, { "new-name": { targets: ["upstream-a"] } }, draft, "old-name");
+		expect(body.fallbacks).toEqual([{ "new-name": ["target-c"] }, { keep: ["target-b"] }]);
+	});
+
+	it("rejects duplicate, self-referential and globally conflicting names", () => {
+		expect(() =>
+			validateModelGroupAliases({
+				group: { targets: ["upstream-b"], names: ["taken"] },
+				other: { targets: ["upstream-c"], names: ["taken"] },
+			}),
+		).toThrow(/declared by both/);
+		expect(aliasDraftError({ ...DRAFT_BASE, names: ["taken"] }, { group: { targets: ["upstream-b"], names: ["taken"] } })).toMatch(
+			/already exists/,
+		);
+		expect(() => validateModelGroupAliases({ "free-model": { targets: ["upstream-a"], names: ["free-model"] } })).toThrow(/map key/);
+		expect(() => validateModelGroupAliases({ "free-model": { targets: ["upstream-a"], names: ["dup", "dup"] } })).toThrow(/duplicates/);
 	});
 });
 

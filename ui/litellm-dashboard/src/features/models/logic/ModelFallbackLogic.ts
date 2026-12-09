@@ -70,3 +70,47 @@ export function updateModelFallbacks(
 	if (!replaced && stored !== null) merged.push({ [modelName]: stored });
 	return { ...router, fallbacks: merged };
 }
+
+/**
+ * 把一段 fallback 配置里某个名字改成另一个名字，键与目标都重写，形态保持不变。
+ *
+ * 转成别名时旧公共名不再是部署，若 `router_settings.fallbacks` 里还有以它为键或目标的
+ * 条目，就会变成悬空引用。这里按后端 `rewriteFallbackEntry` 的同一套语义改写：数组目标
+ * 逐项替换，对象目标只改 `targets` 并保留 `recurse` 等字段。没有命中时原样返回。
+ * @param current - 当前 router_settings（或整个回调响应）
+ * @param from - 旧名字
+ * @param to - 新名字
+ */
+export function renameModelFallbacks(current: unknown, from: string, to: string): Record<string, unknown> {
+	const router = { ...modelRecord(current) };
+	delete router.model_group_retry_policy;
+	const existing: unknown[] = Array.isArray(router.fallbacks) ? router.fallbacks : [];
+	const merged: Array<Record<string, unknown>> = existing.map((entry) => {
+		const next: Record<string, unknown> = {};
+		let changed = false;
+		for (const [key, value] of Object.entries(modelRecord(entry))) {
+			let nextKey = key;
+			if (key === from) {
+				nextKey = to;
+				changed = true;
+			}
+			if (Array.isArray(value)) {
+				const targets = value.map((target) => (target === from ? to : target));
+				if (targets.some((target, index) => target !== value[index])) changed = true;
+				next[nextKey] = targets;
+			} else {
+				const record = modelRecord(value);
+				const targets = Array.isArray(record["targets"]) ? record["targets"] : undefined;
+				if (targets === undefined) {
+					next[nextKey] = value;
+					continue;
+				}
+				const nextTargets = targets.map((target) => (target === from ? to : target));
+				if (nextTargets.some((target, index) => target !== targets[index])) changed = true;
+				next[nextKey] = { ...record, targets: nextTargets };
+			}
+		}
+		return changed ? next : modelRecord(entry);
+	});
+	return { ...router, fallbacks: merged.filter((entry) => Object.keys(entry).length > 0) };
+}

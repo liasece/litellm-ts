@@ -97,6 +97,32 @@
 	gap: 6px;
 	margin-top: 6px;
 }
+/*
+ * 分摊规则（balanced / least-recently-used）的并排解析。
+ *
+ * 这些规则没有固定主目标，所以不能沿用「序号即尝试顺序」的表达：目标横向并排成一组，
+ * 每个目标后面跟它自己解析到部署的链路，读者一眼看出「有几个落点、各自通不通」。
+ * 窄列里允许换行，但换行只发生在目标之间，不给目标之间加箭头，避免读成顺序。
+ */
+.model-alias-parallel {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	font-size: 14px;
+	line-height: 20px;
+	color: #111827;
+}
+.model-alias-parallel__item {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+.model-alias-parallel__arrow {
+	flex: none;
+	color: #9ca3af;
+}
 .model-alias-then-label {
 	flex: none;
 	font-size: 10px;
@@ -554,4 +580,126 @@
 	align-items: center;
 	gap: 4px;
 	min-width: 0;
+}
+
+/* 多名字 alias：一行记录里每个公开名字占一行，操作按钮紧跟名字，避免用户猜按钮属于哪条记录。 */
+.model-alias-names {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.model-alias-name-line {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+.model-alias-name-line .model-name {
+	min-width: 0;
+}
+.model-alias-name-line .model-icon-button {
+	width: 20px;
+	height: 20px;
+}
+.model-alias-editor .model-alias-names {
+	gap: 8px;
+}
+.model-alias-name-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+}
+.model-alias-name-row .ui-input-wrapper {
+	flex: 1;
+	min-width: 0;
+}
+.model-alias-merge {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	font-size: 14px;
+	line-height: 20px;
+}
+.model-alias-merge > p {
+	margin: 0;
+}
+.model-alias-merge-note {
+	padding: 8px 10px;
+	border: 1px solid #fde68a;
+	border-radius: 8px;
+	background: #fffbeb;
+	color: #92400e;
+}
+.model-alias-carry {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 8px 10px;
+	border: 1px solid #e5e7eb;
+	border-radius: 8px;
+	background: #f9fafb;
+	cursor: pointer;
+}
+.model-alias-carry input {
+	margin-top: 3px;
+}
+.model-alias-carry > span {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	font-size: 13px;
+	line-height: 18px;
+}
+.model-alias-carry__names {
+	color: #6b7280;
+	font-size: 12px;
+	line-height: 16px;
+}
+.model-alias-merge-options {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.model-alias-merge-option {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid #e5e7eb;
+	border-radius: 8px;
+	cursor: pointer;
+}
+.model-alias-merge-option--selected {
+	border-color: #6366f1;
+	background: #eef2ff;
+}
+.model-alias-merge-option input {
+	margin-top: 3px;
+}
+.model-alias-merge-option__body {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.model-alias-merge-option__names {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	color: #6b7280;
+	font-size: 12px;
+	line-height: 16px;
+}
+.model-alias-delete-names {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.model-alias-delete-names code {
+	padding: 2px 8px;
+	border: 1px solid #e5e7eb;
+	border-radius: 6px;
+	background: #f8fafc;
 }

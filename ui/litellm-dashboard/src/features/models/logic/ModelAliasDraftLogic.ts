@@ -1,8 +1,10 @@
 import { objectAlias } from "./AliasResolutionLogic";
-import { modelString, type DisplayProxyModel, type ProxyModel } from "../support/ModelModels";
+import { modelFallbackEntry, renameModelFallbacks, updateModelFallbacks } from "./ModelFallbackLogic";
+import { modelRecord, modelString, type DisplayProxyModel, type ProxyModel } from "../support/ModelModels";
 import {
 	DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
 	getModelGroupAliasAllocation,
+	getModelGroupAliasExtraNames,
 	type ModelGroupAliases,
 	type ModelGroupAliasAllocation,
 	type ModelGroupAliasValue,
@@ -17,6 +19,8 @@ import {
  */
 export interface ModelAliasDraft {
 	name: string;
+	/** 该记录额外的公开名字；主名字始终是 `name`，这里不重复保存。 */
+	names: string[];
 	/** 有顺序的目标：首项是主目标，其余是失败后的同级候选。 */
 	targets: string[];
 	/** 目标失败后是否继续目标自身的 fallback。 */
@@ -25,6 +29,13 @@ export interface ModelAliasDraft {
 	allocation: ModelGroupAliasAllocation;
 	timezone: string;
 	schedule: ModelGroupAliasWindow[];
+	/**
+	 * 这个别名失败后改投的目标，存在 `router_settings.fallbacks[别名]`，与别名自己的目标分开。
+	 * 空数组表示没有这条回退链；保存时由 `aliasEditorRouterSettings` 写回。
+	 */
+	fallbackTargets: string[];
+	/** 回退链的目标失败后是否继续目标自身的链；缺省允许递归。 */
+	fallbackRecurse: boolean;
 }
 
 /** 时段使用的默认时区；没有时段时该值不落盘。 */
@@ -39,17 +50,60 @@ export function aliasDraftTargets(value: ModelGroupAliasValue | undefined): stri
 	return declared.length ? [...declared] : [""];
 }
 
-/** 把已存储的别名读成草稿；新增别名时传 undefined。 */
-export function aliasDraft(name: string, value?: ModelGroupAliasValue): ModelAliasDraft {
+/**
+ * 把已存储的别名读成草稿；新增别名时传 undefined。
+ *
+ * 回退链不在别名字段里，而是 `router_settings.fallbacks[别名]`，所以调用方要把当前
+ * router_settings 传进来才能读出这条链；不传时回退链按空处理，只影响界面显示，
+ * 保存片段只动这条别名自己的键，不会误删别人的链。
+ * @param name - 别名主名字
+ * @param value - 已存储的别名值
+ * @param routerSettings - 当前 router_settings，用于读取该别名的回退链
+ */
+export function aliasDraft(name: string, value?: ModelGroupAliasValue, routerSettings?: unknown): ModelAliasDraft {
 	const config = objectAlias(value);
+	const fallback = name ? modelFallbackEntry(routerSettings, name) : undefined;
 	return {
 		name,
+		names: getModelGroupAliasExtraNames(value),
 		targets: aliasDraftTargets(value),
 		recurse: config?.recurse !== false,
 		allocation: getModelGroupAliasAllocation(value),
 		timezone: config?.timezone ?? DEFAULT_ALIAS_TIMEZONE,
 		schedule: config?.schedule?.map((window) => ({ ...window })) ?? [],
+		fallbackTargets: fallback ? [...fallback.targets] : [],
+		fallbackRecurse: fallback ? fallback.recurse : true,
 	};
+}
+
+/**
+ * 保存一条别名时要写回的 router_settings 片段。
+ *
+ * 回退链存在 `router_settings.fallbacks[别名]`，是独立配置面：路由按这个键精确查找，
+ * 别名自己的目标列表只负责「失败后换哪个同级候选」，两者不能合并。这里只产出本次要改的
+ * 两个面——别名表与回退链条目——不带上 routing_strategy 等其它键，/config/update 深合并
+ * 时会保留未携带的键。改名时先把旧键的回退链迁到新键，再写入编辑后的链，避免留下悬空链。
+ * @param currentRouterSettings - 当前生效的 router_settings，用于读取现有回退链
+ * @param updatedAliases - 合并了本草稿的完整别名表
+ * @param draft - 编辑结果
+ * @param originalName - 编辑前的名字；新增别名时为 null
+ */
+export function aliasEditorRouterSettings(
+	currentRouterSettings: unknown,
+	updatedAliases: ModelGroupAliases,
+	draft: ModelAliasDraft,
+	originalName: string | null,
+): Record<string, unknown> {
+	const name = draft.name.trim();
+	let router = modelRecord(currentRouterSettings);
+	if (originalName !== null && originalName !== name) {
+		router = renameModelFallbacks(router, originalName, name);
+	}
+	let fallbacks: unknown[] = Array.isArray(router.fallbacks) ? router.fallbacks : [];
+	if (name) {
+		fallbacks = (updateModelFallbacks(router, name, draft.fallbackTargets, draft.fallbackRecurse).fallbacks as unknown[]) ?? [];
+	}
+	return { model_group_alias: updatedAliases, fallbacks };
 }
 
 /**
@@ -66,12 +120,15 @@ export function aliasValueFromDraft(draft: ModelAliasDraft, original?: ModelGrou
 	const rest: Record<string, unknown> = { ...objectAlias(original) };
 	delete rest["model"];
 	delete rest["targets"];
+	delete rest["names"];
 	delete rest["schedule"];
 	delete rest["timezone"];
 	delete rest["allocation"];
 	if (draft.recurse) delete rest["recurse"];
 	else rest["recurse"] = false;
 	if (draft.allocation !== DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION) rest["allocation"] = draft.allocation;
+	const names = draft.names.map((extra) => extra.trim()).filter(Boolean);
+	if (names.length) rest["names"] = names;
 	if (draft.schedule.length) {
 		return {
 			...rest,
@@ -91,15 +148,19 @@ export function aliasValueFromDraft(draft: ModelAliasDraft, original?: ModelGrou
  * 只是从「模型上的强制改投」变成「路由层的别名」。
  * @param model - 待转换的模型部署
  */
-export function conversionAliasDraft(model: DisplayProxyModel): ModelAliasDraft {
+export function conversionAliasDraft(model: DisplayProxyModel, routerSettings?: unknown): ModelAliasDraft {
 	const target = modelString(model.model_info.override_model_name);
+	const fallback = modelFallbackEntry(routerSettings, model.model_name);
 	return {
 		name: model.model_name,
+		names: [],
 		targets: [target],
 		recurse: true,
 		allocation: DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
 		timezone: DEFAULT_ALIAS_TIMEZONE,
 		schedule: [],
+		fallbackTargets: fallback ? [...fallback.targets] : [],
+		fallbackRecurse: fallback ? fallback.recurse : true,
 	};
 }
 
@@ -109,6 +170,7 @@ export function aliasTargetNames(models: readonly string[], aliases: ModelGroupA
 	for (const model of models) if (model) values.add(model);
 	for (const [name, value] of Object.entries(aliases)) {
 		values.add(name);
+		for (const extra of getModelGroupAliasExtraNames(value)) if (extra) values.add(extra);
 		for (const target of aliasDraftTargets(value)) if (target) values.add(target);
 	}
 	return [...values].sort();
@@ -151,12 +213,30 @@ export function mergeAliasDraft(aliases: ModelGroupAliases, draft: ModelAliasDra
 export function aliasDraftError(draft: ModelAliasDraft, aliases: ModelGroupAliases, originalName: string | null = null): string | null {
 	const name = draft.name.trim();
 	if (!name) return "Alias name is required";
-	if (name !== originalName && Object.prototype.hasOwnProperty.call(aliases, name)) {
-		return `An alias named "${name}" already exists. Choose a different name.`;
+	const names = draft.names.map((extra) => extra.trim()).filter(Boolean);
+	const publicNames = [name, ...names];
+	const seen = new Set<string>();
+	for (const publicName of publicNames) {
+		if (seen.has(publicName)) {
+			return `The name "${publicName}" appears more than once.`;
+		}
+		seen.add(publicName);
+	}
+	const taken = new Set<string>();
+	for (const [key, value] of Object.entries(aliases)) {
+		// 正在编辑的记录会被整条替换，它自己的主名字和附加名字不参与冲突判断。
+		if (key === originalName) continue;
+		taken.add(key);
+		for (const extra of getModelGroupAliasExtraNames(value)) taken.add(extra);
+	}
+	for (const publicName of publicNames) {
+		if (taken.has(publicName)) {
+			return `An alias named "${publicName}" already exists. Choose a different name.`;
+		}
 	}
 	const values = draft.targets.map((target) => target.trim()).filter(Boolean);
 	if (!values.length) return "At least one target is required";
-	if (values.includes(name)) return "An alias cannot target itself";
+	if (values.some((target) => publicNames.includes(target))) return "An alias cannot target itself";
 	return null;
 }
 

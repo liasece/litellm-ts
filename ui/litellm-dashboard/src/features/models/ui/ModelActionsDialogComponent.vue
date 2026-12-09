@@ -16,7 +16,8 @@ import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { deploymentIconProps } from "../logic/ModelDataLogic";
 import { modelsApi } from "../api/ModelsApi";
 import { modelFallbackEntry, updateModelFallbacks } from "../logic/ModelFallbackLogic";
-import { modelString, modelStrings, modelOptions, type DisplayProxyModel, type ModelCatalog } from "../support/ModelModels";
+import { modelRecord, modelString, modelStrings, modelOptions, type DisplayProxyModel, type ModelCatalog } from "../support/ModelModels";
+import { getModelGroupAliasExtraNames, type ModelGroupAliasValue } from "../logic/ModelGroupAliasLogic";
 import notification from "../../notifications/logic/NotificationManager";
 const props = defineProps<{
 	mode: "fallback" | "override" | "settings" | "delete" | null;
@@ -33,9 +34,23 @@ const selected = ref<string[]>([]),
 	loadingSettings = ref(false),
 	storageDescription = ref("If enabled, models and config are stored in and loaded from the database."),
 	pendingActions = ref(new Set<string>());
-const fallbackCandidates = computed(() =>
-	modelOptions(props.modelGroups.filter((name) => name !== props.model?.model_name && !selected.value.includes(name))),
-);
+/**
+ * 回退链可以指向部署，也可以指向别名：路由按名字精确查找，别名同样是合法落点。
+ *
+ * 部署名来自 modelGroups；别名名来自 catalog 里的别名表（主名字与附加名字都算）。
+ * 自己不能进候选，已经选中的也不重复出现。
+ */
+const fallbackCandidates = computed(() => {
+	const excluded = new Set<string>([props.model?.model_name ?? "", ...selected.value]);
+	const values = new Set<string>();
+	for (const name of props.modelGroups) if (!excluded.has(name)) values.add(name);
+	for (const [key, value] of Object.entries(modelRecord(modelRecord(props.catalog.router).model_group_alias))) {
+		for (const aliasName of [key, ...getModelGroupAliasExtraNames(value as ModelGroupAliasValue)]) {
+			if (!excluded.has(aliasName)) values.add(aliasName);
+		}
+	}
+	return modelOptions([...values].sort());
+});
 function addFallback(value: unknown) {
 	if (typeof value === "string" && value && !selected.value.includes(value)) selected.value = [...selected.value, value];
 }

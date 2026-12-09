@@ -1,4 +1,5 @@
 import {
+	expandModelGroupAliases,
 	getModelGroupAliasTarget,
 	type ModelGroupAliases,
 	type ModelGroupAliasValue,
@@ -35,11 +36,12 @@ export function resolveAliasPath(
 ): AliasResolution {
 	const path = [aliasName];
 	const seen = new Set(path);
+	const expanded = expandModelGroupAliases(aliases);
 	let current = aliasName;
-	while (Object.prototype.hasOwnProperty.call(aliases, current)) {
+	while (Object.prototype.hasOwnProperty.call(expanded, current)) {
 		let target: string | undefined;
 		try {
-			target = getModelGroupAliasTarget(aliases[current], at);
+			target = getModelGroupAliasTarget(expanded[current], at);
 		} catch (error) {
 			return {
 				path,

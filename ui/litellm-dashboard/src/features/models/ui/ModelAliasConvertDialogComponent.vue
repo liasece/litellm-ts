@@ -8,6 +8,7 @@ import { deploymentIconProps } from "../logic/ModelDataLogic";
 import { modelsApi } from "../api/ModelsApi";
 import {
 	aliasDraftError,
+	aliasEditorRouterSettings,
 	aliasTargetNames,
 	conversionAliasDraft,
 	mergeAliasDraft,
@@ -27,13 +28,17 @@ const props = defineProps<{ open: boolean; model: DisplayProxyModel | null }>();
 const emit = defineEmits<{ close: []; converted: [aliases: ModelGroupAliases] }>();
 const draft = ref<ModelAliasDraft>({
 		name: "",
+		names: [],
 		targets: [""],
 		recurse: true,
 		allocation: DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
 		timezone: "Asia/Shanghai",
 		schedule: [],
+		fallbackTargets: [],
+		fallbackRecurse: true,
 	}),
 	aliases = ref<ModelGroupAliases>({}),
+	routerSettings = ref<Record<string, unknown>>({}),
 	modelNames = ref<string[]>([]),
 	deployments = ref<string[]>([]),
 	error = ref(""),
@@ -57,7 +62,6 @@ async function load(): Promise<void> {
 	const current = ++generation;
 	loading.value = true;
 	error.value = "";
-	draft.value = props.model === null ? draft.value : conversionAliasDraft(props.model);
 	const name = props.model?.model_name ?? "";
 	try {
 		// 以线上为基准合并，避免覆盖别人刚保存的别名；目录里的副本可能已经过期。
@@ -68,9 +72,12 @@ async function load(): Promise<void> {
 			modelsApi.listModels({ page: 1, size: 200, search: name }),
 		]);
 		if (current !== generation) return;
-		aliases.value = modelRecord(modelRecord(callbacks["router_settings"])["model_group_alias"]) as ModelGroupAliases;
+		const router = modelRecord(callbacks["router_settings"]);
+		routerSettings.value = router;
+		aliases.value = modelRecord(router["model_group_alias"]) as ModelGroupAliases;
 		modelNames.value = models.map((option) => option.model_name);
 		deployments.value = modelGroupDeploymentIds(page.data, name);
+		draft.value = props.model === null ? draft.value : conversionAliasDraft(props.model, router);
 	} catch (reason) {
 		if (current !== generation) return;
 		error.value = reason instanceof Error ? reason.message : "Failed to load aliases";
@@ -108,25 +115,35 @@ async function convert(): Promise<void> {
 	saving.value = true;
 	error.value = "";
 	try {
-		await modelsApi.saveModelConfiguration({ router_settings: { model_group_alias: updated } });
+		// 转换保持旧公共名不变，但回退链若以旧名为键会被部署删除变成悬空引用，
+		// 所以把回退链一并迁到别名键下，和别名表在同一次 /config/update 里写回。
+		const settings = aliasEditorRouterSettings(routerSettings.value, updated, draft.value, null);
+		await modelsApi.saveModelConfiguration({ router_settings: settings });
 	} catch (reason) {
 		error.value = reason instanceof Error ? reason.message : "Failed to save the alias";
 		saving.value = false;
 		return;
 	}
+	// 先写别名再删部署行：别名以旧公共名为键、目标就是原来的 override 目标，所以
+	// 删行后引用仍然解析得到，服务端守卫放行。真删不掉时把服务端的原因带出来——
+	// 那是别名没接管住这个名字（或目标断了），重试一次不会变好。
 	const failed: string[] = [];
+	let reason = "";
 	for (const id of deployments.value) {
 		try {
 			await modelsApi.deleteModel(id);
-		} catch {
+		} catch (cause) {
 			failed.push(id);
+			reason = reason || (cause instanceof Error ? cause.message : "");
 		}
 	}
 	saving.value = false;
 	emit("converted", updated);
 	if (failed.length) {
+		const name = draft.value.name.trim();
 		notification.error(
-			`Alias "${draft.value.name.trim()}" was saved, but ${failed.length} deployment(s) could not be deleted. Delete them from the list and try again.`,
+			`Alias "${name}" was saved, but ${failed.length} of ${deployments.value.length} deployment(s) could not be deleted.` +
+				(reason ? " " + reason : ""),
 		);
 	} else {
 		notification.success(`Converted "${model.model_name}" into an alias`);
