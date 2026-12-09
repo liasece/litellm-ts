@@ -6,8 +6,11 @@
  * 上游请求响应 / 路由解析链 / TTFT 都要等最终 SpendLog 才出现。
  *
  * 这里把「已经确定、后续不会再变、又不是流式临时内容」的字段在确定的那一刻补写进在途行：
+ * - 路由解析（执行模型名、resolved_model_group、解析链、fallback 决策）：解析轨迹每推进
+ *   一步就触发一次。alias 展开与 fallback 决策发生在发起上游请求之前，而且整条请求可能
+ *   只有一次上游交换，不能等交换来触发；
  * - 上游交换（provider、api_base、model_id、上游请求与响应）：传输层记录后同步触发；
- * - 实际使用的上游账号：与上游交换同一次补写，供「按账号看在途请求」这类归集；
+ * - 实际使用的上游账号：换号重试与凭据刷新不产生新的上游交换，账号变化单独触发一次；
  * - 首个 chunk 时间：流式端点观测到第一个 chunk 时触发一次。
  *
  * 所有补写都是幂等的小 UPDATE，串行执行且不向请求路径抛错：补写失败只影响这块实时展示，
@@ -38,9 +41,14 @@ import { copyModelResolutionChain, copyRoutingTrace } from "../router/ModelResol
 import { mergeAppliedFeatures, snapshotAppliedFeatures } from "../router/AppliedFeatures";
 import type { UpstreamAccountRef } from "../types/upstreamAccount";
 import type { AppliedFeatureRecord } from "../types/spend";
-import { getRecordedModelResolutionTrace, observeUpstreamExchange, type UpstreamExchangeObserver } from "../router/UpstreamExchange";
+import {
+	getRecordedModelResolutionTrace,
+	getRecordedUpstreamIdentity,
+	observeUpstreamExchange,
+	type UpstreamExchangeObserver,
+} from "../router/UpstreamExchange";
 import type { UpstreamLogContext } from "../types/upstreamLog";
-import { buildSpendModelMapInformation, reconstructModelName } from "./log/SpendLogBuilder";
+import { buildSpendModelMapInformation, reconstructModelName, resolveFinalModelGroup } from "./log/SpendLogBuilder";
 import {
 	sanitizeSpendLogHeaders,
 	sanitizeSpendLogPayload,
@@ -183,6 +191,28 @@ export function buildActiveRequestUpstreamPatch(context: UpstreamLogContext): Re
 }
 
 /**
+ * 取当前轨迹已经解析到的最终公共模型组，口径与结算行完全一致。
+ *
+ * 与 `resolveFinalModelGroup` 共用同一份输入（当前 fallback 深度、fallback 链、解析链），
+ * 因此在途期间显示的名字不会在结算时又变一次。轨迹还没推进时返回 undefined，让调用方
+ * 区分「还没解析」与「解析结果就是请求名」。
+ * @param trace - 当前路由解析轨迹
+ * @param modelGroup - 客户端请求的公开名称
+ * @returns 尚未产生解析轨迹时返回 undefined
+ */
+function resolveActiveRequestModelGroup(trace: ModelResolutionTraceCollector | undefined, modelGroup: string): string | undefined {
+	if (trace === undefined) {
+		return undefined;
+	}
+	return resolveFinalModelGroup({
+		modelGroup: modelGroup,
+		attemptedRetries: trace.fallbackDepth,
+		fallbackModels: trace.fallbackModels,
+		modelResolutionChain: copyModelResolutionChain(trace),
+	});
+}
+
+/**
  * 上游交换的路由签名：只在真正推进时补写，重试同一部署不重复写库。
  *
  * 账号身份也计入签名：换号重试常常只有 credential 变了，URL、模型、状态码和路由轨迹
@@ -212,6 +242,30 @@ function upstreamSignature(
 }
 
 /**
+ * 路由解析补写的签名：解析结果、解析进度与当前账号。
+ *
+ * 与上游交换分开去重：一次路由推进之后可能还会来一次同一路由上的上游交换，那时必须
+ * 再写一次 provider / model_id；反过来，同一次解析被重复发布（endpoint 重新发布同一容器）
+ * 也不能反复刷同一行。
+ * @param resolvedModelGroup - 本次解析到的最终公共模型组
+ * @param trace - 当前路由解析轨迹
+ * @param account - 当前实际使用的上游账号
+ */
+function routingSignature(
+	resolvedModelGroup: string,
+	trace: ModelResolutionTraceCollector,
+	account: UpstreamAccountRef | undefined,
+): string {
+	return [
+		resolvedModelGroup,
+		trace.fallbackDepth,
+		trace.routingTrace.length,
+		trace.entries.length,
+		account === undefined ? "" : account.kind + ":" + account.id,
+	].join("\u0000");
+}
+
+/**
  * 创建请求级补写器。
  * @param db - Drizzle 数据库实例
  * @param requestId - 在途行的 request_id
@@ -219,13 +273,25 @@ function upstreamSignature(
  */
 export function createActiveRequestJournal(db: DrizzleDb, requestId: string, modelGroup: string): ActiveRequestJournal {
 	let queue: Promise<void> = Promise.resolve();
-	let lastSignature: string | undefined;
+	let lastUpstreamSignature: string | undefined;
+	let lastRoutingSignature: string | undefined;
 	let completionStartRequested = false;
 
 	const enqueue = (task: () => Promise<void>): void => {
 		queue = queue.then(task).catch((error: unknown) => {
 			logger.warn("在途日志补写失败", { error: error, requestId: requestId });
 		});
+	};
+
+	const writeRouting = async (resolvedModelGroup: string, routingPatch: Record<string, unknown>): Promise<void> => {
+		const written = await spendRepositoryFor(db).appendActiveRequestUpstreamExchange(db, requestId, {
+			metadataPatch: routingPatch,
+			modelName: reconstructModelName(modelGroup, undefined, resolvedModelGroup, resolvedModelGroup !== modelGroup),
+			updatedAt: new Date(),
+		});
+		if (written) {
+			publishSpendLogChange();
+		}
 	};
 
 	const writeUpstream = async (
@@ -275,24 +341,74 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 		}
 	};
 
-	const observer: UpstreamExchangeObserver = (context: UpstreamLogContext): void => {
-		if (context.spendInfo === undefined && context.response === undefined) {
-			// 还没有部署信息、也没有上游响应：等真正发出请求后的那次记录再补写。
+	/**
+	 * 把已经确定的路由事实补写进在途行。
+	 *
+	 * 这是 alias 展开、Model Override 与 fallback 决策的唯一写入口：这些事实在发起上游
+	 * 请求之前就已确定，整条请求也可能只有一次交换甚至没有交换（订阅 /responses），
+	 * 等交换来触发就会让行一直停在客户端请求的别名上。
+	 * @param trace - 当前路由解析轨迹
+	 * @param resolvedModelGroup - 本次解析到的最终公共模型组
+	 * @param account - 当前实际使用的上游账号
+	 * @returns 是否需要排队写入（签名没变时不写）
+	 */
+	const noteRouting = (
+		trace: ModelResolutionTraceCollector | undefined,
+		resolvedModelGroup: string | undefined,
+		account: UpstreamAccountRef | undefined,
+	): { routingPatch: Record<string, unknown> } | undefined => {
+		if (trace === undefined || resolvedModelGroup === undefined) {
+			return undefined;
+		}
+		// 端点建立轨迹时会立即发布一次空容器，之后每次追加再发布。空容器没有任何可写的
+		// 事实，跳过它，否则每个请求一进网关就多一次空 UPDATE。
+		if (trace.entries.length === 0 && trace.routingTrace.length === 0 && trace.fallbackModels.length === 0) {
+			return undefined;
+		}
+		const signature = routingSignature(resolvedModelGroup, trace, account);
+		if (signature === lastRoutingSignature) {
+			return undefined;
+		}
+		lastRoutingSignature = signature;
+		const routingPatch = buildActiveRequestRoutingPatch(trace, snapshotAppliedFeatures());
+		// 在途行没有 resolved_model_group 列，靠 metadata 携带：列表读取方与
+		// `reapExpired` 的回收语句都按 `metadata ->> 'resolved_model_group'` 取值。
+		routingPatch["resolved_model_group"] = resolvedModelGroup;
+		return { routingPatch: routingPatch };
+	};
+
+	const observer: UpstreamExchangeObserver = (context: UpstreamLogContext | undefined): void => {
+		const trace = getRecordedModelResolutionTrace();
+		const routing = noteRouting(trace, resolveActiveRequestModelGroup(trace, modelGroup), getRecordedUpstreamIdentity()?.account);
+		if (context === undefined || (context.spendInfo === undefined && context.response === undefined)) {
+			// 还没有任何上游交换：本次只补写路由事实（执行模型名与解析链）。
+			// provider / api_base / model_id 仍然没有可写的事实，不能借路由补写把它们写成空串。
+			if (routing !== undefined) {
+				const resolved = routing.routingPatch["resolved_model_group"];
+				if (typeof resolved === "string") {
+					enqueue(() => writeRouting(resolved, routing.routingPatch));
+				}
+			}
 			return;
 		}
-		const trace = getRecordedModelResolutionTrace();
 		const info = context.spendInfo;
 		const modelMap = info
 			? buildSpendModelMapInformation(modelGroup, info.modelId, info.deploymentModel, context.request.body)
 			: undefined;
 		const signature = upstreamSignature(context, trace, modelMap?.model_map_value?.model_family);
-		if (signature === lastSignature) {
+		if (signature === lastUpstreamSignature) {
 			return;
 		}
-		lastSignature = signature;
-		const routingPatch = buildActiveRequestRoutingPatch(trace, snapshotAppliedFeatures());
+		lastUpstreamSignature = signature;
+		const routingPatch = routing?.routingPatch ?? buildActiveRequestRoutingPatch(trace, snapshotAppliedFeatures());
 		if (modelMap) {
 			routingPatch["model_map_information"] = modelMap;
+		}
+		const resolved = routingPatch["resolved_model_group"] ?? resolveActiveRequestModelGroup(trace, modelGroup);
+		if (typeof resolved === "string") {
+			// 交换与解析是同一行事实的两个来源，谁先确定谁补写；这里补齐交换路径上
+			// 尚未写过的 resolved_model_group，避免结算前后名字不一致。
+			routingPatch["resolved_model_group"] = resolved;
 		}
 		enqueue(() => writeUpstream(context, routingPatch, (trace?.fallbackDepth ?? 0) > 0));
 	};

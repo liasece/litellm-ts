@@ -1,5 +1,5 @@
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
-import { createModelResolutionTraceCollector } from "../router/ModelResolutionTrace";
+import { appendModelResolutionTrace, appendRoutingTrace, createModelResolutionTraceCollector } from "../router/ModelResolutionTrace";
 import {
 	publishModelResolutionTrace,
 	recordUpstreamExchange,
@@ -383,5 +383,117 @@ describe("Active request journal", () => {
 		});
 
 		expect(capture.updates[0]).toHaveProperty("metadata");
+	});
+
+	it("advances the in-flight model on alias resolution alone, before any upstream exchange", async () => {
+		// 生产现象的回归：进行中的行久久停留在客户端请求的别名上。
+		// 修复前补写只由 recordUpstreamExchange 触发，而 alias 展开发生在发出请求之前，
+		// 于是整段「已解析、还没收到上游响应」的时间里，行里一直是 `cheap` 这个别名。
+		const capture = createUpdateCapture();
+		await runWithUpstreamExchangeScope(async () => {
+			const journal = createActiveRequestJournal(capture.db as never, "req-alias-only", "cheap");
+			journal.observeUpstream();
+			const trace = createModelResolutionTraceCollector();
+			trace.entries.push({
+				fallback_index: 0,
+				input_model: "cheap",
+				resolved_model: "subq-savant-1.4-free",
+				resolution_path: ["cheap", "free", "subq-savant-1.4-free"],
+			});
+			trace.fallbackModels.push("cheap");
+			publishModelResolutionTrace(trace);
+			await journal.flush();
+		});
+
+		expect(capture.updates).toHaveLength(1);
+		expect(capture.updates[0]).toMatchObject({ model: "subq-savant-1.4-free" });
+		// 只有执行模型名是确定的：provider / api_base / model_id 没有事实可写，
+		// 不能借路由补写把它们抹成空串。
+		expect(Object.keys(capture.updates[0] ?? {})).not.toEqual(expect.arrayContaining(["custom_llm_provider", "api_base", "model_id"]));
+		expect(capture.updates[0]).toHaveProperty("metadata");
+	});
+
+	it("records the resolved model group in metadata for the in-flight row readers", async () => {
+		const capture = createUpdateCapture();
+		await runWithUpstreamExchangeScope(async () => {
+			const journal = createActiveRequestJournal(capture.db as never, "req-resolved-metadata", "cheap");
+			journal.observeUpstream();
+			const trace = createModelResolutionTraceCollector();
+			trace.entries.push({
+				fallback_index: 0,
+				input_model: "cheap",
+				resolved_model: "subq-savant-1.4-free",
+				resolution_path: ["cheap", "free", "subq-savant-1.4-free"],
+			});
+			trace.fallbackModels.push("cheap");
+			publishModelResolutionTrace(trace);
+			await journal.flush();
+		});
+
+		// 在途行没有 resolved_model_group 列：列表读取方与 reapExpired 都按 metadata 取值，
+		// 缺了它，进行中显示解析后的名字，回收时又退回别名，同一个请求前后不一致。
+		const metadataText = collectSqlText(capture.updates[0]?.["metadata"]);
+		expect(metadataText).toContain("resolved_model_group");
+		expect(metadataText).toContain("subq-savant-1.4-free");
+	});
+
+	it("writes each resolution step once, and repeated publication of the same trace changes nothing", async () => {
+		const capture = createUpdateCapture();
+		await runWithUpstreamExchangeScope(async () => {
+			const journal = createActiveRequestJournal(capture.db as never, "req-dedupe", "cheap");
+			journal.observeUpstream();
+			const trace = createModelResolutionTraceCollector();
+			trace.entries.push({
+				fallback_index: 0,
+				input_model: "cheap",
+				resolved_model: "subq-savant-1.4-free",
+				resolution_path: ["cheap", "free", "subq-savant-1.4-free"],
+			});
+			trace.fallbackModels.push("cheap");
+			publishModelResolutionTrace(trace);
+			publishModelResolutionTrace(trace);
+			await journal.flush();
+		});
+
+		expect(capture.updates).toHaveLength(1);
+	});
+
+	it("moves the in-flight model to the fallback target when routing changes without an exchange", async () => {
+		const capture = createUpdateCapture();
+		await runWithUpstreamExchangeScope(async () => {
+			const journal = createActiveRequestJournal(capture.db as never, "req-fallback", "cheap");
+			journal.observeUpstream();
+			const trace = createModelResolutionTraceCollector();
+			trace.entries.push({
+				fallback_index: 0,
+				input_model: "cheap",
+				resolved_model: "subq-savant-1.4-free",
+				resolution_path: ["cheap", "free", "subq-savant-1.4-free"],
+			});
+			publishModelResolutionTrace(trace);
+			// 首个候选无可用部署：fallback 决策在发请求之前就发生，最终 settlement 会把
+			// attempted_retries 记成 1，在途行必须同步前进到同一个目标。
+			appendModelResolutionTrace(trace, 1, {
+				inputModel: "deepseek-v4-flash",
+				resolvedModel: "commandcode/deepseek-v4.1-flash",
+				resolutionPath: ["deepseek-v4-flash", "commandcode/deepseek-v4.1-flash"],
+			});
+			appendRoutingTrace(trace, {
+				fromModel: "cheap",
+				toResolution: {
+					inputModel: "deepseek-v4-flash",
+					resolvedModel: "commandcode/deepseek-v4.1-flash",
+					resolutionPath: ["deepseek-v4-flash", "commandcode/deepseek-v4.1-flash"],
+				},
+				routingType: "general_fallback",
+				reason: "no_available_deployment",
+				error: new Error("no deployment"),
+			});
+			publishModelResolutionTrace(trace);
+			await journal.flush();
+		});
+
+		expect(capture.updates.length).toBeGreaterThanOrEqual(2);
+		expect(capture.updates.at(-1)).toMatchObject({ model: "commandcode/deepseek-v4.1-flash" });
 	});
 });

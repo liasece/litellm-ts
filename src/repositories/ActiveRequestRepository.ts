@@ -74,6 +74,14 @@ export interface ActiveRequestUpstreamUpdate {
 		/** 实际执行模型名（含 fallback 归因）。 */
 		readonly model: string;
 	};
+	/**
+	 * 只推进实际执行模型名，不动 provider / api_base / model_id。
+	 *
+	 * 路由已经解析出最终公共模型组、但这次请求（例如订阅 /responses）根本没有可记录的上游
+	 * 交换时使用：此时 `model` 已经有确定值，而 provider 与部署 ID 不存在可写的事实，
+	 * 不能借 `spendInfo` 顺带把这两列写成空串。
+	 */
+	readonly modelName?: string;
 	/** 要合并进 `proxy_server_request` 的上游片段（已编码）。 */
 	readonly proxyServerRequestPatch?: Record<string, unknown>;
 	/** 要合并进 `metadata` 的路由片段。 */
@@ -194,6 +202,10 @@ export class ActiveRequestRepository extends BaseRepository {
 			values["api_base"] = update.spendInfo.apiBase;
 			values["model_id"] = update.spendInfo.modelId ?? "";
 			values["model"] = update.spendInfo.model;
+		} else if (update.modelName !== undefined) {
+			// 只有执行模型名是确定的：这次没有 provider / api_base / model_id 的事实可写，
+			// 保留原值。走 spendInfo 会把这三列写成空串，等于用「不知道」覆盖已知归因。
+			values["model"] = update.modelName;
 		}
 		if (update.proxyServerRequestPatch !== undefined && Object.keys(update.proxyServerRequestPatch).length > 0) {
 			values["proxy_server_request"] =

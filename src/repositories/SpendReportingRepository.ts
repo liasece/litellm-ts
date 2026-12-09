@@ -14,7 +14,7 @@
  *     不改语义、不改返回行形状。
  */
 
-import { and, asc, eq, gt, inArray, sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { BaseRepository } from "../core/db/BaseRepository";
 import type { DrizzleDb } from "../core/db/Database";
 import { createModuleLogger } from "../core/utils/logger";
@@ -260,7 +260,10 @@ export class SpendReportingRepository extends BaseRepository {
 			conditions.push(eq(liteLLM_ActiveRequests.request_id, args.requestId));
 		}
 		if (args.model !== undefined) {
-			conditions.push(eq(liteLLM_ActiveRequests.model, args.model));
+			// 与已结算行同一语义：`model` 现在记录实际执行模型，`model_group` 才是客户端
+			// 请求的公开名称。只比 `model` 会让按别名筛选时漏掉所有已经推进到真实模型的
+			// 在途行，同一个筛选条件在「进行中」和「已结算」之间给出不同结果。
+			conditions.push(or(eq(liteLLM_ActiveRequests.model, args.model), eq(liteLLM_ActiveRequests.model_group, args.model)) as SQL);
 		}
 		if (args.modelId !== undefined) {
 			conditions.push(eq(liteLLM_ActiveRequests.model_id, args.modelId));
