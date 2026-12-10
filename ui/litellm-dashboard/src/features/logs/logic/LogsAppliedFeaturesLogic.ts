@@ -129,8 +129,28 @@ export interface AppliedFeatureBadge extends AppliedFeatureDefinition {
 	id: string;
 	/** 具体取值，例如 `gpt-4o → claude-sonnet-4`、`high`、`EMAIL×2` */
 	detail?: string;
+	/**
+	 * 徽标内联展示文本。
+	 *
+	 * 订阅账号的 detail 带供应商前缀（例如 `commandcode/owner@example.com`），
+	 * 列内只展示账号名本身，供应商已经由图标与气泡说明承担；其他能力的
+	 * detail 仍只在气泡里出现，所以该字段为空。
+	 */
+	inlineText?: string;
 	/** 同一能力在一次请求内的次数（替换处数、fallback 跳数） */
 	count: number;
+}
+
+/**
+ * 去掉订阅账号展示名里的供应商前缀，只保留账号本身。
+ *
+ * 后端 detail 的形状是 `<provider>/<邮箱或文件名>`，但账号名本身也可能含有
+ * 路径分隔符，所以只去掉第一个 `/` 之前的段；没有 `/` 时原样返回。
+ * @param detail - 后端记录的订阅账号展示名
+ */
+export function subscriptionAccountInlineText(detail: string): string {
+	const slash = detail.indexOf("/");
+	return slash >= 0 && slash + 1 < detail.length ? detail.slice(slash + 1) : detail;
 }
 
 /**
@@ -161,7 +181,8 @@ export function appliedFeatures(log: LogEntry): AppliedFeatureBadge[] {
 		seen.add(id);
 		const detail = typeof item["detail"] === "string" && item["detail"].length > 0 ? item["detail"] : undefined;
 		const count = typeof item["count"] === "number" && Number.isFinite(item["count"]) ? Math.max(1, item["count"]) : 1;
-		badges.push({ ...definition, id: id, detail: detail, count: count });
+		const inlineText = id === "subscription_account" && detail ? subscriptionAccountInlineText(detail) : undefined;
+		badges.push({ ...definition, id: id, detail: detail, inlineText: inlineText, count: count });
 	}
 	return badges.sort((left, right) => left.priority - right.priority);
 }

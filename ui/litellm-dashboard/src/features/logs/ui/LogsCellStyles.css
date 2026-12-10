@@ -124,39 +124,43 @@
 .logs-feature--subscription {
 	background: #fef3c7;
 	color: #92400e;
-	max-width: 180px;
+	/* 上限为普通徽标最小宽（22px）的两倍；图标仍占位，所以内部横滚是常态 */
+	max-width: 44px;
 	flex-shrink: 1;
 	min-width: 0;
 }
 .logs-feature-marquee {
 	display: block;
 	min-width: 0;
-	overflow-x: auto;
+	max-width: 100%;
+	overflow-x: hidden;
 	overflow-y: hidden;
 	white-space: nowrap;
-	scrollbar-width: none;
 	font-size: 11px;
 	font-weight: 600;
 	line-height: 1.2;
 }
-.logs-feature-marquee::-webkit-scrollbar {
-	display: none;
-}
 .logs-feature-marquee-text {
 	display: inline-block;
 	padding-right: 2px;
+	will-change: transform;
 }
 @media (prefers-reduced-motion: no-preference) {
-	.logs-feature-marquee {
-		animation: logs-feature-marquee-nudge 0.9s ease-out;
+	.logs-feature-marquee--scrolling .logs-feature-marquee-text {
+		animation: logs-feature-marquee-scroll var(--logs-feature-marquee-duration, 4s) linear infinite alternate;
 	}
 }
-@keyframes logs-feature-marquee-nudge {
+@media (hover: hover) and (pointer: fine) {
+	.logs-feature-marquee--scrolling:hover .logs-feature-marquee-text {
+		animation-play-state: paused;
+	}
+}
+@keyframes logs-feature-marquee-scroll {
 	from {
 		transform: translateX(0);
 	}
 	to {
-		transform: translateX(-6px);
+		transform: translateX(calc(var(--logs-feature-marquee-distance, 0px) * -1));
 	}
 }
 .logs-feature-count {

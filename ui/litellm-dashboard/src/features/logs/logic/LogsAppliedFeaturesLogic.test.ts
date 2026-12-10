@@ -1,4 +1,4 @@
-import { appliedFeatureTooltip, appliedFeatures } from "./LogsAppliedFeaturesLogic";
+import { appliedFeatureTooltip, appliedFeatures, subscriptionAccountInlineText } from "./LogsAppliedFeaturesLogic";
 import type { LogEntry } from "../support/LogsModels";
 
 /**
@@ -35,8 +35,16 @@ describe("appliedFeatures", () => {
 		const badges = appliedFeatures(log);
 		expect(badges[0]?.id).toBe("subscription_account");
 		expect(badges[0]?.label).toBe("Subscription account");
+		// detail 保留后端完整展示名（含供应商前缀）供气泡核对；列内只显示账号名本身。
 		expect(badges[0]?.detail).toBe("commandcode/owner-with-a-very-long-name@example.com");
+		expect(badges[0]?.inlineText).toBe("owner-with-a-very-long-name@example.com");
 		expect(appliedFeatureTooltip(badges[0]!)).toContain("owner-with-a-very-long-name@example.com");
+	});
+
+	it("订阅账号列内文本只去掉第一段供应商前缀，账号本身含斜杠时不误删", () => {
+		expect(subscriptionAccountInlineText("opencode-go/owner@example.com")).toBe("owner@example.com");
+		expect(subscriptionAccountInlineText("codex/team/owner.json")).toBe("team/owner.json");
+		expect(subscriptionAccountInlineText("owner@example.com")).toBe("owner@example.com");
 	});
 
 	it("关闭思考被改写的行显示对应徽标与目标强度", () => {

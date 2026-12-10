@@ -57,7 +57,7 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 
 - 列定义：`ui/litellm-dashboard/src/features/logs/support/LogsColumnModels.ts`（Model 之后，常驻列，下限 86px，宽屏弹性放大）。
 - 映射与排序：`LogsAppliedFeaturesLogic.ts`——订阅账号 → 隐私 → fallback → override → alias → 推理档位 → 输出上限限缩 → tag，同族同色系。
-- 单元格：`LogsFeatureCellComponent.vue`，Feature 列强制单行展示（容器不换行、徽标不拆行），`count > 1` 显示次数徽标，悬停给「名称 + 说明 + 具体取值」。订阅账号徽标例外：图标后紧跟账号展示名，徽标限宽 180px 并可随列宽收缩，账号名在内部横向滚动展示完整文本（短名不滚），悬停气泡里同样有完整 detail。
+- 单元格：`LogsFeatureCellComponent.vue`，Feature 列强制单行展示（容器不换行、徽标不拆行），`count > 1` 显示次数徽标，悬停给「名称 + 说明 + 具体取值」。订阅账号徽标例外：图标后紧跟账号名（去掉 `detail` 的供应商前缀，只保留邮箱/文件名本身），徽标上限为普通徽标最小宽的两倍（44px）并可随列宽收缩，溢出的账号名按真实测量距离在内部横向往返滚动展示完整文本（短名不滚、悬停暂停），悬停气泡与 `aria-label` 里保留完整 detail。
 - 历史行（没有 `applied_features` 键）在展示层补标记，口径与后端一致：先按同期的 `routing_trace` 归并出 `fallback` / `fallback:context_window` / `fallback:content_policy`，没有轨迹的老行才退回 `fallback_models`，给一个通用 fallback。键存在但为 `null` 表示确实没有能力生效，按无标记处理。
 
 ## 增加一种能力
