@@ -1,19 +1,17 @@
 /* 页面根节点就是列表本身：原来 grid/column/list 三层只做外边距与溢出收口，
-   去掉后由这里统一承担，列表与工具条直接贴着页面。 */
+   去掉后由这里统一承担，列表与工具条直接贴着页面。
+   宽度不显式设定，随主区域撑满；高度不固定，随内容长高，由外层主区滚动。 */
 .vk-page {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	width: 100%;
 	min-width: 0;
 	padding: 16px;
-	overflow: hidden;
 }
 .vk-toolbar {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	width: 100%;
 	margin-bottom: 16px;
 }
 .vk-toolbar-left,
@@ -45,12 +43,10 @@
 	width: 14px;
 	height: 14px;
 }
-/* 表格自己占满页面的剩余高度：页面根节点已经是定高 flex 容器，
-   再给 75vh 会把工具条的高度重复算一次，手机上直接溢出屏幕。 */
+/* 表格高度随内容自然生长，不再占用剩余高度或内部滚动，纵向滚动交给外层主区。
+   只保留 min-width: 0，让表格在 flex 列里能收缩到主区宽度，横向溢出由表格内部滚动。 */
 .vk-table-viewport {
-	min-height: 0;
-	flex: 1;
-	overflow: auto;
+	min-width: 0;
 }
 .ui-table td.vk-models-many {
 	padding-inline: 0;
@@ -177,13 +173,6 @@
 	height: 12px;
 }
 @media (max-width: 1023px) {
-	/* 平板竖屏下 width:100% 叠加左右内边距会把内容挤出视口；桌面基线保持不变。 */
-	.vk-page {
-		width: auto;
-	}
-}
-
-@media (max-width: 1023px) {
 	/* 正文变窄后“Showing…/Fetch/Page x of y/Previous/Next”挤在一行会把页码折成两行，
 	   让工具条整组换行、页码不折行。桌面（≥1024）不变。 */
 	.vk-toolbar {
@@ -198,9 +187,8 @@
 	}
 }
 @media (min-width: 640px) {
-	/* 宽屏不再额外加外边距：内边距已经给出留白，重复叠加会把页面推宽。 */
+	/* 宽屏只加大留白，高度不固定：随内容生长，外层主区滚动。 */
 	.vk-page {
-		height: 75vh;
 		padding: 32px;
 	}
 }
@@ -446,11 +434,9 @@
 	.vk-table-desktop {
 		display: none;
 	}
-	/* 手机端由卡片列表接管剩余高度，表格不参与布局。 */
+	/* 手机端卡片随内容自然排列，高度随页面滚动，表格不参与布局。 */
 	.vk-mobile-only {
 		display: flex;
-		min-height: 0;
-		flex: 1;
 		flex-direction: column;
 	}
 	.vk-mobile-controls {
