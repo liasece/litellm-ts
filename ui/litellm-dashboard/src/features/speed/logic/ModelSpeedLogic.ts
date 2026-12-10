@@ -54,18 +54,25 @@ export interface SpeedRange {
 export interface SpeedChartRow {
 	readonly timestamp: number;
 	readonly label: string;
-	/** 该时段没有可用样本时为 null，图表据此断线 */
-	readonly tps: number | null;
-	readonly p50: number | null;
 	/**
-	 * 该时段可测算请求的平均首字延迟（秒）；没有样本或响应缺该字段时为 null。
+	 * 该时段逐请求输出 TPS 的中位数，曲线的纵向取值；没有可用样本时为 null，图表据此断线。
 	 *
-	 * 与 tps 来自同一批请求：后端用同一个 eligible 门槛筛出样本，两条曲线才能在同一
+	 * 曲线画中位数而不是 token 加权平均：平均被少数超长请求的生成窗口拉偏，读数不再代表
+	 * 典型请求；中位数回答「一半请求比它快、一半比它慢」。平均值仍保留在 {@link avgTps}，
+	 * 只在 tooltip 里作为对照显示。
+	 */
+	readonly tps: number | null;
+	/** 同一时段的 token 加权平均 TPS（Σ输出 token ÷ Σ生成秒数），只用于 tooltip 对照 */
+	readonly avgTps: number | null;
+	/**
+	 * 该时段首字延迟的中位数（秒），蓝色曲线的纵向取值；没有样本或响应缺该字段时为 null。
+	 *
+	 * 与 {@link tps} 来自同一批请求：后端用同一个 eligible 门槛筛出样本，两条曲线才能在同一
 	 * 时段直接对照。它是独立的量，不是 tps 的分母。
 	 */
 	readonly ttft: number | null;
-	/** 首字延迟中位数（秒） */
-	readonly p50Ttft: number | null;
+	/** 同一时段按请求数加权的平均首字延迟（秒），只用于 tooltip 对照 */
+	readonly avgTtft: number | null;
 	readonly requests: number;
 }
 
@@ -121,6 +128,7 @@ export function formatSpeedBucketLabel(timestamp: number, bucket: SpeedBucket, t
  *
  * 时间轴来自后端（与分桶用同一套时区规则），没有样本的时段留 null：图表据此断线，
  * 而不是把前后两个点直接连起来假装中间有数据。样本不足的时段后端已经剔除，这里同样表现为空。
+ * 曲线的取值是中位数（p50_tps / p50_ttft），平均值只带进行里给 tooltip 对照。
  * @param points - 接口数据点
  * @param buckets - 完整桶时间轴（UTC ISO-8601）
  * @param bucket - 粒度
@@ -135,7 +143,7 @@ export function buildSpeedChartRows(
 	const byTimestamp = new Map<number, SpeedPoint>();
 	for (const point of points) {
 		const timestamp = Date.parse(point.bucket);
-		if (Number.isFinite(timestamp) && Number.isFinite(point.avg_tps)) {
+		if (Number.isFinite(timestamp) && Number.isFinite(point.p50_tps)) {
 			byTimestamp.set(timestamp, point);
 		}
 	}
@@ -150,11 +158,11 @@ export function buildSpeedChartRows(
 		rows.push({
 			timestamp,
 			label: formatSpeedBucketLabel(timestamp, bucket, timezone),
-			tps: point ? point.avg_tps : null,
-			p50: point ? point.p50_tps : null,
-			// 旧响应没有 avg_ttft 字段：按缺失处理，TTFT 曲线在该处断开，而不是画成 0 秒。
-			ttft: point && Number.isFinite(point.avg_ttft) ? (point.avg_ttft as number) : null,
-			p50Ttft: point && Number.isFinite(point.p50_ttft) ? (point.p50_ttft as number) : null,
+			tps: point ? point.p50_tps : null,
+			avgTps: point && Number.isFinite(point.avg_tps) ? point.avg_tps : null,
+			// 旧响应没有 avg_ttft / p50_ttft 字段：按缺失处理，TTFT 曲线在该处断开，而不是画成 0 秒。
+			ttft: point && Number.isFinite(point.p50_ttft) ? (point.p50_ttft as number) : null,
+			avgTtft: point && Number.isFinite(point.avg_ttft) ? (point.avg_ttft as number) : null,
 			requests: point ? point.requests : 0,
 		});
 	}
@@ -180,14 +188,16 @@ export function formatTtft(value: number | null): string {
  *
  * 取所有可见模型里最高的一个采样值：卡片之间的高度因此可以直接比较，
  * 而不会因为「各自按本图最大值缩放」把 20 TPS 的模型画得和 120 TPS 一样高。
+ * 采样值是曲线实际画的中位数（{@link SpeedChartRow.tps}），与纵轴刻度必须用同一个量，
+ * 否则最高的点会超过轴顶被裁掉。
  * @param models - 当前显示的模型序列
  */
 export function resolveSpeedAxisMax(models: readonly SpeedModelSeries[]): number {
 	let max = 0;
 	for (const model of models) {
 		for (const point of model.points) {
-			if (Number.isFinite(point.avg_tps) && point.avg_tps > max) {
-				max = point.avg_tps;
+			if (Number.isFinite(point.p50_tps) && point.p50_tps > max) {
+				max = point.p50_tps;
 			}
 		}
 	}
@@ -198,6 +208,7 @@ export function resolveSpeedAxisMax(models: readonly SpeedModelSeries[]): number
  * 右轴（TTFT）的上限，单位秒。
  *
  * 与 TPS 共用纵轴的理由相同：所有卡片的 TTFT 必须用同一个比例，才能跨卡片比较。
+ * 与左轴一样取曲线实际画的中位数。
  * 没有 TTFT 样本时返回 0，图表不画右轴与第二条曲线。
  * @param models - 当前显示的模型序列
  */
@@ -205,8 +216,8 @@ export function resolveSpeedTtftMax(models: readonly SpeedModelSeries[]): number
 	let max = 0;
 	for (const model of models) {
 		for (const point of model.points) {
-			if (point.avg_ttft !== null && point.avg_ttft !== undefined && Number.isFinite(point.avg_ttft) && point.avg_ttft > max) {
-				max = point.avg_ttft;
+			if (point.p50_ttft !== null && point.p50_ttft !== undefined && Number.isFinite(point.p50_ttft) && point.p50_ttft > max) {
+				max = point.p50_ttft;
 			}
 		}
 	}

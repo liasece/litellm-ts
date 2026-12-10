@@ -37,6 +37,7 @@ function syncNarrow(): void {
 }
 const hover = ref<{ index: number; y: number } | null>(null),
 	tooltipSize = ref({ width: 0, height: 0 });
+// 曲线画的是中位数（row.tps / row.ttft），所以渐变与纵轴上限也都按中位数取值。
 const values = computed(() => props.rows.flatMap((row) => (row.tps === null ? [] : [row.tps])));
 const geometry = computed(() =>
 	speedChartGeometry({
@@ -268,12 +269,12 @@ watch(
 			role="tooltip"
 		>
 			<div>{{ activeRow.label }}</div>
-			<div v-if="activeRow.tps !== null" class="speed-tooltip-average">平均 {{ formatTps(activeRow.tps) }} TPS</div>
+			<div v-if="activeRow.tps !== null" class="speed-tooltip-average">中位 {{ formatTps(activeRow.tps) }} TPS</div>
 			<div v-if="activeRow.tps !== null">
-				中位 {{ formatTps(activeRow.p50) }} · {{ activeRow.requests.toLocaleString("en-US") }} 个请求
+				平均 {{ formatTps(activeRow.avgTps) }} · {{ activeRow.requests.toLocaleString("en-US") }} 个请求
 			</div>
-			<div v-if="activeRow.ttft !== null" class="speed-tooltip-ttft">首字平均 {{ formatTtft(activeRow.ttft) }} s</div>
-			<div v-if="activeRow.ttft !== null">首字中位 {{ formatTtft(activeRow.p50Ttft) }} s</div>
+			<div v-if="activeRow.ttft !== null" class="speed-tooltip-ttft">首字中位 {{ formatTtft(activeRow.ttft) }} s</div>
+			<div v-if="activeRow.ttft !== null">首字平均 {{ formatTtft(activeRow.avgTtft) }} s</div>
 		</div>
 	</div>
 </template>

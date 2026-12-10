@@ -5,6 +5,7 @@ import {
 	formatTtft,
 	formatTtftAxis,
 	normalizeSpeedSaturationTps,
+	resolveSpeedAxisMax,
 	resolveSpeedTtftMax,
 	SPEED_FULL_SATURATION_TPS,
 	SPEED_SATURATION_TPS_MAX,
@@ -47,7 +48,8 @@ describe("Speed 颜色上限", () => {
 const bucketedPoint = (bucket: string, avgTps: number, avgTtft: number | null) => ({
 	bucket,
 	avg_tps: avgTps,
-	p50_tps: avgTps,
+	// 中位数刻意与平均不同：曲线取中位数，测试才能区分两者
+	p50_tps: Number((avgTps * 0.9).toFixed(2)),
 	avg_ttft: avgTtft,
 	p50_ttft: avgTtft === null ? null : Number((avgTtft * 0.8).toFixed(2)),
 	requests: 4,
@@ -56,31 +58,47 @@ const bucketedPoint = (bucket: string, avgTps: number, avgTtft: number | null) =
 describe("Speed TTFT 第二条线", () => {
 	const buckets = ["2026-11-02T00:00:00.000Z", "2026-11-02T01:00:00.000Z", "2026-11-02T02:00:00.000Z"];
 
-	it("把缺失的 TTFT 保持为 null，曲线在缺口处断开而不是画成 0 秒", () => {
+	it("曲线取中位数，平均值只保留给 tooltip；缺失的 TTFT 保持为 null，曲线在缺口处断开而不是画成 0 秒", () => {
 		const rows = buildSpeedChartRows(
 			[bucketedPoint(buckets[0]!, 100, 1.5), bucketedPoint(buckets[2]!, 80, null)],
 			buckets,
 			"hour",
 			"UTC",
 		);
-		expect(rows.map((row) => row.ttft)).toEqual([1.5, null, null]);
-		expect(rows.map((row) => row.p50Ttft)).toEqual([1.2, null, null]);
-		// TPS 曲线不受 TTFT 缺失影响
-		expect(rows.map((row) => row.tps)).toEqual([100, null, 80]);
+		expect(rows.map((row) => row.ttft)).toEqual([1.2, null, null]);
+		expect(rows.map((row) => row.avgTtft)).toEqual([1.5, null, null]);
+		expect(rows.map((row) => row.tps)).toEqual([90, null, 72]);
+		expect(rows.map((row) => row.avgTps)).toEqual([100, null, 80]);
 	});
 
-	it("兼容旧响应：没有 avg_ttft 字段时按缺失处理", () => {
+	it("兼容旧响应：没有 avg_ttft / p50_ttft 字段时按缺失处理", () => {
 		const legacy = { bucket: buckets[0]!, avg_tps: 90, p50_tps: 80, requests: 3 };
 		const rows = buildSpeedChartRows([legacy as never], buckets, "hour", "UTC");
 		expect(rows[0]!.ttft).toBeNull();
-		expect(rows[0]!.tps).toBe(90);
+		expect(rows[0]!.avgTtft).toBeNull();
+		expect(rows[0]!.tps).toBe(80);
+		expect(rows[0]!.avgTps).toBe(90);
 	});
 
 	it("跨卡片共用同一个 TTFT 上限，并忽略没有样本的模型", () => {
 		expect(resolveSpeedTtftMax([])).toBe(0);
-		expect(resolveSpeedTtftMax([{ points: [{ avg_ttft: 2 }, { avg_ttft: null }] }, { points: [{ avg_ttft: 7.5 }] }] as never)).toBe(
+		expect(resolveSpeedTtftMax([{ points: [{ p50_ttft: 2 }, { p50_ttft: null }] }, { points: [{ p50_ttft: 7.5 }] }] as never)).toBe(
 			7.5,
 		);
+	});
+
+	it("左轴上限取曲线画的中位数，而不是更高的平均值", () => {
+		expect(resolveSpeedAxisMax([])).toBe(0);
+		expect(
+			resolveSpeedAxisMax([
+				{
+					points: [
+						{ p50_tps: 50, avg_tps: 120 },
+						{ p50_tps: 70, avg_tps: 90 },
+					],
+				},
+			] as never),
+		).toBe(70);
 	});
 
 	it("右轴按 TTFT 上限生成刻度，并给右侧标签预留边距", () => {
