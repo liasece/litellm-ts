@@ -176,108 +176,76 @@ onBeforeUnmount(() => {
 		message="Ask your proxy admin for access to create keys"
 	/>
 	<div v-else class="vk-page">
-		<div class="vk-grid">
-			<div class="vk-column">
-				<div>
-					<UiButton
-						v-if="auth.state.session?.can_create_key === true"
-						appearance="tremor"
-						variant="primary"
-						@click="createOpen = true"
-						>+ Create New Key</UiButton
-					>
-				</div>
-				<div class="vk-list">
-					<div class="vk-list-content">
-						<UiAlert v-if="state.error" type="error" class="vk-list-error">{{ state.error }}</UiAlert>
-						<div class="vk-toolbar">
-							<div class="vk-toolbar-left">
-								<span v-if="!state.loading">Showing {{ range }} of {{ state.total }} results</span
-								><span v-else class="vk-skeleton vk-skeleton--range" /><UiButton
-									:disabled="state.refreshing"
-									title="Fetch data"
-									@click="store.refresh"
-									><template #icon><UiIcon name="SyncOutlined" class="vk-fetch-icon" /></template
-									>{{ state.refreshing ? "Fetching" : "Fetch" }}</UiButton
-								>
-							</div>
-							<div class="vk-toolbar-right">
-								<span>Page {{ state.page }} of {{ pageCount }}</span
-								><button
-									type="button"
-									class="vk-page-button"
-									:disabled="state.page <= 1"
-									@click="store.page(state.page - 1)"
-								>
-									Previous</button
-								><button
-									type="button"
-									class="vk-page-button"
-									:disabled="state.page >= pageCount"
-									@click="store.page(state.page + 1)"
-								>
-									Next
-								</button>
-							</div>
-						</div>
-						<div class="vk-mobile-only">
-							<div class="vk-mobile-controls">
-								<UiHeaderFilterButton
-									label="Keys"
-									:fields="mobileFilterFields"
-									:active="activeFilters"
-									@change="applyKeyFilters"
-								/>
-								<UiSelect
-									class="vk-mobile-sort"
-									size="large"
-									:model-value="mobileSortValue || null"
-									:options="mobileSortOptions"
-									placeholder="Sort keys"
-									aria-label="Sort keys"
-									@update:model-value="changeSort"
-								/>
-							</div>
-							<UiActiveFilters
-								v-if="activeFilters.length"
-								:filters="activeFilters"
-								@remove="removeKeyFilter"
-								@clear="store.resetFilters"
-							/>
-							<VirtualKeysCards
-								:rows="state.rows"
-								:catalog="state.catalog"
-								:loading="state.loading"
-								:empty-text="activeFilters.length ? 'No keys match the current filters' : 'No keys found'"
-								:pending-token="state.pendingToken"
-								:can-modify="canModify"
-								@select="select"
-								@toggle-enabled="store.toggleEnabled"
-							/>
-						</div>
-						<VirtualKeysTable
-							class="vk-table-desktop"
-							:rows="state.rows"
-							:catalog="state.catalog"
-							:loading="state.loading"
-							:sort-by="state.sortBy"
-							:sort-order="state.sortOrder"
-							:pending-token="state.pendingToken"
-							:can-modify="canModify"
-							:filter-fields="filterFields"
-							:active-filters="activeFilters"
-							@select="select"
-							@sort="store.sort"
-							@filter-change="applyKeyFilters"
-							@remove-filter="removeKeyFilter"
-							@clear-filters="store.resetFilters"
-							@time-range="applyKeyTimeRange"
-							@toggle-enabled="store.toggleEnabled"
-						/>
-					</div>
-				</div>
+		<div>
+			<UiButton v-if="auth.state.session?.can_create_key === true" appearance="tremor" variant="primary" @click="createOpen = true"
+				>+ Create New Key</UiButton
+			>
+		</div>
+		<UiAlert v-if="state.error" type="error" class="vk-list-error">{{ state.error }}</UiAlert>
+		<div class="vk-toolbar">
+			<div class="vk-toolbar-left">
+				<span v-if="!state.loading">Showing {{ range }} of {{ state.total }} results</span
+				><span v-else class="vk-skeleton vk-skeleton--range" /><UiButton
+					:disabled="state.refreshing"
+					title="Fetch data"
+					@click="store.refresh"
+					><template #icon><UiIcon name="SyncOutlined" class="vk-fetch-icon" /></template
+					>{{ state.refreshing ? "Fetching" : "Fetch" }}</UiButton
+				>
+			</div>
+			<div class="vk-toolbar-right">
+				<span>Page {{ state.page }} of {{ pageCount }}</span
+				><button type="button" class="vk-page-button" :disabled="state.page <= 1" @click="store.page(state.page - 1)">
+					Previous</button
+				><button type="button" class="vk-page-button" :disabled="state.page >= pageCount" @click="store.page(state.page + 1)">
+					Next
+				</button>
 			</div>
 		</div>
+		<div class="vk-mobile-only">
+			<div class="vk-mobile-controls">
+				<UiHeaderFilterButton label="Keys" :fields="mobileFilterFields" :active="activeFilters" @change="applyKeyFilters" />
+				<UiSelect
+					class="vk-mobile-sort"
+					size="large"
+					:model-value="mobileSortValue || null"
+					:options="mobileSortOptions"
+					placeholder="Sort keys"
+					aria-label="Sort keys"
+					@update:model-value="changeSort"
+				/>
+			</div>
+			<UiActiveFilters v-if="activeFilters.length" :filters="activeFilters" @remove="removeKeyFilter" @clear="store.resetFilters" />
+			<VirtualKeysCards
+				:rows="state.rows"
+				:catalog="state.catalog"
+				:loading="state.loading"
+				:empty-text="activeFilters.length ? 'No keys match the current filters' : 'No keys found'"
+				:pending-token="state.pendingToken"
+				:can-modify="canModify"
+				@select="select"
+				@toggle-enabled="store.toggleEnabled"
+			/>
+		</div>
+		<VirtualKeysTable
+			class="vk-table-desktop"
+			:rows="state.rows"
+			:catalog="state.catalog"
+			:loading="state.loading"
+			:sort-by="state.sortBy"
+			:sort-order="state.sortOrder"
+			:pending-token="state.pendingToken"
+			:can-modify="canModify"
+			:filter-fields="filterFields"
+			:active-filters="activeFilters"
+			@select="select"
+			@sort="store.sort"
+			@filter-change="applyKeyFilters"
+			@remove-filter="removeKeyFilter"
+			@clear-filters="store.resetFilters"
+			@time-range="applyKeyTimeRange"
+			@toggle-enabled="store.toggleEnabled"
+		/>
 		<KeyCreateDialog v-model:open="createOpen" :catalog="state.catalog" :rows="state.rows" :prefill="prefill" @created="created" />
 		<KeyDetailDrawer
 			v-model:open="detailOpen"

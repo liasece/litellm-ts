@@ -46,10 +46,11 @@ export const MIN_GENERATION_WINDOW_MS = 300;
 /**
  * 单个时间桶至少要有这么多可测算请求，才作为图上的数据点。
  *
- * 单个请求算出来的 TPS 波动极大（首字等待的长短就能翻倍），把它画成曲线会让人
+ * 两三个请求算出来的 TPS 波动极大（首字等待的长短就能翻倍），把它画成曲线会让人
  * 误判模型在变快或变慢；低于该门槛的时段按「没有数据」处理，曲线在该处断开。
+ * 门槛是 3 而不是 2：两个样本的中位数只是两者的平均，一侧异常就把整段曲线带偏。
  */
-export const MIN_BUCKET_REQUESTS = 2;
+export const MIN_BUCKET_REQUESTS = 3;
 
 /** 时间桶粒度 */
 export type SpeedBucket = "hour" | "day";

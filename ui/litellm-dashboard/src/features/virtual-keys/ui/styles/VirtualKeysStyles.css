@@ -1,29 +1,12 @@
+/* 页面根节点就是列表本身：原来 grid/column/list 三层只做外边距与溢出收口，
+   去掉后由这里统一承担，列表与工具条直接贴着页面。 */
 .vk-page {
-	width: 100%;
-	min-width: 0;
-}
-.vk-grid {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	width: 100%;
-	gap: 8px;
-	margin-top: 8px;
-	padding: 16px;
-}
-.vk-column {
 	display: flex;
-	min-width: 0;
 	flex-direction: column;
 	gap: 8px;
-}
-.vk-list {
 	width: 100%;
-	height: 100%;
-	overflow: hidden;
-}
-.vk-list-content {
-	padding-block: 16px;
-	border-bottom: 1px solid #e5e7eb;
+	min-width: 0;
+	padding: 16px;
 	overflow: hidden;
 }
 .vk-toolbar {
@@ -62,8 +45,11 @@
 	width: 14px;
 	height: 14px;
 }
+/* 表格自己占满页面的剩余高度：页面根节点已经是定高 flex 容器，
+   再给 75vh 会把工具条的高度重复算一次，手机上直接溢出屏幕。 */
 .vk-table-viewport {
-	height: 75vh;
+	min-height: 0;
+	flex: 1;
 	overflow: auto;
 }
 .ui-table td.vk-models-many {
@@ -191,7 +177,7 @@
 	height: 12px;
 }
 @media (max-width: 1023px) {
-	/* 平板竖屏下 width:100% 叠加左右 16px 外边距会把页面推宽 16px；桌面基线保持不变。 */
+	/* 平板竖屏下 width:100% 叠加左右内边距会把内容挤出视口；桌面基线保持不变。 */
 	.vk-page {
 		width: auto;
 	}
@@ -212,11 +198,9 @@
 	}
 }
 @media (min-width: 640px) {
+	/* 宽屏不再额外加外边距：内边距已经给出留白，重复叠加会把页面推宽。 */
 	.vk-page {
-		margin-inline: 16px;
 		height: 75vh;
-	}
-	.vk-grid {
 		padding: 32px;
 	}
 }
@@ -412,11 +396,8 @@
 }
 
 @media (max-width: 767px) {
-	.vk-grid {
+	.vk-page {
 		padding: 12px;
-	}
-	.vk-list-content {
-		padding-block: 12px;
 	}
 	.vk-toolbar {
 		flex-wrap: wrap;
@@ -465,8 +446,12 @@
 	.vk-table-desktop {
 		display: none;
 	}
+	/* 手机端由卡片列表接管剩余高度，表格不参与布局。 */
 	.vk-mobile-only {
-		display: block;
+		display: flex;
+		min-height: 0;
+		flex: 1;
+		flex-direction: column;
 	}
 	.vk-mobile-controls {
 		margin-bottom: 4px;

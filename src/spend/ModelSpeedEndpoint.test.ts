@@ -381,7 +381,7 @@ describe("buildModelSpeedReport", () => {
 		expect(report.models.map((entry) => entry.model)).toEqual(["heavy", "a-model", "b-model"]);
 	});
 
-	it("单个时段不足 2 个请求时不画点，也不计入模型级平均", () => {
+	it("单个时段不足 3 个请求时不画点，也不计入模型级平均", () => {
 		const rows: SpeedAggregateRow[] = [
 			{
 				bucket: "2026-11-02T00:00:00.000Z",
@@ -420,27 +420,29 @@ describe("buildModelSpeedReport", () => {
 		expect(entry.calls).toBe(13);
 	});
 
-	it("两个请求的时段已经算有效数据点", () => {
-		const rows: SpeedAggregateRow[] = [
-			{
-				bucket: "2026-11-02T00:00:00.000Z",
-				model: "thin",
-				provider: "minimax",
-				calls: 2,
-				requests: 2,
-				output_tokens: 240,
-				generation_seconds: 2,
-				p50_tps: 120,
-				ttft_seconds: null,
-				p50_ttft: null,
-			},
-		];
+	it("两个请求的时段仍算样本不足，三个请求才成为数据点", () => {
+		const row = (requests: number, p50: number): SpeedAggregateRow => ({
+			bucket: "2026-11-02T00:00:00.000Z",
+			model: "thin",
+			provider: "minimax",
+			calls: requests,
+			requests,
+			output_tokens: p50 * requests,
+			generation_seconds: requests,
+			p50_tps: p50,
+			ttft_seconds: null,
+			p50_ttft: null,
+		});
 
-		const report = buildModelSpeedReport(rows, OPTIONS);
+		// 两个样本的中位数只是两者的平均，一侧异常就带偏曲线，所以还不画点
+		const two = buildModelSpeedReport([row(2, 120)], OPTIONS);
+		expect(two.models).toHaveLength(0);
+		expect(two.models_without_speed).toEqual([{ model: "thin", provider: "minimax", calls: 2 }]);
 
-		expect(report.models).toHaveLength(1);
-		expect(report.models[0]!.points).toHaveLength(1);
-		expect(report.models[0]!.avg_tps).toBeCloseTo(120, 6);
+		const three = buildModelSpeedReport([row(3, 120)], OPTIONS);
+		expect(three.models).toHaveLength(1);
+		expect(three.models[0]!.points).toHaveLength(1);
+		expect(three.models[0]!.avg_tps).toBeCloseTo(120, 6);
 	});
 
 	it("同一批可测算请求的首字延迟按请求数加权，中位数不按生成秒数", () => {
@@ -451,8 +453,8 @@ describe("buildModelSpeedReport", () => {
 				bucket: "2026-11-02T00:00:00.000Z",
 				model: "steady",
 				provider: "minimax",
-				calls: 2,
-				requests: 2,
+				calls: 3,
+				requests: 3,
 				output_tokens: 240,
 				generation_seconds: 2,
 				p50_tps: 120,
@@ -476,12 +478,12 @@ describe("buildModelSpeedReport", () => {
 		const report = buildModelSpeedReport(rows, OPTIONS);
 		const entry = report.models[0]!;
 
-		expect(entry.points.map((point) => point.avg_ttft)).toEqual([2, 3]);
+		expect(entry.points.map((point) => point.avg_ttft)).toEqual([4 / 3, 3]);
 		expect(entry.points.map((point) => point.p50_ttft)).toEqual([1.8, 3.2]);
-		// (4 + 30) / 12，而不是 (4 + 30) / 22（生成秒数）
-		expect(entry.avg_ttft).toBeCloseTo(34 / 12, 6);
-		// (1.8 × 2 + 3.2 × 10) / 12
-		expect(entry.p50_ttft).toBeCloseTo((1.8 * 2 + 3.2 * 10) / 12, 6);
+		// (4 + 30) / 13，而不是 (4 + 30) / 22（生成秒数）
+		expect(entry.avg_ttft).toBeCloseTo(34 / 13, 6);
+		// (1.8 × 3 + 3.2 × 10) / 13
+		expect(entry.p50_ttft).toBeCloseTo((1.8 * 3 + 3.2 * 10) / 13, 6);
 	});
 
 	it("缺首字延迟的历史行保留 null，不把缺失当成 0 秒", () => {
@@ -662,7 +664,7 @@ describe("buildModelSpeedReport", () => {
 			timezone: "Asia/Shanghai",
 			min_output_tokens: 20,
 			min_generation_window_ms: 300,
-			min_bucket_requests: 2,
+			min_bucket_requests: 3,
 			buckets: OPTIONS.buckets,
 		});
 	});
@@ -790,7 +792,7 @@ describe("GET /global/model_speed", () => {
 			{ bucket: "2026-11-02T01:00:00.000Z", avg_tps: 100, p50_tps: 90, avg_ttft: null, p50_ttft: null, requests: 8 },
 		]);
 		expect(response.body.buckets).toEqual(["2026-11-02T00:00:00.000Z", "2026-11-02T01:00:00.000Z"]);
-		expect(response.body.min_bucket_requests).toBe(2);
+		expect(response.body.min_bucket_requests).toBe(3);
 	});
 
 	it("按实际上游请求模型归组，而不是请求别名或模型组", async () => {
