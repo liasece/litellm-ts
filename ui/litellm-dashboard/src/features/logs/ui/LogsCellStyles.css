@@ -69,12 +69,24 @@
 	padding-left: 8px;
 	color: #94a3b8;
 }
-/* Feature 列：同族同色系，图标格内换行，不推挤其它列 */
+/* Feature 列：同族同色系，强制单行展示；订阅账号徽标可收缩并在内部横滚，禁止徽标组折成两行 */
 .logs-features {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
 	gap: 4px;
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	white-space: nowrap;
+}
+.logs-features > .ui-popover-anchor {
+	flex-shrink: 1;
+	min-width: 0;
+	max-width: 100%;
+}
+.logs-features > .ui-popover-anchor:has(.logs-feature--subscription) {
+	flex-shrink: 1;
 }
 .logs-feature {
 	display: inline-flex;
@@ -87,6 +99,7 @@
 	border-radius: 6px;
 	line-height: 1;
 	cursor: default;
+	white-space: nowrap;
 }
 .logs-feature--privacy {
 	background: #ccfbf1;
@@ -112,6 +125,8 @@
 	background: #fef3c7;
 	color: #92400e;
 	max-width: 180px;
+	flex-shrink: 1;
+	min-width: 0;
 }
 .logs-feature-marquee {
 	display: block;
