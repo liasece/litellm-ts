@@ -18,7 +18,11 @@ const badges = computed(() => appliedFeatures(props.log));
 				:aria-label="badge.label + (badge.detail ? '：' + badge.detail : '')"
 			>
 				<UiLucideIcon :name="badge.icon" :size="14" :stroke-width="2" />
-				<span v-if="badge.count > 1" class="logs-feature-count">{{ badge.count }}</span>
+				<!-- 订阅账号名可能很长：徽标本身限宽，内部横滚展示完整文本（悬停气泡里也有完整 detail） -->
+				<span v-if="badge.id === 'subscription_account' && badge.detail" class="logs-feature-marquee" :title="badge.detail">
+					<span class="logs-feature-marquee-text">{{ badge.detail }}</span>
+				</span>
+				<span v-else-if="badge.count > 1" class="logs-feature-count">{{ badge.count }}</span>
 			</span>
 			<template #content>
 				<div class="logs-feature-popover" :aria-label="badge.label">

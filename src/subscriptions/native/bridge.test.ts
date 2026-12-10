@@ -551,7 +551,8 @@ describe("请求输出上限超过上游上限", () => {
 				await bridge.execute({ ...REQUEST, body: { ...REQUEST.body, max_tokens: 384_000 } });
 				return snapshotAppliedFeatures();
 			});
-			expect(features).toEqual([{ id: "output_limit:clamped", detail: "max_tokens: 384000 → 131072" }]);
+			expect(features).toContainEqual({ id: "output_limit:clamped", detail: "max_tokens: 384000 → 131072" });
+			expect(features).toContainEqual({ id: "subscription_account", detail: "commandcode/commandcode-a.json" });
 		} finally {
 			fetchStub.restore();
 		}

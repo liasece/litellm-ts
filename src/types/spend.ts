@@ -173,7 +173,9 @@ export type AppliedFeatureId =
 	/** 按 metadata.tags 过滤候选 deployment */
 	| "tag_routing"
 	/** 请求声明的输出上限超过上游上限，发往上游的值被压到上限 */
-	| "output_limit:clamped";
+	| "output_limit:clamped"
+	/** 本次请求实际由哪个订阅账号执行，detail 是账号展示名 */
+	| "subscription_account";
 
 /** 写入 `metadata.applied_features` 的一条记录。 */
 export interface AppliedFeatureRecord {

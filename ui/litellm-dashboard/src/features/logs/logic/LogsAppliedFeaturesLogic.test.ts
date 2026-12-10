@@ -20,6 +20,25 @@ describe("appliedFeatures", () => {
 		expect(appliedFeatureTooltip(badge!)).toContain("max_tokens: 384000 → 131072");
 	});
 
+	it("订阅账号行显示订阅徽标、完整账号名并排在最前", () => {
+		const log: LogEntry = {
+			request_id: "req-subscription",
+			startTime: "2026-12-10T00:00:00.000Z",
+			metadata: {
+				applied_features: [
+					{ id: "privacy", count: 1, detail: "EMAIL×1" },
+					{ id: "subscription_account", detail: "commandcode/owner-with-a-very-long-name@example.com" },
+				],
+			},
+		};
+
+		const badges = appliedFeatures(log);
+		expect(badges[0]?.id).toBe("subscription_account");
+		expect(badges[0]?.label).toBe("Subscription account");
+		expect(badges[0]?.detail).toBe("commandcode/owner-with-a-very-long-name@example.com");
+		expect(appliedFeatureTooltip(badges[0]!)).toContain("owner-with-a-very-long-name@example.com");
+	});
+
 	it("关闭思考被改写的行显示对应徽标与目标强度", () => {
 		const log: LogEntry = {
 			request_id: "req-disabled-effort",

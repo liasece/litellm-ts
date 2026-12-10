@@ -108,6 +108,42 @@
 	background: #cffafe;
 	color: #0e7490;
 }
+.logs-feature--subscription {
+	background: #fef3c7;
+	color: #92400e;
+	max-width: 180px;
+}
+.logs-feature-marquee {
+	display: block;
+	min-width: 0;
+	overflow-x: auto;
+	overflow-y: hidden;
+	white-space: nowrap;
+	scrollbar-width: none;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.2;
+}
+.logs-feature-marquee::-webkit-scrollbar {
+	display: none;
+}
+.logs-feature-marquee-text {
+	display: inline-block;
+	padding-right: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.logs-feature-marquee {
+		animation: logs-feature-marquee-nudge 0.9s ease-out;
+	}
+}
+@keyframes logs-feature-marquee-nudge {
+	from {
+		transform: translateX(0);
+	}
+	to {
+		transform: translateX(-6px);
+	}
+}
 .logs-feature-count {
 	font-size: 10px;
 	font-weight: 600;

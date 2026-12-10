@@ -30,6 +30,14 @@ export interface AppliedFeatureNote {
 	readonly detail?: string;
 	/** 次数（替换处数、fallback 跳数） */
 	readonly count?: number;
+	/**
+	 * 同一 id 重复记录时是否用最新 detail 覆盖旧值。
+	 *
+	 * 默认保留首次值：alias 边在一次请求里可能被解析多次，first wins 才稳定。
+	 * 订阅账号是例外：换号重试会先记失败账号、后记成功账号，最终落账必须与
+	 * 结算行的 upstream_key_hash 同源，所以每次发送都覆盖为当前实际账号。
+	 */
+	readonly replaceDetail?: boolean;
 }
 
 /** 账本本体；按插入顺序保存，便于输出与人读的先后一致。 */
@@ -81,6 +89,12 @@ export function noteAppliedFeature(note: AppliedFeatureNote): void {
 			...(note.detail ? { detail: note.detail } : {}),
 			...(count > 1 ? { count: count } : {}),
 		});
+		return;
+	}
+	// 次数没变但调用方要求以最新为准时（订阅换号），用新 detail 覆盖旧值；
+	// 位置保持首次插入顺序，整体排序仍由前端 priority 决定。
+	if (note.replaceDetail === true && note.detail) {
+		ledger.byId.set(note.id, { ...existing, detail: note.detail });
 	}
 }
 

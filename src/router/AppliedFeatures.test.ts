@@ -52,6 +52,14 @@ describe("能力标记账本", () => {
 		});
 	});
 
+	it("replaceDetail 时同一 id 用最新 detail 覆盖（订阅换号以最终账号为准）", () => {
+		runWithAppliedFeatures(() => {
+			noteAppliedFeature({ id: "subscription_account", detail: "commandcode/first@example.com", replaceDetail: true });
+			noteAppliedFeature({ id: "subscription_account", detail: "commandcode/second@example.com", replaceDetail: true });
+			expect(snapshotAppliedFeatures()).toEqual([{ id: "subscription_account", detail: "commandcode/second@example.com" }]);
+		});
+	});
+
 	it("内层子作用域不污染外层请求账本", () => {
 		runWithAppliedFeatures(async () => {
 			noteAppliedFeature({ id: "privacy", count: 2 });

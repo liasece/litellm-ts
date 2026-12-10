@@ -23,6 +23,7 @@ const columns: readonly LogsColumn[] = [
 	{ id: "key_name", label: "Key Name", minWidth: 80 },
 	{ id: "model", label: "Model", minWidth: 174 },
 	// 本请求被哪些路由能力处理过；常驻列，不做可选项：它是排查路由问题的第一列。
+	// 86px 是下限：宽屏时弹性列会等比放大，订阅账号徽标另有 180px 上限并在内部横滚完整账号名。
 	{ id: "features", label: "Feature", minWidth: 86 },
 	{ id: "total_tokens", label: "Tokens", minWidth: 225, sort: "total_tokens" },
 	{ id: "tps", label: "TPS", minWidth: 155 },

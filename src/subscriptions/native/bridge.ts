@@ -19,6 +19,7 @@ import { executeProviderRequest, isClientAbortError } from "../../router/Provide
 import { recordUpstreamIdentity, runWithUpstreamExchangeScope } from "../../router/UpstreamExchange";
 import { currentRequestAliasAllocation } from "../../router/RequestRoutingContext";
 import { noteAppliedFeature } from "../../router/AppliedFeatures";
+import { subscriptionAccountDisplayName } from "../accountEmail";
 import type { ModelGroupAliasAllocation } from "../../shared/ModelGroupAlias";
 import {
 	DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT,
@@ -1016,6 +1017,21 @@ export class SubscriptionBridge {
 			recordUpstreamIdentity({
 				keyHash: hashUpstreamKey(credential),
 				account: { kind: "subscription", id: latest.id, provider: adapter.source },
+			});
+			// Feature 列要直接回答「这条请求是哪个订阅账号跑的」：在真正发送的 credential
+			// 现场记一笔（与上面的身份归因同源），换号重试时会覆盖为最后一个账号，
+			// 与最终结算行的 upstream_key_hash 一致。探针走独立交换作用域、没有能力账本，
+			// 这笔不会落到用户请求上。
+			noteAppliedFeature({
+				id: "subscription_account",
+				replaceDetail: true,
+				detail: subscriptionAccountDisplayName({
+					email: latest.email,
+					label: latest.label,
+					accountKey: latest.key,
+					provider: adapter.source,
+					id: latest.id,
+				}),
 			});
 		}
 		return { ...plan, dialect: dialect };

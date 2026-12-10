@@ -8,7 +8,7 @@ import { record } from "./LogsPresentationLogic";
  * 图标、名称与排序只是它的展示层映射：后端新增能力时前端加一条映射即可，不需要改列结构；
  * 认不出的 id 直接忽略，老前端遇到新能力不会报错。
  */
-export type AppliedFeatureTone = "privacy" | "redirect" | "resolve" | "params" | "select";
+export type AppliedFeatureTone = "privacy" | "redirect" | "resolve" | "params" | "select" | "subscription";
 
 export interface AppliedFeatureDefinition {
 	/** Lucide 图标名（UiLucideIconDefinitions.json 中的键） */
@@ -114,6 +114,13 @@ const definitions: Record<string, AppliedFeatureDefinition> = {
 		label: "Tag routing",
 		description: "按 metadata.tags 过滤候选 deployment",
 		priority: 60,
+	},
+	subscription_account: {
+		icon: "Sparkles",
+		tone: "subscription",
+		label: "Subscription account",
+		description: "本次请求实际由哪个订阅账号执行（换号重试时为最终账号）",
+		priority: 5,
 	},
 };
 

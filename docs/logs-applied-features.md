@@ -1,6 +1,6 @@
 # 日志的 Feature 列与能力标记
 
-Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能力处理过」：脱敏替换、fallback、强制改投、alias 展开、推理档位注入、输出上限限缩、tag 过滤。它读 `SpendLogs.metadata.applied_features`，由网关在请求过程中记录，前端只做图标映射。
+Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能力处理过」：脱敏替换、fallback、强制改投、alias 展开、推理档位注入、输出上限限缩、tag 过滤、哪个订阅账号执行的。它读 `SpendLogs.metadata.applied_features`，由网关在请求过程中记录，前端只做图标映射。
 
 ## 数据契约
 
@@ -16,6 +16,7 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 
 - `id` 是稳定契约，前端按它选图标；`detail` 是给人看的具体取值；`count` 是同一能力在一次请求内的次数，为 1 时省略。
 - 同 id 只出现一次：现场重复记录时保留首次的具体取值，次数取最大值并随之更新 detail（脱敏统计会随多次上游尝试累积）。
+- 例外是 `subscription_account`：换号重试时用最新账号覆盖（`replaceDetail: true`），保证最终落账与结算行的 `upstream_key_hash` 同源，而不是停在第一个失败账号上。
 - 认不出的 id 在前端被忽略，后端可以先行增加能力而不影响旧页面。
 
 | id | 含义 | 记录位置 |
@@ -33,6 +34,7 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 | `reasoning_effort:default` | 调用方没有指定档位时补默认值 | 同上 |
 | `output_limit:clamped` | 请求声明的输出上限超过上游上限，发往上游的值被压到上限 | `src/subscriptions/native/bridge.ts` |
 | `tag_routing` | 按 `metadata.tags` 过滤候选 deployment | `src/router/TagRouting.ts` |
+| `subscription_account` | 本次请求实际由哪个订阅账号执行，`detail` 是账号展示名（邮箱 → label → auth 文件名，带 Provider 前缀） | `src/subscriptions/native/bridge.ts` |
 
 ## 采集方式
 
@@ -53,9 +55,9 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 
 ## 前端呈现
 
-- 列定义：`ui/litellm-dashboard/src/features/logs/support/LogsColumnModels.ts`（Model 之后，常驻 180px）。
-- 映射与排序：`LogsAppliedFeaturesLogic.ts`——隐私 → fallback → override → alias → 推理档位 → 输出上限限缩 → tag，同族同色系。
-- 单元格：`LogsFeatureCellComponent.vue`，图标格内换行，`count > 1` 显示次数徽标，悬停给「名称 + 说明 + 具体取值」。
+- 列定义：`ui/litellm-dashboard/src/features/logs/support/LogsColumnModels.ts`（Model 之后，常驻列，下限 86px，宽屏弹性放大）。
+- 映射与排序：`LogsAppliedFeaturesLogic.ts`——订阅账号 → 隐私 → fallback → override → alias → 推理档位 → 输出上限限缩 → tag，同族同色系。
+- 单元格：`LogsFeatureCellComponent.vue`，图标格内换行，`count > 1` 显示次数徽标，悬停给「名称 + 说明 + 具体取值」。订阅账号徽标例外：图标后紧跟账号展示名，徽标限宽 180px，账号名在内部横向滚动展示完整文本（短名不滚），悬停气泡里同样有完整 detail。
 - 历史行（没有 `applied_features` 键）在展示层补标记，口径与后端一致：先按同期的 `routing_trace` 归并出 `fallback` / `fallback:context_window` / `fallback:content_policy`，没有轨迹的老行才退回 `fallback_models`，给一个通用 fallback。键存在但为 `null` 表示确实没有能力生效，按无标记处理。
 
 ## 增加一种能力
