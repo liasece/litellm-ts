@@ -122,8 +122,8 @@
 	color: #0e7490;
 }
 .logs-feature--subscription {
-	background: #fef3c7;
-	color: #92400e;
+	background: #f1f5f9;
+	color: #475569;
 	/* 上限为普通徽标最小宽（22px）的两倍；图标仍占位，所以内部横滚是常态 */
 	max-width: 44px;
 	flex-shrink: 1;
