@@ -83,6 +83,26 @@ export interface SpeedStrokeStop {
 }
 
 /**
+ * 图表时间轴的右端时刻。
+ *
+ * 后端已经去掉了还没发生的时段，最后一个桶是当前所在的小时（或当天），它的起点早于
+ * 现在：直接把轴右端放在桶起点会让人以为「数据只到整点」，放在下一个桶边界又画出了
+ * 未来。区间包含今天时把右端取为此刻，曲线末端与右边缘之间那段就是「这一小时还没走完」。
+ *
+ * 历史区间没有「现在」的位置，返回 null 让调用方沿用最后一个桶的起点。
+ * @param endDate - 响应里的结束自然日（YYYY-MM-DD）
+ * @param timezone - 分桶时区
+ * @param now - 当前时刻（便于测试）
+ */
+export function speedChartAxisEnd(endDate: string, timezone: string, now: Date = new Date()): number | null {
+	if (!endDate || endDate !== currentDayInTimeZone(timezone, now)) {
+		return null;
+	}
+	const timestamp = now.getTime();
+	return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+/**
  * 由「最近 N 天」推出接口需要的起止日期（按浏览器时区的自然日）。
  * @param days - 天数，至少 1
  * @param timezone - IANA 时区名

@@ -55,6 +55,11 @@ export function speedChartGeometry(input: {
 	height?: number;
 	/** 轴标签字号；默认 10，手机版传 12。 */
 	labelSize?: number;
+	/**
+	 * 横轴右端时刻（毫秒）。区间包含今天时传「现在」，让最后一个未走完的桶与右边缘
+	 * 之间留出它剩余的那段时间；省略或早于最后一个桶时沿用桶起点。
+	 */
+	axisEnd?: number | null;
 }): SpeedChartGeometry {
 	const { rows, width, bucket, timezone, measureLabel } = input;
 	const labelSize = input.labelSize ?? 10,
@@ -89,7 +94,12 @@ export function speedChartGeometry(input: {
 	const ttftLabelWidth = Math.max(0, ...ttftTicks.map((tick) => measure(tick.label).width));
 	const right = ttftMaximum > 0 ? Math.max(6, ttftLabelWidth + 12) : 6;
 	const plotWidth = Math.max(0, width - left - right);
-	const x = (value: number) => left + (last === first ? plotWidth / 2 : ((value - first) / (last - first)) * plotWidth);
+	// 轴右端默认是最后一个桶；区间含今天时再延伸到「现在」。不能用桶起点 + 一个桶宽，
+	// 那正好是下一个整点，图上会多出一格还没发生的时段。
+	const requestedAxisEnd = input.axisEnd != null && Number.isFinite(input.axisEnd) ? input.axisEnd : null;
+	const extendsToNow = requestedAxisEnd !== null && requestedAxisEnd > last;
+	const axisEnd = extendsToNow ? requestedAxisEnd : last;
+	const x = (value: number) => left + (axisEnd === first ? plotWidth / 2 : ((value - first) / (axisEnd - first)) * plotWidth);
 	const y = (value: number) => top + plotHeight * (1 - value / maximum);
 	const yTtft = (value: number) => top + plotHeight * (1 - value / ttftMaximum);
 	const points = rows.map((row) => (row.tps === null ? null : { x: x(row.timestamp), y: y(row.tps) }));
@@ -101,12 +111,17 @@ export function speedChartGeometry(input: {
 	const ttftDots = rows.flatMap((row, index) =>
 		ttftPoints[index] && row.ttft !== null ? [{ ...ttftPoints[index]!, row, index, value: row.ttft }] : [],
 	);
-	const xCandidates = speedTimeTicks(first, last).map((value) => ({
+	const xCandidates = speedTimeTicks(first, axisEnd).map((value) => ({
 		value,
 		coordinate: x(value),
 		labelCoordinate: x(value),
 		label: formatSpeedBucketLabel(value, bucket, timezone),
 	}));
+	// 右端延伸到现在时补一个末端刻度：整点刻度都落在右侧之前，读者看不到右边缘是哪一刻，
+	// 容易把它当成下一个整点。末端刻度带「现在」两字，明确曲线到此刻为止。
+	if (extendsToNow && xCandidates[xCandidates.length - 1]?.value !== axisEnd) {
+		xCandidates.push({ value: axisEnd, coordinate: x(axisEnd), labelCoordinate: x(axisEnd), label: "现在" });
+	}
 	const yCandidates = speedValueTicks(maximum).map((value) => ({
 		value,
 		coordinate: y(value),

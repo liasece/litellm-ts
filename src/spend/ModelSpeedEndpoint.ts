@@ -168,6 +168,27 @@ function daysBetween(start: string, end: string): number {
 }
 
 /**
+ * 把桶时间轴裁剪到「现在」为止，去掉还没发生的时段。
+ *
+ * 时间轴按自然日生成，区间包含今天时会一直排到当天 23:00，其中大部分时段尚未到来。
+ * 把未来的桶留在响应里，前端 x 轴就会延伸到今天结束，真实数据被挤在左侧，
+ * 最右端读起来像「图表画到了明天」。桶起点是整点/整日，因此「起点不晚于现在」
+ * 正好保留当前所在的那一个桶——它还没结束，数据只覆盖到此刻。
+ * @param buckets - 完整时间轴（UTC ISO-8601，按时间升序）
+ * @param now - 当前时刻
+ */
+export function clipSpeedBuckets(buckets: readonly string[], now: Date): string[] {
+	const limit = now.getTime();
+	if (!Number.isFinite(limit)) {
+		return [...buckets];
+	}
+	return buckets.filter((iso) => {
+		const timestamp = Date.parse(iso);
+		return Number.isFinite(timestamp) && timestamp <= limit;
+	});
+}
+
+/**
  * 解析并校验查询区间。
  *
  * 区间按调用方时区的自然日理解：end_date 是包含在内的最后一天。
@@ -489,7 +510,10 @@ export function registerModelSpeedEndpoints(router: Router, db: NodePgDatabase<t
 		const rows = await repository.aggregateModelSpeed(range.startDate, endDateExclusive, bucket, timezone, getInternalUserId(req.auth));
 		// 完整的桶时间轴：让页面能在没有数据的时段断开曲线，而不是把两端直接连起来。
 		const axisRows = await repository.speedBucketAxis(range.startDate, endDateExclusive, bucket, timezone);
-		const buckets = axisRows.map((row) => toBucketIso(row.bucket_start)).filter((value) => value.length > 0);
+		const buckets = clipSpeedBuckets(
+			axisRows.map((row) => toBucketIso(row.bucket_start)).filter((value) => value.length > 0),
+			new Date(),
+		);
 
 		return buildModelSpeedReport(rows, {
 			startDate: range.startDate,

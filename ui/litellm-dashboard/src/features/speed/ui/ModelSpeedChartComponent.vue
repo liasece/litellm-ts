@@ -25,6 +25,8 @@ const props = defineProps<{
 	saturationTps: number;
 	/** 右轴（TTFT）上限，单位秒；0 表示本页没有可测算的首字延迟。 */
 	ttftMax: number;
+	/** 横轴右端时刻（毫秒）：区间含今天时是「现在」，null 表示沿用最后一个桶。 */
+	axisEnd?: number | null;
 }>();
 const root = ref<HTMLElement>(),
 	tooltip = ref<HTMLElement>(),
@@ -50,6 +52,7 @@ const geometry = computed(() =>
 		measureLabel: measureSpeedTickText,
 		height: narrow.value ? 300 : undefined,
 		labelSize: narrow.value ? 12 : undefined,
+		axisEnd: props.axisEnd ?? null,
 	}),
 );
 let observer: ResizeObserver | undefined;

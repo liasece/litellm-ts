@@ -19,6 +19,7 @@ import type { UserAPIKeyAuth } from "../types/auth";
 import {
 	addDays,
 	buildModelSpeedReport,
+	clipSpeedBuckets,
 	currentDayInTimeZone,
 	parseSpeedDateRange,
 	parseSpeedTimeZone,
@@ -667,6 +668,23 @@ describe("buildModelSpeedReport", () => {
 			min_bucket_requests: 3,
 			buckets: OPTIONS.buckets,
 		});
+	});
+});
+
+describe("clipSpeedBuckets", () => {
+	it("去掉还没发生的时段，保留当前所在的那一个桶", () => {
+		const buckets = ["2026-11-02T04:00:00.000Z", "2026-11-02T05:00:00.000Z", "2026-11-02T06:00:00.000Z"];
+		// 05:35：06:00 的桶还没开始，不能出现在时间轴里；05:00 的桶还没走完，仍要保留
+		expect(clipSpeedBuckets(buckets, new Date("2026-11-02T05:35:00.000Z"))).toEqual([
+			"2026-11-02T04:00:00.000Z",
+			"2026-11-02T05:00:00.000Z",
+		]);
+	});
+
+	it("历史区间整段保留，落在整点上的现在也算当前桶已经开始", () => {
+		const buckets = ["2026-11-02T04:00:00.000Z", "2026-11-02T05:00:00.000Z"];
+		expect(clipSpeedBuckets(buckets, new Date("2026-11-03T00:00:00.000Z"))).toEqual(buckets);
+		expect(clipSpeedBuckets(buckets, new Date("2026-11-02T05:00:00.000Z"))).toEqual(buckets);
 	});
 });
 

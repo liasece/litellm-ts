@@ -7,6 +7,7 @@ import {
 	normalizeSpeedSaturationTps,
 	resolveSpeedAxisMax,
 	resolveSpeedTtftMax,
+	speedChartAxisEnd,
 	SPEED_FULL_SATURATION_TPS,
 	SPEED_SATURATION_TPS_MAX,
 	SPEED_SATURATION_TPS_MIN,
@@ -142,5 +143,43 @@ describe("Speed TTFT 第二条线", () => {
 		expect(formatTtftAxis(0)).toBe("0");
 		expect(formatTtftAxis(0.456)).toBe("0.5s");
 		expect(formatTtftAxis(12.4)).toBe("12s");
+	});
+});
+
+describe("Speed 横轴右端", () => {
+	it("区间包含今天时右端是此刻，历史区间沿用它自己的最后一个桶", () => {
+		const now = new Date("2026-11-02T05:35:00.000Z");
+		expect(speedChartAxisEnd("2026-11-02", "UTC", now)).toBe(now.getTime());
+		// 昨天结束的区间没有「现在」的位置，交给调用方沿用最后一个桶
+		expect(speedChartAxisEnd("2026-11-01", "UTC", now)).toBeNull();
+		expect(speedChartAxisEnd("", "UTC", now)).toBeNull();
+	});
+
+	it("按分桶时区判断今天，而不是按浏览器时区", () => {
+		// 2026-11-02T16:30Z 已经是上海的 11 月 3 日 00:30
+		const now = new Date("2026-11-02T16:30:00.000Z");
+		expect(speedChartAxisEnd("2026-11-03", "Asia/Shanghai", now)).toBe(now.getTime());
+		expect(speedChartAxisEnd("2026-11-02", "Asia/Shanghai", now)).toBeNull();
+	});
+
+	it("最后一个未走完的桶画在桶起点，右端延伸到此刻而不是下一个整点", () => {
+		const buckets = ["2026-11-02T04:00:00.000Z", "2026-11-02T05:00:00.000Z"];
+		const rows = buildSpeedChartRows([bucketedPoint(buckets[0]!, 100, 1), bucketedPoint(buckets[1]!, 80, 1)], buckets, "hour", "UTC");
+		const now = Date.parse("2026-11-02T05:35:00.000Z");
+		const geometry = speedChartGeometry({
+			rows,
+			width: 320,
+			maximum: 100,
+			bucket: "hour",
+			timezone: "UTC",
+			axisEnd: now,
+			measureLabel: (label) => ({ width: label.length * 6, height: 15 }),
+		});
+		const plotWidth = geometry.width - geometry.left - geometry.right;
+		// 最后一个桶在 05:00，距右端还有 35 分钟，因此不会贴在右边缘
+		const lastCoordinate = geometry.coordinates[geometry.coordinates.length - 1]!;
+		expect(lastCoordinate).toBeLessThan(geometry.left + plotWidth - 1);
+		// 整段跨度是 04:00–05:35，05:00 落在 60/95 的位置
+		expect(lastCoordinate).toBeCloseTo(geometry.left + (plotWidth * 60) / 95, 6);
 	});
 });

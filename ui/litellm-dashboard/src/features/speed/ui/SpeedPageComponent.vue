@@ -16,6 +16,7 @@ import {
 	resolveSpeedTtftMax,
 	SPEED_RANGE_OPTIONS,
 	sortSpeedModels,
+	speedChartAxisEnd,
 	speedModelKey,
 	speedStrokeColor,
 } from "../logic/ModelSpeedLogic";
@@ -25,6 +26,8 @@ import "./SpeedStyles.css";
 const store = createModelSpeedStore(),
 	state = store.state;
 const models = computed(() => sortSpeedModels(filterSpeedModels(state.data?.models ?? [], state.query))),
+	// 区间包含今天时，图中最后一个桶还没走完；横轴右端取此刻，避免画到下一个整点。
+	axisEnd = computed(() => speedChartAxisEnd(state.data?.end_date ?? "", state.data?.timezone ?? state.timezone)),
 	axisMax = computed(() => resolveSpeedAxisMax(models.value)),
 	ttftMax = computed(() => resolveSpeedTtftMax(models.value)),
 	without = computed(() =>
@@ -153,6 +156,7 @@ onBeforeUnmount(store.dispose);
 					:y-max="axisMax"
 					:ttft-max="ttftMax"
 					:saturation-tps="state.saturationTps"
+					:axis-end="axisEnd"
 				/>
 			</div>
 			<SpeedEmptyStateComponent

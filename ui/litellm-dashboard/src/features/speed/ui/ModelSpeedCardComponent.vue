@@ -15,6 +15,8 @@ const props = defineProps<{
 	yMax: number;
 	ttftMax: number;
 	saturationTps: number;
+	/** 横轴右端时刻（毫秒）：区间含今天时是「现在」，null 表示沿用最后一个桶。 */
+	axisEnd?: number | null;
 }>();
 const rows = computed(() => buildSpeedChartRows(props.model.points, props.buckets, props.bucket, props.timezone));
 // 后端已把历史 cliproxy 行归一成真实订阅供应商；这里再走一遍 modelSupplier，
@@ -57,6 +59,7 @@ const title = computed(() => (provider.value ? props.model.model + " · " + prov
 			:y-max="yMax"
 			:ttft-max="ttftMax"
 			:saturation-tps="saturationTps"
+			:axis-end="axisEnd ?? null"
 		/>
 		<div class="speed-card-footer">
 			平均 {{ formatTps(model.avg_tps) }} TPS · 首字平均 {{ formatTtft(model.avg_ttft) }} s · 全部调用
