@@ -25,9 +25,12 @@ import ModelSpeedCardComponent from "./ModelSpeedCardComponent.vue";
 import "./SpeedStyles.css";
 const store = createModelSpeedStore(),
 	state = store.state;
-const models = computed(() => sortSpeedModels(filterSpeedModels(state.data?.models ?? [], state.query))),
+// 「现在」要跟着走：computed 不会因为时间流逝重新求值，页面开着不动时右端会停在打开
+// 那一刻，半小时后看起来就像「最右侧是上一段时间」。用一个每分钟推进的时钟驱动它。
+const clock = ref(Date.now()),
+	models = computed(() => sortSpeedModels(filterSpeedModels(state.data?.models ?? [], state.query))),
 	// 区间包含今天时，图中最后一个桶还没走完；横轴右端取此刻，避免画到下一个整点。
-	axisEnd = computed(() => speedChartAxisEnd(state.data?.end_date ?? "", state.data?.timezone ?? state.timezone)),
+	axisEnd = computed(() => speedChartAxisEnd(state.data?.end_date ?? "", state.data?.timezone ?? state.timezone, new Date(clock.value))),
 	axisMax = computed(() => resolveSpeedAxisMax(models.value)),
 	ttftMax = computed(() => resolveSpeedTtftMax(models.value)),
 	without = computed(() =>
@@ -60,8 +63,17 @@ function commitSaturation() {
 	store.setSaturationTps(saturationDraft.value);
 	saturationDraft.value = state.saturationTps;
 }
-onMounted(store.initialize);
-onBeforeUnmount(store.dispose);
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => {
+	store.initialize();
+	clockTimer = setInterval(() => {
+		if (document.visibilityState === "visible") clock.value = Date.now();
+	}, 60000);
+});
+onBeforeUnmount(() => {
+	if (clockTimer !== undefined) clearInterval(clockTimer);
+	store.dispose();
+});
 </script>
 <template>
 	<div class="speed-page">
