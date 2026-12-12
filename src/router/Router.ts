@@ -77,7 +77,7 @@ import { executeProviderRequest } from "./ProviderRequestExecutor";
 import { describeProbeException, describeProbeHttpFailure } from "./HealthProbeErrors";
 import { buildModelGroupOverrides } from "./ModelOverrides";
 import { applyReasoningEffortOverride } from "./ReasoningEffortOverride";
-import { attachUpstreamLogContext, createUpstreamLogContext } from "./UpstreamLogContext";
+import { attachUpstreamLogContext, createUpstreamLogContext, getUpstreamLogContext } from "./UpstreamLogContext";
 import type { UpstreamLogContext } from "../types/upstreamLog";
 import { resolveDeploymentProvider } from "./RouterSpendInfo";
 import { attachUpstreamIdentity, type UpstreamIdentity } from "./UpstreamKeyIdentity";
@@ -1359,7 +1359,13 @@ export class Router {
 			throw error;
 		}
 		const response = execution.response;
-		const upstreamLogContext = createUpstreamLogContext(providerRequest, response, execution.body, deployment);
+		// 只有订阅桥接伪请求才需要跳过第二次记录：桥接层已按适配器真实请求写进通道
+		// （见 SubscriptionBridge._sendAndRecord），这里再用伪请求构造一次只会把真实上游头
+		// 覆盖回只有 `Content-Type` 的伪记录。直连路径没有桥接记录，必须照常在响应后补记，
+		// 否则 `upstream_response.body` 与流式终态审计都会丢失。
+		const upstreamLogContext = providerRequest.url.startsWith("litellm-subscription://")
+			? (getUpstreamLogContext({}) ?? createUpstreamLogContext(providerRequest, response, execution.body, deployment))
+			: createUpstreamLogContext(providerRequest, response, execution.body, deployment);
 
 		if (isStream) {
 			const measured = buildStreamWithTtft(response, execution.startedAtMs, provider, responseProtocol);

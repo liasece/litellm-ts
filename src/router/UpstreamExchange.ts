@@ -215,7 +215,12 @@ export function recordUpstreamExchange(context: UpstreamLogContext): void {
 	}
 	// 交换与身份合并后同时作为「最近一次交换」和观察者的输入：观察者据此把账号写进在途
 	// 日志，不能再把身份留到读取时才合并，否则观察者永远看不到本轮账号。
-	const latest = applyIdentity(context, channel.identity);
+	const latest = applyIdentity(
+		context.spendInfo === undefined && channel.latest?.spendInfo !== undefined
+			? { ...context, spendInfo: channel.latest.spendInfo }
+			: context,
+		channel.identity,
+	);
 	channel.latest = latest;
 	const error = describeUpstreamError(context);
 	if (error !== undefined) {

@@ -17,6 +17,7 @@ import type { ProviderRequest } from "../../types/provider";
 import type { ProviderRequestExecutionOptions, ProviderRequestExecutionResult } from "../../router/ProviderRequestExecutionTypes";
 import { executeProviderRequest, isClientAbortError } from "../../router/ProviderRequestExecutor";
 import { recordUpstreamIdentity, runWithUpstreamExchangeScope } from "../../router/UpstreamExchange";
+import { createUpstreamLogContext as createRecordedUpstreamLogContext } from "../../router/UpstreamLogContext";
 import { currentRequestAliasAllocation } from "../../router/RequestRoutingContext";
 import { noteAppliedFeature } from "../../router/AppliedFeatures";
 import { subscriptionAccountDisplayName } from "../accountEmail";
@@ -1051,7 +1052,21 @@ export class SubscriptionBridge {
 	}
 
 	/**
-	 * 发送一次上游请求，并在编码协商失败时按明文重发。
+	 * 记录一次适配器实际发出的上游交换到请求作用域通道。
+	 *
+	 * 路由层在分发前已经用桥接伪请求（`litellm-subscription://`）构造过一次上下文，
+	 * 但那份记录里只有 `SubscriptionProvider` 写的 `Content-Type`，看不到适配器真正发送的
+	 * 会话头与鉴权头。这里覆盖它：通道按「最近一次」保存最新交换，日志详情因此能展示真实请求。
+	 * 探针走独立作用域（见 `_buildRecoveryProbePlan`），所以它的记录不会落到这里。
+	 * @param request - 适配器计划转出的真实上游请求
+	 * @param result - 执行结果；失败抛出时不传
+	 */
+	private _recordUpstreamExchange(request: ProviderRequest, result?: ProviderRequestExecutionResult): void {
+		void createRecordedUpstreamLogContext(request, result?.response, result?.body);
+	}
+
+	/**
+	 * 发送一次上游计划，并在编码协商失败时按明文重发。
 	 *
 	 * 请求体压缩是可选的发送优化，能不能接受由上游决定。如果上游回 415，说明这个端点不认
 	 * `Content-Encoding: gzip`，那是编码协商的问题，不是推理失败；带着压缩体重试只会再次
@@ -1064,26 +1079,46 @@ export class SubscriptionBridge {
 		options: ProviderRequestExecutionOptions,
 	): Promise<ProviderRequestExecutionResult> {
 		const executionOptions = plan.stream ? { ...options, readJson: false } : options;
-		const dispatched = await executeProviderRequest(this._planRequest(plan), executionOptions);
+		const request = this._planRequest(plan);
+		const dispatchedRequest = await this._sendAndRecord(request, executionOptions);
 		const fallback = plan.gzipFallback;
-		if (fallback === undefined || dispatched.response.status !== 415) {
-			return dispatched;
+		if (fallback === undefined || dispatchedRequest.response.status !== 415) {
+			return dispatchedRequest;
 		}
-		await dispatched.response.body?.cancel().catch(() => undefined);
+		await dispatchedRequest.response.body?.cancel().catch(() => undefined);
 		logger.warn("上游不接受 gzip 请求体，改发明文", { url: plan.url, model: plan.model });
-		return await executeProviderRequest(
-			{
-				url: plan.url,
-				method: plan.method,
-				headers: fallback.headers,
-				body: fallback.body,
-				bodyEncoding: "json",
-				logBody: redactPlanBody(fallback.body),
-				model: plan.model,
-				stream: plan.stream,
-			},
-			executionOptions,
-		);
+		const plainRequest: ProviderRequest = {
+			url: plan.url,
+			method: plan.method,
+			headers: fallback.headers,
+			body: fallback.body,
+			bodyEncoding: "json",
+			logBody: redactPlanBody(fallback.body),
+			model: plan.model,
+			stream: plan.stream,
+		};
+		return this._sendAndRecord(plainRequest, executionOptions);
+	}
+
+	/**
+	 * 发送一次上游请求并记录真实交换；发送失败时记录请求侧事实后向上抛出。
+	 * @param request - 适配器计划转出的真实上游请求
+	 * @param options - 执行选项
+	 * @returns 传输层结果
+	 */
+	private async _sendAndRecord(
+		request: ProviderRequest,
+		options: ProviderRequestExecutionOptions,
+	): Promise<ProviderRequestExecutionResult> {
+		let result: ProviderRequestExecutionResult;
+		try {
+			result = await executeProviderRequest(request, options);
+		} catch (error) {
+			this._recordUpstreamExchange(request);
+			throw error;
+		}
+		this._recordUpstreamExchange(request, result);
+		return result;
 	}
 
 	/**
@@ -1238,14 +1273,18 @@ export class SubscriptionBridge {
 	 * @param timeoutMs - 探针超时
 	 */
 	private async _sendRecoveryProbe(plan: SubscriptionUpstreamPlan, timeoutMs: number): Promise<RecoveryProbeAttempt> {
-		try {
-			// 必须读 JSON 体：探针要区分 200 与「200 但返回失败信封」，也要拿到错误原文判断
-			// 是不是思考形状被拒。
-			const result = await executeProviderRequest(this._planRequest(plan), { timeoutMs: timeoutMs, readJson: true });
-			return { kind: "response", result: result };
-		} catch (error) {
-			return { kind: "error", error: error };
-		}
+		// 探针在独立作用域里发送/记录：它不能把自己的上游交换写进用户请求的通道，
+		// 否则详情页会把后台探针的请求头当成真实请求展示。
+		return runWithUpstreamExchangeScope(async (): Promise<RecoveryProbeAttempt> => {
+			try {
+				// 必须读 JSON 体：探针要区分 200 与「200 但返回失败信封」，也要拿到错误原文判断
+				// 是不是思考形状被拒。
+				const result = await this._sendAndRecord(this._planRequest(plan), { timeoutMs: timeoutMs, readJson: true });
+				return { kind: "response", result: result };
+			} catch (error) {
+				return { kind: "error", error: error };
+			}
+		});
 	}
 
 	/**

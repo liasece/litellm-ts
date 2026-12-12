@@ -13,6 +13,8 @@ import type { SubscriptionProviderLookup } from "./bridge";
 import { QuotaAvailability } from "./quota/QuotaAvailability";
 import { SubscriptionAccountScheduler } from "./scheduler";
 import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "../../types/upstreamModelInfo";
+import { getRecordedUpstreamExchange, recordUpstreamExchange, runWithUpstreamExchangeScope } from "../../router/UpstreamExchange";
+import type { DeploymentSpendInfo } from "../../types/spendInfo";
 import type { UpstreamModelInfoService } from "./upstream/service";
 import { noteRequestAliasAllocation, runWithRequestRoutingContext } from "../../router/RequestRoutingContext";
 import { runWithAppliedFeatures, snapshotAppliedFeatures } from "../../router/AppliedFeatures";
@@ -815,6 +817,60 @@ describe("上游停用与请求体编码", () => {
 			// 换不换号都不改变「这套凭据被停用」的结论，但账号必须被摘掉。
 			expect(patched).toHaveLength(1);
 			expect(patched[0]?.disabled).toBe(true);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("桥接发送后把适配器真实请求头覆盖进上游交换通道", async () => {
+		const only = account("commandcode-a.json");
+		const { bridge } = harness([only], {
+			planOverride: (context) => ({
+				url: "https://upstream.test/provider/v1/responses",
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					"x-commandcode-session": "session-2b0f9fa4-91ab-4930-b414-9fbc6f7b15d0",
+					Authorization: "Bearer test-key",
+				},
+				body: context.upstreamBody,
+				stream: false,
+				protocol: "chat",
+				model: context.model,
+			}),
+		});
+		const fetchStub = stubFetch([{ status: 200, body: { id: "resp-ok", output: [] } }]);
+		const spendInfo: DeploymentSpendInfo = {
+			modelId: "deployment-1",
+			customLlmProvider: "commandcode",
+			apiBase: "https://upstream.test/provider/v1",
+			deploymentModel: "meta/muse-ember-1.1:free",
+		};
+		try {
+			// 路由层先用桥接伪请求留下一条只有 Content-Type 的记录（生产详情页的原问题）。
+			await runWithUpstreamExchangeScope(async () => {
+				recordUpstreamExchange({
+					spendInfo: spendInfo,
+					request: {
+						url: "litellm-subscription://commandcode/responses",
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: { model: "meta/muse-ember-1.1:free" },
+					},
+				});
+				const result = await bridge.execute(REQUEST, { timeoutMs: 20_000 });
+				expect(result.response.status).toBe(200);
+				const recorded = getRecordedUpstreamExchange();
+				expect(recorded?.request.url).toBe("https://upstream.test/provider/v1/responses");
+				expect(recorded?.request.headers).toEqual({
+					"content-type": "application/json",
+					"x-commandcode-session": "session-2b0f9fa4-91ab-4930-b414-9fbc6f7b15d0",
+					Authorization: "Bearer test-key",
+				});
+				// 适配器记录没有 deployment，但路由层已经确定的部署归因不能被覆盖掉。
+				expect(recorded?.spendInfo).toEqual(spendInfo);
+				expect(recorded?.response?.status_code).toBe(200);
+			});
 		} finally {
 			fetchStub.restore();
 		}
