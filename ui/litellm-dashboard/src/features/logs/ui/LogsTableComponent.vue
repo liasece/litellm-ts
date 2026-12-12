@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { LogEntry, LogsOptionalColumnId, LogsSortField, SessionGroupRef } from "../support/LogsModels";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
@@ -71,7 +72,7 @@ const tableColumns = computed<readonly UiTableColumn[]>(() =>
 		filterable: column.id === "startTime",
 	})),
 );
-const emptyText = computed(() => (props.activeFilters.length ? "No logs match the current filters" : "No logs found"));
+const emptyText = computed(() => (props.activeFilters.length ? t("No logs match the current filters") : t("No logs found")));
 function logRow(row: Record<string, unknown>): LogEntry {
 	return row as unknown as LogEntry;
 }
@@ -99,7 +100,7 @@ function changeSort(sort: UiTableSort): void {
 			:rows="data"
 			row-key="request_id"
 			:loading="loading"
-			loading-text="🚅 Loading logs..."
+			:loading-text="t('🚅 Loading logs...')"
 			fixed-layout
 			manual-sort
 			virtual

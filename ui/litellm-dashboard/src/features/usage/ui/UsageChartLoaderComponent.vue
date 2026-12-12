@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import "../styles/UsageChartsStyles.css";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 withDefaults(defineProps<{ isDateChanging?: boolean }>(), { isDateChanging: false });
@@ -8,8 +9,8 @@ withDefaults(defineProps<{ isDateChanging?: boolean }>(), { isDateChanging: fals
 		<div>
 			<UiSpinner :size="20" />
 			<div>
-				<span>{{ isDateChanging ? "Processing date selection..." : "Loading chart data..." }}</span
-				><small>{{ isDateChanging ? "This will only take a moment" : "Fetching your data" }}</small>
+				<span>{{ isDateChanging ? t("Processing date selection...") : t("Loading chart data...") }}</span
+				><small>{{ isDateChanging ? t("This will only take a moment") : t("Fetching your data") }}</small>
 			</div>
 		</div>
 	</div>

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { LogEntry } from "../support/LogsModels";
 import { appliedFeatures } from "./LogsAppliedFeaturesLogic";
 import { asRecord } from "./PrettyMessagesBlocksLogic";
@@ -55,10 +56,10 @@ const CONTEXT_RADIUS = 80;
 function contentRoots(log: LogEntry): ContentRoot[] {
 	const proxy = asRecord(log.proxy_server_request);
 	return [
-		{ label: "Request", value: log.messages },
-		{ label: "Response", value: log.response },
-		{ label: "Upstream request", value: proxy?.upstream_request ?? proxy?.upstreamRequest },
-		{ label: "Upstream response", value: proxy?.upstream_response ?? proxy?.upstreamResponse },
+		{ label: t("Request"), value: log.messages },
+		{ label: t("Response"), value: log.response },
+		{ label: t("Upstream request"), value: proxy?.upstream_request ?? proxy?.upstreamRequest },
+		{ label: t("Upstream response"), value: proxy?.upstream_response ?? proxy?.upstreamResponse },
 	];
 }
 

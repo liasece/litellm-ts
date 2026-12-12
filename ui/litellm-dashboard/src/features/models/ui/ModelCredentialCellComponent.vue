@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
@@ -18,11 +19,11 @@ const subscription = computed(() => subscriptionCredential(props.model.provider,
 		<UiIcon name="SyncOutlined" :size="iconSize" />{{ credentialName }}</button
 	><UiTooltip
 		v-else-if="subscription"
-		:title="'Accounts and tokens for ' + subscription.brand.label + ' are managed on the Subscriptions page'"
+		:title="t('Accounts and tokens for') + ' ' + subscription.brand.label + ' ' + t('are managed on the Subscriptions page')"
 		><a class="model-link model-inline model-subscription-credential" :href="subscription.href" @click.stop
 			><ProviderLogo :provider="subscription.brand.label" :logo="subscription.brand.logo" /><span>{{
 				subscription.brand.label
 			}}</span></a
 		></UiTooltip
-	><span v-else class="model-inline model-muted"><UiIcon name="EditOutlined" :size="iconSize" />Manual</span>
+	><span v-else class="model-inline model-muted"><UiIcon name="EditOutlined" :size="iconSize" />{{ t("Manual") }}</span>
 </template>

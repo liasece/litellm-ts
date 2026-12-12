@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { SearchDraft, SearchTool } from "../support/SearchToolModels";
 export function searchDraft(tool?: SearchTool): SearchDraft {
 	return tool ? { search_tool_name: tool.search_tool_name, ...tool.litellm_params, description: tool.search_tool_info?.description } : {};
@@ -18,11 +19,11 @@ export function searchToolPayload(draft: SearchDraft) {
 export function searchDraftErrors(draft: SearchDraft, editing = false, testOnly = false): Record<string, string> {
 	const errors: Record<string, string> = {};
 	if (!testOnly) {
-		if (!draft.search_tool_name) errors.search_tool_name = "Please enter a search tool name";
+		if (!draft.search_tool_name) errors.search_tool_name = t("Please enter a search tool name");
 		else if (!editing && !/^[a-zA-Z0-9_-]+$/.test(draft.search_tool_name))
 			errors.search_tool_name = "Name can only contain letters, numbers, hyphens, and underscores";
 	}
-	if (!draft.search_provider) errors.search_provider = "Please select a search provider";
+	if (!draft.search_provider) errors.search_provider = t("Please select a search provider");
 	return errors;
 }
 export function cleanSearchError(message: string) {

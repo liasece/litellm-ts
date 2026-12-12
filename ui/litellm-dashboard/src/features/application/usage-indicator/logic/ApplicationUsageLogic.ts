@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { ApplicationUsageData, ApplicationLicenseInfo, UsageQuotaMetrics } from "../support/ApplicationUsageModels";
 export function daysUntilLicenseExpiration(expirationDate: string | null, now = new Date()): number | null {
 	if (!expirationDate) return null;
@@ -7,9 +8,9 @@ export function daysUntilLicenseExpiration(expirationDate: string | null, now = 
 	return Math.ceil((expiration.getTime() - midnight.getTime()) / 86400000);
 }
 export function formatLicenseExpiration(days: number | null): string {
-	if (days === null) return "No expiration";
+	if (days === null) return t("No expiration");
 	if (days < 0) return "Expired";
-	if (days === 0) return "Expires today";
+	if (days === 0) return t("Expires today");
 	if (days === 1) return "1 day remaining";
 	if (days < 30) return days + " days remaining";
 	if (days < 60) return "1 month remaining";

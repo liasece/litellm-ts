@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { copyText } from "../../../content/logic/ClipboardLogic";
 import type { LogEntry, SessionGroupRef } from "../../support/LogsModels";
@@ -128,7 +129,7 @@ async function refreshSession() {
 		const result = await loadCompleteSessionLogs(group, { teamId, signal });
 		if (epoch === sessionEpoch && !signal.aborted) sessionRows.value = result;
 	} catch (error) {
-		if (epoch === sessionEpoch && !signal.aborted) sessionError.value = safeSessionError(error, "Session logs request failed");
+		if (epoch === sessionEpoch && !signal.aborted) sessionError.value = safeSessionError(error, t("Session logs request failed"));
 	} finally {
 		if (epoch === sessionEpoch) sessionLoading.value = false;
 	}
@@ -243,7 +244,7 @@ onBeforeUnmount(() => {
 		:open="open"
 		:closable="false"
 		width="min(1800px, calc(100vw - 32px))"
-		aria-label="Log details"
+		:aria-label="t('Log details')"
 		class="log-details-drawer"
 		@close="emit('close')"
 		><div class="ld-layout">
@@ -251,7 +252,7 @@ onBeforeUnmount(() => {
 				class="ld-sidebar-toggle"
 				variant="text"
 				size="small"
-				:aria-label="sidebarCollapsed ? 'Expand trace sidebar' : 'Collapse trace sidebar'"
+				:aria-label="sidebarCollapsed ? t('Expand trace sidebar') : t('Collapse trace sidebar')"
 				@click="sidebarCollapsed = !sidebarCollapsed"
 				><UiIcon :name="sidebarCollapsed ? 'RightOutlined' : 'LeftOutlined'"
 			/></UiButton>
@@ -259,10 +260,10 @@ onBeforeUnmount(() => {
 				<div class="ld-sidebar__header">
 					<div class="ld-sidebar__heading">
 						<div class="ld-sidebar__identity">
-							<div>{{ sessionMode ? "Session" : "Trace" }}</div>
+							<div>{{ sessionMode ? t("Session") : t("Trace") }}</div>
 							<span
 								>{{ leftId.length > 14 ? leftId.slice(0, 11) + "..." : leftId
-								}}<button type="button" aria-label="Copy trace id" @click="copyId">
+								}}<button type="button" :aria-label="t('Copy trace id')" @click="copyId">
 									<UiIcon :name="copied ? 'CheckOutlined' : 'CopyOutlined'" /></button
 							></span>
 						</div>
@@ -270,15 +271,16 @@ onBeforeUnmount(() => {
 							v-if="sessionMode"
 							size="small"
 							class="ld-simulate"
-							aria-label="模拟 Session"
+							:aria-label="t('Simulate Session')"
 							@click="simulationOpen = true"
-							><template #icon><UiIcon name="PlayCircleOutlined" /></template>模拟</UiButton
+							><template #icon><UiIcon name="PlayCircleOutlined" /></template>{{ t("Simulate") }}</UiButton
 						>
 					</div>
 					<div class="ld-sidebar__stats">
-						<span v-if="sessionMode && sessionLoading">Loading all session logs…</span
+						<span v-if="sessionMode && sessionLoading">{{ t("Loading all session logs…") }}</span
 						><template v-else
-							>{{ rows.length }} req<template
+							>{{ rows.length }} {{ t("req")
+							}}<template
 								v-for="[count, label] in [
 									[stats.llm, ' LLM'],
 									[stats.agent, ' Agent'],
@@ -300,10 +302,8 @@ onBeforeUnmount(() => {
 							:class="{ 'ld-guardrail-jump--failed': !allGuardrailsPassed }"
 							@click="jumpGuardrail"
 						>
-							{{ allGuardrailsPassed ? "✓" : "✗" }} {{ guardrails.length }} guardrail{{
-								guardrails.length === 1 ? "" : "s"
-							}}
-							evaluated <span>↓</span>
+							{{ allGuardrailsPassed ? "✓" : "✗" }} {{ guardrails.length }} {{ t("guardrail")
+							}}{{ guardrails.length === 1 ? "" : "s" }} {{ t("evaluated") }} <span>↓</span>
 						</button>
 					</div>
 					<div class="ld-trace-list" :class="{ 'ld-trace-list--session': sessionMode }">
@@ -353,10 +353,10 @@ onBeforeUnmount(() => {
 					@previous="step(-1)"
 					@next="step(1)"
 					@refresh="refresh"
-				/><UiAlert v-if="sessionMode && sessionError" type="warning" title="完整 Session 加载失败"
-					>当前仅显示单请求。{{ sessionError
+				/><UiAlert v-if="sessionMode && sessionError" type="warning" :title="t('Failed to load the full Session')"
+					>{{ t("Only a single request is shown for now.") }}{{ sessionError
 					}}<template #action
-						><UiButton size="small" :loading="sessionLoading" @click="refreshSession">Retry</UiButton></template
+						><UiButton size="small" :loading="sessionLoading" @click="refreshSession">{{ t("Retry") }}</UiButton></template
 					></UiAlert
 				>
 				<div class="ld-main__scroll">

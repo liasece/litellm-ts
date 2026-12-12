@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import type { PlaygroundSettingsStore } from "../../stores/PlaygroundSettingsStore";
 import UiCheckbox from "../../../platform/ui/UiCheckbox.vue";
 import UiInputNumber from "../../../platform/ui/UiInputNumber.vue";
@@ -13,24 +14,30 @@ function numeric(event: Event) {
 </script>
 <template>
 	<div class="pg-advanced">
-		<UiCheckbox v-model="config.advancedParams"><strong>Use Advanced Parameters</strong></UiCheckbox>
+		<UiCheckbox v-model="config.advancedParams"
+			><strong>{{ t("Use Advanced Parameters") }}</strong></UiCheckbox
+		>
 		<div class="pg-inline">
-			<UiCheckbox v-model="config.mockFallbacks"><strong>Simulate failure to test fallbacks</strong></UiCheckbox
+			<UiCheckbox v-model="config.mockFallbacks"
+				><strong>{{ t("Simulate failure to test fallbacks") }}</strong></UiCheckbox
 			><UiPopover placement="right"
-				><UiIcon name="InfoCircleOutlined" class="pg-muted" aria-label="Help: Simulate failure to test fallbacks" /><template
+				><UiIcon name="InfoCircleOutlined" class="pg-muted" :aria-label="t('Help: Simulate failure to test fallbacks')" /><template
 					#content
 					><div style="max-width: 340px">
 						<p>
-							Causes the first request to fail so the router tries fallbacks (if configured). Use this to verify your fallback
-							setup.
+							{{
+								t(
+									"Causes the first request to fail so the router tries fallbacks (if configured). Use this to verify your fallback setup.",
+								)
+							}}
 						</p>
 						<p>
-							Behavior can differ when keys, teams, or router settings are configured.
+							{{ t("Behavior can differ when keys, teams, or router settings are configured.") }}
 							<a
 								href="https://docs.litellm.ai/docs/proxy/keys_teams_router_settings"
 								target="_blank"
 								rel="noopener noreferrer"
-								>Learn more</a
+								>{{ t("Learn more") }}</a
 							>
 						</p>
 					</div></template
@@ -41,8 +48,9 @@ function numeric(event: Event) {
 			<div>
 				<div class="pg-between pg-advanced__label">
 					<span
-						>Temperature
-						<UiTooltip title="Controls randomness. Lower values make output more deterministic, higher values more creative."
+						>{{ t("Temperature") }}
+						<UiTooltip
+							:title="t('Controls randomness. Lower values make output more deterministic, higher values more creative.')"
 							><UiIcon name="InfoCircleOutlined" /></UiTooltip></span
 					><UiInputNumber
 						:model-value="config.temperature"
@@ -57,7 +65,7 @@ function numeric(event: Event) {
 				</div>
 				<input
 					type="range"
-					aria-label="Temperature"
+					:aria-label="t('Temperature')"
 					:value="config.temperature"
 					min="0"
 					max="2"
@@ -70,8 +78,8 @@ function numeric(event: Event) {
 			<div>
 				<div class="pg-between pg-advanced__label">
 					<span
-						>Max Tokens
-						<UiTooltip title="Maximum number of tokens to generate in the response."
+						>{{ t("Max Tokens") }}
+						<UiTooltip :title="t('Maximum number of tokens to generate in the response.')"
 							><UiIcon name="InfoCircleOutlined" /></UiTooltip></span
 					><UiInputNumber
 						:model-value="config.maxTokens"
@@ -84,7 +92,7 @@ function numeric(event: Event) {
 				</div>
 				<input
 					type="range"
-					aria-label="Max Tokens"
+					:aria-label="t('Max Tokens')"
 					:value="config.maxTokens"
 					min="1"
 					max="32768"

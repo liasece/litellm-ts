@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive, ref, watch } from "vue";
 import { formatDiffValue, buildFoldedDiffRows, getRequestProtocol } from "../../logic/LogDetailsDiffLogic";
 import UiAlert from "../../../platform/ui/UiAlert.vue";
@@ -19,8 +20,8 @@ const rows = computed(() => buildFoldedDiffRows(left.value, right.value));
 const downstreamProtocol = computed(() => getRequestProtocol(props.downstreamRequest)),
 	upstreamProtocol = computed(() => getRequestProtocol(props.upstreamRequest));
 const tabs = computed(() => [
-	{ key: "request", label: "Request" },
-	...(props.upstreamResponse !== null && props.upstreamResponse !== undefined ? [{ key: "response", label: "Response" }] : []),
+	{ key: "request", label: t("Request") },
+	...(props.upstreamResponse !== null && props.upstreamResponse !== undefined ? [{ key: "response", label: t("Response") }] : []),
 ]);
 watch([left, right], () => expanded.clear());
 </script>
@@ -29,21 +30,25 @@ watch([left, right], () => expanded.clear());
 		<UiAlert
 			v-if="downstreamProtocol && upstreamProtocol && downstreamProtocol !== upstreamProtocol"
 			type="warning"
-			title="上下游协议不一致"
+			:title="t('Downstream and upstream protocols differ')"
 			class="ld-block-gap"
-			>下游使用 {{ downstreamProtocol }}，上游使用 {{ upstreamProtocol }}。协议转换可能产生大量意料之外的
-			diff，即使内容相同也可能被标记为差异。</UiAlert
+			>{{ t("Downstream uses") }} {{ downstreamProtocol }}{{ t(", upstream uses") }} {{ upstreamProtocol
+			}}{{
+				t(". Protocol conversion can produce many unexpected diffs; even identical content can be flagged as different.")
+			}}</UiAlert
 		>
 		<div class="ld-diff__legend">
-			<span><UiTag color="red">− Downstream only</UiTag><UiTag color="green">＋ Upstream only</UiTag></span
-			><span class="ld-secondary">Unchanged blocks are folded</span>
+			<span
+				><UiTag color="red">{{ t("− Downstream only") }}</UiTag
+				><UiTag color="green">{{ t("＋ Upstream only") }}</UiTag></span
+			><span class="ld-secondary">{{ t("Unchanged blocks are folded") }}</span>
 		</div>
 		<UiTabs v-model="active" :items="tabs" />
-		<div v-if="left === right" class="ld-diff__identical">No differences — the recorded payloads are identical.</div>
+		<div v-if="left === right" class="ld-diff__identical">{{ t("No differences — the recorded payloads are identical.") }}</div>
 		<div v-else class="ld-diff">
 			<div class="ld-diff__heading">
-				<div>Downstream</div>
-				<div>Upstream</div>
+				<div>{{ t("Downstream") }}</div>
+				<div>{{ t("Upstream") }}</div>
 			</div>
 			<div class="ld-diff__scroll">
 				<template v-for="(row, index) in rows" :key="index"
@@ -54,10 +59,10 @@ watch([left, right], () => expanded.clear());
 							v-else
 							class="ld-diff__fold"
 							type="button"
-							:aria-label="'Expand ' + row.hidden.length + ' unchanged lines'"
+							:aria-label="t('Expand') + ' ' + row.hidden.length + ' ' + t('unchanged lines')"
 							@click="expanded.add(index)"
 						>
-							⋮ {{ row.hidden.length }} unchanged lines — click to expand
+							⋮ {{ row.hidden.length }} {{ t("unchanged lines — click to expand") }}
 						</button></template
 					><LogDetailsDiffRowComponent v-else :row="row"
 				/></template>

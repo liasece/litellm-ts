@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
@@ -68,10 +69,10 @@ async function save(payload: Record<string, unknown>) {
 		const result = await virtualKeysApi.updateKey(payload);
 		updated(result);
 		editing.value = false;
-		message.value = "Key updated successfully";
-		notificationManager.success("Key updated successfully");
+		message.value = t("Key updated successfully");
+		notificationManager.success(t("Key updated successfully"));
 	} catch (reason: unknown) {
-		editError.value = reason instanceof Error ? reason.message : "Error updating key";
+		editError.value = reason instanceof Error ? reason.message : t("Error updating key");
 		notificationManager.fromBackend(reason);
 	} finally {
 		pending.value = false;
@@ -106,8 +107,8 @@ defineExpose({ edit });
 			v-model="tab"
 			appearance="tremor"
 			:items="[
-				{ key: 'overview', label: 'Overview' },
-				{ key: 'settings', label: 'Settings' },
+				{ key: 'overview', label: t('Overview') },
+				{ key: 'settings', label: t('Settings') },
 			]"
 			class="vk-detail-tabs"
 		/>
@@ -121,7 +122,7 @@ defineExpose({ edit });
 		/>
 		<UiDialog
 			v-model:open="editing"
-			title="Edit Virtual Key"
+			:title="t('Edit Virtual Key')"
 			width="min(960px,100vw)"
 			:show-footer="false"
 			scroll-mode="overlay"

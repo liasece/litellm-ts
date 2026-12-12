@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
@@ -43,25 +44,33 @@ const emit = defineEmits<{
 const formatMoney = useMoneyFormatter();
 const createdTime = useTimeRangeFilter<VirtualKey>({
 	key: "created_at",
-	label: "Created At",
+	get label() {
+		return t("Created At");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (key) => key.created_at,
 });
 const updatedTime = useTimeRangeFilter<VirtualKey>({
 	key: "updated_at",
-	label: "Updated At",
+	get label() {
+		return t("Updated At");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (key) => key.updated_at,
 });
 const lastActiveTime = useTimeRangeFilter<VirtualKey>({
 	key: "last_active",
-	label: "Last Active",
+	get label() {
+		return t("Last Active");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (key) => key.last_active,
 });
 const expiresTime = useTimeRangeFilter<VirtualKey>({
 	key: "expires",
-	label: "Expires",
+	get label() {
+		return t("Expires");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (key) => key.expires,
 });
@@ -73,11 +82,11 @@ const columns = computed(() =>
 					? []
 					: column.key === "user"
 						? [
-								{ key: "user_email", label: "User Email", width: 160 },
-								{ key: "user_id", label: "User ID", width: 120 },
+								{ key: "user_email", label: t("User Email"), width: 160 },
+								{ key: "user_id", label: t("User ID"), width: 120 },
 							]
 						: column.key === "organization_alias"
-							? [{ ...column, label: "Organization ID" }]
+							? [{ ...column, label: t("Organization ID") }]
 							: [column],
 			)
 		: keyColumns,
@@ -104,9 +113,9 @@ const allFilters = computed(() => [
 	...timeFilters.map((filter) => filter.activeFilter).filter((entry): entry is UiTableActiveFilter => entry !== null),
 	...props.activeFilters,
 ]);
-const emptyText = computed(() => (allFilters.value.length ? "No keys match the current filters" : "No keys found"));
+const emptyText = computed(() => (allFilters.value.length ? t("No keys match the current filters") : t("No keys found")));
 function localeDate(value: unknown): string {
-	return value ? new Date(String(value)).toLocaleString() : "Never";
+	return value ? new Date(String(value)).toLocaleString() : t("Never");
 }
 function keyRow(row: UiTableRow): VirtualKey {
 	return row as unknown as VirtualKey;
@@ -152,7 +161,7 @@ function clearFilters(): void {
 			:rows="rows"
 			row-key="token"
 			:loading="loading"
-			loading-text="🚅 Loading keys..."
+			:loading-text="t('🚅 Loading keys...')"
 			:active-filters="allFilters"
 			:empty-text="emptyText"
 			fixed-layout
@@ -174,7 +183,7 @@ function clearFilters(): void {
 					:end-unbounded="createdTime.current.endUnbounded"
 					:preset="createdTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Created at"
+					:title="t('Created at')"
 					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -187,7 +196,7 @@ function clearFilters(): void {
 					:end-unbounded="createdTime.current.endUnbounded"
 					:preset="createdTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Created at"
+					:title="t('Created at')"
 					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -200,7 +209,7 @@ function clearFilters(): void {
 					:end-unbounded="updatedTime.current.endUnbounded"
 					:preset="updatedTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Updated at"
+					:title="t('Updated at')"
 					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -213,7 +222,7 @@ function clearFilters(): void {
 					:end-unbounded="updatedTime.current.endUnbounded"
 					:preset="updatedTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Updated at"
+					:title="t('Updated at')"
 					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -226,7 +235,7 @@ function clearFilters(): void {
 					:end-unbounded="lastActiveTime.current.endUnbounded"
 					:preset="lastActiveTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Last active"
+					:title="t('Last active')"
 					@apply="applyTime(lastActiveTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -239,7 +248,7 @@ function clearFilters(): void {
 					:end-unbounded="lastActiveTime.current.endUnbounded"
 					:preset="lastActiveTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Last active"
+					:title="t('Last active')"
 					@apply="applyTime(lastActiveTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -252,7 +261,7 @@ function clearFilters(): void {
 					:end-unbounded="expiresTime.current.endUnbounded"
 					:preset="expiresTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Expires"
+					:title="t('Expires')"
 					@apply="applyTime(expiresTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -265,7 +274,7 @@ function clearFilters(): void {
 					:end-unbounded="expiresTime.current.endUnbounded"
 					:preset="expiresTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Expires"
+					:title="t('Expires')"
 					@apply="applyTime(expiresTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -286,11 +295,11 @@ function clearFilters(): void {
 						<UiSwitch
 							v-else-if="column.key === 'enabled'"
 							:model-value="keyRow(row).blocked !== true"
-							:label="'Enabled ' + (keyRow(row).key_alias || keyRow(row).token)"
+							:label="t('Enabled') + ' ' + (keyRow(row).key_alias || keyRow(row).token)"
 							:loading="pendingToken === keyRow(row).token"
 							:disabled="Boolean(pendingToken) || !canModify(keyRow(row))"
 							@update:model-value="emit('toggleEnabled', keyRow(row), $event)"
-							>{{ keyRow(row).blocked === true ? "Disabled" : "Enabled" }}</UiSwitch
+							>{{ keyRow(row).blocked === true ? t("Disabled") : t("Enabled") }}</UiSwitch
 						>
 						<span v-else-if="column.key === 'key_name'" class="vk-mono">{{ keyRow(row).key_name }}</span>
 						<template v-else-if="column.key === 'team_alias'">{{ teamName(keyRow(row)) }}</template>
@@ -314,7 +323,7 @@ function clearFilters(): void {
 							:user-email="keyRow(row).created_by_user?.user_email"
 						/>
 						<template v-else-if="column.key === 'created_at'">{{ keyDate(keyRow(row).created_at, "-") }}</template>
-						<template v-else-if="column.key === 'updated_at'">{{ keyDate(keyRow(row).updated_at, "Never") }}</template>
+						<template v-else-if="column.key === 'updated_at'">{{ keyDate(keyRow(row).updated_at, t("Never")) }}</template>
 						<UiTooltip
 							v-else-if="column.key === 'last_active' && keyRow(row).last_active"
 							:title="
@@ -323,19 +332,19 @@ function clearFilters(): void {
 									timeStyle: 'long',
 								})
 							"
-							>{{ keyDate(keyRow(row).last_active, "Unknown") }}</UiTooltip
+							>{{ keyDate(keyRow(row).last_active, t("Unknown")) }}</UiTooltip
 						>
-						<template v-else-if="column.key === 'last_active'">Unknown</template>
-						<template v-else-if="column.key === 'expires'">{{ keyDate(keyRow(row).expires, "Never") }}</template>
+						<template v-else-if="column.key === 'last_active'">{{ t("Unknown") }}</template>
+						<template v-else-if="column.key === 'expires'">{{ keyDate(keyRow(row).expires, t("Never")) }}</template>
 						<template v-else-if="column.key === 'spend'">{{ formatMoney(keyRow(row).spend, 4) }}</template>
 						<template v-else-if="column.key === 'max_budget'">{{
-							keyRow(row).max_budget === null ? "Unlimited" : formatMoney(keyRow(row).max_budget, 4)
+							keyRow(row).max_budget === null ? t("Unlimited") : formatMoney(keyRow(row).max_budget, 4)
 						}}</template>
 						<template v-else-if="column.key === 'budget_reset_at'">{{ localeDate(keyRow(row).budget_reset_at) }}</template>
 						<KeyModelsCell v-else-if="column.key === 'models'" :models="keyRow(row).models" />
 						<div v-else-if="column.key === 'rate_limits'">
-							<div>TPM: {{ keyRow(row).tpm_limit ?? "Unlimited" }}</div>
-							<div>RPM: {{ keyRow(row).rpm_limit ?? "Unlimited" }}</div>
+							<div>{{ t("TPM:") }} {{ keyRow(row).tpm_limit ?? t("Unlimited") }}</div>
+							<div>{{ t("RPM:") }} {{ keyRow(row).rpm_limit ?? t("Unlimited") }}</div>
 						</div>
 					</td>
 				</tr>

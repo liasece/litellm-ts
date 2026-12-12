@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 defineEmits<{ "open-settings": [] }>();
 </script>
 <template>
@@ -19,18 +20,23 @@ defineEmits<{ "open-settings": [] }>();
 			<line x1="12" y1="8" x2="12.01" y2="8" />
 		</svg>
 		<div>
-			<h4>Request/Response Data Not Available</h4>
+			<h4>{{ t("Request/Response Data Not Available") }}</h4>
 			<p>
-				To view request and response details, enable prompt storage in your LiteLLM configuration by adding the following to your
-				<code>proxy_config.yaml</code> file or <button type="button" @click="$emit('open-settings')">open the settings</button> to
-				configure this directly.
+				{{
+					t(
+						"To view request and response details, enable prompt storage in your LiteLLM configuration by adding the following to your",
+					)
+				}}
+				<code>proxy_config.yaml</code> {{ t("file or") }}
+				<button type="button" @click="$emit('open-settings')">{{ t("open the settings") }}</button>
+				{{ t("to configure this directly.") }}
 			</p>
 			<pre>
 general_settings:
   store_model_in_db: true
   store_prompts_in_spend_logs: true</pre
 			>
-			<p class="ld-config-info__note">Note: This will only affect new requests after the configuration change.</p>
+			<p class="ld-config-info__note">{{ t("Note: This will only affect new requests after the configuration change.") }}</p>
 		</div>
 	</div>
 </template>

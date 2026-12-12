@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, ref, watch } from "vue";
 import type { ChatInferenceStore } from "../../stores/ChatInferenceStore";
 import ModelName from "../../../providers/ui/ModelNameComponent.vue";
@@ -32,7 +33,7 @@ function key(event: KeyboardEvent) {
 		<textarea
 			ref="textarea"
 			v-model="state.input"
-			:placeholder="inConversation ? 'Send a message...' : 'How can I help you today?'"
+			:placeholder="inConversation ? t('Send a message...') : t('How can I help you today?')"
 			@keydown="key"
 		/>
 		<div>
@@ -46,7 +47,13 @@ function key(event: KeyboardEvent) {
 					:size="14"
 					:truncate="true"
 				/>
-				<button v-if="store.loading.value" type="button" class="chat-composer__stop" aria-label="Stop response" @click="store.stop">
+				<button
+					v-if="store.loading.value"
+					type="button"
+					class="chat-composer__stop"
+					:aria-label="t('Stop response')"
+					@click="store.stop"
+				>
 					<i></i></button
 				><button
 					v-else
@@ -55,7 +62,7 @@ function key(event: KeyboardEvent) {
 					:disabled="!state.input.trim() || state.loadingModels || !state.selected.length"
 					@click="store.submit()"
 				>
-					Send
+					{{ t("Send") }}
 				</button>
 			</div>
 		</div>

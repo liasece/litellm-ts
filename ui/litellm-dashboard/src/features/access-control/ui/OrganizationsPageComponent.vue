@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
@@ -41,31 +42,120 @@ const store = createResourceStore((signal) => accessApi.organizations({ org_id: 
 	{ state, rows } = store;
 const createdTime = useTimeRangeFilter<AccessRecord>({
 	key: "created_at",
-	label: "Created",
+	get label() {
+		return t("Created");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (row) => row.created_at,
 });
 const organizationIdFilter: readonly UiTableFilterField[] = [
-	{ key: "org_id", label: "Organization ID", control: { kind: "text", placeholder: "Filter organization ID" } },
+	{
+		key: "org_id",
+		get label() {
+			return t("Organization ID");
+		},
+		control: {
+			kind: "text",
+			get placeholder() {
+				return t("Filter organization ID");
+			},
+		},
+	},
 ];
 const organizationNameFilter: readonly UiTableFilterField[] = [
-	{ key: "org_alias", label: "Organization Name", control: { kind: "text", placeholder: "Filter organization name" } },
+	{
+		key: "org_alias",
+		get label() {
+			return t("Organization Name");
+		},
+		control: {
+			kind: "text",
+			get placeholder() {
+				return t("Filter organization name");
+			},
+		},
+	},
 ];
 const columns: readonly UiTableColumn[] = [
-	{ key: "organization_id", label: "Organization ID", width: 180, sortable: true, filters: organizationIdFilter },
-	{ key: "organization_alias", label: "Organization Name", width: 200, sortable: true, filters: organizationNameFilter },
-	{ key: "created_at", label: "Created", width: 150, sortable: true, initialSortOrder: "desc", filterable: true },
-	{ key: "spend", label: "Spend", width: 100, sortable: true, initialSortOrder: "desc" },
-	{ key: "budget", label: "Budget", width: 110 },
-	{ key: "models", label: "Models", width: 180 },
-	{ key: "limits", label: "TPM / RPM Limits", width: 150 },
-	{ key: "info", label: "Info", width: 110 },
-	{ key: "actions", label: "Actions", width: 120, sticky: "right" },
+	{
+		key: "organization_id",
+		get label() {
+			return t("Organization ID");
+		},
+		width: 180,
+		sortable: true,
+		filters: organizationIdFilter,
+	},
+	{
+		key: "organization_alias",
+		get label() {
+			return t("Organization Name");
+		},
+		width: 200,
+		sortable: true,
+		filters: organizationNameFilter,
+	},
+	{
+		key: "created_at",
+		get label() {
+			return t("Created");
+		},
+		width: 150,
+		sortable: true,
+		initialSortOrder: "desc",
+		filterable: true,
+	},
+	{
+		key: "spend",
+		get label() {
+			return t("Spend");
+		},
+		width: 100,
+		sortable: true,
+		initialSortOrder: "desc",
+	},
+	{
+		key: "budget",
+		get label() {
+			return t("Budget");
+		},
+		width: 110,
+	},
+	{
+		key: "models",
+		get label() {
+			return t("Models");
+		},
+		width: 180,
+	},
+	{
+		key: "limits",
+		get label() {
+			return t("TPM / RPM Limits");
+		},
+		width: 150,
+	},
+	{
+		key: "info",
+		get label() {
+			return t("Info");
+		},
+		width: 110,
+	},
+	{
+		key: "actions",
+		get label() {
+			return t("Actions");
+		},
+		width: 120,
+		sticky: "right",
+	},
 ];
 const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const entries: UiTableActiveFilter[] = [];
-	if (orgId.value) entries.push({ key: "org_id", label: "Organization ID", value: orgId.value, text: orgId.value, match: "fuzzy" });
-	if (alias.value) entries.push({ key: "org_alias", label: "Organization Name", value: alias.value, text: alias.value, match: "fuzzy" });
+	if (orgId.value) entries.push({ key: "org_id", label: t("Organization ID"), value: orgId.value, text: orgId.value, match: "fuzzy" });
+	if (alias.value)
+		entries.push({ key: "org_alias", label: t("Organization Name"), value: alias.value, text: alias.value, match: "fuzzy" });
 	if (createdTime.activeFilter) entries.push(createdTime.activeFilter);
 	return entries;
 });
@@ -112,13 +202,13 @@ async function create(draft: AccessRecord) {
 		if (
 			await store.run(
 				() => accessApi.createOrganization(payload),
-				"Organization created successfully",
+				t("Organization created successfully"),
 				() => app.initialize(),
 			)
 		)
 			createOpen.value = false;
 	} catch (reason) {
-		state.error = reason instanceof Error ? reason.message : "Failed to create organization";
+		state.error = reason instanceof Error ? reason.message : t("Failed to create organization");
 	}
 }
 async function remove() {
@@ -127,7 +217,7 @@ async function remove() {
 		org &&
 		(await store.run(
 			() => accessApi.deleteOrganization(org.organization_id),
-			"Organization deleted successfully",
+			t("Organization deleted successfully"),
 			() => app.initialize(),
 		))
 	)
@@ -141,7 +231,7 @@ onMounted(() => {
 				catalog.value = value;
 			})
 			.catch((reason) => {
-				state.error = reason instanceof Error ? reason.message : "Failed to load organization options";
+				state.error = reason instanceof Error ? reason.message : t("Failed to load organization options");
 			});
 	}
 });
@@ -151,20 +241,25 @@ onBeforeUnmount(store.dispose);
 	<main v-if="!auth.state.session?.premium_user" class="access-organizations-locked">
 		<header class="access-list-header access-organizations-locked-header">
 			<div>
-				<h2>Organizations</h2>
-				<span class="access-muted">Manage organizations, their members, models, and shared budgets</span>
+				<h2>{{ t("Organizations") }}</h2>
+				<span class="access-muted">{{ t("Manage organizations, their members, models, and shared budgets") }}</span>
 			</div>
 		</header>
 		<div class="access-enterprise-note-card">
 			<p class="access-enterprise-note">
 				<span class="access-enterprise-note__sentence"
-					>This is a LiteLLM Enterprise feature, and requires a valid key to use. Get a trial key
-					<a href="https://www.litellm.ai/#pricing" target="_blank" rel="noopener noreferrer">here</a>.</span
+					>{{ t("This is a LiteLLM Enterprise feature, and requires a valid key to use. Get a trial key") }}
+					<a href="https://www.litellm.ai/#pricing" target="_blank" rel="noopener noreferrer">{{ t("here") }}</a
+					>.</span
 				>
 				<span class="access-enterprise-note__mobile"
-					>This is a LiteLLM Enterprise feature and requires a valid key to use.
-					<a class="access-enterprise-gate-link" href="https://www.litellm.ai/#pricing" target="_blank" rel="noopener noreferrer"
-						>Get a trial key</a
+					>{{ t("This is a LiteLLM Enterprise feature and requires a valid key to use.") }}
+					<a
+						class="access-enterprise-gate-link"
+						href="https://www.litellm.ai/#pricing"
+						target="_blank"
+						rel="noopener noreferrer"
+						>{{ t("Get a trial key") }}</a
 					></span
 				>
 			</p>
@@ -186,13 +281,13 @@ onBeforeUnmount(store.dispose);
 				appearance="tremor"
 				variant="primary"
 				@click="createOpen = true"
-				>+ Create New Organization</UiButton
-			><UiTabs v-model="tab" appearance="tremor" :items="[{ key: 'organizations', label: 'Your Organizations' }]" />
-			<p>Click on “Organization ID” to view organization details.</p>
+				>{{ t("+ Create New Organization") }}</UiButton
+			><UiTabs v-model="tab" appearance="tremor" :items="[{ key: 'organizations', label: t('Your Organizations') }]" />
+			<p>{{ t("Click on “Organization ID” to view organization details.") }}</p>
 			<UiCard class="access-organization-list"
 				><div class="access-organization-filters">
 					<div class="access-tags">
-						<UiButton aria-label="Refresh organizations" @click="store.refresh">↻ Refresh</UiButton>
+						<UiButton :aria-label="t('Refresh organizations')" @click="store.refresh">{{ t("↻ Refresh") }}</UiButton>
 					</div>
 				</div>
 				<UiTable
@@ -219,7 +314,7 @@ onBeforeUnmount(store.dispose);
 							:end-unbounded="createdTime.current.endUnbounded"
 							:preset="createdTime.current.preset"
 							:presets="DATE_RANGE_PRESETS"
-							title="Created at"
+							:title="t('Created at')"
 							@apply="applyCreatedTime($event, slotClose(slotProps))"
 							@dismiss="slotClose(slotProps)()"
 						/>
@@ -232,7 +327,7 @@ onBeforeUnmount(store.dispose);
 							:end-unbounded="createdTime.current.endUnbounded"
 							:preset="createdTime.current.preset"
 							:presets="DATE_RANGE_PRESETS"
-							title="Created at"
+							:title="t('Created at')"
 							@apply="applyCreatedTime($event, slotClose(slotProps))"
 							@dismiss="slotClose(slotProps)()"
 						/>
@@ -251,25 +346,25 @@ onBeforeUnmount(store.dispose);
 					><template #cell-spend="{ row }">{{ money(organization(row).spend, 4) }}</template
 					><template #cell-budget="{ row }">{{
 						organization(row).litellm_budget_table.max_budget == null
-							? "No limit"
+							? t("No limit")
 							: money(organization(row).litellm_budget_table.max_budget)
 					}}</template
 					><template #cell-models="{ row }"><OrganizationModelsComponent :models="organization(row).models" /></template
 					><template #cell-limits="{ row }"
 						><span
-							>TPM: {{ organization(row).litellm_budget_table.tpm_limit || "Unlimited" }}<br />RPM:
-							{{ organization(row).litellm_budget_table.rpm_limit || "Unlimited" }}</span
+							>{{ t("TPM:") }} {{ organization(row).litellm_budget_table.tpm_limit || t("Unlimited") }}<br />{{ t("RPM:") }}
+							{{ organization(row).litellm_budget_table.rpm_limit || t("Unlimited") }}</span
 						></template
-					><template #cell-info="{ row }">{{ organization(row).members.length }} Members</template
+					><template #cell-info="{ row }">{{ organization(row).members.length }} {{ t("Members") }}</template
 					><template #cell-actions="{ row }"
 						><div v-if="auth.userRole.value === 'Admin'" class="access-tags">
 							<AccessActionComponent
 								name="SquarePen"
-								label="Edit organization"
+								:label="t('Edit organization')"
 								@click="open(organization(row), true)"
 							/><AccessActionComponent
 								name="Trash2"
-								label="Delete organization"
+								:label="t('Delete organization')"
 								danger
 								@click="deleting = organization(row)"
 							/></div></template></UiTable></UiCard></template
@@ -280,9 +375,9 @@ onBeforeUnmount(store.dispose);
 			@submit="create"
 		/><AccessDeleteDialogComponent
 			:open="Boolean(deleting)"
-			title="Delete Organization?"
-			message="Are you sure you want to delete this organization? This action cannot be undone."
-			information-title="Organization Information"
+			:title="t('Delete Organization?')"
+			:message="t('Are you sure you want to delete this organization? This action cannot be undone.')"
+			:information-title="t('Organization Information')"
 			:information="[{ label: 'Organization ID', value: deleting?.organization_id, code: true }]"
 			:pending="state.pending"
 			@update:open="!$event && (deleting = null)"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { h, onBeforeUnmount, ref, type VNodeChild } from "vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import { copyText } from "../logic/ClipboardLogic";
@@ -31,7 +32,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
 	<div class="content-code-block">
-		<button type="button" aria-label="Copy code" @click="copy">
+		<button type="button" :aria-label="t('Copy code')" @click="copy">
 			<UiLucideIcon :name="copied ? 'CheckIcon' : 'ClipboardIcon'" :size="16" /></button
 		><SyntaxTree />
 	</div>

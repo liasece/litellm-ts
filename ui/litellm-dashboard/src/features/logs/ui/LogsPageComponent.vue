@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { useRoute } from "vue-router";
 import { requestJson } from "../../platform/api/HttpApiClient";
@@ -74,7 +75,7 @@ async function openKey(hash: string) {
 			keyDrawerOpen.value = true;
 		}
 	} catch (error: unknown) {
-		if (current === keyGeneration) notificationManager.error(error instanceof Error ? error.message : "Failed to load key");
+		if (current === keyGeneration) notificationManager.error(error instanceof Error ? error.message : t("Failed to load key"));
 	}
 }
 function closeKey() {
@@ -84,10 +85,30 @@ function closeKey() {
 	keyDrawerOpen.value = false;
 }
 const STATUS_FILTER_OPTIONS: readonly UiTableFilterChoice[] = [
-	{ label: "In Progress", value: "in_progress" },
-	{ label: "Success", value: "success" },
-	{ label: "Failure", value: "failure" },
-	{ label: "Aborted", value: "aborted" },
+	{
+		get label() {
+			return t("In Progress");
+		},
+		value: "in_progress",
+	},
+	{
+		get label() {
+			return t("Success");
+		},
+		value: "success",
+	},
+	{
+		get label() {
+			return t("Failure");
+		},
+		value: "failure",
+	},
+	{
+		get label() {
+			return t("Aborted");
+		},
+		value: "aborted",
+	},
 ];
 const filterTexts = ref<Record<string, string>>({});
 
@@ -119,49 +140,49 @@ async function customerChoices(term: string): Promise<UiTableFilterChoice[]> {
 }
 const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() => ({
 	status: [
-		{ key: FILTER_KEYS.STATUS, label: "Status", control: { kind: "select", options: STATUS_FILTER_OPTIONS } },
+		{ key: FILTER_KEYS.STATUS, label: t("Status"), control: { kind: "select", options: STATUS_FILTER_OPTIONS } },
 		{
 			key: FILTER_KEYS.ERROR_CODE,
-			label: "Error Code",
+			label: t("Error Code"),
 			control: { kind: "select", searchable: true, creatable: true, options: ERROR_CODE_OPTIONS },
 		},
-		{ key: FILTER_KEYS.ERROR_MESSAGE, label: "Error Message", control: { kind: "text", placeholder: "Filter error message" } },
+		{ key: FILTER_KEYS.ERROR_MESSAGE, label: t("Error Message"), control: { kind: "text", placeholder: t("Filter error message") } },
 	],
 	team_name: [
 		{
 			key: FILTER_KEYS.TEAM_ID,
-			label: "Team ID",
+			label: t("Team ID"),
 			control: {
 				kind: "remote",
-				placeholder: "Search teams…",
+				placeholder: t("Search teams…"),
 				initialOptions: teamChoices(""),
 				search: async (term) => teamChoices(term),
 			},
 		},
 	],
-	key_hash: [{ key: FILTER_KEYS.KEY_HASH, label: "Key Hash", control: { kind: "text", placeholder: "Filter key hash" } }],
+	key_hash: [{ key: FILTER_KEYS.KEY_HASH, label: t("Key Hash"), control: { kind: "text", placeholder: t("Filter key hash") } }],
 	key_name: [
 		{
 			key: FILTER_KEYS.KEY_ALIAS,
-			label: "Key Alias",
-			control: { kind: "remote", placeholder: "Search key aliases…", search: keyAliasChoices },
+			label: t("Key Alias"),
+			control: { kind: "remote", placeholder: t("Search key aliases…"), search: keyAliasChoices },
 		},
 	],
 	model: [
 		{
 			key: FILTER_KEYS.MODEL,
-			label: "Model",
-			control: { kind: "remote", placeholder: "Search models…", search: modelChoices },
+			label: t("Model"),
+			control: { kind: "remote", placeholder: t("Search models…"), search: modelChoices },
 		},
 	],
-	request_id: [{ key: FILTER_KEYS.REQUEST_ID, label: "Request ID", control: { kind: "text", placeholder: "Filter request ID" } }],
-	session_id: [{ key: FILTER_KEYS.SESSION_ID, label: "Session ID", control: { kind: "text", placeholder: "Filter session ID" } }],
-	user: [{ key: FILTER_KEYS.USER_ID, label: "User ID", control: { kind: "text", placeholder: "Filter user ID" } }],
+	request_id: [{ key: FILTER_KEYS.REQUEST_ID, label: t("Request ID"), control: { kind: "text", placeholder: t("Filter request ID") } }],
+	session_id: [{ key: FILTER_KEYS.SESSION_ID, label: t("Session ID"), control: { kind: "text", placeholder: t("Filter session ID") } }],
+	user: [{ key: FILTER_KEYS.USER_ID, label: t("User ID"), control: { kind: "text", placeholder: t("Filter user ID") } }],
 	end_user: [
 		{
 			key: FILTER_KEYS.END_USER,
-			label: "End User",
-			control: { kind: "remote", placeholder: "Search end users…", search: customerChoices },
+			label: t("End User"),
+			control: { kind: "remote", placeholder: t("Search end users…"), search: customerChoices },
 		},
 	],
 }));
@@ -178,7 +199,7 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	};
 	if (!(time.startUnbounded && time.endUnbounded)) {
 		const text = formatTimeRangeText(time);
-		entries.push({ key: "startTime", label: "Time", value: text, text, match: "exact" });
+		entries.push({ key: "startTime", label: t("Time"), value: text, text, match: "exact" });
 	}
 	const add = (key: keyof LogFilterState, label: string, text?: string, match: "fuzzy" | "exact" = "exact") => {
 		const value = filters[key];
@@ -192,17 +213,17 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 			...(key === FILTER_KEYS.MODEL ? { iconModel: value } : {}),
 		});
 	};
-	add(FILTER_KEYS.STATUS, "Status", statusLabel(filters[FILTER_KEYS.STATUS]));
-	add(FILTER_KEYS.ERROR_CODE, "Error Code");
-	add(FILTER_KEYS.ERROR_MESSAGE, "Error Message", undefined, "fuzzy");
-	add(FILTER_KEYS.TEAM_ID, "Team ID", teamLabel(filters[FILTER_KEYS.TEAM_ID]));
-	add(FILTER_KEYS.KEY_HASH, "Key Hash", undefined, "fuzzy");
-	add(FILTER_KEYS.KEY_ALIAS, "Key Alias", undefined, "fuzzy");
-	add(FILTER_KEYS.MODEL, "Model");
-	add(FILTER_KEYS.REQUEST_ID, "Request ID", undefined, "fuzzy");
-	add(FILTER_KEYS.SESSION_ID, "Session ID", undefined, "fuzzy");
-	add(FILTER_KEYS.USER_ID, "User ID", undefined, "fuzzy");
-	add(FILTER_KEYS.END_USER, "End User");
+	add(FILTER_KEYS.STATUS, t("Status"), statusLabel(filters[FILTER_KEYS.STATUS]));
+	add(FILTER_KEYS.ERROR_CODE, t("Error Code"));
+	add(FILTER_KEYS.ERROR_MESSAGE, t("Error Message"), undefined, "fuzzy");
+	add(FILTER_KEYS.TEAM_ID, t("Team ID"), teamLabel(filters[FILTER_KEYS.TEAM_ID]));
+	add(FILTER_KEYS.KEY_HASH, t("Key Hash"), undefined, "fuzzy");
+	add(FILTER_KEYS.KEY_ALIAS, t("Key Alias"), undefined, "fuzzy");
+	add(FILTER_KEYS.MODEL, t("Model"));
+	add(FILTER_KEYS.REQUEST_ID, t("Request ID"), undefined, "fuzzy");
+	add(FILTER_KEYS.SESSION_ID, t("Session ID"), undefined, "fuzzy");
+	add(FILTER_KEYS.USER_ID, t("User ID"), undefined, "fuzzy");
+	add(FILTER_KEYS.END_USER, t("End User"));
 	return entries;
 });
 function applyLogFilters(entries: readonly UiTableActiveFilter[]): void {
@@ -330,20 +351,20 @@ watch(
 			appearance="tremor"
 			:model-value="list.state.activeTab === 'request logs' ? 'request' : list.state.activeTab"
 			:items="[
-				{ key: 'request', label: 'Request Logs' },
-				{ key: 'deleted-keys', label: 'Deleted Keys' },
-				{ key: 'deleted-teams', label: 'Deleted Teams' },
+				{ key: 'request', label: t('Request Logs') },
+				{ key: 'deleted-keys', label: t('Deleted Keys') },
+				{ key: 'deleted-teams', label: t('Deleted Teams') },
 			]"
 			@update:model-value="tab"
 		>
 			<div :hidden="list.state.activeTab !== 'request logs'">
 				<div class="logs-heading">
 					<div class="logs-heading-title">
-						<h1>Request Logs</h1>
+						<h1>{{ t("Request Logs") }}</h1>
 						<!-- 首次加载完成前不显示，避免把「还不知道」画成 0；之后每次刷新沿用最近一次结果。 -->
 						<LogsInProgressBadgeComponent v-if="!list.state.loading" :count="list.inProgressCount.value" />
 					</div>
-					<UiButton title="Spend Logs Settings" aria-label="Spend Logs Settings" @click="settings.show"
+					<UiButton :title="t('Spend Logs Settings')" :aria-label="t('Spend Logs Settings')" @click="settings.show"
 						><template #icon><UiIcon name="SettingOutlined" /></template
 					></UiButton>
 				</div>
@@ -405,7 +426,7 @@ watch(
 				<KeyDetailDrawerComponent
 					v-model:open="keyDrawerOpen"
 					:key-data="selectedKeyInfo"
-					back-button-text="Back to Logs"
+					:back-button-text="t('Back to Logs')"
 					@close="closeKey"
 					@updated="list.refresh()"
 					@deleted="closeKey"

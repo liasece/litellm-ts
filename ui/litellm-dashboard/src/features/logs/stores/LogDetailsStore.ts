@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, shallowReactive } from "vue";
 import { logsApi, type LogsApi } from "../api/LogsApi";
 import { openLogDetailsSocket, type LogDetailsSocketFactory } from "../api/LogDetailsSocketApi";
@@ -128,7 +129,7 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 			try {
 				const payload = await api.detail(requestId, startDate || undefined, requestController.signal);
 				if (!enabled || selectedEpoch !== epoch || requestController.signal.aborted) return;
-				if (payload !== null && !isLogDetailPatch(payload)) throw new Error("Invalid log detail response");
+				if (payload !== null && !isLogDetailPatch(payload)) throw new Error(t("Invalid log detail response"));
 				const settledPayload = payload !== null && payload.status !== "in_progress";
 				if (version !== frameVersion) return;
 				state.payload = payload;

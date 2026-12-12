@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import { nextUiIdentity } from "../../platform/ui/UiIdentity";
 import PrivacyPlaceholderText from "./PrivacyPlaceholderText.vue";
@@ -77,7 +78,7 @@ function keyboard(event: KeyboardEvent) {
 				class="json-content__expander"
 				:class="expanded ? 'json-content__expander--open' : 'json-content__expander--closed'"
 				role="button"
-				:aria-label="expanded ? 'collapse JSON' : 'expand JSON'"
+				:aria-label="expanded ? t('collapse JSON') : t('expand JSON')"
 				:aria-expanded="expanded"
 				:aria-controls="expanded ? identity : undefined"
 				:tabindex="depth === 0 ? 0 : -1"

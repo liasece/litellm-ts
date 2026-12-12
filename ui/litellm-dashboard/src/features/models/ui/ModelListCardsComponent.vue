@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiHeroIcon from "../../platform/ui/UiHeroIcon.vue";
@@ -96,8 +97,8 @@ function convertible(model: DisplayProxyModel): boolean {
 						<button
 							type="button"
 							class="model-card__icon"
-							aria-label="Copy model name"
-							title="Copy model name"
+							:aria-label="t('Copy model name')"
+							:title="t('Copy model name')"
 							@click.stop="copy(modelDisplayName(model))"
 						>
 							<UiIcon name="CopyOutlined" :size="14" />
@@ -105,14 +106,14 @@ function convertible(model: DisplayProxyModel): boolean {
 						<UiTooltip
 							:title="
 								model.model_info.db_model === false
-									? 'Config model cannot be deleted on the dashboard. Please delete it from the config file.'
-									: 'Delete model'
+									? t('Config model cannot be deleted on the dashboard. Please delete it from the config file.')
+									: t('Delete model')
 							"
 							><button
 								type="button"
 								class="model-card__icon model-card__icon--danger"
 								:disabled="!deletable(model)"
-								:aria-label="'Delete ' + model.model_name"
+								:aria-label="t('Delete') + ' ' + model.model_name"
 								@click.stop="emit('delete', model)"
 							>
 								<UiHeroIcon name="TrashIcon" :size="18" /></button
@@ -121,7 +122,7 @@ function convertible(model: DisplayProxyModel): boolean {
 				</div>
 				<dl class="model-card__facts">
 					<div class="model-card__fact">
-						<dt>Health</dt>
+						<dt>{{ t("Health") }}</dt>
 						<dd>
 							<ModelHealthBadge
 								:model-id="modelString(model.model_info.id)"
@@ -131,16 +132,16 @@ function convertible(model: DisplayProxyModel): boolean {
 						</dd>
 					</div>
 					<div v-if="model.cooldown" class="model-card__fact">
-						<dt>Cooldown</dt>
+						<dt>{{ t("Cooldown") }}</dt>
 						<dd><ModelCooldownBadge :cooldown="model.cooldown" /></dd>
 					</div>
 					<div class="model-card__fact">
-						<dt>Costs</dt>
+						<dt>{{ t("Costs") }}</dt>
 						<dd class="model-card__cost" :class="{ 'model-card__cost--tiered': costTiers(model).length > 1 }">
 							<div v-for="tier in costTiers(model)" :key="tier.key" class="model-card__cost-row" :data-tier="tier.key">
 								<span v-if="tier.label" class="model-card__cost-tier" :title="tierHint(model)">{{ tier.label }}</span>
 								<span
-									>In {{ cost(model, model.input_cost, tier.multiplier)
+									>{{ t("In") }} {{ cost(model, model.input_cost, tier.multiplier)
 									}}<UpstreamModelHint
 										v-if="tier.key === 'base'"
 										:model="model.model_name"
@@ -150,7 +151,7 @@ function convertible(model: DisplayProxyModel): boolean {
 										:label="modelDisplayName(model)"
 								/></span>
 								<span
-									>Out {{ cost(model, model.output_cost, tier.multiplier)
+									>{{ t("Out") }} {{ cost(model, model.output_cost, tier.multiplier)
 									}}<UpstreamModelHint
 										v-if="tier.key === 'base'"
 										:model="model.model_name"
@@ -160,7 +161,7 @@ function convertible(model: DisplayProxyModel): boolean {
 										:label="modelDisplayName(model)"
 								/></span>
 								<span v-if="model.cache_read_input_cost != null"
-									>Cache read {{ cost(model, model.cache_read_input_cost, tier.multiplier)
+									>{{ t("Cache read") }} {{ cost(model, model.cache_read_input_cost, tier.multiplier)
 									}}<UpstreamModelHint
 										v-if="tier.key === 'base'"
 										:model="model.model_name"
@@ -173,10 +174,10 @@ function convertible(model: DisplayProxyModel): boolean {
 						</dd>
 					</div>
 					<div class="model-card__fact">
-						<dt>Limits</dt>
+						<dt>{{ t("Limits") }}</dt>
 						<dd class="model-card__cost">
 							<span
-								>Ctx {{ formatTokenCount(model.context_window)
+								>{{ t("Ctx") }} {{ formatTokenCount(model.context_window)
 								}}<UpstreamModelHint
 									:model="model.model_name"
 									:record="model.upstream_model_info"
@@ -184,7 +185,7 @@ function convertible(model: DisplayProxyModel): boolean {
 									:label="modelDisplayName(model)"
 							/></span>
 							<span
-								>Out {{ formatTokenCount(model.max_output_tokens)
+								>{{ t("Out") }} {{ formatTokenCount(model.max_output_tokens)
 								}}<UpstreamModelHint
 									:model="model.model_name"
 									:record="model.upstream_model_info"
@@ -194,7 +195,7 @@ function convertible(model: DisplayProxyModel): boolean {
 						</dd>
 					</div>
 					<div v-if="model.model_info.access_groups?.length" class="model-card__fact">
-						<dt>Access</dt>
+						<dt>{{ t("Access") }}</dt>
 						<dd class="model-access-badges">
 							<span v-for="group in model.model_info.access_groups" :key="group" class="model-badge model-badge--blue">{{
 								group
@@ -202,7 +203,7 @@ function convertible(model: DisplayProxyModel): boolean {
 						</dd>
 					</div>
 					<div class="model-card__fact">
-						<dt>Fallback</dt>
+						<dt>{{ t("Fallback") }}</dt>
 						<dd class="model-card__inline">
 							<span v-if="fallbackNames(model).length" class="model-fallback-list">
 								<ModelName
@@ -218,7 +219,7 @@ function convertible(model: DisplayProxyModel): boolean {
 								v-if="admin"
 								type="button"
 								class="model-card__icon model-card__icon--sm"
-								:aria-label="'Edit fallbacks for ' + model.model_name"
+								:aria-label="t('Edit fallbacks for') + ' ' + model.model_name"
 								@click.stop="emit('fallback', model)"
 							>
 								<UiIcon name="EditOutlined" :size="14" />
@@ -226,7 +227,7 @@ function convertible(model: DisplayProxyModel): boolean {
 						</dd>
 					</div>
 					<div class="model-card__fact">
-						<dt>Override</dt>
+						<dt>{{ t("Override") }}</dt>
 						<dd class="model-card__inline">
 							<ModelName
 								v-if="model.model_info.override_model_name"
@@ -239,16 +240,16 @@ function convertible(model: DisplayProxyModel): boolean {
 								v-if="admin"
 								type="button"
 								class="model-card__icon model-card__icon--sm"
-								:aria-label="'Edit override for ' + model.model_name"
+								:aria-label="t('Edit override for') + ' ' + model.model_name"
 								@click.stop="emit('override', model)"
 							>
 								<UiIcon name="EditOutlined" :size="14" />
 							</button>
-							<UiTooltip v-if="convertible(model)" title="Convert this model into an alias with the same target"
+							<UiTooltip v-if="convertible(model)" :title="t('Convert this model into an alias with the same target')"
 								><button
 									type="button"
 									class="model-card__icon model-card__icon--sm"
-									:aria-label="'Convert ' + model.model_name + ' to an alias'"
+									:aria-label="t('Convert') + ' ' + model.model_name + ' ' + t('to an alias')"
 									@click.stop="emit('convert', model)"
 								>
 									<UiIcon name="SwapOutlined" :size="14" /></button
@@ -256,7 +257,7 @@ function convertible(model: DisplayProxyModel): boolean {
 						</dd>
 					</div>
 					<div class="model-card__fact">
-						<dt>Credential</dt>
+						<dt>{{ t("Credential") }}</dt>
 						<dd class="model-card__inline">
 							<ModelCredentialCell
 								:model="model"

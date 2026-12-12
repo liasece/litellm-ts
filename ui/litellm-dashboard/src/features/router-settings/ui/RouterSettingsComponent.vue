@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { onMounted, ref } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -35,7 +36,7 @@ async function save() {
 		await routerSettingsApi.update(routerPayload(values.value, inputs.value, strategy.value, filtering.value));
 		notification.success("router settings updated successfully");
 	} catch (error) {
-		notification.fromBackend("Failed to update router settings: " + String(error));
+		notification.fromBackend(t("Failed to update router settings:") + " " + String(error));
 	}
 }
 function reset() {
@@ -48,8 +49,8 @@ function reset() {
 			v-model="tab"
 			appearance="tremor"
 			:items="[
-				{ key: 'loadbalancing', label: 'Loadbalancing' },
-				{ key: 'general', label: 'General' },
+				{ key: 'loadbalancing', label: t('Loadbalancing') },
+				{ key: 'general', label: t('General') },
 			]"
 			><div class="router-settings-panel">
 				<div v-show="tab === 'loadbalancing'">
@@ -62,8 +63,8 @@ function reset() {
 						:descriptions="descriptions"
 					/>
 					<footer class="routing-actions">
-						<UiButton appearance="tremor" size="small" @click="reset">Reset</UiButton
-						><UiButton appearance="tremor" size="small" variant="primary" @click="save">Save Changes</UiButton>
+						<UiButton appearance="tremor" size="small" @click="reset">{{ t("Reset") }}</UiButton
+						><UiButton appearance="tremor" size="small" variant="primary" @click="save">{{ t("Save Changes") }}</UiButton>
 					</footer>
 				</div>
 				<RouterGeneral v-if="tab === 'general'" /></div

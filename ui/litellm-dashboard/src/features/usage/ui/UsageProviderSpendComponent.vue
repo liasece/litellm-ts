@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
@@ -23,16 +24,50 @@ const rows = computed(() =>
 );
 const tableRows = computed<readonly UiTableRow[]>(() => rows.value as unknown as readonly UiTableRow[]);
 const columns: readonly UiTableColumn[] = [
-	{ key: "provider", label: "Provider", width: 200 },
-	{ key: "spend", label: "Spend", width: 220 },
-	{ key: "requests", label: "Requests", width: 120 },
-	{ key: "successful_requests", label: "Successful", width: 130, cellClass: "usage-success" },
-	{ key: "failed_requests", label: "Failed", width: 100, cellClass: "usage-failed" },
+	{
+		key: "provider",
+		get label() {
+			return t("Provider");
+		},
+		width: 200,
+	},
+	{
+		key: "spend",
+		get label() {
+			return t("Spend");
+		},
+		width: 220,
+	},
+	{
+		key: "requests",
+		get label() {
+			return t("Requests");
+		},
+		width: 120,
+	},
+	{
+		key: "successful_requests",
+		get label() {
+			return t("Successful");
+		},
+		width: 130,
+		cellClass: "usage-success",
+	},
+	{
+		key: "failed_requests",
+		get label() {
+			return t("Failed");
+		},
+		width: 100,
+		cellClass: "usage-failed",
+	},
 	{
 		key: "tokens",
 		label: "Tokens",
 		width: 150,
-		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
+		get tooltip() {
+			return t("Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.");
+		},
 	},
 ];
 function providerRow(row: UiTableRow): ProviderRanking {
@@ -42,15 +77,16 @@ function providerRow(row: UiTableRow): ProviderRanking {
 <template>
 	<UiCard appearance="tremor" class="usage-panel">
 		<header class="usage-panel-heading">
-			<h2>Spend by Provider</h2>
+			<h2>{{ t("Spend by Provider") }}</h2>
 			<div class="usage-provider-toggles">
 				<div class="usage-provider-toggle">
-					<label>Show Zero Spend</label><UiSwitch v-model="includeZero" appearance="tremor" />
+					<label>{{ t("Show Zero Spend") }}</label
+					><UiSwitch v-model="includeZero" appearance="tremor" />
 				</div>
 				<div class="usage-provider-toggle">
 					<div class="usage-provider-unknown">
-						<label>Show Unknown</label>
-						<UiTooltip title="Requests that failed to route to a provider">
+						<label>{{ t("Show Unknown") }}</label>
+						<UiTooltip :title="t('Requests that failed to route to a provider')">
 							<UiIcon name="InfoCircleOutlined" :size="11" />
 						</UiTooltip>
 					</div>
@@ -59,7 +95,7 @@ function providerRow(row: UiTableRow): ProviderRanking {
 			</div>
 		</header>
 		<UsageChartLoader v-if="loading" :is-date-changing="isDateChanging" />
-		<UiTable v-else :columns="columns" :rows="tableRows" row-key="provider" fixed-layout mobile-cards empty-text="No logs found">
+		<UiTable v-else :columns="columns" :rows="tableRows" row-key="provider" fixed-layout mobile-cards :empty-text="t('No logs found')">
 			<template #cell-provider="{ row }">
 				<span class="usage-provider-name"
 					><ProviderLogo

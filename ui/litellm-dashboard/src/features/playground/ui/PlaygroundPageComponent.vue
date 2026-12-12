@@ -1,12 +1,23 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import PlaygroundChatComponent from "./chat/PlaygroundChatComponent.vue";
 import PlaygroundCompareComponent from "./compare/PlaygroundCompareComponent.vue";
 const tab = ref("chat");
 const tabs = [
-	{ key: "chat", label: "Chat" },
-	{ key: "compare", label: "Compare" },
+	{
+		key: "chat",
+		get label() {
+			return t("Chat");
+		},
+	},
+	{
+		key: "compare",
+		get label() {
+			return t("Compare");
+		},
+	},
 ];
 </script>
 <template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref, watch } from "vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
@@ -133,7 +134,7 @@ watch(
 		if (!editing) return;
 		const unsupported = props.model.model_info.supports_function_calling === false;
 		capabilities.value = [
-			{ value: "vision", label: unsupported ? "Vision (requires function calling)" : "Vision", disabled: unsupported },
+			{ value: "vision", label: unsupported ? t("Vision (requires function calling)") : t("Vision"), disabled: unsupported },
 		];
 		const results = await Promise.allSettled([
 			modelsApi.fetchModelCapabilities(),
@@ -167,7 +168,7 @@ watch(
 			><template v-if="inherited(field)"
 				><div class="model-inherited-value" :class="{ 'model-inherited-value--editing': editing }">
 					<ModelName :model="modelNameField(field.key) ? text(display(field)) : ''" :provider="model.provider" :size="14"
-						>{{ text(display(field)) }}<small>(from Credentials)</small></ModelName
+						>{{ text(display(field)) }}<small>{{ t("(from Credentials)") }}</small></ModelName
 					>
 				</div></template
 			><template v-else-if="!editing"
@@ -182,7 +183,7 @@ watch(
 				v-else-if="field.kind === 'suggestion'"
 				:model-value="modelString(draft[field.key])"
 				:options="field.key === 'model_name' ? modelNames : knownModels"
-				:placeholder="'Enter ' + (field.key === 'model_name' ? 'model name' : 'LiteLLM model name')"
+				:placeholder="'Enter ' + (field.key === 'model_name' ? t('model name') : t('LiteLLM model name'))"
 				:input-label="field.label"
 				@update:model-value="draft[field.key] = $event" /><UiSelect
 				v-else-if="field.kind === 'override'"
@@ -190,13 +191,13 @@ watch(
 				:options="modelOptions(modelNames.filter((name) => name !== model.model_name))"
 				clearable
 				searchable
-				placeholder="No override"
+				:placeholder="t('No override')"
 				@update:model-value="draft.override_model_name = $event" /><UiSelect
 				v-else-if="field.kind === 'effort'"
 				:model-value="modelString(draft[field.key]) || null"
 				:options="efforts"
 				clearable
-				:placeholder="field.placeholder ?? 'Preserve request value'"
+				:placeholder="field.placeholder ?? t('Preserve request value')"
 				:aria-label="field.label"
 				@update:model-value="draft[field.key] = $event" /><ModelProviderSelect
 				v-else-if="field.kind === 'provider'"
@@ -204,7 +205,7 @@ watch(
 				:model-value="modelString(draft.custom_llm_provider) || null"
 				:catalog="catalog"
 				value-field="litellm_provider"
-				aria-label="Custom LLM Provider"
+				:aria-label="t('Custom LLM Provider')"
 				@update:model-value="setProvider" /><UiInputNumber
 				v-else-if="field.kind === 'number'"
 				:model-value="typeof draft[field.key] === 'number' ? (draft[field.key] as number) : null"
@@ -220,7 +221,7 @@ watch(
 				:aria-label="field.label"
 				@update:model-value="draft[field.key] = $event"
 		/></ModelSettingCell>
-		<ModelSettingCell label="Model Access Groups" full-width
+		<ModelSettingCell :label="t('Model Access Groups')" full-width
 			><UiSelect
 				v-if="editing"
 				:model-value="modelStrings(draft.model_access_group)"
@@ -231,26 +232,27 @@ watch(
 				creatable
 				:token-separators="[',']"
 				clearable
-				placeholder="Select existing groups or type to create new ones"
+				:placeholder="t('Select existing groups or type to create new ones')"
 				@update:model-value="draft.model_access_group = $event" /><ModelValueList
 				v-else
 				:value="info.access_groups"
-				empty-label="No groups assigned"
+				:empty-label="t('No groups assigned')"
 				color="blue"
 		/></ModelSettingCell>
-		<ModelSettingCell v-if="managedProvider" label="Credentials"
+		<ModelSettingCell v-if="managedProvider" :label="t('Credentials')"
 			><div class="model-managed-credential-notice">
-				This model uses the selected subscription’s account pool.
-				<a :href="accountHref">Manage subscription accounts</a>
+				{{ t("This model uses the selected subscription’s account pool.") }}
+				<a :href="accountHref">{{ t("Manage subscription accounts") }}</a>
 			</div></ModelSettingCell
 		><template v-else
-			><ModelSettingCell label="Existing Credentials"
+			><ModelSettingCell :label="t('Existing Credentials')"
 				><template v-if="editing"
 					><label class="model-edit-credential-label"
-						>Credential Source<UiSelect
+						>{{ t("Credential Source")
+						}}<UiSelect
 							:model-value="modelString(draft.litellm_credential_name)"
 							:options="[
-								{ value: '', label: 'Manual' },
+								{ value: '', label: t('Manual') },
 								...catalog.credentials.map((credential) => ({
 									value: credential.credential_name,
 									label: credential.credential_name,
@@ -258,32 +260,33 @@ watch(
 							]"
 							searchable
 							clearable
-							placeholder="Select or search for existing credentials"
+							:placeholder="t('Select or search for existing credentials')"
 							@update:model-value="draft.litellm_credential_name = $event" /></label></template
-				><span v-else>{{ params.litellm_credential_name || "Manual" }}</span></ModelSettingCell
+				><span v-else>{{ params.litellm_credential_name || t("Manual") }}</span></ModelSettingCell
 			>
 			<div v-if="editing && !draft.litellm_credential_name" class="model-edit-manual-key">
 				<label
-					>Manual API Key<UiInput
+					>{{ t("Manual API Key")
+					}}<UiInput
 						:model-value="modelString(draft.api_key)"
 						type="password"
 						visibility-toggle
-						placeholder="No API key configured"
+						:placeholder="t('No API key configured')"
 						autocomplete="off"
 						@update:model-value="draft.api_key = $event" /></label
-				><UiCheckbox :model-value="Boolean(draft.delete_api_key)" @update:model-value="draft.delete_api_key = $event"
-					>Delete stored manual API key</UiCheckbox
-				>
+				><UiCheckbox :model-value="Boolean(draft.delete_api_key)" @update:model-value="draft.delete_api_key = $event">{{
+					t("Delete stored manual API key")
+				}}</UiCheckbox>
 			</div></template
 		>
-		<ModelSettingCell v-if="model.litellm_model_name?.includes('*')" label="Health Check Model"
+		<ModelSettingCell v-if="model.litellm_model_name?.includes('*')" :label="t('Health Check Model')"
 			><UiSelect
 				v-if="editing"
 				:model-value="modelString(draft.health_check_model) || null"
 				:options="wildcards"
 				searchable
 				clearable
-				placeholder="Select existing health check model"
+				:placeholder="t('Select existing health check model')"
 				@update:model-value="draft.health_check_model = $event"
 			/><ModelName
 				v-else-if="info.health_check_model"
@@ -293,7 +296,7 @@ watch(
 				:size="14"
 			/><span v-else>-</span></ModelSettingCell
 		>
-		<ModelSettingCell label="Cache Control" :full-width="editing"
+		<ModelSettingCell :label="t('Cache Control')" :full-width="editing"
 			><ModelCacheControl v-if="editing" v-model="draft" /><template v-else
 				><div v-if="params.cache_control_injection_points" class="model-small model-muted">
 					<p
@@ -303,21 +306,21 @@ watch(
 						:key="index"
 					>
 						{{ modelRecord(item).location }}<span v-if="modelRecord(item).role"> · {{ modelRecord(item).role }}</span
-						><span v-if="modelRecord(item).index !== undefined"> · index {{ modelRecord(item).index }}</span>
+						><span v-if="modelRecord(item).index !== undefined"> {{ t("· index") }} {{ modelRecord(item).index }}</span>
 					</p>
 				</div>
 				<span v-else class="model-unset">-</span></template
 			></ModelSettingCell
 		>
-		<ModelSettingCell label="Injected Built-in Capabilities" full-width
+		<ModelSettingCell :label="t('Injected Built-in Capabilities')" full-width
 			><UiSelect
 				v-if="editing"
 				:model-value="modelStrings(draft.enabled_builtin_capabilities)"
 				:options="capabilities"
 				multiple
 				clearable
-				aria-label="Injected Built-in Capabilities"
-				placeholder="Select capabilities injected for this model"
+				:aria-label="t('Injected Built-in Capabilities')"
+				:placeholder="t('Select capabilities injected for this model')"
 				@update:model-value="draft.enabled_builtin_capabilities = $event"
 			/><span v-else>{{ modelStrings(info.enabled_builtin_capabilities).join(", ") || "-" }}</span></ModelSettingCell
 		>
@@ -330,7 +333,7 @@ watch(
 			:label="field.label"
 			full-width
 			><details class="model-json-details">
-				<summary>{{ editing ? "Edit raw JSON" : Object.keys(field.value).length + " fields · expand JSON" }}</summary>
+				<summary>{{ editing ? t("Edit raw JSON") : Object.keys(field.value).length + " " + t("fields · expand JSON") }}</summary>
 				<UiInput
 					v-if="editing"
 					:model-value="modelString(draft[field.key])"
@@ -343,6 +346,6 @@ watch(
 				<pre v-else>{{ JSON.stringify(field.value, null, 2) }}</pre>
 			</details></ModelSettingCell
 		>
-		<ModelSettingCell label="Team ID">{{ info.team_id || "-" }}</ModelSettingCell>
+		<ModelSettingCell :label="t('Team ID')">{{ info.team_id || "-" }}</ModelSettingCell>
 	</div>
 </template>

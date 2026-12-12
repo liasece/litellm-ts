@@ -6,7 +6,7 @@
 	max-height: calc(100dvh - 124px);
 	padding: 20px 24px;
 	border: 0;
-	border-radius: 8px;
+	border-radius: 14px;
 	background: white;
 	color: var(--ui-text-antd);
 	box-shadow: var(--ui-overlay-shadow);
@@ -17,7 +17,7 @@
 }
 .ui-dialog::backdrop,
 .ui-drawer::backdrop {
-	background: rgb(0 0 0 / 45%);
+	background: rgb(15 23 42 / 38%);
 }
 .ui-dialog--centered {
 	inset: 0;
@@ -33,7 +33,8 @@
 	margin-bottom: 8px;
 }
 .ui-dialog__title {
-	padding-right: 20px;
+	padding-right: 30px;
+	overflow-wrap: anywhere;
 	font-size: 16px;
 	font-weight: 600;
 	line-height: 24px;
@@ -47,7 +48,7 @@
 	height: 32px;
 	padding: 8px;
 	border-radius: 4px;
-	color: rgb(0 0 0 / 45%);
+	color: var(--ui-text-muted);
 	flex: none;
 }
 .ui-overlay-close:hover {
@@ -67,7 +68,8 @@
 	display: flex;
 	justify-content: flex-end;
 	gap: 8px;
-	margin-top: 12px;
+	margin-top: 18px;
+	flex-wrap: wrap;
 }
 .ui-drawer {
 	position: fixed;
@@ -255,7 +257,7 @@
 	line-height: 22px;
 }
 .ui-dialog-overlay::backdrop {
-	background: rgb(0 0 0 / 45%);
+	background: rgb(15 23 42 / 38%);
 }
 .ui-dialog--overlay-panel {
 	position: relative;

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 /**
  * 模型峰谷定价的解析与展示模型。
  *
@@ -108,7 +109,7 @@ export function modelCostTiers(peak: ModelPeakPricing | undefined): readonly Mod
 		return [{ key: "base", multiplier: 1 }];
 	}
 	return [
-		{ key: "base", multiplier: 1, label: "Off-peak", icon: "Moon" },
+		{ key: "base", multiplier: 1, label: t("Off-peak"), icon: "Moon" },
 		{ key: "peak", multiplier: peak.multiplier, label: `Peak ×${peak.multiplier}`, icon: "Sun" },
 	];
 }

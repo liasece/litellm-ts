@@ -11,8 +11,8 @@ export function createLoginPageStore(auth: AuthenticationStore, navigate: Naviga
 		password: "",
 		showPassword: false,
 		loading: true,
-		usernameError: "",
-		passwordError: "",
+		usernameError: false,
+		passwordError: false,
 		selectedWorkerId: params.get("worker") || auth.state.selectedWorkerId || "",
 	});
 	let disposed = false;
@@ -41,8 +41,8 @@ export function createLoginPageStore(auth: AuthenticationStore, navigate: Naviga
 		}
 	}
 	async function submit(): Promise<void> {
-		state.usernameError = state.username ? "" : "Please enter your username";
-		state.passwordError = state.password ? "" : "Please enter your password";
+		state.usernameError = !state.username;
+		state.passwordError = !state.password;
 		if (state.usernameError || state.passwordError || auth.state.pending) return;
 		const worker = auth.state.config?.workers?.find((item) => item.worker_id === state.selectedWorkerId);
 		try {

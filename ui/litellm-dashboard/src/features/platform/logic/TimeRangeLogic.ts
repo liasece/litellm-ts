@@ -1,3 +1,4 @@
+import { locale, t } from "@/features/platform/i18n/Locale";
 import { isLocalDateTime, localDateTime, subtractInterval } from "./DateTimeLogic";
 
 /** 一个预设档位；`unit: "all"` 表示不过滤。 */
@@ -13,10 +14,30 @@ export const ALL_TIME_UNIT = "all";
 export type TimeRangeScale = "day" | "week" | "month" | "year";
 
 export const TIME_RANGE_SCALE_OPTIONS: readonly { key: TimeRangeScale; label: string }[] = [
-	{ key: "day", label: "Day" },
-	{ key: "week", label: "Week" },
-	{ key: "month", label: "Month" },
-	{ key: "year", label: "Year" },
+	{
+		key: "day",
+		get label() {
+			return t("Day");
+		},
+	},
+	{
+		key: "week",
+		get label() {
+			return t("Week");
+		},
+	},
+	{
+		key: "month",
+		get label() {
+			return t("Month");
+		},
+	},
+	{
+		key: "year",
+		get label() {
+			return t("Year");
+		},
+	},
 ];
 
 export interface TimeRangeInterval {
@@ -90,8 +111,8 @@ export function isAllTimeInterval(interval: TimeRangeInterval | null): boolean {
 
 /** 预设名从调用方传入的档位表读取，平台层不绑定某个业务的“最近 7 天”列表。 */
 export function intervalLabel(interval: TimeRangeInterval | null, presets: readonly TimeRangePresetOption[] = []): string {
-	if (!interval) return "Custom";
-	return presets.find((option) => option.value === interval.value && option.unit === interval.unit)?.label ?? "Custom";
+	if (!interval) return t("Custom");
+	return presets.find((option) => option.value === interval.value && option.unit === interval.unit)?.label ?? t("Custom");
 }
 
 /**
@@ -124,16 +145,16 @@ export function customTimeDraft(startTime: string, endTime: string, startUnbound
 export function validateTimeRange(draft: Pick<TimeRangeDraft, "startTime" | "endTime" | "startUnbounded" | "endUnbounded">): string | null {
 	const start = draft.startUnbounded ? null : parseLocalDateTime(draft.startTime);
 	const end = draft.endUnbounded ? null : parseLocalDateTime(draft.endTime);
-	if (!draft.startUnbounded && !start) return "Start time is invalid";
-	if (!draft.endUnbounded && !end) return "End time is invalid";
-	if (start && end && start.getTime() >= end.getTime()) return "Start must be before end";
+	if (!draft.startUnbounded && !start) return t("Start time is invalid");
+	if (!draft.endUnbounded && !end) return t("End time is invalid");
+	if (start && end && start.getTime() >= end.getTime()) return t("Start must be before end");
 	return null;
 }
 
 export function formatDateTimeLabel(value: string): string {
 	const date = parseLocalDateTime(value);
 	if (!date) return value;
-	return date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+	return date.toLocaleString(locale.value, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /**
@@ -145,14 +166,14 @@ export function formatTimeRangeText(
 	presets: readonly TimeRangePresetOption[] = [],
 ): string {
 	if (draft.preset) return intervalLabel(draft.preset, presets);
-	if (draft.startUnbounded && draft.endUnbounded) return "All Time";
-	if (draft.startUnbounded) return "Until " + formatDateTimeLabel(draft.endTime);
-	if (draft.endUnbounded) return "From " + formatDateTimeLabel(draft.startTime);
+	if (draft.startUnbounded && draft.endUnbounded) return t("All Time");
+	if (draft.startUnbounded) return t("Until") + " " + formatDateTimeLabel(draft.endTime);
+	if (draft.endUnbounded) return t("From") + " " + formatDateTimeLabel(draft.startTime);
 	return formatDateTimeLabel(draft.startTime) + " → " + formatDateTimeLabel(draft.endTime);
 }
 
 export function formatDuration(startTime: string, endTime: string, startUnbounded: boolean, endUnbounded: boolean): string {
-	if (startUnbounded && endUnbounded) return "All time";
+	if (startUnbounded && endUnbounded) return t("All time");
 	if (startUnbounded || endUnbounded) return formatTimeRangeText(customTimeDraft(startTime, endTime, startUnbounded, endUnbounded));
 	const start = parseLocalDateTime(startTime),
 		end = parseLocalDateTime(endTime);
@@ -219,9 +240,9 @@ export function snapTime(at: number, scale: TimeRangeScale): number {
 
 function tickLabel(at: number, scale: TimeRangeScale): string {
 	const date = new Date(at);
-	if (scale === "day") return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: false });
-	if (scale === "year") return date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
-	return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+	if (scale === "day") return date.toLocaleTimeString(locale.value, { hour: "numeric", minute: "2-digit", hour12: false });
+	if (scale === "year") return date.toLocaleDateString(locale.value, { month: "short", year: "numeric" });
+	return date.toLocaleDateString(locale.value, { month: "short", day: "numeric" });
 }
 
 /** 四个端点/三分点标签；移动端由 CSS 隐藏中间项，不靠减少事实来适配。 */

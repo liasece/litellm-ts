@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { SessionTimelineInternalCall } from "../../../support/SessionTimelineModels";
 import {
@@ -40,12 +41,12 @@ const preview = computed(() => {
 	<section
 		class="session-internal-call"
 		:class="{ 'session-internal-call--nested': nested, 'session-internal-call--error': failed }"
-		:aria-label="'内部调用 ' + capabilityLabel(call.capability)"
+		:aria-label="t('Internal call') + ' ' + capabilityLabel(call.capability)"
 	>
 		<button
 			type="button"
 			:aria-expanded="expanded"
-			:aria-label="(expanded ? '收起' : '展开') + '内部调用 ' + capabilityLabel(call.capability)"
+			:aria-label="(expanded ? t('Collapse') : t('Expand')) + t('Internal call') + ' ' + capabilityLabel(call.capability)"
 			@click="expanded = !expanded"
 		>
 			<span class="session-internal-call__icon"><UiLucideIcon :name="icon" :size="14" /></span
@@ -65,29 +66,30 @@ const preview = computed(() => {
 						'session-internal-call__preview--full': !preview.truncated,
 						'session-internal-call__preview--clipped': previewClipped,
 					}"
-					><PrivacyPlaceholderText :text="preview.text || '无文本输出'" /></span></span
+					><PrivacyPlaceholderText :text="preview.text || t('No text output')" /></span></span
 			><span class="session-internal-call__metrics"
 				><span v-if="duration">{{ duration }}</span
 				><span>{{ money(call.spend) }}</span
 				><span>{{ call.total_tokens.toLocaleString() }} tok</span></span
-			><span class="session-internal-call__control">{{ expanded ? "收起" : "展开" }}</span
+			><span class="session-internal-call__control">{{ expanded ? t("Collapse") : t("Expand") }}</span
 			><UiLucideIcon name="ChevronDown" :size="14" :style="{ transform: expanded ? 'rotate(180deg)' : undefined }" />
 		</button>
 		<div v-if="expanded" class="session-internal-call__body">
 			<div class="session-internal-call__meta">
 				<span class="ld-mono">{{ call.request_id }}</span>
-				<span v-if="call.executor">执行者 {{ call.executor }}</span>
-				<span v-if="call.credential">Credential {{ call.credential }}</span>
-				<span v-if="call.tool_call_ids?.length" class="ld-mono">工具调用 {{ call.tool_call_ids.join(", ") }}</span>
+				<span v-if="call.executor">{{ t("Executor") }} {{ call.executor }}</span>
+				<span v-if="call.credential">{{ t("Credential") }} {{ call.credential }}</span>
+				<span v-if="call.tool_call_ids?.length" class="ld-mono">{{ t("Tool calls") }} {{ call.tool_call_ids.join(", ") }}</span>
 			</div>
 			<div v-if="call.thinking" class="session-internal-call__block">
 				<div class="session-internal-call__heading">
-					思考过程<span v-if="call.thinking_truncated" class="session-internal-call__truncated">已截断</span>
+					{{ t("Reasoning")
+					}}<span v-if="call.thinking_truncated" class="session-internal-call__truncated">{{ t("Truncated") }}</span>
 				</div>
 				<pre><PrivacyPlaceholderText :text="call.thinking" /></pre>
 			</div>
 			<div v-if="argumentsList.length" class="session-internal-call__block">
-				<div class="session-internal-call__heading">调用参数</div>
+				<div class="session-internal-call__heading">{{ t("Call arguments") }}</div>
 				<dl class="session-internal-call__arguments">
 					<template v-for="entry in argumentsList" :key="entry.key"
 						><dt>{{ entry.key }}</dt>
@@ -97,18 +99,19 @@ const preview = computed(() => {
 				</dl>
 			</div>
 			<div v-if="call.error" class="session-internal-call__block session-internal-call__block--error">
-				<div class="session-internal-call__heading">执行失败</div>
+				<div class="session-internal-call__heading">{{ t("Execution failed") }}</div>
 				<pre><PrivacyPlaceholderText :text="call.error" /></pre>
 			</div>
 			<div v-if="call.output" class="session-internal-call__block">
 				<div class="session-internal-call__heading">
-					返回结果<span v-if="call.output_truncated" class="session-internal-call__truncated">已截断</span>
+					{{ t("Returned result")
+					}}<span v-if="call.output_truncated" class="session-internal-call__truncated">{{ t("Truncated") }}</span>
 				</div>
 				<RichTextContent v-if="richOutput" :source="call.output" />
 				<pre v-else><PrivacyPlaceholderText :text="call.output" /></pre>
 			</div>
 			<div v-if="!call.thinking && !argumentsList.length && !call.output && !call.error" class="session-internal-call__empty">
-				该次调用没有记录可展示的输入或输出。
+				{{ t("This call has no recorded input or output to display.") }}
 			</div>
 		</div>
 	</section>

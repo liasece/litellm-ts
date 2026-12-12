@@ -1,3 +1,4 @@
+import { setLocale } from "../i18n/Locale";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PRICE_SETTINGS, formatPrice, type ExchangeRates, type PriceDisplaySettings } from "./PriceDisplaySupport";
 
@@ -46,4 +47,17 @@ describe("有效数字金额格式", () => {
 	it("先换算币种再收有效数字", () => {
 		expect(formatPrice(0.0031, cny, exchange, "significant")).toBe("CNY 0.02232");
 	});
+});
+
+it("缺少汇率时切换语言会更新提示，美元金额和其他币种的显示规则保持不变", () => {
+	try {
+		setLocale("zh-CN");
+		expect(formatPrice(12, cny, null)).toContain("CNY 汇率不可用");
+		expect(formatPrice(12, usd, null)).toBe("$12.0000");
+		setLocale("en-US");
+		expect(formatPrice(12, cny, null)).toContain("CNY rate unavailable");
+		expect(formatPrice(12, usd, null)).toBe("$12.0000");
+	} finally {
+		setLocale("en-US");
+	}
 });

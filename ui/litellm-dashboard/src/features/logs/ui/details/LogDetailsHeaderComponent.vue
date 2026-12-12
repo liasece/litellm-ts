@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { LogEntry } from "../../support/LogsModels";
 import ModelName from "../../../providers/ui/ModelNameComponent.vue";
@@ -39,23 +40,28 @@ const statusView = computed(() => logStatusView(props.log, props.inProgress));
 		</div>
 		<div class="ld-header__request">
 			<span class="ld-header__request-id" :title="log.request_id"
-				>{{ log.request_id }}<LogDetailsCopyComponent :text="log.request_id" label="Copy Request ID"
+				>{{ log.request_id }}<LogDetailsCopyComponent :text="log.request_id" :label="t('Copy Request ID')"
 			/></span>
 			<div class="ld-header__navigation">
-				<UiButton variant="text" size="small" title="Refresh log details" aria-label="Refresh log details" @click="$emit('refresh')"
+				<UiButton
+					variant="text"
+					size="small"
+					:title="t('Refresh log details')"
+					:aria-label="t('Refresh log details')"
+					@click="$emit('refresh')"
 					><UiIcon name="ReloadOutlined" /></UiButton
 				><span class="ld-header__divider" /><UiButton
 					variant="text"
 					size="small"
-					aria-label="Previous log"
+					:aria-label="t('Previous log')"
 					@click="$emit('previous')"
 					><UiIcon name="UpOutlined" /><kbd>K</kbd></UiButton
-				><span class="ld-header__divider" /><UiButton variant="text" size="small" aria-label="Next log" @click="$emit('next')"
+				><span class="ld-header__divider" /><UiButton variant="text" size="small" :aria-label="t('Next log')" @click="$emit('next')"
 					><UiIcon name="DownOutlined" /><kbd>J</kbd></UiButton
 				><span class="ld-header__divider" /><UiButton
 					variant="text"
-					title="ESC to close"
-					aria-label="Close log details"
+					:title="t('ESC to close')"
+					:aria-label="t('Close log details')"
 					@click="$emit('close')"
 					><UiIcon name="CloseOutlined"
 				/></UiButton>
@@ -63,7 +69,7 @@ const statusView = computed(() => logStatusView(props.log, props.inProgress));
 		</div>
 		<div class="ld-header__status">
 			<UiTag :color="statusView.color">{{ statusView.label }}</UiTag
-			><UiTag>Env: {{ log.metadata?.user_api_key_team_alias || "default" }}</UiTag
+			><UiTag>{{ t("Env:") }} {{ log.metadata?.user_api_key_team_alias || "default" }}</UiTag
 			><span class="ld-header__time"
 				>{{ detailDate(log.startTime) }}<span>({{ relativeDetailDate(log.startTime) }})</span></span
 			>

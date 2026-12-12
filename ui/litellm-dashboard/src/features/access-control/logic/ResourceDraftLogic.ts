@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { AccessRecord, AccessTeam, AccessOrganization } from "../support/AccessModels";
 export function objectValue(value: unknown): AccessRecord {
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as AccessRecord) : {};
@@ -11,7 +12,7 @@ export function parseMetadata(value: unknown, label = "metadata"): AccessRecord 
 	try {
 		return objectValue(JSON.parse(value));
 	} catch {
-		throw new Error("Invalid JSON in " + label + " field");
+		throw new Error(t("Invalid JSON in") + " " + label + " field");
 	}
 }
 export function teamDraft(team?: AccessTeam): AccessRecord {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref } from "vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -16,7 +17,7 @@ const visible = ref(false);
 			><button
 				type="button"
 				class="cp-password-eye"
-				:aria-label="visible ? 'Hide password' : 'Show password'"
+				:aria-label="visible ? t('Hide password') : t('Show password')"
 				@click="visible = !visible"
 			>
 				<UiIcon :name="visible ? 'EyeOutlined' : 'EyeInvisibleOutlined'" :size="14" /></button></template

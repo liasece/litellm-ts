@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
@@ -39,8 +40,8 @@ function credentialProvider(credential: ModelCredential) {
 	return value ? getProviderLogoAndName(value) : null;
 }
 const detailEntries = computed(() => [
-	{ label: "Name", value: details.value?.credential_name ?? "—", mono: false },
-	{ label: "Provider", value: details.value?.credential_info.custom_llm_provider ?? "—", mono: false },
+	{ label: t("Name"), value: details.value?.credential_name ?? "—", mono: false },
+	{ provider: true, label: t("Provider"), value: details.value?.credential_info.custom_llm_provider ?? "—", mono: false },
 	...Object.entries(details.value?.credential_info ?? {})
 		.filter(([key, value]) => key !== "custom_llm_provider" && value !== undefined)
 		.map(([label, value]) => ({ label, value: typeof value === "object" ? JSON.stringify(value) : String(value), mono: false })),
@@ -82,14 +83,14 @@ function provider(value: unknown) {
 }
 async function save() {
 	errors.value = {};
-	if (!values.value.credential_name) errors.value.credential_name = "Credential name is required";
-	if (!values.value.custom_llm_provider) errors.value.custom_llm_provider = "Required";
+	if (!values.value.credential_name) errors.value.credential_name = t("Credential name is required");
+	if (!values.value.custom_llm_provider) errors.value.custom_llm_provider = t("Required");
 	const meta = props.catalog.providerFields.find(
 		(item) => item.provider === currentProvider.value || item.provider_display_name === currentProvider.value,
 	);
 	for (const field of meta?.credential_fields ?? [])
 		if (field.required && !values.value[field.key] && !(edit.value && field.key in edit.value.credential_values))
-			errors.value[field.key] = "Required";
+			errors.value[field.key] = t("Required");
 	if (Object.keys(errors.value).length) return;
 	pending.value = true;
 	try {
@@ -99,11 +100,11 @@ async function save() {
 				updateCredentialPayload(values.value, touched, edit.value, deleted.value),
 			);
 		else await modelsApi.saveCredential(createCredentialPayload(values.value));
-		notification.success(edit.value ? "Credential updated successfully" : "Credential added successfully");
+		notification.success(edit.value ? t("Credential updated successfully") : t("Credential added successfully"));
 		editorOpen.value = false;
 		emit("changed");
 	} catch (error) {
-		notification.error(error instanceof Error ? error.message : "Failed to save credential");
+		notification.error(error instanceof Error ? error.message : t("Failed to save credential"));
 	} finally {
 		pending.value = false;
 	}
@@ -113,10 +114,10 @@ async function remove() {
 	pending.value = true;
 	try {
 		await modelsApi.removeCredential(toDelete.value.credential_name);
-		notification.success("Credential deleted successfully");
+		notification.success(t("Credential deleted successfully"));
 		emit("changed");
 	} catch (error) {
-		notification.error(error instanceof Error ? error.message : "Failed to delete credential");
+		notification.error(error instanceof Error ? error.message : t("Failed to delete credential"));
 	} finally {
 		toDelete.value = null;
 		pending.value = false;
@@ -128,23 +129,23 @@ function toggleDelete(key: string, checked: boolean) {
 </script>
 <template>
 	<div class="model-credentials">
-		<UiButton appearance="tremor" variant="primary" @click="open()">Add Credential</UiButton>
+		<UiButton appearance="tremor" variant="primary" @click="open()">{{ t("Add Credential") }}</UiButton>
 		<p class="model-credentials__description">
-			Configured credentials for different AI providers. Add and manage your API credentials.
+			{{ t("Configured credentials for different AI providers. Add and manage your API credentials.") }}
 		</p>
 		<UiCard
 			><div class="model-table-overflow">
 				<table class="model-simple-table">
 					<thead>
 						<tr>
-							<th>Credential Name</th>
-							<th>Provider</th>
-							<th>Actions</th>
+							<th>{{ t("Credential Name") }}</th>
+							<th>{{ t("Provider") }}</th>
+							<th>{{ t("Actions") }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						<tr v-if="!catalog.credentials.length">
-							<td colspan="4" class="model-table-empty">No credentials configured</td>
+							<td colspan="4" class="model-table-empty">{{ t("No credentials configured") }}</td>
 						</tr>
 						<tr v-for="credential in catalog.credentials" :key="credential.credential_name">
 							<td>
@@ -171,14 +172,14 @@ function toggleDelete(key: string, checked: boolean) {
 									appearance="tremor"
 									variant="text"
 									size="small"
-									:aria-label="'Edit credential ' + credential.credential_name"
+									:aria-label="t('Edit credential') + ' ' + credential.credential_name"
 									@click="open(credential)"
 									><template #icon><KeyHeroIcon name="PencilAltIcon" /></template></UiButton
 								><UiButton
 									appearance="tremor"
 									variant="text"
 									size="small"
-									:aria-label="'Delete credential ' + credential.credential_name"
+									:aria-label="t('Delete credential') + ' ' + credential.credential_name"
 									@click="toDelete = credential"
 									><template #icon><KeyHeroIcon name="TrashIcon" /></template
 								></UiButton>
@@ -190,26 +191,26 @@ function toggleDelete(key: string, checked: boolean) {
 		<UiDialog
 			v-if="editorOpen"
 			v-model:open="editorOpen"
-			:title="edit ? 'Edit Credential' : 'Add New Credential'"
+			:title="edit ? t('Edit Credential') : t('Add New Credential')"
 			:width="600"
 			scroll-mode="overlay"
 			:show-footer="false"
 			><form class="model-credential-form" @submit.prevent="save">
-				<ModelField label="Credential Name:" :id="prefix + '-name'" required vertical :error="errors.credential_name"
+				<ModelField :label="t('Credential Name:')" :id="prefix + '-name'" required vertical :error="errors.credential_name"
 					><UiInput
 						:id="prefix + '-name'"
 						:model-value="modelString(values.credential_name)"
 						appearance="tremor"
 						:disabled="!!edit"
-						placeholder="Enter a friendly name for these credentials"
+						:placeholder="t('Enter a friendly name for these credentials')"
 						@update:model-value="set('credential_name', $event)"
 				/></ModelField>
 				<ModelField
-					label="Provider:"
+					:label="t('Provider:')"
 					:id="prefix + '-provider'"
 					required
 					vertical
-					tooltip="Helper to auto-populate provider specific fields"
+					:tooltip="t('Helper to auto-populate provider specific fields')"
 					><UiSelect
 						:id="prefix + '-provider'"
 						:model-value="currentProvider"
@@ -251,23 +252,25 @@ function toggleDelete(key: string, checked: boolean) {
 				/>
 				<div v-for="key in sensitive" :key="key" class="model-field model-credential-secret-delete">
 					<UiCheckbox :model-value="deleted.includes(key)" @update:model-value="toggleDelete(key, $event)"
-						>Delete stored {{ key }}</UiCheckbox
+						>{{ t("Delete stored") }} {{ key }}</UiCheckbox
 					>
 				</div>
 				<div class="model-form-footer">
-					<UiTooltip title="Get help on our github"
-						><a href="https://github.com/BerriAI/litellm/issues" target="_blank" rel="noreferrer">Need Help?</a></UiTooltip
+					<UiTooltip :title="t('Get help on our github')"
+						><a href="https://github.com/BerriAI/litellm/issues" target="_blank" rel="noreferrer">{{
+							t("Need Help?")
+						}}</a></UiTooltip
 					>
 					<div>
-						<UiButton @click="editorOpen = false">Cancel</UiButton
-						><UiButton type="submit" :loading="pending">{{ edit ? "Update Credential" : "Add Credential" }}</UiButton>
+						<UiButton @click="editorOpen = false">{{ t("Cancel") }}</UiButton
+						><UiButton type="submit" :loading="pending">{{ edit ? t("Update Credential") : t("Add Credential") }}</UiButton>
 					</div>
 				</div>
 			</form></UiDialog
 		>
 		<UiDrawer
 			:open="!!details"
-			:title="details?.credential_name ?? 'Credential details'"
+			:title="details?.credential_name ?? t('Credential details')"
 			class="model-detail-drawer"
 			@update:open="!$event && (details = null)"
 		>
@@ -275,8 +278,8 @@ function toggleDelete(key: string, checked: boolean) {
 				<div class="model-credential-heading">
 					<div>{{ details?.credential_name }}</div>
 					<div class="model-inline">
-						<UiButton appearance="tremor" @click="details && open(details)">Edit</UiButton>
-						<UiButton appearance="tremor" danger @click="toDelete = details">Delete</UiButton>
+						<UiButton appearance="tremor" @click="details && open(details)">{{ t("Edit") }}</UiButton>
+						<UiButton appearance="tremor" danger @click="toDelete = details">{{ t("Delete") }}</UiButton>
 					</div>
 				</div>
 			</template>
@@ -285,7 +288,7 @@ function toggleDelete(key: string, checked: boolean) {
 					<dt>{{ entry.label }}</dt>
 					<dd>
 						<ProviderLogo
-							v-if="entry.label === 'Provider' && detailsProviderInfo?.logo"
+							v-if="'provider' in entry && detailsProviderInfo?.logo"
 							:provider="detailsProviderInfo.displayName"
 							:logo="detailsProviderInfo.logo"
 						/><span :class="{ 'model-mono model-credential-value': entry.mono }">{{ entry.value }}</span>
@@ -295,9 +298,11 @@ function toggleDelete(key: string, checked: boolean) {
 		>
 		<ModelResourceDelete
 			:open="!!toDelete"
-			title="Delete Credential?"
-			message="Are you sure you want to delete this credential? This action cannot be undone and may break existing integrations."
-			information-title="Credential Information"
+			:title="t('Delete Credential?')"
+			:message="
+				t('Are you sure you want to delete this credential? This action cannot be undone and may break existing integrations.')
+			"
+			:information-title="t('Credential Information')"
 			:information="[
 				{ label: 'Credential Name', value: toDelete?.credential_name },
 				{ label: 'Provider', value: toDelete?.credential_info.custom_llm_provider || '-' },

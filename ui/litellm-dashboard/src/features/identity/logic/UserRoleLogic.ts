@@ -27,7 +27,7 @@ export function isUserTeamAdminForAnyTeam(teams: TeamWithMembers[] | null, userI
 	return teams?.some((team) => isUserTeamAdminForSingleTeam(team.members_with_roles, userId)) ?? false;
 }
 
-export function formatUserRole(role: string): string {
+export function formatUserRole(role: string) {
 	if (!role) return "Undefined Role";
 	switch (role.toLowerCase()) {
 		case "app_owner":

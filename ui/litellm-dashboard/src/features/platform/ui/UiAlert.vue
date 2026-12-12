@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { useSlots } from "vue";
 import UiIcon from "./UiIcon.vue";
 withDefaults(defineProps<{ type?: "info" | "success" | "warning" | "error"; title?: string; closable?: boolean; showIcon?: boolean }>(), {
@@ -36,7 +37,7 @@ const slots = useSlots();
 			<slot />
 		</div>
 		<div v-if="$slots.action" class="ui-alert__action"><slot name="action" /></div>
-		<button v-if="closable" type="button" class="ui-alert__close" aria-label="Close" @click="$emit('close')">
+		<button v-if="closable" type="button" class="ui-alert__close" :aria-label="t('Close')" @click="$emit('close')">
 			<UiIcon name="CloseOutlined" :size="12" />
 		</button>
 	</div>

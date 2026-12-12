@@ -31,7 +31,14 @@ export function createChatHistoryStore(storage?: PlaygroundStorage) {
 		const id = crypto.randomUUID(),
 			now = Date.now();
 		state.conversations = trimChatHistory([
-			{ id, title: "New conversation", model, messages: [], createdAt: now, updatedAt: now },
+			{
+				id,
+				title: "New conversation",
+				model,
+				messages: [],
+				createdAt: now,
+				updatedAt: now,
+			},
 			...state.conversations,
 		]);
 		state.activeId = id;

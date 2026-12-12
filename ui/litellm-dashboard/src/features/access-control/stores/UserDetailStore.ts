@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive, shallowRef } from "vue";
 import { accessApi, type AccessApi } from "../api/AccessApi";
 import type { AccessRecord, AccessTeam, AccessUser } from "../support/AccessModels";
@@ -49,7 +50,7 @@ export function createUserDetailStore(
 			}
 		} catch (reason) {
 			if (current === generation && !(reason instanceof DOMException && reason.name === "AbortError"))
-				state.error = reason instanceof Error ? reason.message : "Failed to fetch user data";
+				state.error = reason instanceof Error ? reason.message : t("Failed to fetch user data");
 		} finally {
 			if (current === generation) state.loading = false;
 		}
@@ -65,11 +66,11 @@ export function createUserDetailStore(
 					if (Object.prototype.hasOwnProperty.call(value, name)) next[name] = value[name];
 				data.value = next;
 			}
-			state.message = "User updated successfully";
+			state.message = t("User updated successfully");
 			state.editing = false;
 			await onChanged();
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Failed to update user";
+			state.error = reason instanceof Error ? reason.message : t("Failed to update user");
 		} finally {
 			state.pending = false;
 		}
@@ -78,10 +79,10 @@ export function createUserDetailStore(
 		state.pending = true;
 		try {
 			await api.deleteUsers([id]);
-			state.message = "User deleted successfully";
+			state.message = t("User deleted successfully");
 			onDeleted();
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Failed to delete user";
+			state.error = reason instanceof Error ? reason.message : t("Failed to delete user");
 		} finally {
 			state.deleteOpen = false;
 			state.pending = false;
@@ -95,7 +96,7 @@ export function createUserDetailStore(
 		try {
 			state.allTeams = await api.allTeams();
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Failed to fetch teams";
+			state.error = reason instanceof Error ? reason.message : t("Failed to fetch teams");
 		} finally {
 			state.loadingTeams = false;
 		}
@@ -106,11 +107,11 @@ export function createUserDetailStore(
 		try {
 			await api.addTeamMember(state.selectedTeamId, { role: state.selectedRole, user_id: id });
 			await refresh();
-			state.message = "User added to team successfully";
+			state.message = t("User added to team successfully");
 			state.teamOpen = false;
 			await onChanged();
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Failed to add user to team";
+			state.error = reason instanceof Error ? reason.message : t("Failed to add user to team");
 		} finally {
 			state.pending = false;
 		}
@@ -122,11 +123,11 @@ export function createUserDetailStore(
 		try {
 			await api.deleteTeamMember(team.team_id, { role: "user", user_id: id });
 			await refresh();
-			state.message = "User removed from team successfully";
+			state.message = t("User removed from team successfully");
 			state.removingTeam = null;
 			await onChanged();
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Failed to remove user from team";
+			state.error = reason instanceof Error ? reason.message : t("Failed to remove user from team");
 		} finally {
 			state.pending = false;
 		}

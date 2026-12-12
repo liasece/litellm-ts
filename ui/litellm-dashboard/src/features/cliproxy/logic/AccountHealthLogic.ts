@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { relativeDetailDate } from "../../logs/logic/LogDetailsDisplayLogic";
 import { formatShortResetCountdown } from "../../platform/logic/QuotaDisplayLogic";
 import type { Account, AccountHealth } from "../support/CliProxyModels";
@@ -26,8 +27,8 @@ export interface AccountHealthBadge {
  */
 function failureLabel(status: number): string {
 	if (status === 429) return "Rate limited";
-	if (status === 401 || status === 402 || status === 403) return "Credential error";
-	if (status >= 500) return "Upstream error";
+	if (status === 401 || status === 402 || status === 403) return t("Credential error");
+	if (status >= 500) return t("Upstream error");
 	return `HTTP ${status}`;
 }
 
@@ -44,7 +45,7 @@ export function accountHealthBadge(account: Account, now = Date.now()): AccountH
 	if (account.disabled) {
 		return {
 			tone: "danger",
-			label: "Disabled",
+			label: t("Disabled"),
 			detail: account.status ?? "excluded from routing",
 			hint: account.last_error ?? "",
 		};
@@ -55,7 +56,7 @@ export function accountHealthBadge(account: Account, now = Date.now()): AccountH
 	if (Number.isFinite(exhaustedUntil) && exhaustedUntil > now) {
 		return {
 			tone: "warning",
-			label: "Quota exhausted",
+			label: t("Quota exhausted"),
 			detail: `resets ${formatShortResetCountdown(health.exhausted_until, now) ?? "later"}`,
 			hint: health.exhausted_reason ?? "",
 		};
@@ -66,7 +67,7 @@ export function accountHealthBadge(account: Account, now = Date.now()): AccountH
 		// 没有状态码的冷却是额度耗尽：这类冷却由错误正文判定（429 + insufficient credits 或
 		// 周额度用尽），不是某个 HTTP 状态，所以不能按状态码取标签。
 		if (health.cooldown_status === null) {
-			return { tone: "warning", label: "Quota exhausted", detail: detail, hint: health.cooldown_reason ?? "" };
+			return { tone: "warning", label: t("Quota exhausted"), detail: detail, hint: health.cooldown_reason ?? "" };
 		}
 		return {
 			tone: health.cooldown_status === 401 || health.cooldown_status === 402 || health.cooldown_status === 403 ? "danger" : "warning",

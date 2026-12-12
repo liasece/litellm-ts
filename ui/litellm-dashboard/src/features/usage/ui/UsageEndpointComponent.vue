@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
@@ -45,20 +46,47 @@ const rows = computed(() => {
 	}));
 });
 const columns = [
-	{ key: "endpoint", label: "Endpoint" },
-	{ key: "requests", label: "Successful / Failed" },
-	{ key: "api_requests", label: "Total Request" },
-	{ key: "successRate", label: "Success Rate" },
+	{
+		key: "endpoint",
+		get label() {
+			return t("Endpoint");
+		},
+	},
+	{
+		key: "requests",
+		get label() {
+			return t("Successful / Failed");
+		},
+	},
+	{
+		key: "api_requests",
+		get label() {
+			return t("Total Request");
+		},
+	},
+	{
+		key: "successRate",
+		get label() {
+			return t("Success Rate");
+		},
+	},
 	{
 		key: "total_tokens",
 		label: "Tokens",
-		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
+		get tooltip() {
+			return t("Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.");
+		},
 	},
-	{ key: "spend", label: "Spend" },
+	{
+		key: "spend",
+		get label() {
+			return t("Spend");
+		},
+	},
 ];
 /** 横轴只写月日；按本地中午解析，避开发送 UTC 午夜导致的负时区差一天。 */
 function dayLabel(date: string): string {
-	return new Date(date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+	return new Date(date + "T12:00:00").toLocaleDateString(locale.value, { month: "short", day: "numeric" });
 }
 const trends = computed(() => {
 	const byDate = new Map<string, Record<string, number>>();
@@ -132,7 +160,7 @@ function successColor(rate: number) {
 		>
 		<UiCard appearance="tremor"
 			><header>
-				<h2>Success vs Failed Requests by Endpoint</h2>
+				<h2>{{ t("Success vs Failed Requests by Endpoint") }}</h2>
 				<UsageLegend :categories="['metrics.successful_requests', 'metrics.failed_requests']" :colors="['green', 'red']" />
 			</header>
 			<UsageChart
@@ -146,7 +174,7 @@ function successColor(rate: number) {
 				:format="(v) => v.toLocaleString()"
 		/></UiCard>
 		<UiCard appearance="tremor"
-			><h2>Endpoint Usage Trends</h2>
+			><h2>{{ t("Endpoint Usage Trends") }}</h2>
 			<UsageChart
 				:data="trendRows"
 				index="label"

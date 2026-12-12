@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import VirtualKeysTableComponent from "../../virtual-keys/ui/VirtualKeysTableComponent.vue";
 import KeyDetailDrawerComponent from "../../virtual-keys/ui/KeyDetailDrawerComponent.vue";
@@ -16,11 +17,11 @@ const store = createVirtualKeysStore(),
 	detailOpen = ref(false);
 state.filters.team = props.team.team_id;
 const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() => ({
-	key_alias: [{ key: "alias", label: "Key Alias", control: { kind: "text", placeholder: "Filter key alias" } }],
+	key_alias: [{ key: "alias", label: t("Key Alias"), control: { kind: "text", placeholder: t("Filter key alias") } }],
 	organization_alias: [
-		{ key: "organization", label: "Organization ID", control: { kind: "text", placeholder: "Filter organization ID" } },
+		{ key: "organization", label: t("Organization ID"), control: { kind: "text", placeholder: t("Filter organization ID") } },
 	],
-	user_id: [{ key: "user", label: "User ID", control: { kind: "text", placeholder: "Filter user ID" } }],
+	user_id: [{ key: "user", label: t("User ID"), control: { kind: "text", placeholder: t("Filter user ID") } }],
 }));
 const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const filters = state.filters;
@@ -28,13 +29,13 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	if (filters.organization)
 		entries.push({
 			key: "organization",
-			label: "Organization ID",
+			label: t("Organization ID"),
 			value: filters.organization,
 			text: filters.organization,
 			match: "exact",
 		});
-	if (filters.alias) entries.push({ key: "alias", label: "Key Alias", value: filters.alias, text: filters.alias, match: "fuzzy" });
-	if (filters.user) entries.push({ key: "user", label: "User ID", value: filters.user, text: filters.user, match: "exact" });
+	if (filters.alias) entries.push({ key: "alias", label: t("Key Alias"), value: filters.alias, text: filters.alias, match: "fuzzy" });
+	if (filters.user) entries.push({ key: "user", label: t("User ID"), value: filters.user, text: filters.user, match: "exact" });
 	return entries;
 });
 function applyFilters(entries: readonly UiTableActiveFilter[]): void {

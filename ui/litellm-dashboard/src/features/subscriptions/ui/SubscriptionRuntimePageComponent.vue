@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, reactive, watch } from "vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import CliProxyTabs from "../../cliproxy/ui/CliProxyTabsComponent.vue";
@@ -17,9 +18,9 @@ watch(
 	(tab) => visitedTabs.add(tab),
 );
 const tabs = computed(() => [
-	{ key: "overview", label: "Overview" },
-	{ key: "accounts", label: "Accounts (" + state.accounts.length + ")" },
-	{ key: "logs", label: "Logs" },
+	{ key: "overview", label: t("Overview") },
+	{ key: "accounts", label: t("Accounts (") + state.accounts.length + ")" },
+	{ key: "logs", label: t("Logs") },
 ]);
 onMounted(store.start);
 onBeforeUnmount(store.dispose);
@@ -28,8 +29,10 @@ onBeforeUnmount(store.dispose);
 	<div v-if="state.loading" class="cp-loading"><UiSpinner :size="32" /></div>
 	<div v-else class="cliproxy-page">
 		<div class="cp-page-heading">
-			<h2>Subscription runtime</h2>
-			<span class="cp-secondary">Subscription execution runs inside LiteLLM; accounts, quota, models and logs are managed here.</span>
+			<h2>{{ t("Subscription runtime") }}</h2>
+			<span class="cp-secondary">{{
+				t("Subscription execution runs inside LiteLLM; accounts, quota, models and logs are managed here.")
+			}}</span>
 		</div>
 		<UiAlert v-if="state.status?.last_error" class="cp-mb-16" type="warning" :title="state.status.last_error" />
 		<CliProxyTabs v-model="state.activeTab" :items="tabs" />

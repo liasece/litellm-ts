@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
+import { usageEntityLabel, type UsageEntityKind } from "../logic/UsageEntityLabels";
 import { computed } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UsageChart from "./charts/UsageChartComponent.vue";
@@ -8,15 +10,13 @@ import type { ChartRow } from "../logic/UsageChartLogic";
 import { padUsageRows } from "../logic/UsageEmptyDaysLogic";
 const props = defineProps<{
 	series: ActivitySeries;
-	entityKind: "model" | "key" | "mcp" | "endpoint" | "agent" | "account";
+	entityKind: UsageEntityKind;
 	/** 所选范围内每一天；用来给三张图补齐没有请求的日子。 */
 	dates?: string[];
 }>();
-const NOUNS = { model: "Model", key: "Key", mcp: "MCP Server", endpoint: "Endpoint", agent: "Agent", account: "Account" } as const;
-/** 句中用的小写说法；MCP 是缩写，不能整词转小写。 */
-const LOWER = { model: "model", key: "key", mcp: "MCP server", endpoint: "endpoint", agent: "agent", account: "account" } as const;
-const noun = computed(() => NOUNS[props.entityKind]);
-const nounLower = computed(() => LOWER[props.entityKind]);
+const noun = computed(() => usageEntityLabel(props.entityKind));
+const nounLower = computed(() => usageEntityLabel(props.entityKind, true));
+
 function day(row: ChartRow): string {
 	return String(row.date ?? "");
 }
@@ -28,8 +28,8 @@ const hasCacheReads = computed(() => props.series.hitRate.slices.some((slice) =>
 const rateChartRows = computed(() => padUsageRows(props.series.hitRate.rows, props.dates ?? []));
 const rateHint = computed(() =>
 	props.series.hitRate.slices.length
-		? "Cache never hit in this range: every token was billed as uncached input."
-		: `No tokens recorded for any ${nounLower.value} in the selected range.`,
+		? t("No tokens were read from cache in the selected range.")
+		: t("No tokens recorded for any {entity} in the selected range.", { entity: nounLower.value }),
 );
 function rateRows(row: ChartRow) {
 	return activityRateTooltipRows(props.series.hitRate, row);
@@ -42,17 +42,21 @@ function rateRows(row: ChartRow) {
 		</UiCard>
 		<UiCard appearance="tremor" class="usage-trends-card" data-testid="activity-hit-rate-trend">
 			<div class="usage-trends-head">
-				<h2>Cache Hit Rate Over Time by {{ noun }}</h2>
+				<h2>{{ t("Cache hit rate by {entity}", { entity: noun }) }}</h2>
 				<p class="usage-trends-hint">
-					Daily cache-read share of all tokens (input + output), one color per {{ nounLower }}; days without requests are marked
-					No data.
+					{{
+						t(
+							"Each color represents a different {entity}. The rate is the daily share of cached tokens in all input and output tokens. Days without requests show no data.",
+							{ entity: nounLower },
+						)
+					}}
 				</p>
 			</div>
 			<div v-if="hasCacheReads" class="usage-trends-legend">
 				<span
 					v-for="slice in series.hitRate.slices"
 					:key="slice.label"
-					:title="slice.label + ' · ' + slice.rate + '% of tokens read from cache'"
+					:title="slice.label + ' · ' + slice.rate + t('% of tokens read from cache')"
 					><i :style="{ backgroundColor: slice.color }" />{{ slice.label }}<b>{{ slice.rate }}%</b></span
 				>
 			</div>

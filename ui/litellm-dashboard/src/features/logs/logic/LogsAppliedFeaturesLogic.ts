@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { LogEntry } from "../support/LogsModels";
 import { record } from "./LogsPresentationLogic";
 
@@ -27,99 +28,155 @@ const definitions: Record<string, AppliedFeatureDefinition> = {
 	privacy: {
 		icon: "ShieldCheck",
 		tone: "privacy",
-		label: "Privacy",
-		description: "发生了敏感数据替换，发往上游的是占位符",
+		get label() {
+			return t("Privacy");
+		},
+		get description() {
+			return t("Sensitive data was replaced; a placeholder was sent upstream");
+		},
 		priority: 10,
 	},
 	"privacy:blocked": {
 		icon: "ShieldX",
 		tone: "privacy",
-		label: "Privacy blocked",
-		description: "命中拒绝替换的规则，请求被拦下且没有发往上游",
+		get label() {
+			return t("Privacy blocked");
+		},
+		get description() {
+			return t("A no-replace rule matched, so the request was blocked and never sent upstream");
+		},
 		priority: 11,
 	},
 	fallback: {
 		icon: "GitBranch",
 		tone: "redirect",
-		label: "Fallback",
-		description: "首选模型失败后换到备用模型",
+		get label() {
+			return t("Fallback");
+		},
+		get description() {
+			return t("Switched to a backup model after the preferred model failed");
+		},
 		priority: 20,
 	},
 	"fallback:context_window": {
 		icon: "UnfoldVertical",
 		tone: "redirect",
-		label: "Context window fallback",
-		description: "因上下文窗口超限换到备用模型",
+		get label() {
+			return t("Context window fallback");
+		},
+		get description() {
+			return t("Switched to a backup model because the context window was exceeded");
+		},
 		priority: 21,
 	},
 	"fallback:content_policy": {
 		icon: "AlertTriangle",
 		tone: "redirect",
-		label: "Content policy fallback",
-		description: "上游因内容策略拒绝后换到备用模型",
+		get label() {
+			return t("Content policy fallback");
+		},
+		get description() {
+			return t("Switched to a backup model after the upstream rejected on content policy");
+		},
 		priority: 22,
 	},
 	override: {
 		icon: "CornerUpRight",
 		tone: "resolve",
-		label: "Model override",
-		description: "override_model_name 强制把请求改投目标模型组",
+		get label() {
+			return t("Model override");
+		},
+		get description() {
+			return t("override_model_name forces the request to the target model group");
+		},
 		priority: 30,
 	},
 	alias: {
 		icon: "Link2",
 		tone: "resolve",
-		label: "Alias",
-		description: "请求的模型名经 alias 展开后执行",
+		get label() {
+			return t("Alias");
+		},
+		get description() {
+			return t("The requested model name is expanded via alias before routing");
+		},
 		priority: 40,
 	},
 	"alias:scheduled": {
 		icon: "CalendarClock",
 		tone: "resolve",
-		label: "Scheduled alias",
-		description: "alias 按每日时段选中目标（峰谷价路由）",
+		get label() {
+			return t("Scheduled alias");
+		},
+		get description() {
+			return t("alias picks the target by time of day (peak/off-peak pricing)");
+		},
 		priority: 41,
 	},
 	"reasoning_effort:forced": {
 		icon: "BrainCircuit",
 		tone: "params",
-		label: "Forced reasoning effort",
-		description: "强制覆盖调用方的推理档位",
+		get label() {
+			return t("Forced reasoning effort");
+		},
+		get description() {
+			return t("Overrides the caller's reasoning effort");
+		},
 		priority: 50,
 	},
 	"reasoning_effort:disabled": {
 		icon: "Zap",
 		tone: "params",
-		label: "Reasoning effort when disabled",
-		description: "调用方要求关闭思考但上游不支持，按配置的强度改写",
+		get label() {
+			return t("Reasoning effort when disabled");
+		},
+		get description() {
+			return t("The caller asked to disable thinking but the upstream does not support it, so the configured strength is used");
+		},
 		priority: 51,
 	},
 	"reasoning_effort:default": {
 		icon: "Brain",
 		tone: "params",
-		label: "Default reasoning effort",
-		description: "调用方没有指定档位时补上默认值",
+		get label() {
+			return t("Default reasoning effort");
+		},
+		get description() {
+			return t("Falls back to the default when the caller specifies none");
+		},
 		priority: 52,
 	},
 	"output_limit:clamped": {
 		icon: "Scale",
 		tone: "params",
-		label: "Output limit clamped",
-		description: "请求声明的输出上限超过上游上限，发往上游的值被压到上限",
+		get label() {
+			return t("Output limit clamped");
+		},
+		get description() {
+			return t("The request's output limit exceeds the upstream limit, so the value sent upstream is clamped");
+		},
 		priority: 53,
 	},
 	tag_routing: {
 		icon: "Tags",
 		tone: "select",
-		label: "Tag routing",
-		description: "按 metadata.tags 过滤候选 deployment",
+		get label() {
+			return t("Tag routing");
+		},
+		get description() {
+			return t("Filters candidate deployments by metadata.tags");
+		},
 		priority: 60,
 	},
 	subscription_account: {
 		icon: "Sparkles",
 		tone: "subscription",
-		label: "Subscription account",
-		description: "本次请求实际由哪个订阅账号执行（换号重试时为最终账号）",
+		get label() {
+			return t("Subscription account");
+		},
+		get description() {
+			return t("The subscription account that actually served this request (the final account when accounts are rotated)");
+		},
 		priority: 5,
 	},
 };
@@ -260,6 +317,6 @@ function legacyFallbackFromTrace(metadata: Record<string, unknown>): AppliedFeat
 export function appliedFeatureTooltip(badge: AppliedFeatureBadge): string {
 	const parts = [badge.label + "：" + badge.description];
 	if (badge.detail) parts.push(badge.detail);
-	if (badge.count > 1) parts.push("共 " + badge.count + " 次");
+	if (badge.count > 1) parts.push(t("Total") + " " + badge.count + " " + t("times"));
 	return parts.join("\n");
 }

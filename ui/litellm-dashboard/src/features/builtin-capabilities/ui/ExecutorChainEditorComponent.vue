@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDragHandle from "../../platform/ui/UiDragHandle.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -18,8 +19,18 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: CapabilityExecutor[]] }>();
 const options = [
-	{ label: "LiteLLM model", value: "model" },
-	{ label: "DeepSeek Search & Fetch (direct)", value: "deepseek_tools" },
+	{
+		get label() {
+			return t("LiteLLM model");
+		},
+		value: "model",
+	},
+	{
+		get label() {
+			return t("DeepSeek Search & Fetch (direct)");
+		},
+		value: "deepseek_tools",
+	},
 ];
 function replace(index: number, value: CapabilityExecutor) {
 	emit(
@@ -50,7 +61,7 @@ function last(value: string | number | (string | number)[] | null) {
 		<UiSortableList
 			:items="modelValue ?? []"
 			:item-key="(_executor, index) => 'executor-' + index"
-			:label="(index, total) => 'executor ' + (index + 1) + ' of ' + total"
+			:label="(index, total) => t('executor') + ' ' + (index + 1) + ' of ' + total"
 			@update:items="$emit('update:modelValue', $event)"
 		>
 			<template #item="{ item: executor, index, itemProps, itemClass, handleProps }">
@@ -62,7 +73,7 @@ function last(value: string | number | (string | number)[] | null) {
 							><UiSelect
 								:model-value="executor.type"
 								:options="options.filter((row) => allowDeepSeekTools || row.value !== 'deepseek_tools')"
-								:aria-label="'Executor type ' + (index + 1)"
+								:aria-label="t('Executor type') + ' ' + (index + 1)"
 								class="builtin-executor-type"
 								@update:model-value="
 									replace(index, convertExecutor($event === 'deepseek_tools' ? 'deepseek_tools' : 'model', executor))
@@ -70,93 +81,93 @@ function last(value: string | number | (string | number)[] | null) {
 							/>
 						</div>
 						<div class="builtin-executor-actions">
-							<UiTooltip title="Remove"
-								><UiButton size="small" :aria-label="'Remove executor ' + (index + 1)" @click="remove(index)"
+							<UiTooltip :title="t('Remove')"
+								><UiButton size="small" :aria-label="t('Remove executor') + ' ' + (index + 1)" @click="remove(index)"
 									><template #icon><UiIcon name="DeleteOutlined" /></template></UiButton
 							></UiTooltip>
 						</div>
 					</div>
 					<div v-if="executor.type === 'model'" class="builtin-executor-grid">
 						<div>
-							<span class="builtin-small-label">Model</span
+							<span class="builtin-small-label">{{ t("Model") }}</span
 							><UiSelect
 								:model-value="executor.model || null"
 								:options="modelOptions"
 								searchable
 								clearable
-								placeholder="Select a routable model"
-								:aria-label="'Model for executor ' + (index + 1)"
+								:placeholder="t('Select a routable model')"
+								:aria-label="t('Model for executor') + ' ' + (index + 1)"
 								@update:model-value="patch(index, { model: last($event) })"
 							/>
 						</div>
 						<div>
-							<span class="builtin-small-label">Output token limit (optional)</span
+							<span class="builtin-small-label">{{ t("Output token limit (optional)") }}</span
 							><UiInputNumber
 								:model-value="executor.max_output_tokens"
 								:min="128"
 								:step="128"
-								placeholder="Uses the capability default"
-								:aria-label="'Output token limit for executor ' + (index + 1)"
+								:placeholder="t('Uses the capability default')"
+								:aria-label="t('Output token limit for executor') + ' ' + (index + 1)"
 								@update:model-value="$event !== null && patch(index, { max_output_tokens: $event })"
 							/>
 						</div>
 					</div>
 					<div v-else class="builtin-executor-grid">
 						<div>
-							<span class="builtin-small-label">Credential</span
+							<span class="builtin-small-label">{{ t("Credential") }}</span
 							><UiSelect
 								:model-value="executor.credential_name || null"
 								:options="credentialOptions"
 								searchable
 								clearable
-								placeholder="Select a stored DeepSeek credential"
-								:aria-label="'Credential for executor ' + (index + 1)"
+								:placeholder="t('Select a stored DeepSeek credential')"
+								:aria-label="t('Credential for executor') + ' ' + (index + 1)"
 								@update:model-value="patch(index, { credential_name: last($event) })"
 							/>
 						</div>
 						<div>
-							<span class="builtin-small-label">API base</span
+							<span class="builtin-small-label">{{ t("API base") }}</span
 							><UiSelect
 								:model-value="[executor.api_base]"
 								:options="[{ value: 'https://api.deepseek.com', label: 'https://api.deepseek.com' }]"
 								multiple
 								creatable
 								searchable
-								:aria-label="'API base for executor ' + (index + 1)"
+								:aria-label="t('API base for executor') + ' ' + (index + 1)"
 								@update:model-value="patch(index, { api_base: last($event) })"
 							/>
 						</div>
 						<div>
-							<span class="builtin-small-label">Results per search</span
+							<span class="builtin-small-label">{{ t("Results per search") }}</span
 							><UiInputNumber
 								:model-value="executor.search_count"
 								:min="1"
 								:max="50"
-								:aria-label="'Search result count for executor ' + (index + 1)"
+								:aria-label="t('Search result count for executor') + ' ' + (index + 1)"
 								@update:model-value="patch(index, { search_count: $event ?? 10 })"
 							/>
 						</div>
 						<div>
-							<span class="builtin-small-label">Request timeout (ms)</span
+							<span class="builtin-small-label">{{ t("Request timeout (ms)") }}</span
 							><UiInputNumber
 								:model-value="executor.timeout_ms"
 								:min="1000"
 								:max="120000"
 								:step="1000"
-								:aria-label="'Timeout for executor ' + (index + 1)"
+								:aria-label="t('Timeout for executor') + ' ' + (index + 1)"
 								@update:model-value="patch(index, { timeout_ms: $event ?? 15000 })"
 							/>
 						</div>
 						<div class="builtin-executor-include">
-							<span class="builtin-small-label">Include full page content in results</span
+							<span class="builtin-small-label">{{ t("Include full page content in results") }}</span
 							><UiSwitch
 								:model-value="executor.search_need_content"
-								:aria-label="'Include content for executor ' + (index + 1)"
+								:aria-label="t('Include content for executor') + ' ' + (index + 1)"
 								@update:model-value="patch(index, { search_need_content: $event })"
 							/>
 						</div>
 						<div>
-							<span class="builtin-small-label">Localization (optional)</span
+							<span class="builtin-small-label">{{ t("Localization (optional)") }}</span
 							><UiSelect
 								:model-value="executor.localization ? [executor.localization] : []"
 								:options="[]"
@@ -164,7 +175,7 @@ function last(value: string | number | (string | number)[] | null) {
 								creatable
 								searchable
 								placeholder="e.g. CN"
-								:aria-label="'Localization for executor ' + (index + 1)"
+								:aria-label="t('Localization for executor') + ' ' + (index + 1)"
 								@update:model-value="patch(index, { localization: Array.isArray($event) ? String($event[0] ?? '') : '' })"
 							/>
 						</div>
@@ -174,9 +185,9 @@ function last(value: string | number | (string | number)[] | null) {
 		</UiSortableList>
 		<div class="builtin-add-executor">
 			<UiButton size="small" @click="add('model')"
-				><template #icon><UiIcon name="PlusOutlined" /></template>Add model executor</UiButton
+				><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add model executor") }}</UiButton
 			><UiButton v-if="allowDeepSeekTools" size="small" @click="add('deepseek_tools')"
-				><template #icon><UiIcon name="PlusOutlined" /></template>Add DeepSeek Search &amp; Fetch</UiButton
+				><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add DeepSeek Search & Fetch") }}</UiButton
 			>
 		</div>
 	</div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import AccessFieldComponent from "./AccessFieldComponent.vue";
 import KeyLoggingFieldsComponent from "../../virtual-keys/ui/KeyLoggingFieldsComponent.vue";
@@ -28,37 +29,38 @@ const logging = computed({
 			v-if="!editing"
 			v-model="draft.team_id"
 			name="team-custom-id"
-			label="Team ID"
+			:label="t('Team ID')"
 			horizontal
 		/><AccessFieldComponent
 			v-if="editing"
 			v-model="draft.organization_id"
 			name="team-organization-id"
-			label="Organization ID"
+			:label="t('Organization ID')"
 			disabled
 		/>
 		<section v-if="showLogging" class="access-team-logging">
-			<label>Logging Settings</label><KeyLoggingFieldsComponent v-model="logging" />
+			<label>{{ t("Logging Settings") }}</label
+			><KeyLoggingFieldsComponent v-model="logging" />
 		</section>
 		<AccessFieldComponent
 			v-model="draft.secret_manager_settings"
 			name="team-secret-manager"
-			label="Secret Manager Settings"
+			:label="t('Secret Manager Settings')"
 			type="textarea"
 			:rows="6"
 			:placeholder="'{&quot;namespace&quot;: &quot;admin&quot;, &quot;mount&quot;: &quot;secret&quot;, &quot;path_prefix&quot;: &quot;litellm&quot;}'"
 			:disabled="!premium"
 			:help="
 				premium
-					? 'Enter secret manager configuration as a JSON object.'
-					: 'Premium feature - Upgrade to manage secret manager settings.'
+					? t('Enter secret manager configuration as a JSON object.')
+					: t('Premium feature - Upgrade to manage secret manager settings.')
 			"
 			:horizontal="!editing"
 			:error="errors?.secret_manager_settings"
 		/><AccessFieldComponent
 			v-model="draft.metadata"
 			name="team-metadata"
-			label="Metadata"
+			:label="t('Metadata')"
 			type="textarea"
 			:rows="10"
 			:horizontal="!editing"

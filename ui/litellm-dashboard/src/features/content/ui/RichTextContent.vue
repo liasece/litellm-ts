@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref, watch } from "vue";
 import MarkdownContent from "./MarkdownContent.vue";
 import PrivacyPlaceholderText from "./PrivacyPlaceholderText.vue";
@@ -27,14 +28,14 @@ watch(
 	<div class="rich-text" :data-rich-text-format="format">
 		<div v-if="rich" class="rich-text__toolbar">
 			<span class="rich-text__format">{{ formatLabel }}</span>
-			<div class="rich-text__tabs" role="group" aria-label="内容显示方式">
+			<div class="rich-text__tabs" role="group" :aria-label="t('Content view')">
 				<button
 					type="button"
 					:class="{ 'rich-text__tab--active': !showSource }"
 					:aria-pressed="!showSource"
 					@click="showSource = false"
 				>
-					渲染
+					{{ t("Rendered") }}
 				</button>
 				<button
 					type="button"
@@ -42,7 +43,7 @@ watch(
 					:aria-pressed="showSource"
 					@click="showSource = true"
 				>
-					原文
+					{{ t("Original") }}
 				</button>
 			</div>
 		</div>

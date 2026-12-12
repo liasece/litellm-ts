@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import "../styles/UsageTablesStyles.css";
 import { computed, ref } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
@@ -17,16 +18,50 @@ const mode = ref("chart"),
 const bySpend = computed(() => [...props.models].sort((a, b) => b.spend - a.spend)),
 	byTokens = computed(() => [...props.models].sort((a, b) => b.tokens - a.tokens)),
 	columns: readonly UiTableColumn[] = [
-		{ key: "model", label: "Model", width: 220 },
-		{ key: "spend", label: "Spend", width: 120 },
-		{ key: "requests", label: "Requests", width: 120 },
-		{ key: "successful_requests", label: "Successful", width: 120, cellClass: "usage-success" },
-		{ key: "failed_requests", label: "Failed", width: 100, cellClass: "usage-failed" },
+		{
+			key: "model",
+			get label() {
+				return t("Model");
+			},
+			width: 220,
+		},
+		{
+			key: "spend",
+			get label() {
+				return t("Spend");
+			},
+			width: 120,
+		},
+		{
+			key: "requests",
+			get label() {
+				return t("Requests");
+			},
+			width: 120,
+		},
+		{
+			key: "successful_requests",
+			get label() {
+				return t("Successful");
+			},
+			width: 120,
+			cellClass: "usage-success",
+		},
+		{
+			key: "failed_requests",
+			get label() {
+				return t("Failed");
+			},
+			width: 100,
+			cellClass: "usage-failed",
+		},
 		{
 			key: "tokens",
 			label: "Tokens",
 			width: 150,
-			tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
+			get tooltip() {
+				return t("Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.");
+			},
 		},
 	],
 	tableRows = computed<readonly UiTableRow[]>(() => bySpend.value as unknown as readonly UiTableRow[]);
@@ -37,15 +72,15 @@ function modelRow(row: UiTableRow): TopModelData {
 <template>
 	<UiCard v-if="models.length" appearance="tremor" class="usage-key-model"
 		><header>
-			<h2>Model Usage</h2>
+			<h2>{{ t("Model Usage") }}</h2>
 			<div class="usage-view-buttons">
-				<button :class="{ active: mode === 'table' }" @click="mode = 'table'">Table</button
-				><button :class="{ active: mode === 'chart' }" @click="mode = 'chart'">Chart</button>
+				<button :class="{ active: mode === 'table' }" @click="mode = 'table'">{{ t("Table") }}</button
+				><button :class="{ active: mode === 'chart' }" @click="mode = 'chart'">{{ t("Chart") }}</button>
 			</div>
 		</header>
 		<div v-if="mode === 'chart'" class="usage-activity-key-charts">
 			<div v-for="kind in ['spend', 'tokens']" :key="kind">
-				<h2>Top Models by {{ kind === "spend" ? "Spend" : "Tokens" }}</h2>
+				<h2>{{ t("Top Models by") }} {{ kind === "spend" ? t("Spend") : "Tokens" }}</h2>
 				<div>
 					<UsageChart
 						:data="(kind === 'spend' ? bySpend : byTokens).map((row) => ({ ...row, key: row.model }))"
@@ -70,7 +105,7 @@ function modelRow(row: UiTableRow): TopModelData {
 			sticky-header
 			mobile-cards
 			:body-max-height="models.length > 5 ? 202 : undefined"
-			empty-text="No logs found"
+			:empty-text="t('No logs found')"
 		>
 			<template #cell-model="{ row }"
 				><ModelName

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref, useAttrs, type StyleValue } from "vue";
 import UiButton from "./UiButton.vue";
 import UiIcon from "./UiIcon.vue";
@@ -26,8 +27,8 @@ const props = withDefaults(
 		width: 520,
 		closable: true,
 		maskClosable: true,
-		okText: "OK",
-		cancelText: "Cancel",
+		okText: undefined,
+		cancelText: undefined,
 		showFooter: true,
 		scrollMode: "content",
 	},
@@ -90,7 +91,7 @@ function backdrop(event: MouseEvent) {
 				:class="scrollMode === 'overlay' ? ['ui-dialog', 'ui-dialog--overlay-panel', attrs.class] : undefined"
 				:style="scrollMode === 'overlay' ? panelStyle() : undefined"
 			>
-				<button v-if="closable" type="button" class="ui-overlay-close ui-dialog__close" aria-label="Close" @click="close">
+				<button v-if="closable" type="button" class="ui-overlay-close ui-dialog__close" :aria-label="t('Close')" @click="close">
 					<UiIcon name="CloseOutlined" :size="16" />
 				</button>
 				<header v-if="title || $slots.title" class="ui-dialog__header">
@@ -101,8 +102,8 @@ function backdrop(event: MouseEvent) {
 				<div class="ui-dialog__body"><slot /></div>
 				<footer v-if="showFooter" class="ui-dialog__footer">
 					<slot name="footer"
-						><UiButton @click="close">{{ cancelText }}</UiButton
-						><UiButton variant="primary" :loading="confirmLoading" @click="emit('ok')">{{ okText }}</UiButton></slot
+						><UiButton @click="close">{{ cancelText ?? t("Cancel") }}</UiButton
+						><UiButton variant="primary" :loading="confirmLoading" @click="emit('ok')">{{ okText ?? t("OK") }}</UiButton></slot
 					>
 				</footer>
 			</div>

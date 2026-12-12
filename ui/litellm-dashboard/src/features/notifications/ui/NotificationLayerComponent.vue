@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, type VNode } from "vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import { notificationStore } from "../stores/NotificationStore";
@@ -96,7 +97,7 @@ onBeforeUnmount(() => {
 				<button
 					type="button"
 					class="notification-notice__close"
-					:aria-label="'Close ' + (typeof notice.message === 'string' ? notice.message : 'notification')"
+					:aria-label="t('Close') + ' ' + (typeof notice.message === 'string' ? notice.message : 'notification')"
 					@click="notificationStore.close(notice.id)"
 				>
 					<UiIcon name="CloseOutlined" :size="14" />
@@ -106,7 +107,7 @@ onBeforeUnmount(() => {
 					class="notification-notice__progress"
 					:max="100"
 					:value="(notice.remaining / (notice.duration * 1000)) * 100"
-					aria-label="Time remaining"
+					:aria-label="t('Time remaining')"
 				/>
 			</article></div
 	></Teleport>

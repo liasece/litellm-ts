@@ -1,4 +1,4 @@
-import { parseExchangeRates, validateSource, type ExchangeRates } from "../support/PriceDisplaySupport";
+import { ExchangeRateError, parseExchangeRates, validateSource, type ExchangeRates } from "../support/PriceDisplaySupport";
 
 export async function fetchExchangeRates(source: string, request: typeof fetch = globalThis.fetch): Promise<ExchangeRates> {
 	validateSource(source);
@@ -10,8 +10,8 @@ export async function fetchExchangeRates(source: string, request: typeof fetch =
 			signal: AbortSignal.timeout(10000),
 		});
 	} catch {
-		throw new Error("汇率请求超时或网络不可用，请检查数据源地址及跨域支持");
+		throw new ExchangeRateError("The exchange rate request timed out or failed. Check the source URL and cross-origin permissions.");
 	}
-	if (!response.ok) throw new Error("汇率请求失败（HTTP " + response.status + "）");
+	if (!response.ok) throw new ExchangeRateError("Exchange rate request failed (HTTP {status}).", { status: response.status });
 	return parseExchangeRates(await response.json(), source);
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import "../styles/UsageTablesStyles.css";
 import { computed, ref } from "vue";
 import UiTable from "../../platform/ui/UiTable.vue";
@@ -15,15 +16,43 @@ const limit = ref(5),
 	visible = computed(() => props.rows.slice(0, limit.value));
 const tableRows = computed<readonly UiTableRow[]>(() => visible.value as unknown as readonly UiTableRow[]);
 const columns: readonly UiTableColumn[] = [
-	{ key: "key", label: "Model", width: 280 },
-	{ key: "spend", label: "Spend", width: 160 },
-	{ key: "successful_requests", label: "Successful", width: 130, cellClass: "usage-success" },
-	{ key: "failed_requests", label: "Failed", width: 100, cellClass: "usage-failed" },
+	{
+		key: "key",
+		get label() {
+			return t("Model");
+		},
+		width: 280,
+	},
+	{
+		key: "spend",
+		get label() {
+			return t("Spend");
+		},
+		width: 160,
+	},
+	{
+		key: "successful_requests",
+		get label() {
+			return t("Successful");
+		},
+		width: 130,
+		cellClass: "usage-success",
+	},
+	{
+		key: "failed_requests",
+		get label() {
+			return t("Failed");
+		},
+		width: 100,
+		cellClass: "usage-failed",
+	},
 	{
 		key: "tokens",
 		label: "Tokens",
 		width: 150,
-		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
+		get tooltip() {
+			return t("Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.");
+		},
 	},
 ];
 function modelRow(row: UiTableRow): ModelRanking {
@@ -36,8 +65,8 @@ function modelRow(row: UiTableRow): ModelRanking {
 			<button v-for="n in [5, 10, 25, 50]" :key="n" :class="{ active: limit === n }" @click="limit = n">{{ n }}</button>
 		</div>
 		<div>
-			<button :class="{ active: mode === 'table' }" @click="mode = 'table'">Table View</button
-			><button :class="{ active: mode === 'chart' }" @click="mode = 'chart'">Chart View</button>
+			<button :class="{ active: mode === 'table' }" @click="mode = 'table'">{{ t("Table View") }}</button
+			><button :class="{ active: mode === 'chart' }" @click="mode = 'chart'">{{ t("Chart View") }}</button>
 		</div>
 	</div>
 	<UiTable
@@ -49,7 +78,7 @@ function modelRow(row: UiTableRow): ModelRanking {
 		mobile-cards
 		:sticky-header="limit > 5"
 		:body-max-height="limit > 5 ? 360 : undefined"
-		empty-text="No logs found"
+		:empty-text="t('No logs found')"
 	>
 		<template #cell-key="{ row }"
 			><ModelName class="usage-model-cell" :model="modelRow(row).key" :size="16" :truncate="true"

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 export interface DateRangeValue {
 	from?: Date;
 	to?: Date;
@@ -10,10 +11,46 @@ export interface RelativeDateOption {
 	start?: "month" | "year";
 }
 export const relativeDateOptions: RelativeDateOption[] = [
-	{ label: "Today", shortLabel: "today", days: 0 },
-	{ label: "Last 3 days", shortLabel: "3d", days: 2 },
-	{ label: "Last 7 days", shortLabel: "7d", days: 6 },
-	{ label: "Last 30 days", shortLabel: "30d", days: 30 },
-	{ label: "Month to date", shortLabel: "MTD", start: "month" },
-	{ label: "Year to date", shortLabel: "YTD", start: "year" },
+	{
+		get label() {
+			return t("Today");
+		},
+		shortLabel: "today",
+		days: 0,
+	},
+	{
+		get label() {
+			return t("Last 3 days");
+		},
+		shortLabel: "3d",
+		days: 2,
+	},
+	{
+		get label() {
+			return t("Last 7 days");
+		},
+		shortLabel: "7d",
+		days: 6,
+	},
+	{
+		get label() {
+			return t("Last 30 days");
+		},
+		shortLabel: "30d",
+		days: 30,
+	},
+	{
+		get label() {
+			return t("Month to date");
+		},
+		shortLabel: "MTD",
+		start: "month",
+	},
+	{
+		get label() {
+			return t("Year to date");
+		},
+		shortLabel: "YTD",
+		start: "year",
+	},
 ];

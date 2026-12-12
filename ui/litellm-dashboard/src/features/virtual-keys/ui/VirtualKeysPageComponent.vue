@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
+import UiPagination from "@/features/platform/ui/UiPagination.vue";
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
@@ -56,15 +59,15 @@ function organizationLabel(id: string): string {
 	return org?.organization_alias || id;
 }
 const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() => ({
-	token: [{ key: "hash", label: "Key Hash", control: { kind: "text", placeholder: "Filter key hash" } }],
-	key_alias: [{ key: "alias", label: "Key Alias", control: { kind: "text", placeholder: "Filter key alias" } }],
+	token: [{ key: "hash", label: t("Key Hash"), control: { kind: "text", placeholder: t("Filter key hash") } }],
+	key_alias: [{ key: "alias", label: t("Key Alias"), control: { kind: "text", placeholder: t("Filter key alias") } }],
 	team_alias: [
 		{
 			key: "team",
-			label: "Team ID",
+			label: t("Team ID"),
 			control: {
 				kind: "remote",
-				placeholder: "Search teams…",
+				placeholder: t("Search teams…"),
 				initialOptions: teamChoices(""),
 				search: async (term) => teamChoices(term),
 			},
@@ -73,32 +76,33 @@ const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() 
 	organization_alias: [
 		{
 			key: "organization",
-			label: "Organization ID",
+			label: t("Organization ID"),
 			control: {
 				kind: "remote",
-				placeholder: "Search organizations…",
+				placeholder: t("Search organizations…"),
 				initialOptions: organizationChoices(""),
 				search: async (term) => organizationChoices(term),
 			},
 		},
 	],
-	user: [{ key: "user", label: "User ID", control: { kind: "text", placeholder: "Filter user ID" } }],
+	user: [{ key: "user", label: t("User ID"), control: { kind: "text", placeholder: t("Filter user ID") } }],
 }));
 const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const filters = state.filters;
 	const entries: UiTableActiveFilter[] = [];
-	if (filters.hash) entries.push({ key: "hash", label: "Key Hash", value: filters.hash, text: filters.hash, match: "exact" });
-	if (filters.alias) entries.push({ key: "alias", label: "Key Alias", value: filters.alias, text: filters.alias, match: "fuzzy" });
-	if (filters.team) entries.push({ key: "team", label: "Team ID", value: filters.team, text: teamLabel(filters.team), match: "exact" });
+	if (filters.hash) entries.push({ key: "hash", label: t("Key Hash"), value: filters.hash, text: filters.hash, match: "exact" });
+	if (filters.alias) entries.push({ key: "alias", label: t("Key Alias"), value: filters.alias, text: filters.alias, match: "fuzzy" });
+	if (filters.team)
+		entries.push({ key: "team", label: t("Team ID"), value: filters.team, text: teamLabel(filters.team), match: "exact" });
 	if (filters.organization)
 		entries.push({
 			key: "organization",
-			label: "Organization ID",
+			label: t("Organization ID"),
 			value: filters.organization,
 			text: organizationLabel(filters.organization),
 			match: "exact",
 		});
-	if (filters.user) entries.push({ key: "user", label: "User ID", value: filters.user, text: filters.user, match: "exact" });
+	if (filters.user) entries.push({ key: "user", label: t("User ID"), value: filters.user, text: filters.user, match: "exact" });
 	return entries;
 });
 function applyKeyFilters(entries: readonly UiTableActiveFilter[]): void {
@@ -112,8 +116,6 @@ function removeKeyFilter(key: string): void {
 function applyKeyTimeRange(payload: { key: string; after: string; before: string } | null): void {
 	void store.setTimeRange(payload as import("../support/VirtualKeyModels").KeyTimeRange | null);
 }
-const pageCount = computed(() => Math.ceil(state.total / state.pageSize));
-const range = computed(() => (state.page - 1) * state.pageSize + 1 + " - " + Math.min(state.page * state.pageSize, state.total));
 /** 手机端没有表头，筛选与排序入口集中到工具条；两者都映射到同一份状态。 */
 const mobileFilterFields = computed<readonly UiTableFilterField[]>(() => Object.values(filterFields.value).flat());
 const mobileSortOptions = computed(() =>
@@ -173,45 +175,42 @@ onBeforeUnmount(() => {
 <template>
 	<UiAccessDenied
 		v-if="auth.state.session && !auth.state.session.can_create_key"
-		message="Ask your proxy admin for access to create keys"
+		:message="t('Ask your proxy admin for access to create keys')"
 	/>
 	<div v-else class="vk-page">
-		<div>
-			<UiButton v-if="auth.state.session?.can_create_key === true" appearance="tremor" variant="primary" @click="createOpen = true"
-				>+ Create New Key</UiButton
-			>
-		</div>
-		<UiAlert v-if="state.error" type="error" class="vk-list-error">{{ state.error }}</UiAlert>
-		<div class="vk-toolbar">
-			<div class="vk-toolbar-left">
-				<span v-if="!state.loading">Showing {{ range }} of {{ state.total }} results</span
-				><span v-else class="vk-skeleton vk-skeleton--range" /><UiButton
-					:disabled="state.refreshing"
-					title="Fetch data"
-					@click="store.refresh"
+		<header class="vk-heading">
+			<h1>{{ t("Virtual Keys") }}</h1>
+			<div class="vk-actions">
+				<UiButton :loading="state.refreshing" :aria-label="t('Refresh')" :title="t('Refresh')" @click="store.refresh"
 					><template #icon><UiIcon name="SyncOutlined" class="vk-fetch-icon" /></template
-					>{{ state.refreshing ? "Fetching" : "Fetch" }}</UiButton
+				></UiButton>
+				<UiButton v-if="auth.state.session?.can_create_key" variant="primary" @click="createOpen = true"
+					><template #icon><UiLucideIcon name="Plus" :size="16" /></template>{{ t("Create key") }}</UiButton
 				>
 			</div>
-			<div class="vk-toolbar-right">
-				<span>Page {{ state.page }} of {{ pageCount }}</span
-				><button type="button" class="vk-page-button" :disabled="state.page <= 1" @click="store.page(state.page - 1)">
-					Previous</button
-				><button type="button" class="vk-page-button" :disabled="state.page >= pageCount" @click="store.page(state.page + 1)">
-					Next
-				</button>
-			</div>
+		</header>
+		<UiAlert v-if="state.error" type="error" class="vk-list-error">{{ state.error }}</UiAlert>
+		<div class="vk-toolbar">
+			<UiPagination
+				compact
+				show-total
+				:model-value="state.page"
+				:page-size="state.pageSize"
+				:loading="state.loading"
+				:total="state.total"
+				@change="store.page($event)"
+			/>
 		</div>
 		<div class="vk-mobile-only">
 			<div class="vk-mobile-controls">
-				<UiHeaderFilterButton label="Keys" :fields="mobileFilterFields" :active="activeFilters" @change="applyKeyFilters" />
+				<UiHeaderFilterButton :label="t('Keys')" :fields="mobileFilterFields" :active="activeFilters" @change="applyKeyFilters" />
 				<UiSelect
 					class="vk-mobile-sort"
 					size="large"
 					:model-value="mobileSortValue || null"
 					:options="mobileSortOptions"
-					placeholder="Sort keys"
-					aria-label="Sort keys"
+					:placeholder="t('Sort keys')"
+					:aria-label="t('Sort keys')"
 					@update:model-value="changeSort"
 				/>
 			</div>
@@ -220,7 +219,7 @@ onBeforeUnmount(() => {
 				:rows="state.rows"
 				:catalog="state.catalog"
 				:loading="state.loading"
-				:empty-text="activeFilters.length ? 'No keys match the current filters' : 'No keys found'"
+				:empty-text="activeFilters.length ? t('No keys match the current filters') : t('No keys found')"
 				:pending-token="state.pendingToken"
 				:can-modify="canModify"
 				@select="select"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import { ref, watch } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
@@ -33,13 +34,13 @@ watch(
 );
 function submit() {
 	errors.value = {};
-	if (!draft.value.team_alias) errors.value.team_alias = "Please input a team name";
-	if (!stringList(draft.value.models).length) errors.value.models = "Please select at least one model";
+	if (!draft.value.team_alias) errors.value.team_alias = t("Please input a team name");
+	if (!stringList(draft.value.models).length) errors.value.models = t("Please select at least one model");
 	for (const key of ["metadata", "secret_manager_settings"]) {
 		try {
 			parseMetadata(draft.value[key], key);
 		} catch {
-			errors.value[key] = "Please enter valid JSON";
+			errors.value[key] = t("Please enter valid JSON");
 		}
 	}
 	if (!Object.keys(errors.value).length) emit("submit", { ...draft.value });
@@ -48,9 +49,9 @@ function submit() {
 <template>
 	<UiCard class="access-team-settings"
 		><header>
-			<h3>Team Settings</h3>
+			<h3>{{ t("Team Settings") }}</h3>
 			<UiButton v-if="canEdit && !editing" @click="emit('edit')"
-				><template #icon><UiIcon name="EditOutlined" /></template>Edit Settings</UiButton
+				><template #icon><UiIcon name="EditOutlined" /></template>{{ t("Edit Settings") }}</UiButton
 			>
 		</header>
 		<form v-if="editing" @submit.prevent="submit">
@@ -62,27 +63,27 @@ function submit() {
 				show-logging
 			/>
 			<footer class="access-sticky-footer">
-				<UiButton :disabled="pending" @click="emit('cancel')">Cancel</UiButton
+				<UiButton :disabled="pending" @click="emit('cancel')">{{ t("Cancel") }}</UiButton
 				><UiButton type="submit" variant="primary" :loading="pending"
-					><template #icon><UiIcon name="SaveOutlined" /></template>Save Changes</UiButton
+					><template #icon><UiIcon name="SaveOutlined" /></template>{{ t("Save Changes") }}</UiButton
 				>
 			</footer>
 		</form>
 		<div v-else class="access-settings-summary">
 			<div>
-				<p>Team Name</p>
+				<p>{{ t("Team Name") }}</p>
 				{{ team.team_alias }}
 			</div>
 			<div>
-				<p>Team ID</p>
+				<p>{{ t("Team ID") }}</p>
 				<code>{{ team.team_id }}</code>
 			</div>
 			<div>
-				<p>Created At</p>
+				<p>{{ t("Created At") }}</p>
 				{{ team.created_at ? new Date(team.created_at).toLocaleString() : "" }}
 			</div>
 			<div>
-				<p>Models</p>
+				<p>{{ t("Models") }}</p>
 				<div class="access-tags">
 					<UiTag v-for="model in team.models" :key="model" appearance="tremor" color="red"
 						><ModelName class="access-model-item" :model="model" :size="12" :truncate="true"
@@ -90,48 +91,48 @@ function submit() {
 				</div>
 			</div>
 			<div>
-				<p>Rate Limits</p>
-				<div>TPM: {{ team.tpm_limit || "Unlimited" }}</div>
-				<div>RPM: {{ team.rpm_limit || "Unlimited" }}</div>
+				<p>{{ t("Rate Limits") }}</p>
+				<div>{{ t("TPM:") }} {{ team.tpm_limit || t("Unlimited") }}</div>
+				<div>{{ t("RPM:") }} {{ team.rpm_limit || t("Unlimited") }}</div>
 			</div>
 			<div>
-				<p>Team Budget</p>
-				<div>Max Budget: {{ team.max_budget != null ? money(team.max_budget, 4) : "No Limit" }}</div>
-				<div>Soft Budget: {{ team.soft_budget != null ? money(team.soft_budget, 4) : "No Limit" }}</div>
-				<div>Budget Reset: {{ team.budget_duration || "Never" }}</div>
+				<p>{{ t("Team Budget") }}</p>
+				<div>{{ t("Max Budget:") }} {{ team.max_budget != null ? money(team.max_budget, 4) : t("No Limit") }}</div>
+				<div>{{ t("Soft Budget:") }} {{ team.soft_budget != null ? money(team.soft_budget, 4) : t("No Limit") }}</div>
+				<div>{{ t("Budget Reset:") }} {{ team.budget_duration || t("Never") }}</div>
 				<div v-if="stringList(team.metadata?.soft_budget_alerting_emails).length">
-					Soft Budget Alerting Emails: {{ stringList(team.metadata?.soft_budget_alerting_emails).join(", ") }}
+					{{ t("Soft Budget Alerting Emails:") }} {{ stringList(team.metadata?.soft_budget_alerting_emails).join(", ") }}
 				</div>
 			</div>
 			<div>
-				<p>Team Member Settings</p>
+				<p>{{ t("Team Member Settings") }}</p>
 				<div>
-					Max Budget:
+					{{ t("Max Budget:") }}
 					{{
 						objectValue(team.team_member_budget_table).max_budget == null
-							? "No Limit"
+							? t("No Limit")
 							: money(Number(objectValue(team.team_member_budget_table).max_budget))
 					}}
 				</div>
-				<div>Budget Duration: {{ objectValue(team.team_member_budget_table).budget_duration || "No Limit" }}</div>
-				<div>Key Duration: {{ team.metadata?.team_member_key_duration || "No Limit" }}</div>
-				<div>TPM Limit: {{ objectValue(team.team_member_budget_table).tpm_limit || "No Limit" }}</div>
-				<div>RPM Limit: {{ objectValue(team.team_member_budget_table).rpm_limit || "No Limit" }}</div>
+				<div>{{ t("Budget Duration:") }} {{ objectValue(team.team_member_budget_table).budget_duration || t("No Limit") }}</div>
+				<div>{{ t("Key Duration:") }} {{ team.metadata?.team_member_key_duration || t("No Limit") }}</div>
+				<div>{{ t("TPM Limit:") }} {{ objectValue(team.team_member_budget_table).tpm_limit || t("No Limit") }}</div>
+				<div>{{ t("RPM Limit:") }} {{ objectValue(team.team_member_budget_table).rpm_limit || t("No Limit") }}</div>
 			</div>
 			<div>
-				<p>Organization ID</p>
+				<p>{{ t("Organization ID") }}</p>
 				{{ team.organization_id }}
 			</div>
 			<div>
-				<p>Status</p>
-				<UiTag appearance="tremor" :color="team.blocked ? 'red' : 'green'">{{ team.blocked ? "Blocked" : "Active" }}</UiTag>
+				<p>{{ t("Status") }}</p>
+				<UiTag appearance="tremor" :color="team.blocked ? 'red' : 'green'">{{ team.blocked ? t("Blocked") : t("Active") }}</UiTag>
 			</div>
 			<div>
-				<p>Disable Global Guardrails</p>
+				<p>{{ t("Disable Global Guardrails") }}</p>
 				<UiTag appearance="tremor" :color="team.metadata?.disable_global_guardrails === true ? 'yellow' : 'green'">{{
 					team.metadata?.disable_global_guardrails === true
-						? "Enabled - Global guardrails bypassed"
-						: "Disabled - Global guardrails active"
+						? t("Enabled - Global guardrails bypassed")
+						: t("Disabled - Global guardrails active")
 				}}</UiTag>
 			</div>
 			<PermissionSummaryComponent :permission="team.object_permission" inline /><LoggingSummaryComponent
@@ -139,7 +140,7 @@ function submit() {
 				inline
 			/>
 			<div v-if="team.metadata?.secret_manager_settings">
-				<p>Secret Manager Settings</p>
+				<p>{{ t("Secret Manager Settings") }}</p>
 				<pre>{{ JSON.stringify(team.metadata.secret_manager_settings, null, 2) }}</pre>
 			</div>
 		</div></UiCard

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { CodeInterpreterResult, EndpointType, PlaygroundMessage } from "../../support/PlaygroundModels";
 import { json } from "../../logic/PlaygroundValueLogic";
@@ -29,7 +30,7 @@ const text = computed(() => (typeof props.message.content === "string" ? props.m
 			</div>
 			<div v-if="message.reasoningContent" class="pg-message__reasoning">
 				<UiButton variant="text" @click="reasoning = !reasoning"
-					><template #icon><UiIcon name="BulbOutlined" /></template>{{ reasoning ? "Hide reasoning" : "Show reasoning"
+					><template #icon><UiIcon name="BulbOutlined" /></template>{{ reasoning ? t("Hide reasoning") : t("Show reasoning")
 					}}<UiIcon :name="reasoning ? 'DownOutlined' : 'RightOutlined'"
 				/></UiButton>
 				<div v-if="reasoning" class="pg-message__reasoning-text">
@@ -41,19 +42,19 @@ const text = computed(() => (typeof props.message.content === "string" ? props.m
 				:results="message.searchResults"
 			/><PlaygroundCodeOutputComponent v-if="assistant && last && endpoint === 'responses' && codeResult" :result="codeResult" />
 			<div class="pg-message__content">
-				<img v-if="message.isImage" :src="text" alt="Generated image" class="pg-message__image" />
+				<img v-if="message.isImage" :src="text" :alt="t('Generated image')" class="pg-message__image" />
 				<div v-else-if="message.isAudio" class="pg-message__audio">
-					<audio :src="text" controls>Your browser does not support the audio element.</audio>
+					<audio :src="text" controls>{{ t("Your browser does not support the audio element.") }}</audio>
 				</div>
 				<template v-else
 					><img
 						v-if="message.imagePreviewUrl && ['chat', 'responses'].includes(endpoint) && /\[(Image|PDF) attached\]/.test(text)"
 						:src="message.imagePreviewUrl"
-						alt="Uploaded image"
+						:alt="t('Uploaded image')"
 						class="pg-message__image" /><MarkdownContent :source="text" :gfm="false" highlight-code wrap-code-lines /><img
 						v-if="message.image"
 						:src="message.image.url"
-						alt="Generated image"
+						:alt="t('Generated image')"
 						class="pg-message__image pg-mt-12"
 				/></template>
 			</div>

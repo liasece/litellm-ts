@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { onBeforeUnmount, onMounted } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
@@ -31,17 +32,19 @@ onBeforeUnmount(store.dispose);
 		:filterable="false"
 		:clearable="clearable"
 		:loading="store.state.loading"
-		:placeholder="placeholder || (kind === 'model' ? 'Select a model' : 'Select a key alias')"
+		:placeholder="placeholder || (kind === 'model' ? t('Select a model') : t('Select a key alias'))"
 		:disabled="disabled"
-		:empty-text="kind === 'model' ? 'No models found' : 'No key aliases found'"
+		:empty-text="kind === 'model' ? t('No models found') : t('No key aliases found')"
 		@search="store.search"
 		@popup-scroll="store.scroll"
 		@update:model-value="emit('update:modelValue', typeof $event === 'string' ? $event : '')"
 	>
 		<template #option="{ option }"
 			><div v-if="kind === 'model'" class="paginated-model-option">
-				<div v-if="modelName(option.value)"><strong>Model name:</strong> {{ modelName(option.value) }}</div>
-				<span>Model ID: {{ option.value }}</span>
+				<div v-if="modelName(option.value)">
+					<strong>{{ t("Model name:") }}</strong> {{ modelName(option.value) }}
+				</div>
+				<span>{{ t("Model ID:") }} {{ option.value }}</span>
 			</div>
 			<span v-else>{{ option.label }}</span></template
 		>

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { Capabilities, CapabilityExecutor, CapabilityId, DeepSeekExecutor } from "../support/BuiltinCapabilitiesModels";
 export function createDeepSeekExecutor(credentialName = ""): DeepSeekExecutor {
 	return {
@@ -22,11 +23,11 @@ export function validateCapabilities(capabilities: Capabilities): Record<string,
 	const errors: Record<string, string> = {};
 	for (const id of ["image_generation", "vision", "web"] as CapabilityId[]) {
 		const value = capabilities[id];
-		if (id !== "vision" && value.enabled && !value.executors?.length) errors[id + ".executors"] = "Add at least one executor";
+		if (id !== "vision" && value.enabled && !value.executors?.length) errors[id + ".executors"] = t("Add at least one executor");
 		if (value.max_iterations === null || value.max_iterations === undefined)
-			errors[id + ".max_iterations"] = "'Maximum private turns' is required";
+			errors[id + ".max_iterations"] = t("'Maximum private turns' is required");
 		if (id !== "image_generation" && (value.max_output_tokens === null || value.max_output_tokens === undefined))
-			errors[id + ".max_output_tokens"] = "'Worker output token limit' is required";
+			errors[id + ".max_output_tokens"] = t("'Worker output token limit' is required");
 	}
 	return errors;
 }

@@ -4,6 +4,7 @@ let nextGroup = 0;
 </script>
 
 <script setup lang="ts" generic="T">
+import { t } from "../i18n/Locale";
 import { nextTick, ref } from "vue";
 import { moveListItem } from "../logic/SortableListLogic";
 import "./SortableStyles.css";
@@ -110,7 +111,11 @@ async function move(from: number, to: number): Promise<void> {
 	if (props.disabled || from < 0 || from >= total || to < 0 || to >= total || from === to) return;
 	const next = moveListItem(props.items, from, to);
 	emit("update:items", next);
-	announcement.value = `Moved ${props.label(from, total)} to position ${to + 1} of ${total}.`;
+	announcement.value = t("Moved {label} to position {position} of {total}.", {
+		label: props.label(from, total),
+		position: to + 1,
+		total,
+	});
 	await nextTick();
 	focusHandle(to);
 }
@@ -131,7 +136,9 @@ function keydown(event: KeyboardEvent, index: number): void {
 	if (target === null) return;
 	event.preventDefault();
 	if (target < 0 || target >= total || target === index) {
-		announcement.value = `${props.label(index, total)} is already ${index === 0 ? "first" : "last"}.`;
+		announcement.value = t(index === 0 ? "{label} is already first." : "{label} is already last.", {
+			label: props.label(index, total),
+		});
 		return;
 	}
 	void move(index, target);

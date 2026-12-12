@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { z } from "zod";
 import type { LogEntry } from "../support/LogsModels";
 const resolutionSchema = z.object({
@@ -22,16 +23,32 @@ const traceSchema = z.object({
 	}),
 });
 export const routingTypeLabels = {
-	general_fallback: "General fallback",
-	context_window_fallback: "Context window fallback",
-	content_policy_fallback: "Content policy fallback",
+	get general_fallback() {
+		return t("General fallback");
+	},
+	get context_window_fallback() {
+		return t("Context window fallback");
+	},
+	get content_policy_fallback() {
+		return t("Content policy fallback");
+	},
 };
 export const routingReasonLabels = {
-	no_available_deployment: "No available deployment",
-	rate_limit: "Rate limit",
-	context_window_exceeded: "Context window exceeded",
-	content_policy_violation: "Content policy violation",
-	upstream_error: "Upstream error",
+	get no_available_deployment() {
+		return t("No available deployment");
+	},
+	get rate_limit() {
+		return t("Rate limit");
+	},
+	get context_window_exceeded() {
+		return t("Context window exceeded");
+	},
+	get content_policy_violation() {
+		return t("Content policy violation");
+	},
+	get upstream_error() {
+		return t("Upstream error");
+	},
 };
 export function routingView(log: LogEntry) {
 	const metadata = log.metadata ?? {},

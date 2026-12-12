@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import { MCP_CALL_TYPES, AGENT_CALL_TYPES } from "../support/LogsConstants";
 const props = defineProps<{ callType?: string | null; count?: number | null }>();
@@ -33,7 +34,7 @@ const type = computed(() =>
 				<rect width="16" height="12" x="4" y="8" rx="2" />
 				<path d="M2 14h2M20 14h2M15 13v2M9 13v2" />
 			</template></svg
-		>{{ count && count > 1 ? count : type === "mcp" ? "MCP" : type === "agent" ? "Agent" : "LLM" }}
+		>{{ count && count > 1 ? count : type === "mcp" ? "MCP" : type === "agent" ? t("Agent") : "LLM" }}
 	</span>
 </template>
 <style>

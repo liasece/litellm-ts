@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { onMounted, ref } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -19,7 +20,7 @@ onMounted(async () => {
 	if (results[1].status === "fulfilled")
 		candidates.value = results[1].value.map((value) => ({
 			value: value.model_name,
-			label: (value.type === "alias" ? "Alias" : "模型") + ": " + value.model_name,
+			label: (value.type === "alias" ? "Alias" : t("Model")) + ": " + value.model_name,
 		}));
 });
 async function update(field: ProxyConfigField) {
@@ -27,7 +28,7 @@ async function update(field: ProxyConfigField) {
 	field.stored_in_db = true;
 	try {
 		await routerSettingsApi.updateField(field.field_name, field.field_value);
-		notification.success("Successfully updated value!");
+		notification.success(t("Successfully updated value!"));
 	} catch (error) {
 		notification.fromBackend(error);
 	}
@@ -37,7 +38,7 @@ async function reset(field: ProxyConfigField) {
 	field.stored_in_db = null;
 	try {
 		await routerSettingsApi.resetField(field.field_name);
-		notification.success("Field reset on proxy");
+		notification.success(t("Field reset on proxy"));
 	} catch (error) {
 		notification.fromBackend(error);
 	}
@@ -49,19 +50,19 @@ async function reset(field: ProxyConfigField) {
 			<table class="routing-table">
 				<thead>
 					<tr>
-						<th>Setting</th>
-						<th>Value</th>
-						<th>Status</th>
-						<th>Action</th>
+						<th>{{ t("Setting") }}</th>
+						<th>{{ t("Value") }}</th>
+						<th>{{ t("Status") }}</th>
+						<th>{{ t("Action") }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					<tr v-for="field in fields.filter((field) => field.field_type !== 'TypedDictionary')" :key="field.field_name">
-						<td data-label="Setting">
+						<td :data-label="t('Setting')">
 							<p>{{ field.field_name }}</p>
 							<small>{{ field.field_description }}</small>
 						</td>
-						<td data-label="Value">
+						<td :data-label="t('Value')">
 							<UiInputNumber
 								v-if="field.field_type === 'Integer'"
 								:model-value="typeof field.field_value === 'number' ? field.field_value : null"
@@ -86,17 +87,17 @@ async function reset(field: ProxyConfigField) {
 								@update:model-value="field.field_value = $event"
 							/>
 						</td>
-						<td data-label="Status">
+						<td :data-label="t('Status')">
 							<span class="routing-status" :class="{ 'routing-status--db': field.stored_in_db === true }"
 								><UiHeroIcon v-if="field.stored_in_db === true" name="CheckCircleIcon" :size="16" />{{
-									field.stored_in_db === true ? "In DB" : field.stored_in_db === false ? "In Config" : "Not Set"
+									field.stored_in_db === true ? t("In DB") : field.stored_in_db === false ? t("In Config") : t("Not Set")
 								}}</span
 							>
 						</td>
-						<td data-label="Action">
+						<td :data-label="t('Action')">
 							<div class="routing-field-actions">
-								<UiButton appearance="tremor" variant="primary" @click="update(field)">Update</UiButton
-								><button type="button" :aria-label="'Reset ' + field.field_name" @click="reset(field)">
+								<UiButton appearance="tremor" variant="primary" @click="update(field)">{{ t("Update") }}</UiButton
+								><button type="button" :aria-label="t('Reset') + ' ' + field.field_name" @click="reset(field)">
 									<UiHeroIcon name="TrashIcon" :size="20" />
 								</button>
 							</div>

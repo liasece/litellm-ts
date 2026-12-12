@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref, watch } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
@@ -66,7 +67,7 @@ function setPending(identity: string, value: boolean) {
 	pendingActions.value = next;
 }
 const title = computed(() =>
-	props.mode === "fallback" ? "Edit Fallbacks" : props.mode === "override" ? "Edit Model Override" : "Model Settings",
+	props.mode === "fallback" ? t("Edit Fallbacks") : props.mode === "override" ? t("Edit Model Override") : t("Model Settings"),
 );
 let settingsRequest = 0;
 watch(
@@ -90,7 +91,7 @@ watch(
 				}
 			} catch (error) {
 				if (request === settingsRequest)
-					notification.error(error instanceof Error ? error.message : "Failed to load fallback settings");
+					notification.error(error instanceof Error ? error.message : t("Failed to load fallback settings"));
 			} finally {
 				if (request === settingsRequest) loadingFallbacks.value = false;
 			}
@@ -101,10 +102,10 @@ watch(
 				const field = config.find((item) => item.field_name === "store_model_in_db");
 				storeInDb.value = Boolean(field?.field_value ?? false);
 				storageDescription.value =
-					modelString(field?.field_description) || "If enabled, models and config are stored in and loaded from the database.";
+					modelString(field?.field_description) || t("If enabled, models and config are stored in and loaded from the database.");
 			} catch (error) {
 				if (request === settingsRequest)
-					notification.error(error instanceof Error ? error.message : "Failed to load model settings");
+					notification.error(error instanceof Error ? error.message : t("Failed to load model settings"));
 			} finally {
 				if (request === settingsRequest) loadingSettings.value = false;
 			}
@@ -128,24 +129,29 @@ async function save() {
 	try {
 		if (mode === "settings") {
 			await modelsApi.saveModelStorage(nextStoreInDb);
-			notification.success("Model storage settings updated successfully");
+			notification.success(t("Model storage settings updated successfully"));
 		} else if (mode === "override" && modelId) {
 			await modelsApi.patchModel(modelId, { model_info: { override_model_name: nextOverride || null } });
-			notification.success(nextOverride ? `Model override set to ${nextOverride}` : "Model override removed");
+			notification.success(nextOverride ? `Model override set to ${nextOverride}` : t("Model override removed"));
 		} else if (mode === "fallback" && modelName) {
 			const current = await modelsApi.fetchCallbacks();
 			await modelsApi.saveModelConfiguration({
 				router_settings: updateModelFallbacks(current.router_settings, modelName, fallbacks, nextRecurse),
 			});
-			notification.success("Fallbacks updated successfully");
+			notification.success(t("Fallbacks updated successfully"));
 		}
 		emit("changed");
 		if (request === settingsRequest) emit("close");
 	} catch (error) {
-		if (mode === "fallback") notification.fromBackend("Failed to update fallbacks: " + String(error));
+		if (mode === "fallback") notification.fromBackend(t("Failed to update fallbacks:") + " " + String(error));
 		else if (mode === "override")
-			notification.fromBackend("Failed to update model override: " + (error instanceof Error ? error.message : String(error)));
-		else notification.fromBackend("Failed to save model storage settings: " + (error instanceof Error ? error.message : String(error)));
+			notification.fromBackend(
+				t("Failed to update model override:") + " " + (error instanceof Error ? error.message : String(error)),
+			);
+		else
+			notification.fromBackend(
+				t("Failed to save model storage settings:") + " " + (error instanceof Error ? error.message : String(error)),
+			);
 	} finally {
 		setPending(identity, false);
 	}
@@ -158,11 +164,11 @@ async function remove() {
 	setPending(identity, true);
 	try {
 		await modelsApi.deleteModel(id);
-		notification.success("Model deleted successfully");
+		notification.success(t("Model deleted successfully"));
 		emit("changed");
 		if (request === settingsRequest) emit("close");
 	} catch (error) {
-		notification.fromBackend(error instanceof Error ? error.message : "Failed to delete model");
+		notification.fromBackend(error instanceof Error ? error.message : t("Failed to delete model"));
 	} finally {
 		setPending(identity, false);
 	}
@@ -172,10 +178,10 @@ async function remove() {
 	<ModelResourceDelete
 		v-if="mode === 'delete'"
 		:open="true"
-		title="Delete Model"
-		alert-message="This action cannot be undone."
-		message="Are you sure you want to delete this model?"
-		information-title="Model Information"
+		:title="t('Delete Model')"
+		:alert-message="t('This action cannot be undone.')"
+		:message="t('Are you sure you want to delete this model?')"
+		:information-title="t('Model Information')"
 		:information="[
 			{
 				label: 'Model Name',
@@ -201,20 +207,20 @@ async function remove() {
 		:open="!!mode"
 		:title="title"
 		:width="520"
-		:ok-text="mode === 'settings' ? 'Save Settings' : 'Save'"
+		:ok-text="mode === 'settings' ? t('Save Settings') : t('Save')"
 		:confirm-loading="pending"
 		scroll-mode="overlay"
 		@update:open="!$event && emit('close')"
 		@ok="save"
 		><template v-if="mode === 'settings'">
-			<ModelField label="Store Model in DB" :tooltip="storageDescription" class="model-storage-field model-switch-field">
-				<UiSwitch v-model="storeInDb" :disabled="loadingSettings" aria-label="Store Model in DB" />
+			<ModelField :label="t('Store Model in DB')" :tooltip="storageDescription" class="model-storage-field model-switch-field">
+				<UiSwitch v-model="storeInDb" :disabled="loadingSettings" :aria-label="t('Store Model in DB')" />
 			</ModelField>
 		</template>
 		<template v-else>
 			<div class="model-routing-action" :class="{ 'model-routing-action--fallback': mode === 'fallback' }">
 				<div class="model-routing-action__model">
-					<span class="model-routing-action__secondary">Model</span>
+					<span class="model-routing-action__secondary">{{ t("Model") }}</span>
 					<div>
 						<ModelName
 							v-if="model"
@@ -227,38 +233,45 @@ async function remove() {
 					</div>
 				</div>
 				<template v-if="mode === 'override'">
-					<span class="model-routing-action__secondary">Override Target</span>
+					<span class="model-routing-action__secondary">{{ t("Override Target") }}</span>
 					<UiSelect
 						v-model="override"
 						:options="modelOptions(modelGroups.filter((name) => name !== model?.model_name))"
 						searchable
 						clearable
-						aria-label="Override Target"
-						placeholder="No override"
+						:aria-label="t('Override Target')"
+						:placeholder="t('No override')"
 					/>
 					<span class="model-routing-action__secondary">
-						All requests for this model are forced to the target before the first attempt, then fall back along the chain
-						configured on the target. Clear the selection to restore normal routing.
+						{{
+							t(
+								"All requests for this model are forced to the target before the first attempt, then fall back along the chain configured on the target. Clear the selection to restore normal routing.",
+							)
+						}}
 					</span>
 				</template>
 				<UiSectionCard
 					v-else-if="mode === 'fallback'"
-					title="Fallback models"
-					description="Tried top to bottom after this model fails. Drag a row, or use ↑/↓ on its handle, to change that order. Leave empty to remove the entry."
+					:title="t('Fallback models')"
+					:description="
+						t(
+							'Tried top to bottom after this model fails. Drag a row, or use ↑/↓ on its handle, to change that order. Leave empty to remove the entry.',
+						)
+					"
 				>
 					<UiSelect
 						:model-value="null"
 						:options="fallbackCandidates"
 						searchable
 						:disabled="loadingFallbacks || !fallbackCandidates.length"
-						:placeholder="fallbackCandidates.length ? 'Add a fallback model' : 'No more models to add'"
-						aria-label="Add fallback model"
+						:placeholder="fallbackCandidates.length ? t('Add a fallback model') : t('No more models to add')"
+						:aria-label="t('Add fallback model')"
 						@update:model-value="addFallback"
 					/>
 					<UiSortableList
 						:items="selected"
 						:item-key="(name) => name"
-						:label="(index, total) => 'fallback ' + (index + 1) + ' of ' + total"
+						:label="(index, total) => t('fallback') + ' ' + (index + 1) + ' of ' + total"
 						:disabled="loadingFallbacks"
 						@update:items="selected = $event"
 					>
@@ -267,27 +280,31 @@ async function remove() {
 								<template #handle><UiDragHandle v-bind="handleProps" /></template>
 								<template #title><ModelName :model="name" :size="16" variant="strong" /></template>
 								<template #actions>
-									<UiEntryRemove :label="'Remove fallback ' + name" @click="removeFallback(index)" />
+									<UiEntryRemove :label="t('Remove fallback') + ' ' + name" @click="removeFallback(index)" />
 								</template>
 							</UiEntryCard>
 						</template>
 					</UiSortableList>
-					<p v-if="!selected.length" class="model-routing-action__hint">No fallback models yet — add one above.</p>
+					<p v-if="!selected.length" class="model-routing-action__hint">{{ t("No fallback models yet — add one above.") }}</p>
 					<template #footer>
 						<UiSwitchRow
 							v-model="recurse"
 							:disabled="loadingFallbacks"
-							label="Recursive fallback"
-							description="Off keeps these models the final answer: if one of them fails, the proxy stops instead of using that model's own fallbacks."
+							:label="t('Recursive fallback')"
+							:description="
+								t(
+									'Off keeps these models the final answer: if one of them fails, the proxy stops instead of using that model\'s own fallbacks.',
+								)
+							"
 						/>
 					</template>
 				</UiSectionCard>
 			</div>
 		</template>
 		<template v-if="mode === 'settings'" #footer>
-			<UiButton :disabled="pending || loadingSettings" @click="emit('close')">Cancel</UiButton>
+			<UiButton :disabled="pending || loadingSettings" @click="emit('close')">{{ t("Cancel") }}</UiButton>
 			<UiButton variant="primary" :loading="pending" :disabled="loadingSettings" @click="save">{{
-				pending ? "Saving..." : "Save Settings"
+				pending ? "Saving..." : t("Save Settings")
 			}}</UiButton>
 		</template>
 	</UiDialog>

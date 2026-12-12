@@ -1,12 +1,33 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { isVNode } from "vue";
 import { titleFor, classifyGeneralMessage } from "./NotificationClassificationLogic";
 import { notificationStore } from "../stores/NotificationStore";
 import { type NotificationConfig, type NotificationContent, type NotificationKind } from "../support/NotificationModels";
 const defaults: Record<NotificationKind, { title: string; duration: number }> = {
-	error: { title: "Error", duration: 6 },
-	warning: { title: "Warning", duration: 5 },
-	info: { title: "Info", duration: 4 },
-	success: { title: "Success", duration: 3.5 },
+	error: {
+		get title() {
+			return t("Error");
+		},
+		duration: 6,
+	},
+	warning: {
+		get title() {
+			return t("Warning");
+		},
+		duration: 5,
+	},
+	info: {
+		get title() {
+			return t("Info");
+		},
+		duration: 4,
+	},
+	success: {
+		get title() {
+			return t("Success");
+		},
+		duration: 3.5,
+	},
 };
 function object(value: unknown): Record<string, unknown> {
 	return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -29,7 +50,7 @@ function status(input: unknown): number | undefined {
 	return numeric(object(source.response).status) ?? numeric(source.status_code) ?? numeric(source.code);
 }
 function parseError(value: unknown): string {
-	if (!value) return "An unknown error occurred";
+	if (!value) return t("An unknown error occurred");
 	if (typeof value === "string") return value;
 	const source = object(value);
 	if (source.message) {
@@ -77,16 +98,16 @@ export const notificationManager = {
 					title,
 				)
 			)
-				return send("warning", { ...base, message: title, duration: extra.duration ?? 7 });
-			if (title === "Server Error") return send("error", { ...base, message: title, duration: extra.duration ?? 8 });
+				return send("warning", { ...base, message: t(title), duration: extra.duration ?? 7 });
+			if (title === "Server Error") return send("error", { ...base, message: t(title), duration: extra.duration ?? 8 });
 			if (["Request Error", "Authentication Error", "Access Denied", "Not Found", "Error", "Already Exists"].includes(title))
-				return send("error", { ...base, message: title, duration: extra.duration ?? 6 });
-			return send("info", { ...base, message: title, duration: extra.duration ?? 4 });
+				return send("error", { ...base, message: t(title), duration: extra.duration ?? 6 });
+			return send("info", { ...base, message: t(title), duration: extra.duration ?? 4 });
 		}
 		const classified = classifyGeneralMessage(text);
 		if (classified?.kind === "success") return send("success", { ...base, message: classified.title, duration: extra.duration ?? 3.5 });
 		if (classified?.kind === "warning") return send("warning", { ...base, message: classified.title, duration: extra.duration ?? 6 });
-		return send("info", { ...base, message: classified?.title ?? "Info", duration: extra.duration ?? 4 });
+		return send("info", { ...base, message: classified?.title ?? t("Info"), duration: extra.duration ?? 4 });
 	},
 	clear: () => notificationStore.clear(),
 };

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref, watch } from "vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -19,7 +20,7 @@ watch(
 	},
 );
 function submit() {
-	errors.value = draft.value.organization_alias ? {} : { organization_alias: "Please input an organization name" };
+	errors.value = draft.value.organization_alias ? {} : { organization_alias: t("Please input an organization name") };
 	if (!Object.keys(errors.value).length) emit("submit", { ...draft.value });
 }
 </script>
@@ -28,14 +29,14 @@ function submit() {
 		class="access-create-horizontal access-organization-create-dialog"
 		scroll-mode="overlay"
 		:open="open"
-		title="Create Organization"
+		:title="t('Create Organization')"
 		:width="800"
 		:show-footer="false"
 		@update:open="emit('update:open', $event)"
 		><form @submit.prevent="submit">
 			<OrganizationFieldsComponent v-model="draft" :catalog="catalog" :errors="errors" />
 			<footer class="access-form-footer">
-				<UiButton appearance="tremor" variant="primary" type="submit" :loading="pending">Create Organization</UiButton>
+				<UiButton appearance="tremor" variant="primary" type="submit" :loading="pending">{{ t("Create Organization") }}</UiButton>
 			</footer>
 		</form></UiDialog
 	>

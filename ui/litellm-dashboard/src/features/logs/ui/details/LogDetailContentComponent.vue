@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { LogEntry } from "../../support/LogsModels";
 import { guardrailEntries, guardrailLabel, hasMessages, hasResponse, maskedEntityCount } from "../../logic/LogDetailsDisplayLogic";
@@ -45,7 +46,7 @@ const requestProviderInfo = computed(() => (requestProvider.value ? getProviderL
  */
 const statusView = computed(() => logStatusView(props.log, props.inProgress));
 const sessionGroup = computed(() => sessionGroupRef(props.log));
-const sessionLabel = computed(() => (sessionGroup.value?.type === "claude_code_user_id" ? "Claude Code User ID" : "Session ID"));
+const sessionLabel = computed(() => (sessionGroup.value?.type === "claude_code_user_id" ? t("Claude Code User ID") : "Session ID"));
 const teamAlias = computed(() => String(metadata.value.user_api_key_team_alias || ""));
 const keyHash = computed(() => String(metadata.value.user_api_key || ""));
 const keyAlias = computed(() => String(props.log.key_alias || metadata.value.user_api_key_alias || ""));
@@ -64,29 +65,33 @@ function jump() {
 </script>
 <template>
 	<div class="ld-content">
-		<UiAlert v-if="error" type="error" title="Request Failed" class="ld-block-gap"
-			><div v-if="error.error_code"><strong>Error Code:</strong> {{ error.error_code }}</div>
-			<div v-if="error.error_message"><strong>Message:</strong> {{ error.error_message }}</div></UiAlert
+		<UiAlert v-if="error" type="error" :title="t('Request Failed')" class="ld-block-gap"
+			><div v-if="error.error_code">
+				<strong>{{ t("Error Code:") }}</strong> {{ error.error_code }}
+			</div>
+			<div v-if="error.error_message">
+				<strong>{{ t("Message:") }}</strong> {{ error.error_message }}
+			</div></UiAlert
 		>
 		<LogDetailsUpstreamErrorsComponent v-if="upstreamErrors.length" :errors="upstreamErrors" />
 		<section v-if="Object.keys(tags).length" class="ld-tags ld-surface">
-			<strong>Tags</strong>
+			<strong>{{ t("Tags") }}</strong>
 			<div class="ld-inline ld-wrap">
 				<UiTag v-for="(value, key) in tags" :key="key">{{ key }}: {{ String(value) }}</UiTag>
 			</div>
 		</section>
 		<section class="ld-request-details ld-surface">
-			<div class="ld-request-details__header">Request Details</div>
+			<div class="ld-request-details__header">{{ t("Request Details") }}</div>
 			<div class="ld-request-details__columns">
 				<div class="ld-request-details__column">
-					<h4>Request</h4>
+					<h4>{{ t("Request") }}</h4>
 					<div class="ld-descriptions">
 						<div>
-							<span>Model</span
+							<span>{{ t("Model") }}</span
 							><ModelName class="ld-model-value" :model="log.model" :provider="requestProvider" :size="16" :truncate="true" />
 						</div>
 						<div>
-							<span>Provider</span
+							<span>{{ t("Provider") }}</span
 							><span class="ld-model-value" :title="log.custom_llm_provider || undefined"
 								><ProviderLogo
 									v-if="requestProviderInfo"
@@ -97,69 +102,99 @@ function jump() {
 						</div>
 						<template v-if="metadata.internal_call_type === 'builtin_capability'"
 							><div>
-								<span>Built-in Capability</span
+								<span>{{ t("Built-in Capability") }}</span
 								><UiTag color="purple">{{ String(metadata.builtin_capability || "unknown") }}</UiTag>
 							</div>
-							<div><span>Parent Request</span><LogDetailsTruncatedComponent :value="metadata.parent_request_id" /></div>
+							<div>
+								<span>{{ t("Parent Request") }}</span
+								><LogDetailsTruncatedComponent :value="metadata.parent_request_id" />
+							</div>
 							></template
 						>
 						<div>
-							<span>Status</span><UiTag :color="statusView.color">{{ statusView.label }}</UiTag>
+							<span>{{ t("Status") }}</span
+							><UiTag :color="statusView.color">{{ statusView.label }}</UiTag>
 						</div>
-						<div><span>Type</span><LogsTypeBadgeComponent :call-type="log.call_type" :count="log.session_total_count" /></div>
 						<div>
-							<span>Call Type</span><span>{{ log.call_type }}</span>
+							<span>{{ t("Type") }}</span
+							><LogsTypeBadgeComponent :call-type="log.call_type" :count="log.session_total_count" />
 						</div>
-						<div><span>Model ID</span><LogDetailsTruncatedComponent :value="log.model_id" /></div>
-						<div v-if="log.model"><span>Upstream</span><UpstreamModelFacts :model="log.model" compact /></div>
+						<div>
+							<span>{{ t("Call Type") }}</span
+							><span>{{ log.call_type }}</span>
+						</div>
+						<div>
+							<span>{{ t("Model ID") }}</span
+							><LogDetailsTruncatedComponent :value="log.model_id" />
+						</div>
+						<div v-if="log.model">
+							<span>{{ t("Upstream") }}</span
+							><UpstreamModelFacts :model="log.model" compact />
+						</div>
 						<div v-if="log.upstream_account">
-							<span>Upstream Account</span
+							<span>{{ t("Upstream Account") }}</span
 							><LogDetailsUpstreamAccountComponent
 								:account="log.upstream_account"
 								:deployment-provider="log.custom_llm_provider"
 							/>
 						</div>
-						<div><span>API Base</span><LogDetailsTruncatedComponent :value="log.api_base" :max-width="300" /></div>
-						<div v-if="featureBadges.length"><span>Feature</span><LogsFeatureCellComponent :log="log" /></div>
+						<div>
+							<span>{{ t("API Base") }}</span
+							><LogDetailsTruncatedComponent :value="log.api_base" :max-width="300" />
+						</div>
+						<div v-if="featureBadges.length">
+							<span>{{ t("Feature") }}</span
+							><LogsFeatureCellComponent :log="log" />
+						</div>
 						<div v-if="entries.length">
-							<span>Guardrail</span
+							<span>{{ t("Guardrail") }}</span
 							><span class="ld-inline"
 								><button class="ld-link" @click="jump">{{ guardrailLabel(entries) }}</button
 								><UiTag v-if="maskedEntityCount(entries) > 0" color="blue"
-									>{{ maskedEntityCount(entries) }} masked</UiTag
+									>{{ maskedEntityCount(entries) }} {{ t("masked") }}</UiTag
 								></span
 							>
 						</div>
 					</div>
 				</div>
 				<div class="ld-request-details__column">
-					<h4>Caller</h4>
+					<h4>{{ t("Caller") }}</h4>
 					<div class="ld-descriptions">
-						<div><span>Request ID</span><LogDetailsTruncatedComponent :value="log.request_id" :max-width="300" /></div>
+						<div>
+							<span>{{ t("Request ID") }}</span
+							><LogDetailsTruncatedComponent :value="log.request_id" :max-width="300" />
+						</div>
 						<div v-if="sessionGroup">
 							<span>{{ sessionLabel }}</span
 							><LogDetailsTruncatedComponent :value="sessionGroup.id" :max-width="300" />
 						</div>
 						<div v-if="teamAlias">
-							<span>Team Name</span><span>{{ teamAlias }}</span>
+							<span>{{ t("Team Name") }}</span
+							><span>{{ teamAlias }}</span>
 						</div>
 						<div v-if="keyAlias">
-							<span>Key Name</span><span>{{ keyAlias }}</span>
+							<span>{{ t("Key Name") }}</span
+							><span>{{ keyAlias }}</span>
 						</div>
-						<div v-if="keyHash"><span>Key Hash</span><LogDetailsTruncatedComponent :value="keyHash" :max-width="300" /></div>
+						<div v-if="keyHash">
+							<span>{{ t("Key Hash") }}</span
+							><LogDetailsTruncatedComponent :value="keyHash" :max-width="300" />
+						</div>
 						<div v-if="log.user">
 							<span>Internal User</span><span>{{ log.user }}</span>
 						</div>
 						<div v-if="log.end_user">
-							<span>End User</span><span>{{ log.end_user }}</span>
+							<span>{{ t("End User") }}</span
+							><span>{{ log.end_user }}</span>
 						</div>
 						<div v-if="log.requester_ip_address">
-							<span>IP Address</span><span>{{ log.requester_ip_address }}</span>
+							<span>{{ t("IP Address") }}</span
+							><span>{{ log.requester_ip_address }}</span>
 						</div>
 					</div>
 				</div>
 				<div class="ld-request-details__column">
-					<h4>Usage &amp; Cost</h4>
+					<h4>{{ t("Usage & Cost") }}</h4>
 					<LogDetailsUsageComponent :log="log" :in-progress="inProgress" />
 				</div>
 			</div>
@@ -168,7 +203,7 @@ function jump() {
 		<LogDetailsConfigInfoComponent v-if="missing" @open-settings="$emit('open-settings')" />
 		<div v-if="loading" class="ld-loading ld-surface">
 			<UiSpinner />
-			<div>Loading request &amp; response data...</div>
+			<div>{{ t("Loading request & response data...") }}</div>
 		</div>
 		<LogDetailsRequestResponseComponent
 			v-else
@@ -179,8 +214,10 @@ function jump() {
 		<LogDetailsPrivacyComponent :log="log" />
 		<div v-if="entries.length" id="guardrail-section"><LogDetailsGuardrailComponent :entries="entries" :log="log" /></div>
 		<LogDetailsVectorStoreComponent :data="metadata.vector_store_request_metadata" />
-		<LogDetailsCollapseComponent v-if="Object.keys(metadata).length" label="Metadata"
-			><div class="ld-metadata-copy"><LogDetailsCopyComponent :text="safeJsonStringify(metadata, true)" label="Copy Metadata" /></div>
+		<LogDetailsCollapseComponent v-if="Object.keys(metadata).length" :label="t('Metadata')"
+			><div class="ld-metadata-copy">
+				<LogDetailsCopyComponent :text="safeJsonStringify(metadata, true)" :label="t('Copy Metadata')" />
+			</div>
 			<pre class="ld-metadata"><PrivacyPlaceholderText :text="safeJsonStringify(metadata, true)" /></pre>
 		</LogDetailsCollapseComponent>
 		<div style="height: 24px" />

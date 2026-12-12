@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField, UiTableFilterMatch } from "./UiTableFilterModels";
 import { defaultFilterMatch } from "./UiTableFilterModels";
@@ -21,6 +22,7 @@ const drafts = reactive<Record<string, FilterDraft>>({});
 const queries = reactive<Record<string, string>>({});
 const choices = reactive<Record<string, UiTableFilterChoice[]>>({});
 const loading = reactive<Record<string, boolean>>({});
+const failed = reactive<Record<string, boolean>>({});
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const generations = new Map<string, number>();
 let disposed = false;
@@ -98,6 +100,10 @@ function onQueryInput(field: UiTableFilterField, event: Event): void {
 	queries[field.key] = (event.target as HTMLInputElement).value;
 	const control = field.control;
 	if (control.kind !== "remote") return;
+	// Invalidate the previous request immediately, including the debounce window.
+	generations.set(field.key, (generations.get(field.key) ?? 0) + 1);
+	loading[field.key] = true;
+	failed[field.key] = false;
 	const term = queries[field.key];
 	const previous = timers.get(field.key);
 	if (previous) clearTimeout(previous);
@@ -116,6 +122,7 @@ async function searchRemote(field: UiTableFilterField, term: string): Promise<vo
 	if (control.kind !== "remote") return;
 	const generation = (generations.get(field.key) ?? 0) + 1;
 	generations.set(field.key, generation);
+	failed[field.key] = false;
 	loading[field.key] = true;
 	try {
 		const result = await control.search(term);
@@ -128,13 +135,18 @@ async function searchRemote(field: UiTableFilterField, term: string): Promise<vo
 		}
 		choices[field.key] = merged;
 	} catch {
-		if (!disposed && generations.get(field.key) === generation) choices[field.key] = [];
+		if (!disposed && generations.get(field.key) === generation) failed[field.key] = true;
 	} finally {
 		if (!disposed && generations.get(field.key) === generation) loading[field.key] = false;
 	}
 }
 
 /** 提交面板内所有字段；空值由调用方解释为清除该字段。 */
+function submitField(event: KeyboardEvent) {
+	if (event.isComposing) return;
+	event.preventDefault();
+	commit();
+}
 function commit(): void {
 	emit(
 		"commit",
@@ -179,7 +191,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<form ref="root" class="ui-filter-panel" role="group" :aria-label="label + ' filters'" tabindex="-1" @submit.prevent="commit">
+	<form ref="root" class="ui-filter-panel" role="group" :aria-label="label + ' ' + t('filters')" tabindex="-1" @submit.prevent="commit">
 		<div
 			v-for="field in fields"
 			:key="field.key"
@@ -193,19 +205,19 @@ onBeforeUnmount(() => {
 					type="search"
 					autocomplete="off"
 					:value="drafts[field.key].value"
-					:placeholder="field.control.placeholder ?? 'Filter value'"
+					:placeholder="field.control.placeholder ?? t('Filter value')"
 					:aria-label="field.label"
 					@input="onTextInput(field, $event)"
-					@keydown.enter.prevent="commit"
+					@keydown.enter="submitField"
 				/>
-				<div class="ui-filter-match" role="group" :aria-label="field.label + ' match mode'">
+				<div class="ui-filter-match" role="group" :aria-label="field.label + ' ' + t('match mode')">
 					<button
 						type="button"
 						:class="{ 'is-active': drafts[field.key].match === 'fuzzy' }"
 						:aria-pressed="drafts[field.key].match === 'fuzzy'"
 						@click="drafts[field.key].match = 'fuzzy'"
 					>
-						Contains
+						{{ t("Contains") }}
 					</button>
 					<button
 						type="button"
@@ -213,7 +225,7 @@ onBeforeUnmount(() => {
 						:aria-pressed="drafts[field.key].match === 'exact'"
 						@click="drafts[field.key].match = 'exact'"
 					>
-						Equals
+						{{ t("Equals") }}
 					</button>
 				</div>
 			</template>
@@ -224,13 +236,13 @@ onBeforeUnmount(() => {
 					type="search"
 					autocomplete="off"
 					:value="queries[field.key]"
-					:placeholder="field.control.kind === 'remote' ? (field.control.placeholder ?? 'Search…') : 'Search options…'"
-					:aria-label="field.label + ' search'"
+					:placeholder="field.control.kind === 'remote' ? (field.control.placeholder ?? t('Search…')) : t('Search options…')"
+					:aria-label="field.label + ' ' + t('search')"
 					@input="onQueryInput(field, $event)"
-					@keydown.enter.prevent="commit"
+					@keydown.enter="submitField"
 				/>
-				<div class="ui-filter-options" role="listbox" :aria-label="field.label + ' options'">
-					<div v-if="loading[field.key]" class="ui-filter-options__state">Searching…</div>
+				<div class="ui-filter-options" role="listbox" :aria-label="field.label + ' ' + t('options')">
+					<div v-if="loading[field.key]" class="ui-filter-options__state">{{ t("Searching…") }}</div>
 					<button
 						v-for="choice in visibleChoices(field)"
 						:key="choice.value"
@@ -253,17 +265,26 @@ onBeforeUnmount(() => {
 						class="ui-filter-option ui-filter-option--create"
 						@click="useCustom(field)"
 					>
-						Use “{{ queries[field.key].trim() }}”
+						{{ t("Use “") }}{{ queries[field.key].trim() }}”
 					</button>
-					<div v-if="!loading[field.key] && !visibleChoices(field).length && !canCreate(field)" class="ui-filter-options__state">
-						No matches
+					<div v-if="failed[field.key]" role="alert" class="ui-filter-options__state">
+						{{ t("Could not load options. Try again.") }}
+						<button type="button" class="ui-link" @click="searchRemote(field, queries[field.key])">{{ t("Retry") }}</button>
+					</div>
+					<div
+						v-else-if="!loading[field.key] && !visibleChoices(field).length && !canCreate(field)"
+						class="ui-filter-options__state"
+					>
+						{{ t("No matches") }}
 					</div>
 				</div>
 			</template>
 		</div>
 		<div class="ui-filter-panel__actions">
-			<button type="button" class="ui-filter-panel__clear" :disabled="!active.length && !hasFilters" @click="clear">Clear</button>
-			<button type="submit" class="ui-filter-panel__apply">Apply</button>
+			<button type="button" class="ui-filter-panel__clear" :disabled="!active.length && !hasFilters" @click="clear">
+				{{ t("Clear") }}
+			</button>
+			<button type="submit" class="ui-filter-panel__apply">{{ t("Apply") }}</button>
 		</div>
 	</form>
 </template>

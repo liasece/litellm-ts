@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
@@ -26,15 +27,39 @@ const props = withDefaults(
 const emit = defineEmits<{ add: []; delete: [member: AccessMember] }>();
 const money = useMoneyFormatter();
 const emailFilter: readonly UiTableFilterField[] = [
-	{ key: "user_email", label: "User Email", control: { kind: "text", placeholder: "Filter user email" } },
+	{
+		key: "user_email",
+		get label() {
+			return t("User Email");
+		},
+		control: {
+			kind: "text",
+			get placeholder() {
+				return t("Filter user email");
+			},
+		},
+	},
 ];
 const idFilter: readonly UiTableFilterField[] = [
-	{ key: "user_id", label: "User ID", control: { kind: "text", placeholder: "Filter user ID" } },
+	{
+		key: "user_id",
+		get label() {
+			return t("User ID");
+		},
+		control: {
+			kind: "text",
+			get placeholder() {
+				return t("Filter user ID");
+			},
+		},
+	},
 ];
 const activeFilters = ref<UiTableActiveFilter[]>([]);
 const createdTime = useTimeRangeFilter<AccessRecord>({
 	key: "created_at",
-	label: "Created At",
+	get label() {
+		return t("Created At");
+	},
 	getValue: (row) => row.created_at,
 });
 const allFilters = computed(() => (createdTime.activeFilter ? [...activeFilters.value, createdTime.activeFilter] : activeFilters.value));
@@ -53,29 +78,39 @@ const roleOptions = computed(() => {
 	}));
 });
 const roleFilter = computed<readonly UiTableFilterField[]>(() => [
-	{ key: "role", label: props.organization ? "Organization Role" : "Team Role", control: { kind: "select", options: roleOptions.value } },
+	{
+		key: "role",
+		label: props.organization ? t("Organization Role") : t("Team Role"),
+		control: { kind: "select", options: roleOptions.value },
+	},
 ]);
 const columns = computed(() => [
-	{ key: "user_email", label: "User Email", width: 220, sortable: true, filters: emailFilter },
-	{ key: "user_id", label: "User ID", width: 150, sortable: true, filters: idFilter },
-	{ key: "role", label: props.organization ? "Organization Role" : "Team Role", width: 160, sortable: true, filters: roleFilter.value },
+	{ key: "user_email", label: t("User Email"), width: 220, sortable: true, filters: emailFilter },
+	{ key: "user_id", label: t("User ID"), width: 150, sortable: true, filters: idFilter },
+	{
+		key: "role",
+		label: props.organization ? t("Organization Role") : t("Team Role"),
+		width: 160,
+		sortable: true,
+		filters: roleFilter.value,
+	},
 	...(props.organization
 		? [
-				{ key: "spend", label: "Spend", width: 110, sortable: true },
-				{ key: "created_at", label: "Created At", width: 120, sortable: true, filterable: true },
+				{ key: "spend", label: t("Spend"), width: 110, sortable: true },
+				{ key: "created_at", label: t("Created At"), width: 120, sortable: true, filterable: true },
 			]
 		: [
-				{ key: "spend", label: "Team Member Spend", width: 140, sortable: true },
-				{ key: "budget", label: "Team Member Budget", width: 160 },
-				{ key: "rate_limits", label: "Team Member Rate Limits", width: 190 },
+				{ key: "spend", label: t("Team Member Spend"), width: 140, sortable: true },
+				{ key: "budget", label: t("Team Member Budget"), width: 160 },
+				{ key: "rate_limits", label: t("Team Member Rate Limits"), width: 190 },
 			]),
-	{ key: "actions", label: "Actions", width: 120, sticky: "right" as const },
+	{ key: "actions", label: t("Actions"), width: 120, sticky: "right" as const },
 ]);
 const filteredMembers = computed(() => {
 	const rows = filterRowsByFields(props.members, activeFilters.value, (row, key) => (key === "role" ? roleValue(row) : row[key]));
 	return props.organization ? createdTime.filterRows(rows) : rows;
 });
-const emptyText = computed(() => (allFilters.value.length ? "No members match the current filters" : "No members found"));
+const emptyText = computed(() => (allFilters.value.length ? t("No members match the current filters") : t("No members found")));
 function applyMemberFilters(entries: readonly UiTableActiveFilter[]): void {
 	const next = activeFilters.value.filter((filter) => !entries.some((entry) => entry.key === filter.key));
 	for (const entry of entries) {
@@ -119,7 +154,7 @@ function rateLimits(row: AccessRecord) {
 <template>
 	<section class="access-members" :class="organization ? 'access-members--organization' : 'access-members--team'">
 		<span
-			>{{ filteredMembers.length }} Member{{ filteredMembers.length !== 1 ? "s" : ""
+			>{{ filteredMembers.length }} {{ t("Member") }}{{ filteredMembers.length !== 1 ? "s" : ""
 			}}<template v-if="activeFilters.length"> of {{ members.length }}</template></span
 		><UiTable
 			:columns="columns"
@@ -140,7 +175,7 @@ function rateLimits(row: AccessRecord) {
 					:end-unbounded="createdTime.current.endUnbounded"
 					:preset="createdTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Created at"
+					:title="t('Created at')"
 					@apply="applyCreatedTime($event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -153,24 +188,25 @@ function rateLimits(row: AccessRecord) {
 					:end-unbounded="createdTime.current.endUnbounded"
 					:preset="createdTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Created at"
+					:title="t('Created at')"
 					@apply="applyCreatedTime($event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
 			</template>
 			<template #header-role
 				><span :class="{ 'access-member-header': !organization }"
-					>{{ organization ? "Organization Role" : "Team Role"
+					>{{ organization ? t("Organization Role") : t("Team Role")
 					}}<UiIcon v-if="!organization" name="InfoCircleOutlined" :size="14" /></span></template
 			><template #header-spend
 				><span :class="{ 'access-member-header': !organization }"
-					>{{ organization ? "Spend" : "Team Member Spend"
+					>{{ organization ? t("Spend") : t("Team Member Spend")
 					}}<UiIcon v-if="!organization" name="InfoCircleOutlined" :size="14" /></span></template
 			><template v-if="!organization" #header-rate_limits
-				><span class="access-member-header">Team Member Rate Limits<UiIcon name="InfoCircleOutlined" :size="14" /></span></template
+				><span class="access-member-header"
+					>{{ t("Team Member Rate Limits") }}<UiIcon name="InfoCircleOutlined" :size="14" /></span></template
 			><template #cell-user_email="{ value }">{{ value || "-" }}</template
 			><template #cell-user_id="{ value }"
-				><UiTag v-if="value === 'default_user_id'" color="blue">Default Proxy Admin</UiTag
+				><UiTag v-if="value === 'default_user_id'" color="blue">{{ t("Default Proxy Admin") }}</UiTag
 				><span v-else>{{ value || "-" }}</span></template
 			><template #cell-role="{ row, value }"
 				><div class="access-member-role">
@@ -190,7 +226,7 @@ function rateLimits(row: AccessRecord) {
 			}}</template
 			><template #cell-created_at="{ value }">{{ value ? new Date(String(value)).toLocaleString() : "-" }}</template
 			><template #cell-budget="{ row }">{{
-				budget(row).max_budget == null ? "No Limit" : money(Number(budget(row).max_budget), 4)
+				budget(row).max_budget == null ? t("No Limit") : money(Number(budget(row).max_budget), 4)
 			}}</template
 			><template #cell-rate_limits="{ row }">{{ rateLimits(row) }}</template
 			><template #cell-actions="{ row }"
@@ -199,12 +235,12 @@ function rateLimits(row: AccessRecord) {
 						v-if="canDelete !== false"
 						appearance="tremor"
 						name="Trash2"
-						label="Delete member"
+						:label="t('Delete member')"
 						data-testid="delete-member"
 						@click="emit('delete', member(row))"
 					/></div></template></UiTable
 		><UiButton v-if="canEdit" variant="primary" @click="emit('add')"
-			><template #icon><UiIcon name="UserAddOutlined" /></template>Add Member</UiButton
+			><template #icon><UiIcon name="UserAddOutlined" /></template>{{ t("Add Member") }}</UiButton
 		>
 	</section>
 </template>

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { LogsOptionalColumnId, LogsSortField } from "./LogsModels";
 export interface LogsColumn {
 	id: string;
@@ -10,26 +11,128 @@ export interface LogsColumn {
 	optional?: LogsOptionalColumnId;
 }
 const columns: readonly LogsColumn[] = [
-	{ id: "startTime", label: "Time", minWidth: 174, fixedWidth: 174, sort: "startTime" },
-	{ id: "call_type", label: "Type", minWidth: 105, optional: "call_type" },
-	{ id: "status", label: "Status", minWidth: 112, fixedWidth: 112 },
-	{ id: "session_id", label: "Session ID", minWidth: 112, fixedWidth: 112 },
-	{ id: "request_id", label: "Request ID", minWidth: 120, fixedWidth: 120 },
-	{ id: "spend", label: "Cost", minWidth: 118, sort: "spend" },
-	{ id: "request_duration_ms", label: "Duration (s)", minWidth: 112, sort: "request_duration_ms" },
-	{ id: "completionStartTime", label: "TTFT (s)", minWidth: 84 },
-	{ id: "team_name", label: "Team Name", minWidth: 105, optional: "team_name" },
-	{ id: "key_hash", label: "Key Hash", minWidth: 105, optional: "key_hash" },
-	{ id: "key_name", label: "Key Name", minWidth: 80 },
-	{ id: "model", label: "Model", minWidth: 174 },
+	{
+		id: "startTime",
+		get label() {
+			return t("Time");
+		},
+		minWidth: 174,
+		fixedWidth: 174,
+		sort: "startTime",
+	},
+	{
+		id: "call_type",
+		get label() {
+			return t("Type");
+		},
+		minWidth: 105,
+		optional: "call_type",
+	},
+	{
+		id: "status",
+		get label() {
+			return t("Status");
+		},
+		minWidth: 112,
+		fixedWidth: 112,
+	},
+	{
+		id: "session_id",
+		get label() {
+			return t("Session ID");
+		},
+		minWidth: 112,
+		fixedWidth: 112,
+	},
+	{
+		id: "request_id",
+		get label() {
+			return t("Request ID");
+		},
+		minWidth: 120,
+		fixedWidth: 120,
+	},
+	{
+		id: "spend",
+		get label() {
+			return t("Cost");
+		},
+		minWidth: 118,
+		sort: "spend",
+	},
+	{
+		id: "request_duration_ms",
+		get label() {
+			return t("Duration (s)");
+		},
+		minWidth: 112,
+		sort: "request_duration_ms",
+	},
+	{
+		id: "completionStartTime",
+		get label() {
+			return t("TTFT (s)");
+		},
+		minWidth: 84,
+	},
+	{
+		id: "team_name",
+		get label() {
+			return t("Team Name");
+		},
+		minWidth: 105,
+		optional: "team_name",
+	},
+	{
+		id: "key_hash",
+		get label() {
+			return t("Key Hash");
+		},
+		minWidth: 105,
+		optional: "key_hash",
+	},
+	{
+		id: "key_name",
+		get label() {
+			return t("Key Name");
+		},
+		minWidth: 80,
+	},
+	{
+		id: "model",
+		get label() {
+			return t("Model");
+		},
+		minWidth: 174,
+	},
 	// 本请求被哪些路由能力处理过；常驻列，不做可选项：它是排查路由问题的第一列。
 	// 102px 是下限：给订阅徽标（44px）与另外一两个普通徽标留一行空间；宽屏时弹性列会等比放大。
-	{ id: "features", label: "Feature", minWidth: 102 },
+	{
+		id: "features",
+		get label() {
+			return t("Feature");
+		},
+		minWidth: 102,
+	},
 	{ id: "total_tokens", label: "Tokens", minWidth: 225, sort: "total_tokens" },
 	{ id: "tps", label: "TPS", minWidth: 155 },
 	{ id: "user", label: "Internal User", minWidth: 105, optional: "user" },
-	{ id: "end_user", label: "End User", minWidth: 105, optional: "end_user" },
-	{ id: "request_tags", label: "Tags", minWidth: 115, optional: "request_tags" },
+	{
+		id: "end_user",
+		get label() {
+			return t("End User");
+		},
+		minWidth: 105,
+		optional: "end_user",
+	},
+	{
+		id: "request_tags",
+		get label() {
+			return t("Tags");
+		},
+		minWidth: 115,
+		optional: "request_tags",
+	},
 ];
 export function logsColumns(visible: readonly LogsOptionalColumnId[] = []): LogsColumn[] {
 	return columns.filter((column) => !column.optional || visible.includes(column.optional));
@@ -46,14 +149,14 @@ export function activeRequestColumns(compact = false): LogsColumn[] {
 	// 塞进电话宽度会把模型名和时长一起牺牲，而开始时间在日志详情里本来就有。
 	if (compact) {
 		return [
-			{ id: "model", label: "Model", minWidth: 200 },
-			{ id: "request_duration_ms", label: "Duration (s)", minWidth: 112 },
+			{ id: "model", label: t("Model"), minWidth: 200 },
+			{ id: "request_duration_ms", label: t("Duration (s)"), minWidth: 112 },
 		];
 	}
 	return [
-		{ id: "startTime", label: "Time", minWidth: 92, fixedWidth: 92 },
-		{ id: "call_type", label: "Type", minWidth: 100 },
-		{ id: "model", label: "Model", minWidth: 200 },
-		{ id: "request_duration_ms", label: "Duration (s)", minWidth: 112 },
+		{ id: "startTime", label: t("Time"), minWidth: 92, fixedWidth: 92 },
+		{ id: "call_type", label: t("Type"), minWidth: 100 },
+		{ id: "model", label: t("Model"), minWidth: 200 },
+		{ id: "request_duration_ms", label: t("Duration (s)"), minWidth: 112 },
 	];
 }

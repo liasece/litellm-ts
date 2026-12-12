@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive, ref } from "vue";
 import { proxyConfigApi, type ProxyConfigField } from "../../proxy-config/api/ProxyConfigApi";
 import notificationManager from "../../notifications/logic/NotificationManager";
@@ -51,7 +52,7 @@ export function createLogsSettingsStore(api: Pick<typeof proxyConfigApi, "list" 
 					: "";
 		} catch (error: unknown) {
 			if (!disposed && current === generation)
-				state.error = error instanceof Error ? error.message : "Failed to load spend logs settings";
+				state.error = error instanceof Error ? error.message : t("Failed to load spend logs settings");
 		} finally {
 			if (!disposed && current === generation) state.loading = false;
 		}
@@ -83,12 +84,13 @@ export function createLogsSettingsStore(api: Pick<typeof proxyConfigApi, "list" 
 				},
 			});
 			if (!disposed) {
-				notificationManager.success("Spend logs settings updated successfully");
+				notificationManager.success(t("Spend logs settings updated successfully"));
 				state.open = false;
 				await load();
 			}
 		} catch (error: unknown) {
-			if (!disposed) state.error = "Failed to save spend logs settings: " + (error instanceof Error ? error.message : String(error));
+			if (!disposed)
+				state.error = t("Failed to save spend logs settings:") + " " + (error instanceof Error ? error.message : String(error));
 		} finally {
 			if (!disposed) state.saving = false;
 		}

@@ -309,7 +309,8 @@
 	margin-bottom: 24px;
 }
 .model-price-actions {
-	display: inline-flex;
+	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 16px;
 	margin-bottom: 16px;
@@ -322,16 +323,16 @@
 	border-radius: 6px;
 }
 .model-price-primary.ui-button--primary {
-	background: #6366f1;
-	border-color: #6366f1;
+	background: var(--ui-primary);
+	border-color: var(--ui-primary);
 	color: white;
 }
 .model-price-primary.ui-button--primary:hover {
-	background: #4f46e5;
-	border-color: #4f46e5;
+	background: var(--ui-primary-hover);
+	border-color: var(--ui-primary-hover);
 }
 .model-price-schedule {
-	color: #6366f1;
+	color: var(--ui-primary);
 	border-color: #d9d9d9;
 }
 .model-price-source {
@@ -482,8 +483,8 @@
 	border-radius: 6px 0 0 6px;
 }
 .model-price-schedule-dialog .ui-dialog__footer > .ui-button--primary {
-	background: #6366f1;
-	border-color: #6366f1;
+	background: var(--ui-primary);
+	border-color: var(--ui-primary);
 }
 .model-price-confirm {
 	max-width: 340px;
@@ -532,8 +533,16 @@
 	font-family: var(--ui-font-antd);
 }
 @media (max-width: 767px) {
+	.model-price-actions {
+		gap: 8px;
+	}
+	.model-price-actions .model-price-action,
+	.model-price-action .ui-button {
+		width: 100%;
+		white-space: normal;
+	}
 	.model-price-data {
-		padding: 16px;
+		padding: 0;
 	}
 }
 .model-alias-table tbody tr:first-child td {
@@ -671,7 +680,7 @@
 	cursor: pointer;
 }
 .model-alias-merge-option--selected {
-	border-color: #6366f1;
+	border-color: var(--ui-primary);
 	background: #eef2ff;
 }
 .model-alias-merge-option input {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, ref, useAttrs, watch, type StyleValue } from "vue";
 import type { UiAppearance, UiControlSize, UiSelectOption, UiValue } from "./UiTypes";
 import { nextUiIdentity } from "./UiIdentity";
@@ -26,13 +27,13 @@ const props = withDefaults(
 		status?: "error" | "warning";
 	}>(),
 	{
-		emptyText: "No data",
+		emptyText: undefined,
 		maxTagCount: undefined,
 		tokenSeparators: undefined,
 		filterable: true,
 		status: undefined,
 		modelValue: null,
-		placeholder: "Please select",
+		placeholder: undefined,
 		size: "middle",
 		appearance: "antd",
 	},
@@ -171,7 +172,7 @@ function move(direction: number) {
 	void nextTick(() => popup.value?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: "nearest" }));
 }
 function keydown(event: KeyboardEvent) {
-	if (props.disabled) return;
+	if (props.disabled || event.isComposing) return;
 	if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 		event.preventDefault();
 		if (!open.value) show();
@@ -179,7 +180,6 @@ function keydown(event: KeyboardEvent) {
 	} else if (event.key === "Enter") {
 		event.preventDefault();
 		if (!open.value) show();
-		else if (canCreate.value) choose({ value: query.value.trim(), label: query.value.trim() });
 		else if (filteredOptions.value[activeIndex.value]) choose(filteredOptions.value[activeIndex.value]);
 	} else if (event.key === "Escape") {
 		if (open.value) {
@@ -260,7 +260,7 @@ defineExpose({ focus: () => input.value?.focus() });
 						v-if="(!disabled && !option.disabled) || (appearance !== 'antd' && !limitedTags)"
 						type="button"
 						:disabled="disabled || option.disabled"
-						:aria-label="'Remove ' + option.label"
+						:aria-label="t('Remove') + ' ' + option.label"
 						@mousedown.prevent
 						@click.stop="remove(option.value)"
 					>
@@ -300,7 +300,7 @@ defineExpose({ focus: () => input.value?.focus() });
 				v-if="multiple && appearance === 'antd' && !selectedOptions.length && !query"
 				class="ui-select__placeholder"
 				aria-hidden="true"
-				>{{ placeholder }}</span
+				>{{ placeholder ?? t("Please select") }}</span
 			>
 			<input
 				ref="input"
@@ -310,13 +310,13 @@ defineExpose({ focus: () => input.value?.focus() });
 				class="ui-select__input"
 				:value="query"
 				:style="responsiveTags ? { width: searchWidth + 'px' } : undefined"
-				:placeholder="selectedOptions.length ? '' : placeholder"
+				:placeholder="selectedOptions.length ? '' : (placeholder ?? t('Please select'))"
 				:readonly="!searchable"
 				:disabled="disabled"
 				:aria-expanded="open"
-				aria-autocomplete="list"
-				:aria-controls="identity"
-				:aria-activedescendant="open && activeIndex >= 0 ? identity + '-' + activeIndex : undefined"
+				:aria-autocomplete="searchable ? 'list' : 'none'"
+				:aria-controls="open ? identity : undefined"
+				:aria-activedescendant="open && filteredOptions[activeIndex] ? identity + '-' + activeIndex : undefined"
 				@input="search"
 				@keydown="keydown"
 			/>
@@ -346,7 +346,7 @@ defineExpose({ focus: () => input.value?.focus() });
 			v-if="clearable && selectedOptions.length && !disabled"
 			type="button"
 			class="ui-select__clear"
-			aria-label="Clear selection"
+			:aria-label="t('Clear selection')"
 			@click.stop="clear"
 		>
 			<UiIcon v-if="appearance === 'antd'" name="CloseCircleFilled" :size="12" /><svg
@@ -384,8 +384,8 @@ defineExpose({ focus: () => input.value?.focus() });
 			:aria-multiselectable="multiple || undefined"
 			@scroll="emit('popupScroll', $event)"
 		>
-			<div v-if="loading" class="ui-select-popup__empty">Loading...</div>
-			<div v-else-if="!filteredOptions.length" class="ui-select-popup__empty">{{ emptyText }}</div>
+			<div v-if="loading" class="ui-select-popup__empty">{{ t("Loading...") }}</div>
+			<div v-else-if="!filteredOptions.length" class="ui-select-popup__empty">{{ emptyText ?? t("No data") }}</div>
 			<template v-for="(option, index) in filteredOptions" :key="option.value">
 				<div
 					v-if="option.group && (index === 0 || filteredOptions[index - 1].group !== option.group)"
@@ -397,6 +397,7 @@ defineExpose({ focus: () => input.value?.focus() });
 					:id="identity + '-' + index"
 					type="button"
 					role="option"
+					tabindex="-1"
 					class="ui-select-popup__option"
 					:class="{
 						'ui-select-popup__option--active': index === activeIndex,

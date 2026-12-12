@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { ChatConversation } from "../support/ChatModels";
 export function chatTitle(text: string) {
 	const value = text.trim();
@@ -18,7 +19,7 @@ export function chatDateGroup(timestamp: number, now = new Date()) {
 	return date > week ? "Last 7 Days" : "Older";
 }
 export function groupedChatHistory(items: ChatConversation[], now = new Date()) {
-	const order = ["Today", "Yesterday", "Last 7 Days", "Older"];
+	const order = ["Today", "Yesterday", "Last 7 Days", "Older"] as const;
 	return order.flatMap((group) => {
 		const matches = items.filter((item) => chatDateGroup(item.updatedAt, now) === group);
 		return matches.length ? [{ group, items: matches }] : [];
@@ -31,4 +32,9 @@ export function chatGreeting(now = new Date()) {
 export function chatTimestamp(timestamp: number) {
 	const date = new Date(timestamp);
 	return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+}
+
+// Empty conversations use a stable title until the first message. Never translate a user's actual message or rename.
+export function conversationTitle(conversation: ChatConversation) {
+	return !conversation.messages.length && conversation.title === "New conversation" ? t("New conversation") : conversation.title;
 }

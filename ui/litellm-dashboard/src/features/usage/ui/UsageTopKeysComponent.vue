@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import "../styles/UsageTablesStyles.css";
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import notifications from "../../notifications/logic/NotificationManager";
@@ -19,10 +20,10 @@ const props = defineProps<{ rows: KeyRanking[]; showTags?: boolean }>();
 const money = useMoneyFormatter(),
 	mode = ref("table"),
 	columns = computed<readonly UiTableColumn[]>(() => [
-		{ key: "api_key", label: "Key ID", width: 150 },
-		{ key: "key_alias", label: "Key Alias", width: 140 },
-		...(props.showTags ? [{ key: "tags", label: "Tags", width: 180 }] : []),
-		{ key: "spend", label: "Spend", width: 90 },
+		{ key: "api_key", label: t("Key ID"), width: 150 },
+		{ key: "key_alias", label: t("Key Alias"), width: 140 },
+		...(props.showTags ? [{ key: "tags", label: t("Tags"), width: 180 }] : []),
+		{ key: "spend", label: t("Spend"), width: 90 },
 	]),
 	tableRows = computed<readonly UiTableRow[]>(() => props.rows as unknown as readonly UiTableRow[]),
 	expanded = ref(new Set<string>()),
@@ -55,7 +56,7 @@ async function show(token: string) {
 		await nextTick();
 		if (current === generation) detailsOpen.value = true;
 	} catch (error: unknown) {
-		if (current === generation) notifications.fromBackend(error instanceof Error ? error.message : "Error fetching key info");
+		if (current === generation) notifications.fromBackend(error instanceof Error ? error.message : t("Error fetching key info"));
 	}
 }
 function close() {
@@ -69,8 +70,8 @@ onBeforeUnmount(() => generation++);
 <template>
 	<div class="usage-key-mode">
 		<div class="usage-segmented">
-			<button aria-label="Table View" :class="{ active: mode === 'table' }" @click="mode = 'table'">Table</button
-			><button aria-label="Chart View" :class="{ active: mode === 'chart' }" @click="mode = 'chart'">Chart</button>
+			<button :aria-label="t('Table View')" :class="{ active: mode === 'table' }" @click="mode = 'table'">{{ t("Table") }}</button
+			><button :aria-label="t('Chart View')" :class="{ active: mode === 'chart' }" @click="mode = 'chart'">{{ t("Chart") }}</button>
 		</div>
 	</div>
 	<UiTable
@@ -80,7 +81,7 @@ onBeforeUnmount(() => generation++);
 		row-key="api_key"
 		fixed-layout
 		mobile-cards
-		empty-text="No logs found"
+		:empty-text="t('No logs found')"
 	>
 		<template #cell-api_key="{ row }">
 			<div class="usage-key-id-cell">
@@ -98,11 +99,11 @@ onBeforeUnmount(() => generation++);
 				<UiTooltip
 					v-for="tag in tags(keyRow(row))"
 					:key="tag.tag"
-					:title="'Tag Name: ' + tag.tag + '\nSpend: ' + money(tag.usage, 2)"
+					:title="t('Tag Name:') + ' ' + tag.tag + t('Spend:') + ' ' + money(tag.usage, 2)"
 					><span>{{ tag.tag.slice(0, 7) }}...</span></UiTooltip
 				><button
 					v-if="keyRow(row).tags.length > 2"
-					:title="expanded.has(keyRow(row).api_key) ? 'Show fewer tags' : 'Show all tags'"
+					:title="expanded.has(keyRow(row).api_key) ? t('Show fewer tags') : t('Show all tags')"
 					@click="toggle(keyRow(row).api_key)"
 				>
 					<UiIcon :name="expanded.has(keyRow(row).api_key) ? 'UpOutlined' : 'DownOutlined'" :size="12" />
@@ -132,9 +133,9 @@ onBeforeUnmount(() => generation++);
 			@select="(row) => show(String(row.api_key))"
 			><template #tooltip="{ row }"
 				><div class="usage-key-tooltip">
-					<p>Key Alias: {{ row.key_alias }}</p>
-					<p>Key ID: {{ row.api_key }}</p>
-					<p>Spend: {{ money(Number(row.spend), 2) }}</p>
+					<p>{{ t("Key Alias:") }} {{ row.key_alias }}</p>
+					<p>{{ t("Key ID:") }} {{ row.api_key }}</p>
+					<p>{{ t("Spend:") }} {{ money(Number(row.spend), 2) }}</p>
 				</div></template
 			></UsageChart
 		>
@@ -146,11 +147,11 @@ onBeforeUnmount(() => generation++);
 		centered
 		:closable="false"
 		:show-footer="false"
-		aria-label="Virtual key details"
+		:aria-label="t('Virtual key details')"
 		class="usage-key-detail"
 		data-usage-key-shell
 		@cancel="close"
-		><button class="usage-key-detail-close" aria-label="Close" @click="close"><UiIcon name="CloseOutlined" :size="24" /></button
+		><button class="usage-key-detail-close" :aria-label="t('Close')" @click="close"><UiIcon name="CloseOutlined" :size="24" /></button
 	></UiDialog>
 	<KeyDetailDrawer v-model:open="detailsOpen" :key-data="key" :catalog="catalog" @close="close" @deleted="close" />
 </template>

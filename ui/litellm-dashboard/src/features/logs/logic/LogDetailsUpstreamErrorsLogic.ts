@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { LogEntry } from "../support/LogsModels";
 import { formatData } from "./LogDetailsDisplayLogic";
 import { asRecord } from "./PrettyMessagesBlocksLogic";
@@ -52,7 +53,7 @@ function fromUpstreamResponse(log: LogEntry): UpstreamErrorView | null {
 		text(body?.["message"]);
 	if (!message) return null;
 	return {
-		label: "Upstream response",
+		label: t("Upstream response"),
 		type: text(error?.["type"]) ?? (typeof code === "string" || typeof code === "number" ? String(code) : "upstream_error"),
 		code: errorCode(error?.["code"] ?? response["status_code"]),
 		message: message,
@@ -104,7 +105,7 @@ function fromCooldownContext(metadata: Record<string, unknown>): UpstreamErrorVi
 		const startedAt = text(entry["started_at"]);
 		const detail = [seconds > 0 ? `${seconds}s cooldown` : "", startedAt ? `started ${startedAt}` : ""].filter(Boolean).join(" · ");
 		views.push({
-			label: "Cooldown cause",
+			label: t("Cooldown cause"),
 			// 状态码加 HTTP 前缀：这是上游对「上一次请求」的答复，不是本次请求的状态；
 			// 与详情里最终的 429 并列时容易被读成同一个响应。
 			type: "upstream",

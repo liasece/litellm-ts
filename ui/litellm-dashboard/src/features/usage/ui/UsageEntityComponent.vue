@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
@@ -63,11 +64,11 @@ onBeforeUnmount(() => {
 	agentStore.dispose();
 });
 const tabs = computed(() => [
-	{ key: "cost", label: "Cost" },
-	{ key: "models", label: props.entityType === "agent" ? "Request / Token Consumption" : "Model Activity" },
-	...(props.entityType === "team" ? [{ key: "agents", label: "Agent Activity" }] : []),
-	{ key: "keys", label: "Key Activity" },
-	{ key: "endpoints", label: "Endpoint Activity" },
+	{ key: "cost", label: t("Cost") },
+	{ key: "models", label: props.entityType === "agent" ? t("Request / Token Consumption") : t("Model Activity") },
+	...(props.entityType === "team" ? [{ key: "agents", label: t("Agent Activity") }] : []),
+	{ key: "keys", label: t("Key Activity") },
+	{ key: "endpoints", label: t("Endpoint Activity") },
 ]);
 type EntityUsage = ReturnType<typeof entityBreakdown>[number];
 const entityRow = (row: unknown) => row as EntityUsage;
@@ -93,29 +94,57 @@ type ProviderUsage = ReturnType<typeof providerRankings>[number];
 const providerRow = (row: UiTableRow) => row as unknown as ProviderUsage;
 const entityColumns = computed<readonly UiTableColumn[]>(() => [
 	{ key: "alias", label: title.value, width: 160 },
-	{ key: "spend", label: "Spend", width: 90 },
-	{ key: "successful", label: "Successful", width: 100, cellClass: "usage-success" },
-	{ key: "failed", label: "Failed", width: 80, cellClass: "usage-failed" },
+	{ key: "spend", label: t("Spend"), width: 90 },
+	{ key: "successful", label: t("Successful"), width: 100, cellClass: "usage-success" },
+	{ key: "failed", label: t("Failed"), width: 80, cellClass: "usage-failed" },
 	{
 		key: "tokens",
 		label: "Tokens",
 		width: 140,
-		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
+		tooltip: t("Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache."),
 	},
 ]);
 const entityRows = computed<readonly UiTableRow[]>(
 	() => entities.value.filter((item) => item.metrics.spend > 0) as unknown as readonly UiTableRow[],
 );
 const providerColumns: readonly UiTableColumn[] = [
-	{ key: "provider", label: "Provider", width: 150 },
-	{ key: "spend", label: "Spend", width: 90 },
-	{ key: "successful_requests", label: "Successful", width: 100, cellClass: "usage-success" },
-	{ key: "failed_requests", label: "Failed", width: 80, cellClass: "usage-failed" },
+	{
+		key: "provider",
+		get label() {
+			return t("Provider");
+		},
+		width: 150,
+	},
+	{
+		key: "spend",
+		get label() {
+			return t("Spend");
+		},
+		width: 90,
+	},
+	{
+		key: "successful_requests",
+		get label() {
+			return t("Successful");
+		},
+		width: 100,
+		cellClass: "usage-success",
+	},
+	{
+		key: "failed_requests",
+		get label() {
+			return t("Failed");
+		},
+		width: 80,
+		cellClass: "usage-failed",
+	},
 	{
 		key: "tokens",
 		label: "Tokens",
 		width: 140,
-		tooltip: "Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.",
+		get tooltip() {
+			return t("Cache read, input (excluding cache reads) and output tokens, plus the share of all tokens read from cache.");
+		},
 	},
 ];
 const providerRows = computed<readonly UiTableRow[]>(() => providers.value as unknown as readonly UiTableRow[]);
@@ -130,11 +159,11 @@ const days = computed(() =>
 	),
 );
 const metrics = computed(() => [
-	{ label: "Total Spend", value: money(state.data.metadata.total_spend, 2) },
-	{ label: "Total Requests", value: state.data.metadata.total_api_requests.toLocaleString() },
-	{ label: "Successful Requests", value: state.data.metadata.total_successful_requests.toLocaleString(), color: "#16a34a" },
-	{ label: "Failed Requests", value: state.data.metadata.total_failed_requests.toLocaleString(), color: "#dc2626" },
-	{ label: "Total Tokens", value: formatNumberWithCommas(state.data.metadata.total_tokens, 0, false) },
+	{ label: t("Total Spend"), value: money(state.data.metadata.total_spend, 2) },
+	{ label: t("Total Requests"), value: state.data.metadata.total_api_requests.toLocaleString() },
+	{ label: t("Successful Requests"), value: state.data.metadata.total_successful_requests.toLocaleString(), color: "#16a34a" },
+	{ label: t("Failed Requests"), value: state.data.metadata.total_failed_requests.toLocaleString(), color: "#dc2626" },
+	{ label: t("Total Tokens"), value: formatNumberWithCommas(state.data.metadata.total_tokens, 0, false) },
 ]);
 function daily(row: Record<string, unknown>): DailyData {
 	return row as unknown as DailyData;
@@ -163,13 +192,13 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 		/>
 		<div class="usage-entity-toolbar" :class="{ 'usage-entity-toolbar--filters': options.length > 0 }">
 			<div v-if="options.length">
-				<p>Filter by {{ entityType }}</p>
+				<p>{{ t("Filter by") }} {{ entityType }}</p>
 				<UiSelect
 					:model-value="entityType === 'user' ? (selected[0] ?? null) : selected"
 					:options="options"
 					:multiple="entityType !== 'user'"
 					clearable
-					:placeholder="'Select ' + entityType + ' to filter...'"
+					:placeholder="t('Select') + ' ' + entityType + ' ' + t('to filter...')"
 					@update:model-value="changeSelection"
 				/>
 			</div>
@@ -182,7 +211,7 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 							stroke-width="2"
 							d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
 						/></svg></template
-				>Export Data</UiButton
+				>{{ t("Export Data") }}</UiButton
 			>
 		</div>
 		<div ref="tabsStrip" class="usage-entity-tabs usage-tab-strip" :style="tabsFadeStyle">
@@ -190,7 +219,7 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 		</div>
 		<div v-show="tab === 'cost'" class="usage-entity-cost">
 			<UiCard appearance="tremor" class="usage-entity-wide"
-				><h2>{{ title }} Spend Overview</h2>
+				><h2>{{ title }} {{ t("Spend Overview") }}</h2>
 				<div class="usage-grid-five">
 					<UiCard v-for="metric in metrics" :key="metric.label" appearance="tremor"
 						><h2>{{ metric.label }}</h2>
@@ -199,7 +228,7 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 				</div></UiCard
 			>
 			<UiCard appearance="tremor" class="usage-entity-wide"
-				><h2>Daily Spend</h2>
+				><h2>{{ t("Daily Spend") }}</h2>
 				<UsageChart
 					:data="days"
 					index="date"
@@ -209,19 +238,19 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 					:format="(v) => money(v, 'compact')"
 					><template #tooltip="{ row }"
 						><b>{{ row.date }}</b>
-						<p class="usage-cyan">Total Spend: {{ money(Number(daily(row).metrics.spend), 2) }}</p>
-						<p>Total Requests: {{ daily(row).metrics.api_requests }}</p>
-						<p>Successful: {{ daily(row).metrics.successful_requests }}</p>
-						<p>Failed: {{ daily(row).metrics.failed_requests }}</p>
-						<p>Total Tokens: {{ formatNumberWithCommas(Number(daily(row).metrics.total_tokens), 0, false) }}</p>
-						<p>Total {{ title }}s: {{ Object.keys(daily(row).breakdown.entities).length }}</p>
+						<p class="usage-cyan">{{ t("Total Spend:") }} {{ money(Number(daily(row).metrics.spend), 2) }}</p>
+						<p>{{ t("Total Requests:") }} {{ daily(row).metrics.api_requests }}</p>
+						<p>{{ t("Successful:") }} {{ daily(row).metrics.successful_requests }}</p>
+						<p>{{ t("Failed:") }} {{ daily(row).metrics.failed_requests }}</p>
+						<p>{{ t("Total Tokens:") }} {{ formatNumberWithCommas(Number(daily(row).metrics.total_tokens), 0, false) }}</p>
+						<p>{{ t("Total") }} {{ title }}{{ t("s:") }} {{ Object.keys(daily(row).breakdown.entities).length }}</p>
 						<div class="usage-entity-tooltip-items">
-							<b>Spend by {{ title }}:</b>
+							<b>{{ t("Spend by") }} {{ title }}:</b>
 							<p v-for="[id, item] in tooltipEntities(row)" :key="id">
 								{{ entityLabel(id, item.metadata, options) }}: {{ money(item.metrics.spend, 2) }}
 							</p>
 							<i v-if="Object.keys(daily(row).breakdown.entities).length > 5"
-								>...and {{ Object.keys(daily(row).breakdown.entities).length - 5 }} more</i
+								>...and {{ Object.keys(daily(row).breakdown.entities).length - 5 }} {{ t("more") }}</i
 							>
 						</div></template
 					></UsageChart
@@ -230,11 +259,11 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 			<UiCard appearance="tremor" class="usage-entity-wide"
 				><div class="usage-spend-per-entity">
 					<div>
-						<h2>Spend Per {{ title }}</h2>
-						<p>Showing Top 5 by Spend</p>
+						<h2>{{ t("Spend Per") }} {{ title }}</h2>
+						<p>{{ t("Showing Top 5 by Spend") }}</p>
 						<p>
-							Get Started by Tracking cost per {{ title }}
-							<a href="https://docs.litellm.ai/docs/proxy/enterprise#spend-tracking">here</a>
+							{{ t("Get Started by Tracking cost per") }} {{ title }}
+							<a href="https://docs.litellm.ai/docs/proxy/enterprise#spend-tracking">{{ t("here") }}</a>
 						</p>
 					</div>
 					<div class="usage-grid-two">
@@ -249,10 +278,12 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 						>
 							<template #tooltip="{ row }"
 								><b>{{ entityRow(row).metadata.alias }}</b>
-								<p class="usage-cyan">Spend: {{ money(entityRow(row).metrics.spend, 4) }}</p>
-								<p>Requests: {{ entityRow(row).metrics.api_requests.toLocaleString() }}</p>
-								<p class="usage-success">Successful: {{ entityRow(row).metrics.successful_requests.toLocaleString() }}</p>
-								<p class="usage-failed">Failed: {{ entityRow(row).metrics.failed_requests.toLocaleString() }}</p>
+								<p class="usage-cyan">{{ t("Spend:") }} {{ money(entityRow(row).metrics.spend, 4) }}</p>
+								<p>{{ t("Requests:") }} {{ entityRow(row).metrics.api_requests.toLocaleString() }}</p>
+								<p class="usage-success">
+									{{ t("Successful:") }} {{ entityRow(row).metrics.successful_requests.toLocaleString() }}
+								</p>
+								<p class="usage-failed">{{ t("Failed:") }} {{ entityRow(row).metrics.failed_requests.toLocaleString() }}</p>
 								<p>Tokens: {{ formatNumberWithCommas(entityRow(row).metrics.total_tokens, 0, false) }}</p>
 							</template>
 						</UsageChart>
@@ -265,7 +296,7 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 								sticky-header
 								mobile-cards
 								:body-max-height="176"
-								empty-text="No logs found"
+								:empty-text="t('No logs found')"
 							>
 								<template #cell-alias="{ row }">{{ entityRow(row).metadata.alias }}</template>
 								<template #cell-spend="{ row }">{{ money(entityRow(row).metrics.spend, 4) }}</template>
@@ -279,19 +310,19 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 					</div></div
 			></UiCard>
 			<UiCard appearance="tremor"
-				><h2>Top Virtual Keys</h2>
+				><h2>{{ t("Top Virtual Keys") }}</h2>
 				<UsageTopKeys :rows="keys" :show-tags="entityType === 'tag'"
 			/></UiCard>
 			<UiCard appearance="tremor"
-				><h2>{{ entityType === "agent" ? "Top Agents" : "Top Models" }}</h2>
+				><h2>{{ entityType === "agent" ? t("Top Agents") : t("Top Models") }}</h2>
 				<UsageModelTable :rows="models"
 			/></UiCard>
 			<UiCard v-if="entityType === 'team'" appearance="tremor" class="usage-entity-wide"
-				><h2>Top Agents Driving Spend</h2>
+				><h2>{{ t("Top Agents Driving Spend") }}</h2>
 				<UsageModelTable :rows="agents"
 			/></UiCard>
 			<UiCard appearance="tremor" class="usage-entity-wide"
-				><h2>Provider Usage</h2>
+				><h2>{{ t("Provider Usage") }}</h2>
 				<div class="usage-grid-two usage-entity-providers">
 					<UsageChart
 						:data="providers as unknown as Record<string, unknown>[]"
@@ -308,7 +339,7 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 						row-key="provider"
 						fixed-layout
 						mobile-cards
-						empty-text="No logs found"
+						:empty-text="t('No logs found')"
 					>
 						<template #cell-provider="{ row }">
 							<span class="usage-provider-name"

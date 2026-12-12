@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { UiAppearance } from "./UiTypes";
 const props = withDefaults(defineProps<{ color?: string; appearance?: UiAppearance; closable?: boolean; size?: "xs" | "sm" }>(), {
@@ -57,6 +58,8 @@ const customStyle = computed(() =>
 
 <template>
 	<span class="ui-tag" :class="['ui-tag--' + colorName, 'ui-tag--' + appearance, 'ui-tag--' + size]" :style="customStyle"
-		><slot /><button v-if="closable" type="button" aria-label="Remove" class="ui-tag__close" @click="$emit('close')">×</button></span
+		><slot /><button v-if="closable" type="button" :aria-label="t('Remove')" class="ui-tag__close" @click="$emit('close')">
+			×
+		</button></span
 	>
 </template>

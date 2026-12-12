@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { MessagePart } from "../../support/PrettyMessagesModels";
 import { asRecord, safeJsonStringify } from "../../logic/PrettyMessagesBlocksLogic";
@@ -59,7 +60,7 @@ function toggleThinking(part: MessagePart, index: number): void {
 function thinkingPreview(part: MessagePart): string {
 	const text = detail(part).replace(/\s+/g, " ").trim();
 	if (text) return text.length > 160 ? `${text.slice(0, 160)}…` : text;
-	return part.kind === "redacted_thinking" ? "已隐藏的思考内容" : "（空内容）";
+	return part.kind === "redacted_thinking" ? t("Hidden thinking content") : t("(empty content)");
 }
 const displayed = computed(() => {
 	const paired = new Set<number>(),
@@ -81,7 +82,7 @@ function imageSource(part: MessagePart) {
 }
 function detail(part: MessagePart) {
 	return part.kind === "image" && (asRecord(part.data)?.truncated === true || part.text?.includes("litellm_truncated"))
-		? "图片数据在日志入库时被截断，无法显示。"
+		? t("Image data was truncated when the log was stored and cannot be displayed.")
 		: part.text || (part.data !== undefined ? safeJsonStringify(part.data, true) : "");
 }
 function operationStyle(part: MessagePart) {
@@ -120,10 +121,10 @@ function operationStyle(part: MessagePart) {
 					class="pretty-thinking__toggle"
 					data-testid="session-thinking-toggle"
 					:aria-expanded="thinkingExpanded(part, index)"
-					:aria-label="(thinkingExpanded(part, index) ? '收起' : '展开') + '思考'"
+					:aria-label="(thinkingExpanded(part, index) ? t('Collapse') : t('Expand')) + t('Thinking')"
 					@click="toggleThinking(part, index)"
 				>
-					<strong class="pretty-thinking__label">{{ part.label || "思考" }}</strong>
+					<strong class="pretty-thinking__label">{{ part.label || t("Thinking") }}</strong>
 					<span class="pretty-thinking__preview"><PrivacyPlaceholderText :text="thinkingPreview(part)" /></span>
 					<span class="pretty-thinking__chevron" aria-hidden="true"
 						><UiLucideIcon
@@ -147,7 +148,7 @@ function operationStyle(part: MessagePart) {
 						image-preview
 						local-image-fallback
 					/>
-					<span v-else class="pretty-thinking__empty">无可展示的思考内容</span>
+					<span v-else class="pretty-thinking__empty">{{ t("No thinking content to display") }}</span>
 				</div>
 			</div>
 			<div v-else class="pretty-operation" :data-message-part="part.kind" :style="operationStyle(part)">
@@ -162,7 +163,7 @@ function operationStyle(part: MessagePart) {
 				<template v-if="part.kind === 'image' && imageSource(part)"
 					><MarkdownImageComponent
 						:src="imageSource(part)"
-						:alt="part.text && part.text !== imageSource(part) ? part.text : part.label || 'Generated image'"
+						:alt="part.text && part.text !== imageSource(part) ? part.text : part.label || t('Generated image')"
 						preview
 						:style="{ maxHeight: compact ? '360px' : '640px' }" />
 					<div v-if="part.text && part.text !== imageSource(part)" class="pretty-operation__caption">

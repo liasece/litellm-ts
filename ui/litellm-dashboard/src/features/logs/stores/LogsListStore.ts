@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive, shallowRef } from "vue";
 import { logsApi, type LogsApi } from "../api/LogsApi";
 import { openLogsSocket } from "../api/LogsSocketApi";
@@ -119,7 +120,7 @@ export function createLogsListStore(options: LogsListOptions) {
 				// 被更新的一次刷新 abort 属于正常替换，只在超时与真实失败时提示。
 				if (timedOut) state.error = "Log list request timed out; retrying on the next refresh";
 				else if (!(error instanceof DOMException && error.name === "AbortError"))
-					state.error = error instanceof Error ? error.message : "Failed to fetch logs";
+					state.error = error instanceof Error ? error.message : t("Failed to fetch logs");
 			}
 		} finally {
 			clearTimeout(timeout);

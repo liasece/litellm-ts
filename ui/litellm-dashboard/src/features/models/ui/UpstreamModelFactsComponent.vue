@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 /**
  * 上游模型信息的事实块：给定模型组名，读取并展示上游抓到的限额/价格/能力。
  *
@@ -45,13 +46,17 @@ onMounted(async () => {
 
 <template>
 	<div class="upstream-facts" :class="{ 'upstream-facts--compact': compact }">
-		<span v-if="loading" class="upstream-facts__muted">正在读取上游信息…</span>
+		<span v-if="loading" class="upstream-facts__muted">{{ t("Loading upstream information…") }}</span>
 		<template v-else-if="payload">
 			<span v-if="payload.status !== 'ok'" class="upstream-facts__muted">
-				{{ payload.status === "unsupported" ? "该上游没有模型信息接口。" : `上游拉取失败：${payload.error ?? "未知错误"}` }}
+				{{
+					payload.status === "unsupported"
+						? t("This provider has no model information endpoint.")
+						: `上游拉取失败：${payload.error ?? t("Unknown error")}`
+				}}
 			</span>
 			<template v-else>
-				<span v-if="rows.length === 0" class="upstream-facts__muted">上游未返回可用的模型字段。</span>
+				<span v-if="rows.length === 0" class="upstream-facts__muted">{{ t("The upstream returned no usable model fields.") }}</span>
 				<template v-else>
 					<span v-for="row in rows" :key="row.field" class="upstream-facts__item">
 						<span class="upstream-facts__label">{{ row.label }}</span>
@@ -59,9 +64,11 @@ onMounted(async () => {
 					</span>
 				</template>
 			</template>
-			<span class="upstream-facts__source">来源 {{ payload.source }}</span>
+			<span class="upstream-facts__source">{{ t("Source") }} {{ payload.source }}</span>
 		</template>
-		<span v-else class="upstream-facts__muted">上游暂无该模型信息（每 4 小时自动重试）。</span>
+		<span v-else class="upstream-facts__muted">{{
+			t("No information is available for this model. LiteLLM retries every four hours.")
+		}}</span>
 	</div>
 </template>
 

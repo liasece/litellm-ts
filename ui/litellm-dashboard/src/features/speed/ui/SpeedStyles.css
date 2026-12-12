@@ -2,7 +2,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 16px;
-	padding: 16px;
+	padding: clamp(16px, 2vw, 24px);
 }
 .speed-page p {
 	margin: 0;
@@ -19,7 +19,7 @@
 }
 .speed-header h1 {
 	margin: 0;
-	font-size: 18px;
+	font-size: 20px;
 	line-height: 28px;
 	font-weight: 600;
 	color: #111827;
@@ -31,9 +31,25 @@
 	line-height: 16px;
 	color: #6b7280;
 }
-.speed-header strong {
-	font-weight: 500;
-	color: #4b5563;
+.speed-header p {
+	font-size: 13px;
+	line-height: 1.6;
+	color: var(--ui-text-secondary);
+}
+.speed-method {
+	font-size: 13px;
+	margin-top: 6px;
+}
+.speed-method summary {
+	cursor: pointer;
+	color: var(--ui-primary);
+	width: fit-content;
+	padding-block: 4px;
+}
+.speed-method[open] {
+	padding: 8px 12px;
+	border-radius: 8px;
+	background: var(--ui-surface-muted);
 }
 .speed-header-controls {
 	display: flex;

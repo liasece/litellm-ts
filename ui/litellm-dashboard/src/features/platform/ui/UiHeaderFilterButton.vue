@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import UiTableFilterPanel from "./UiTableFilterPanel.vue";
 import { computeFloatingPanelPosition } from "./UiFloatingPanelLogic";
@@ -96,7 +97,7 @@ onBeforeUnmount(() => hide());
 		type="button"
 		class="ui-header-filter"
 		:class="{ 'ui-header-filter--active': activeCount > 0 }"
-		:aria-label="label + ' filters'"
+		:aria-label="label + ' ' + t('filters')"
 		:aria-expanded="open"
 		aria-haspopup="dialog"
 		@click.stop="toggle"
@@ -112,7 +113,7 @@ onBeforeUnmount(() => hide());
 			ref="panel"
 			class="ui-filter-popover"
 			role="dialog"
-			:aria-label="label + ' filters'"
+			:aria-label="label + ' ' + t('filters')"
 			:style="{ top: position.top + 'px', left: position.left + 'px' }"
 		>
 			<!-- 默认面板保持原行为；有 range 等非标量筛选时，由列插槽接管面板内容。 -->

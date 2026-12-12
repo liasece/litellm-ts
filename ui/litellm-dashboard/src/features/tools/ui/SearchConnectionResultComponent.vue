@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -22,7 +23,7 @@ onMounted(async () => {
 		if (!controller.signal.aborted)
 			result.value = {
 				status: "error",
-				message: error instanceof Error ? error.message : "Unknown error occurred",
+				message: error instanceof Error ? error.message : t("Unknown error occurred"),
 				error_type: "NetworkError",
 			};
 	} finally {
@@ -36,8 +37,8 @@ onBeforeUnmount(() => controller.abort());
 	<div class="tools-connection-result">
 		<div v-if="loading" class="tools-connection-loading">
 			<span class="tools-connection-spinner" /><span class="tools-provider-cell"
-				><ProviderLogo v-if="providerName" :provider="providerName" :logo="providerLogo" />Testing connection to
-				{{ providerName || "search provider" }}...</span
+				><ProviderLogo v-if="providerName" :provider="providerName" :logo="providerLogo" />{{ t("Testing connection to") }}
+				{{ providerName || t("search provider") }}...</span
 			>
 		</div>
 		<template v-else-if="result"
@@ -45,13 +46,13 @@ onBeforeUnmount(() => controller.abort());
 				<UiIcon name="CheckCircleFilled" :size="24" />
 				<div>
 					<strong class="tools-provider-cell"
-						><ProviderLogo v-if="providerName" :provider="providerName" :logo="providerLogo" />Connection to
-						{{ providerName }} successful!</strong
+						><ProviderLogo v-if="providerName" :provider="providerName" :logo="providerLogo" />{{ t("Connection to") }}
+						{{ providerName }} {{ t("successful!") }}</strong
 					>
 					<p v-if="result.test_query">
-						Test query: <code>{{ result.test_query }}</code>
+						{{ t("Test query:") }} <code>{{ result.test_query }}</code>
 					</p>
-					<p v-if="result.results_count !== undefined">Results retrieved: {{ result.results_count }}</p>
+					<p v-if="result.results_count !== undefined">{{ t("Results retrieved:") }} {{ result.results_count }}</p>
 				</div>
 			</div>
 			<div v-else>
@@ -60,34 +61,34 @@ onBeforeUnmount(() => controller.abort());
 						v-if="providerName"
 						:provider="providerName"
 						:logo="providerLogo"
-					/>Connection to {{ providerName || "search provider" }} failed
+					/>{{ t("Connection to") }} {{ providerName || t("search provider") }} {{ t("failed") }}
 				</h3>
 				<div class="tools-connection-error">
-					<strong>Error:</strong>
+					<strong>{{ t("Error:") }}</strong>
 					<p>{{ cleanSearchError(result.message) }}</p>
 					<small v-if="result.error_type"
-						>Error type: <code>{{ result.error_type }}</code></small
+						>{{ t("Error type:") }} <code>{{ result.error_type }}</code></small
 					><UiButton v-if="result.message" variant="link" @click="details = !details">{{
-						details ? "Hide Details" : "Show Details"
+						details ? t("Hide Details") : t("Show Details")
 					}}</UiButton>
 				</div>
 				<div v-if="details" class="tools-connection-full">
-					<strong>Full Error Details</strong>
+					<strong>{{ t("Full Error Details") }}</strong>
 					<pre>{{ result.message }}</pre>
 				</div>
 				<aside>
-					<strong>Troubleshooting tips:</strong>
+					<strong>{{ t("Troubleshooting tips:") }}</strong>
 					<ul>
-						<li>Verify your API key is correct and active</li>
-						<li>Check if the search provider service is operational</li>
-						<li>Ensure you have sufficient credits/quota with the provider</li>
-						<li>Review the provider's documentation for any additional requirements</li>
+						<li>{{ t("Verify your API key is correct and active") }}</li>
+						<li>{{ t("Check if the search provider service is operational") }}</li>
+						<li>{{ t("Ensure you have sufficient credits/quota with the provider") }}</li>
+						<li>{{ t("Review the provider's documentation for any additional requirements") }}</li>
 					</ul>
 				</aside>
 			</div>
 			<footer>
 				<a href="https://docs.litellm.ai/docs/search" target="_blank" rel="noopener noreferrer"
-					><UiIcon name="InfoCircleOutlined" />View Search Documentation</a
+					><UiIcon name="InfoCircleOutlined" />{{ t("View Search Documentation") }}</a
 				>
 			</footer></template
 		>

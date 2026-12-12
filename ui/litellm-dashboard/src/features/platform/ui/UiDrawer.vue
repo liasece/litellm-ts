@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref, useAttrs, type StyleValue } from "vue";
 import UiIcon from "./UiIcon.vue";
 import { useOverlayDialog } from "./overlay/OverlayLifecycle";
@@ -52,7 +53,7 @@ function backdrop(event: MouseEvent) {
 		>
 			<header class="ui-drawer__header">
 				<div class="ui-drawer__header-title">
-					<button v-if="closable" type="button" class="ui-overlay-close" aria-label="Close" @click="close">
+					<button v-if="closable" type="button" class="ui-overlay-close" :aria-label="t('Close')" @click="close">
 						<span class="ui-drawer__close-icon" aria-hidden="true"><UiIcon name="CloseOutlined" :size="16" /></span>
 					</button>
 					<h2 class="ui-drawer__title">

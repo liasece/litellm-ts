@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { requestJson } from "../../platform/api/HttpApiClient";
 import { modelsApi } from "../api/ModelsApi";
 import { emptyModelCatalog, modelRecord, type ModelCatalog, type ProviderMetadata } from "../support/ModelModels";
@@ -33,7 +34,7 @@ export async function loadModelCatalog(): Promise<ModelCatalog> {
 		if (outcome.status === "rejected") {
 			if (key === "providerFields")
 				result.providerError =
-					outcome.reason instanceof Error ? outcome.reason.message : "Failed to load provider credential fields";
+					outcome.reason instanceof Error ? outcome.reason.message : t("Failed to load provider credential fields");
 			continue;
 		}
 		const value = outcome.value;

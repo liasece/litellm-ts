@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiTable from "../../platform/ui/UiTable.vue";
@@ -46,28 +47,104 @@ interface UserColumn {
 	sticky?: "right";
 }
 const columns: readonly UserColumn[] = [
-	{ key: "user_id", label: "User ID", sortable: true, width: 170 },
-	{ key: "user_email", label: "Email", sortable: true, width: 220 },
-	{ key: "user_role", label: "Global Proxy Role", sortable: true, width: 150 },
-	{ key: "user_alias", label: "User Alias", width: 140 },
-	{ key: "teams", label: "Teams", width: 200 },
-	{ key: "spend", label: "Spend", sortable: true, width: 130 },
-	{ key: "max_budget", label: "Budget", width: 110 },
+	{
+		key: "user_id",
+		get label() {
+			return t("User ID");
+		},
+		sortable: true,
+		width: 170,
+	},
+	{
+		key: "user_email",
+		get label() {
+			return t("Email");
+		},
+		sortable: true,
+		width: 220,
+	},
+	{
+		key: "user_role",
+		get label() {
+			return t("Global Proxy Role");
+		},
+		sortable: true,
+		width: 150,
+	},
+	{
+		key: "user_alias",
+		get label() {
+			return t("User Alias");
+		},
+		width: 140,
+	},
+	{
+		key: "teams",
+		get label() {
+			return t("Teams");
+		},
+		width: 200,
+	},
+	{
+		key: "spend",
+		get label() {
+			return t("Spend");
+		},
+		sortable: true,
+		width: 130,
+	},
+	{
+		key: "max_budget",
+		get label() {
+			return t("Budget");
+		},
+		width: 110,
+	},
 	{ key: "sso_user_id", label: "SSO ID", width: 120 },
-	{ key: "key_count", label: "Virtual Keys", width: 110 },
-	{ key: "created_at", label: "Created At", sortable: true, width: 150 },
-	{ key: "updated_at", label: "Updated At", width: 150 },
-	{ key: "actions", label: "Actions", width: 120, sticky: "right" },
+	{
+		key: "key_count",
+		get label() {
+			return t("Virtual Keys");
+		},
+		width: 110,
+	},
+	{
+		key: "created_at",
+		get label() {
+			return t("Created At");
+		},
+		sortable: true,
+		width: 150,
+	},
+	{
+		key: "updated_at",
+		get label() {
+			return t("Updated At");
+		},
+		width: 150,
+	},
+	{
+		key: "actions",
+		get label() {
+			return t("Actions");
+		},
+		width: 120,
+		sticky: "right",
+	},
 ];
 const createdTime = useTimeRangeFilter<AccessUser>({
 	key: "created_at",
-	label: "Created At",
+	get label() {
+		return t("Created At");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (user) => user.created_at,
 });
 const updatedTime = useTimeRangeFilter<AccessUser>({
 	key: "updated_at",
-	label: "Updated At",
+	get label() {
+		return t("Updated At");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (user) => user.updated_at,
 });
@@ -89,7 +166,7 @@ const allFilters = computed(() =>
 		(entry): entry is UiTableActiveFilter => entry !== null,
 	),
 );
-const emptyText = computed(() => (allFilters.value.length ? "No users match the current filters" : "No users found"));
+const emptyText = computed(() => (allFilters.value.length ? t("No users match the current filters") : t("No users found")));
 /** 行级点击打开用户详情；行内按钮（复制/编辑/删除/重置）自行处理，不重复触发。 */
 function openRow(event: MouseEvent, user: AccessUser): void {
 	if (isTableRowInteractiveTarget(event)) return;
@@ -151,7 +228,7 @@ function clearFilters(): void {
 			:rows="tableRows"
 			row-key="user_id"
 			:loading="loading"
-			loading-text="🚅 Loading users..."
+			:loading-text="t('🚅 Loading users...')"
 			fixed-layout
 			mobile-cards
 			:sort-by="sortBy || undefined"
@@ -172,7 +249,7 @@ function clearFilters(): void {
 					:end-unbounded="createdTime.current.endUnbounded"
 					:preset="createdTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Created at"
+					:title="t('Created at')"
 					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -185,7 +262,7 @@ function clearFilters(): void {
 					:end-unbounded="createdTime.current.endUnbounded"
 					:preset="createdTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Created at"
+					:title="t('Created at')"
 					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -198,7 +275,7 @@ function clearFilters(): void {
 					:end-unbounded="updatedTime.current.endUnbounded"
 					:preset="updatedTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Updated at"
+					:title="t('Updated at')"
 					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -211,7 +288,7 @@ function clearFilters(): void {
 					:end-unbounded="updatedTime.current.endUnbounded"
 					:preset="updatedTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Updated at"
+					:title="t('Updated at')"
 					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -223,29 +300,29 @@ function clearFilters(): void {
 					class="ui-table__row ui-table__row--clickable"
 					@click="openRow($event, user)"
 				>
-					<td data-label="User ID" class="access-users-cell access-users-cell--id">
+					<td :data-label="t('User ID')" class="access-users-cell access-users-cell--id">
 						<div class="access-user-id-cell">
 							<button type="button" class="access-user-id" :title="user.user_id" @click="emit('open', user)">
 								<span class="access-user-id-short">{{ user.user_id ? user.user_id.slice(0, 7) + "..." : "-" }}</span
 								><span class="access-user-id-long">{{ user.user_id || "-" }}</span></button
-							><UiTooltip v-if="user.user_id" title="Copy User ID"
+							><UiTooltip v-if="user.user_id" :title="t('Copy User ID')"
 								><button
 									type="button"
 									class="access-user-copy"
-									aria-label="Copy User ID"
-									:title="'Copy ' + user.user_id"
+									:aria-label="t('Copy User ID')"
+									:title="t('Copy') + ' ' + user.user_id"
 									@click.stop="copy(user.user_id)"
 								>
 									<UiIcon name="CopyOutlined" :size="12" /></button
 							></UiTooltip>
 						</div>
 					</td>
-					<td data-label="Email" class="access-users-cell access-users-cell--email">{{ user.user_email || "-" }}</td>
-					<td data-label="Global Proxy Role" class="access-users-cell">
+					<td :data-label="t('Email')" class="access-users-cell access-users-cell--email">{{ user.user_email || "-" }}</td>
+					<td :data-label="t('Global Proxy Role')" class="access-users-cell">
 						{{ catalog.roles[user.user_role ?? ""]?.ui_label || "-" }}
 					</td>
-					<td data-label="User Alias" class="access-users-cell">{{ user.user_alias || "-" }}</td>
-					<td data-label="Teams" class="access-users-cell access-users-cell--teams">
+					<td :data-label="t('User Alias')" class="access-users-cell">{{ user.user_alias || "-" }}</td>
+					<td :data-label="t('Teams')" class="access-users-cell access-users-cell--teams">
 						<div v-if="userTeams(user).length" class="access-tags">
 							<UiTag
 								v-for="team in userTeams(user).slice(0, 2)"
@@ -262,39 +339,39 @@ function clearFilters(): void {
 						</div>
 						<span v-else>-</span>
 					</td>
-					<td data-label="Spend" class="access-users-cell">{{ user.spend ? money(user.spend, 4) : "-" }}</td>
-					<td data-label="Budget" class="access-users-cell">
-						{{ user.max_budget !== null ? money(user.max_budget) : "Unlimited" }}
+					<td :data-label="t('Spend')" class="access-users-cell">{{ user.spend ? money(user.spend, 4) : "-" }}</td>
+					<td :data-label="t('Budget')" class="access-users-cell">
+						{{ user.max_budget !== null ? money(user.max_budget) : t("Unlimited") }}
 					</td>
 					<td data-label="SSO ID" class="access-users-cell">{{ user.sso_user_id !== null ? user.sso_user_id : "-" }}</td>
-					<td data-label="Virtual Keys" class="access-users-cell">
+					<td :data-label="t('Virtual Keys')" class="access-users-cell">
 						<UiTag appearance="tremor" size="xs" :color="user.key_count && user.key_count > 0 ? 'indigo' : 'gray'">{{
 							user.key_count && user.key_count > 0
-								? user.key_count + " " + (user.key_count === 1 ? "Key" : "Keys")
-								: "No Keys"
+								? user.key_count + " " + (user.key_count === 1 ? t("Key") : t("Keys"))
+								: t("No Keys")
 						}}</UiTag>
 					</td>
-					<td data-label="Created At" class="access-users-cell">
+					<td :data-label="t('Created At')" class="access-users-cell">
 						{{ user.created_at ? new Date(user.created_at).toLocaleDateString() : "-" }}
 					</td>
-					<td data-label="Updated At" class="access-users-cell">
+					<td :data-label="t('Updated At')" class="access-users-cell">
 						{{ user.updated_at ? new Date(user.updated_at).toLocaleDateString() : "-" }}
 					</td>
-					<td data-label="Actions" class="access-users-actions ui-table__cell--sticky-right">
+					<td :data-label="t('Actions')" class="access-users-actions ui-table__cell--sticky-right">
 						<div class="access-tags">
 							<button
 								type="button"
 								class="access-users-row-action"
-								title="Edit user details"
-								aria-label="Edit user details"
+								:title="t('Edit user details')"
+								:aria-label="t('Edit user details')"
 								@click="emit('open', user, true)"
 							>
 								<AccessHeroIconComponent name="PencilAlt" :size="20" /></button
 							><button
 								type="button"
 								class="access-users-row-action"
-								title="Delete user"
-								aria-label="Delete user"
+								:title="t('Delete user')"
+								:aria-label="t('Delete user')"
 								@click="emit('delete', user)"
 							>
 								<AccessHeroIconComponent name="Trash" :size="20" />

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import { fetchModelGroupChoices } from "../api/ModelSelectionApi";
 import type { ModelGroupChoice } from "../support/ModelSelectionModels";
@@ -16,7 +17,7 @@ export function createModelSelectionStore(
 		disposed = false;
 	const options = computed(() => [
 		...[...new Set(groups.value.map((group) => group.model_group))].map((name) => ({ value: name, label: name })),
-		{ value: "custom", label: "Enter custom model" },
+		{ value: "custom", label: t("Enter custom model") },
 	]);
 	async function load() {
 		const version = ++generation;

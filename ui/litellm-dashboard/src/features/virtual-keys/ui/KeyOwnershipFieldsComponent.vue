@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { useKeyFieldIdentity } from "../support/KeyFormIdentity";
 import { computed, onBeforeUnmount, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -63,8 +64,8 @@ const fieldId = useKeyFieldIdentity();
 </script>
 <template>
 	<section class="vk-form-section">
-		<h2 class="vk-form-title">Key Ownership</h2>
-		<KeyField class="vk-ownership-choice" label="Owned By" tooltip="Select who will own this Virtual Key" horizontal
+		<h2 class="vk-form-title">{{ t("Key Ownership") }}</h2>
+		<KeyField class="vk-ownership-choice" :label="t('Owned By')" :tooltip="t('Select who will own this Virtual Key')" horizontal
 			><div class="vk-owner-radios">
 				<label
 					v-for="owner in [
@@ -80,10 +81,10 @@ const fieldId = useKeyFieldIdentity();
 		>
 		<KeyField
 			v-if="draft.owner === 'another_user'"
-			label="User ID"
+			:label="t('User ID')"
 			name="user_id"
 			:error="errors.user_id"
-			tooltip="The user who will own this key and be responsible for its usage"
+			:tooltip="t('The user who will own this key and be responsible for its usage')"
 			horizontal
 			><div class="vk-owner-search">
 				<UiSelect
@@ -94,17 +95,17 @@ const fieldId = useKeyFieldIdentity();
 					searchable
 					clearable
 					:loading="searching"
-					placeholder="Type email to search for users"
+					:placeholder="t('Type email to search for users')"
 					@search="searchUsers"
 					@update:model-value="draft.user_id = selectedString($event)"
-				/><UiButton @click="emit('createUser')">Create User</UiButton>
+				/><UiButton @click="emit('createUser')">{{ t("Create User") }}</UiButton>
 			</div>
-			<small class="vk-help">Search by email to find users</small></KeyField
+			<small class="vk-help">{{ t("Search by email to find users") }}</small></KeyField
 		>
 		<KeyField
-			label="Organization"
+			:label="t('Organization')"
 			name="organization_id"
-			tooltip="The organization this key belongs to. Selecting an organization filters the available teams."
+			:tooltip="t('The organization this key belongs to. Selecting an organization filters the available teams.')"
 			horizontal
 			><UiSelect
 				:id="fieldId('organization_id')"
@@ -117,13 +118,13 @@ const fieldId = useKeyFieldIdentity();
 				"
 				:disabled="role !== 'Admin'"
 				clearable
-				placeholder="All Organizations"
+				:placeholder="t('All Organizations')"
 				@update:model-value="changeOrganization"
 		/></KeyField>
 		<KeyField
-			label="Team"
+			:label="t('Team')"
 			name="team_id"
-			tooltip="The team this key belongs to, which determines available models and budget limits"
+			:tooltip="t('The team this key belongs to, which determines available models and budget limits')"
 			:error="errors.team_id"
 			horizontal
 			><UiSelect
@@ -133,7 +134,7 @@ const fieldId = useKeyFieldIdentity();
 				:disabled="lockTeam"
 				searchable
 				clearable
-				placeholder="Search or select a team"
+				:placeholder="t('Search or select a team')"
 				@update:model-value="changeTeam"
 		/></KeyField>
 		<div v-if="errors.team_id" class="vk-create-field-margin-offset" aria-hidden="true" />

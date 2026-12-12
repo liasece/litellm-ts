@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiTable from "../../../platform/ui/UiTable.vue";
 import UiTimeRangeFilter from "../../../platform/ui/UiTimeRangeFilter.vue";
@@ -76,7 +77,9 @@ const allFilters = computed(() => [
 const createdTime = computed(() => props.timeFilters.find((filter) => filter.key === "created_at"));
 const deletedTime = computed(() => props.timeFilters.find((filter) => filter.key === "deleted_at"));
 const emptyText = computed(() =>
-	allFilters.value.length ? "No deleted " + props.kind + " match the current filters" : "No deleted " + props.kind + " found",
+	allFilters.value.length
+		? t("No deleted") + " " + props.kind + " match the current filters"
+		: t("No deleted") + " " + props.kind + " found",
 );
 function initialSort(column: DeletedLogColumn): "asc" | "desc" {
 	return column.kind === "date" || column.kind === "money" || column.kind === "key-budget" || column.kind === "team-budget"
@@ -90,8 +93,8 @@ function display(row: Record<string, unknown>, column: DeletedLogColumn): string
 	const value = row[column.key];
 	if (column.kind === "date") return value ? new Date(String(value)).toLocaleDateString() : "-";
 	if (column.kind === "money") return money(typeof value === "number" ? value : undefined, 4);
-	if (column.kind === "key-budget") return value === null ? "Unlimited" : money(typeof value === "number" ? value : undefined, 4);
-	if (column.kind === "team-budget") return value == null ? "No limit" : money(Number(value), 4);
+	if (column.kind === "key-budget") return value === null ? t("Unlimited") : money(typeof value === "number" ? value : undefined, 4);
+	if (column.kind === "team-budget") return value == null ? t("No limit") : money(Number(value), 4);
 	return column.key === "key_alias" || column.key === "user_email" ? String(value ?? "-") : String(value || "-");
 }
 function models(value: unknown): string[] {
@@ -143,7 +146,7 @@ function clearFilters(): void {
 			:rows="sorted"
 			:row-key="rowKey"
 			:loading="loading"
-			:loading-text="'🚅 Loading ' + kind + '...'"
+			:loading-text="t('🚅 Loading') + ' ' + kind + '...'"
 			fixed-layout
 			resizable
 			manual-sort
@@ -166,7 +169,7 @@ function clearFilters(): void {
 					:end-unbounded="createdTime.current.endUnbounded"
 					:preset="createdTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Created at"
+					:title="t('Created at')"
 					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -179,7 +182,7 @@ function clearFilters(): void {
 					:end-unbounded="createdTime.current.endUnbounded"
 					:preset="createdTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Created at"
+					:title="t('Created at')"
 					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -192,7 +195,7 @@ function clearFilters(): void {
 					:end-unbounded="deletedTime.current.endUnbounded"
 					:preset="deletedTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Deleted at"
+					:title="t('Deleted at')"
 					@apply="applyTime(deletedTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -205,7 +208,7 @@ function clearFilters(): void {
 					:end-unbounded="deletedTime.current.endUnbounded"
 					:preset="deletedTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Deleted at"
+					:title="t('Deleted at')"
 					@apply="applyTime(deletedTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -220,7 +223,7 @@ function clearFilters(): void {
 					>
 						<div v-if="column.kind === 'models'" class="deleted-models">
 							<UiTag v-if="!models(row.models).length" appearance="tremor" size="xs" color="red"
-								><span class="deleted-model-label">All Proxy Models</span></UiTag
+								><span class="deleted-model-label">{{ t("All Proxy Models") }}</span></UiTag
 							><UiTag
 								v-for="(model, i) in models(row.models).slice(0, 3)"
 								:key="i"
@@ -234,7 +237,7 @@ function clearFilters(): void {
 									:size="12"
 									>{{
 										model === "all-proxy-models"
-											? "All Proxy Models"
+											? t("All Proxy Models")
 											: model.length > 30
 												? modelName(model).slice(0, 30) + "..."
 												: modelName(model)
@@ -242,9 +245,8 @@ function clearFilters(): void {
 								></UiTag
 							><UiTag v-if="models(row.models).length > 3" appearance="tremor" size="xs" color="gray"
 								><span class="deleted-model-label"
-									>+{{ models(row.models).length - 3 }} more model{{
-										models(row.models).length - 3 === 1 ? "" : "s"
-									}}</span
+									>+{{ models(row.models).length - 3 }} {{ t("more model")
+									}}{{ models(row.models).length - 3 === 1 ? "" : "s" }}</span
 								></UiTag
 							>
 						</div>

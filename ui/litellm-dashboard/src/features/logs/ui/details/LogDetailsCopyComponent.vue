@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref, onBeforeUnmount } from "vue";
 import { copyText } from "../../../content/logic/ClipboardLogic";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
-const props = withDefaults(defineProps<{ text: string; label?: string; disabled?: boolean }>(), { label: "Copy", disabled: false });
+const props = withDefaults(defineProps<{ text: string; label?: string; disabled?: boolean }>(), {
+	label: undefined,
+	disabled: false,
+});
 const copied = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
 async function copy() {
@@ -23,8 +27,8 @@ onBeforeUnmount(() => {
 	<button
 		type="button"
 		class="ld-copy"
-		:title="copied ? 'Copied!' : label"
-		:aria-label="copied ? 'Copied!' : label"
+		:title="copied ? t('Copied!') : (label ?? t('Copy'))"
+		:aria-label="copied ? t('Copied!') : (label ?? t('Copy'))"
 		:disabled="disabled"
 		@click.stop="copy"
 	>

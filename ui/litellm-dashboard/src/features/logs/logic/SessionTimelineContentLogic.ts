@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { SessionTimelineEvent as SessionTimelineItem } from "../support/SessionTimelineModels";
 export interface IdeOpenedFileContext {
 	path: string | null;
@@ -111,10 +112,10 @@ export function parseTranscriptEntries(content: string): TranscriptEntry[] {
 			if (roleMatch) {
 				const role = roleMatch[1]?.toLowerCase();
 				const roleContent = roleMatch[2]?.trim() ?? "";
-				if (role === "user") return { kind: "user", label: "用户", content: roleContent };
-				if (role === "assistant") return { kind: "assistant", label: "助手", content: roleContent };
-				if (role === "system") return { kind: "system", label: "系统", content: roleContent };
-				return { kind: "tool", label: "工具", toolName: "Tool", content: roleContent };
+				if (role === "user") return { kind: "user", label: t("User"), content: roleContent };
+				if (role === "assistant") return { kind: "assistant", label: t("Assistant"), content: roleContent };
+				if (role === "system") return { kind: "system", label: t("System"), content: roleContent };
+				return { kind: "tool", label: t("Tool"), toolName: "Tool", content: roleContent };
 			}
 
 			const firstSpace = paragraph.indexOf(" ");
@@ -122,12 +123,12 @@ export function parseTranscriptEntries(content: string): TranscriptEntry[] {
 			if (TRANSCRIPT_TOOL_NAMES.has(possibleToolName)) {
 				return {
 					kind: "tool",
-					label: "工具",
+					label: t("Tool"),
 					toolName: possibleToolName,
 					content: firstSpace > 0 ? paragraph.slice(firstSpace + 1).trim() : "",
 				};
 			}
-			return { kind: "text", label: "记录", content: paragraph };
+			return { kind: "text", label: t("Record"), content: paragraph };
 		});
 }
 
@@ -254,11 +255,11 @@ export function summarizeTextPreview(text: string, limit = 260): CollapsedTextPr
 export function capabilityLabel(capability: string): string {
 	switch (capability) {
 		case "web":
-			return "联网";
+			return t("Web");
 		case "vision":
-			return "识图";
+			return t("Vision");
 		case "image_generation":
-			return "图片生成";
+			return t("Image generation");
 		default:
 			return capability;
 	}
@@ -266,8 +267,8 @@ export function capabilityLabel(capability: string): string {
 
 /** 内部调用阶段展示名。 */
 export function internalStageLabel(stage: string | undefined): string {
-	if (stage === "handler") return "工具执行";
-	if (stage === "continuation") return "续写";
+	if (stage === "handler") return t("Tool execution");
+	if (stage === "continuation") return t("Continuation");
 	return stage ?? "";
 }
 
@@ -286,6 +287,6 @@ export function orderSessionTimeline(timeline: SessionTimelineItem[], newestFirs
 export function formatSessionKey(key: { alias: string | null; hash: string }): string {
 	if (key.alias?.trim()) return key.alias.trim();
 	const hash = key.hash.trim();
-	if (!hash) return "未知 Key";
+	if (!hash) return t("Unknown key");
 	return hash.length <= 16 ? hash : `${hash.slice(0, 8)}…${hash.slice(-4)}`;
 }

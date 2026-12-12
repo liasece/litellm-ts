@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref, watch } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
@@ -55,7 +56,7 @@ const message = computed(
 		error.value ||
 		blocking.value ||
 		(!loading.value && !deployments.value.length
-			? "This model has no removable deployment; delete it from the config file instead."
+			? t("This model has no removable deployment; delete it from the config file instead.")
 			: ""),
 );
 async function load(): Promise<void> {
@@ -80,7 +81,7 @@ async function load(): Promise<void> {
 		draft.value = props.model === null ? draft.value : conversionAliasDraft(props.model, router);
 	} catch (reason) {
 		if (current !== generation) return;
-		error.value = reason instanceof Error ? reason.message : "Failed to load aliases";
+		error.value = reason instanceof Error ? reason.message : t("Failed to load aliases");
 	} finally {
 		if (current === generation) loading.value = false;
 	}
@@ -101,7 +102,7 @@ async function convert(): Promise<void> {
 		return;
 	}
 	if (!deployments.value.length) {
-		error.value = "This model has no removable deployment; delete it from the config file instead.";
+		error.value = t("This model has no removable deployment; delete it from the config file instead.");
 		return;
 	}
 	let updated: ModelGroupAliases;
@@ -109,7 +110,7 @@ async function convert(): Promise<void> {
 		updated = mergeAliasDraft(aliases.value, draft.value);
 		validateModelGroupAliases(updated);
 	} catch (reason) {
-		error.value = reason instanceof Error ? reason.message : "Invalid alias";
+		error.value = reason instanceof Error ? reason.message : t("Invalid alias");
 		return;
 	}
 	saving.value = true;
@@ -120,7 +121,7 @@ async function convert(): Promise<void> {
 		const settings = aliasEditorRouterSettings(routerSettings.value, updated, draft.value, null);
 		await modelsApi.saveModelConfiguration({ router_settings: settings });
 	} catch (reason) {
-		error.value = reason instanceof Error ? reason.message : "Failed to save the alias";
+		error.value = reason instanceof Error ? reason.message : t("Failed to save the alias");
 		saving.value = false;
 		return;
 	}
@@ -154,7 +155,7 @@ async function convert(): Promise<void> {
 <template>
 	<UiDialog
 		:open="open"
-		title="Convert to alias"
+		:title="t('Convert to alias')"
 		:width="720"
 		scroll-mode="overlay"
 		:mask-closable="!saving"
@@ -163,35 +164,47 @@ async function convert(): Promise<void> {
 		<div class="model-alias-editor">
 			<div class="model-alias-convert-summary">
 				<div class="model-alias-convert-summary__row">
-					<span>Model</span>
+					<span>{{ t("Model") }}</span>
 					<ModelName v-if="model" v-bind="deploymentIconProps(model)" :name="model.model_name" :size="16" variant="strong" />
 				</div>
 				<div class="model-alias-convert-summary__row">
-					<span>Current override</span>
+					<span>{{ t("Current override") }}</span>
 					<ModelName v-if="overrideTarget" :model="overrideTarget" :size="16" variant="strong" />
 					<span v-else>—</span>
 				</div>
 				<p v-if="!loading" class="model-alias-convert-summary__note">
-					Saving removes {{ deployments.length }} deployment(s) of “{{ model?.model_name }}” and replaces them with the alias
-					below, which keeps sending requests to the same target. This cannot be undone.
+					{{ t("Saving removes") }} {{ deployments.length }} {{ t("deployment(s) of “") }}{{ model?.model_name
+					}}{{
+						t(
+							"” and replaces them with the alias below, which keeps sending requests to the same target. This cannot be undone.",
+						)
+					}}
 				</p>
 				<p v-if="!sameName" class="model-alias-convert-summary__note">
-					The alias uses a different name, so clients asking for “{{ model?.model_name }}” will fail after the model is deleted.
+					{{ t("The alias uses a different name, so clients asking for “") }}{{ model?.model_name
+					}}{{ t("” will fail after the model is deleted.") }}
 				</p>
 			</div>
 			<ModelAliasEditorForm
 				v-model:draft="draft"
 				:target-options="targetOptions"
 				:disabled="saving || loading"
-				name-label="Alias name"
+				:name-label="t('Alias name')"
 			/>
 			<p v-if="message" role="alert" class="model-error">{{ message }}</p>
 		</div>
 		<template #footer>
 			<div class="model-alias-editor-footer">
-				<UiButton appearance="tremor" size="small" :disabled="saving" @click="emit('close')">Cancel</UiButton>
-				<UiButton appearance="tremor" variant="primary" size="small" danger :loading="saving" :disabled="loading" @click="convert"
-					>Convert to alias</UiButton
+				<UiButton appearance="tremor" size="small" :disabled="saving" @click="emit('close')">{{ t("Cancel") }}</UiButton>
+				<UiButton
+					appearance="tremor"
+					variant="primary"
+					size="small"
+					danger
+					:loading="saving"
+					:disabled="loading"
+					@click="convert"
+					>{{ t("Convert to alias") }}</UiButton
 				>
 			</div>
 		</template>

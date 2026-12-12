@@ -73,9 +73,9 @@
 	background: var(--ui-primary);
 }
 .ui-tabs--tremor .ui-tabs__list {
-	position: static;
-	overflow-x: clip;
-	overflow-y: visible;
+	position: relative;
+	overflow-x: auto;
+	overflow-y: hidden;
 	gap: 0;
 	border-color: var(--ui-tremor-border);
 	margin-bottom: 0;
@@ -84,10 +84,9 @@
 	align-items: stretch;
 }
 .ui-tabs--tremor .ui-tabs__tab {
-	outline: 2px solid transparent;
-	outline-offset: 2px;
+	outline-offset: -3px;
 	display: flex;
-	flex: 0 1 auto;
+	flex: none;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	font-family: var(--ui-font-sans);
@@ -95,11 +94,11 @@
 	max-width: 320px;
 	white-space: nowrap;
 	margin-bottom: -1px;
-	color: #6b7280;
+	color: var(--ui-text-secondary);
 	font-family: inherit;
-	font-size: 12.4px;
+	font-size: 13px;
 	line-height: 18.4px;
-	font-weight: 400;
+	font-weight: 500;
 	/* Only the active tab paints the 2px indicator (Tremor `data-[selected]:border-b-2`). */
 	border-bottom-width: 0;
 	/* The label is top-aligned inside the stretched box, like Tremor's block child. */
@@ -131,7 +130,6 @@
 	display: flex;
 }
 
-/* 平板宽度下 tremor 标签条原本是 clip，尾部标签和操作区被裁掉又滑不到。 */
 @media (max-width: 1023px) {
 	.ui-tabs--tremor .ui-tabs__list {
 		overflow-x: auto;
@@ -149,7 +147,7 @@
 	.ui-tabs__list,
 	.ui-tabs--tremor .ui-tabs__list {
 		flex-wrap: wrap;
-		gap: 0 20px;
+		gap: 0 14px;
 		overflow-x: auto;
 		overflow-y: hidden;
 		overscroll-behavior-inline: contain;
@@ -162,7 +160,7 @@
 	.ui-tabs__group {
 		flex: 1 1 auto;
 		flex-wrap: wrap;
-		gap: 0 20px;
+		gap: 0 14px;
 		min-width: 0;
 	}
 	.ui-tabs__tab {
@@ -178,7 +176,7 @@
 		align-items: center;
 	}
 	.ui-tabs--tremor .ui-tabs__tab + .ui-tabs__tab {
-		margin-left: 18px;
+		margin-left: 0;
 	}
 	/* 操作区（导出、刷新等）不能跟随横向滚动被推到屏幕外。 */
 	.ui-tabs__extra {

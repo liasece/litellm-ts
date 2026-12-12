@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import "../../styles/UsageChartsStyles.css";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import VChart from "vue-echarts";
@@ -276,13 +277,13 @@ const noData = computed(() => Boolean(hover.value && isNoDataRow(hover.value.row
 						font-size="11"
 						dy="0.355em"
 					>
-						No data
+						{{ t("No data") }}
 					</text>
 				</template>
 			</g>
 		</svg>
 		<VChart :option="option" :init-options="{ renderer: 'svg' }" autoresize />
-		<div v-if="!data.length" class="usage-chart-empty">No data</div>
+		<div v-if="!data.length" class="usage-chart-empty">{{ t("No data") }}</div>
 		<Teleport to="body">
 			<div
 				v-if="hover"

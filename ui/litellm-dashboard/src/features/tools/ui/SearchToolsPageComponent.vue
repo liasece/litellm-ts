@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import UiActiveFilters from "../../platform/ui/UiActiveFilters.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -52,13 +53,17 @@ function providerLogo(value: SearchTool) {
 const activeFilters = ref<UiTableActiveFilter[]>([]);
 const createdTime = useTimeRangeFilter<Record<string, unknown>>({
 	key: "created_at",
-	label: "Created At",
+	get label() {
+		return t("Created At");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (row) => row.created_at,
 });
 const updatedTime = useTimeRangeFilter<Record<string, unknown>>({
 	key: "updated_at",
-	label: "Updated At",
+	get label() {
+		return t("Updated At");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (row) => row.updated_at,
 });
@@ -68,15 +73,37 @@ const allFilters = computed(() => [
 	...timeFilters.map((filter) => filter.activeFilter).filter((entry): entry is UiTableActiveFilter => entry !== null),
 ]);
 const toolIdFilter: readonly UiTableFilterField[] = [
-	{ key: "search_tool_id", label: "Search Tool ID", control: { kind: "text", placeholder: "Filter search tool ID" } },
+	{
+		key: "search_tool_id",
+		get label() {
+			return t("Search Tool ID");
+		},
+		control: {
+			kind: "text",
+			get placeholder() {
+				return t("Filter search tool ID");
+			},
+		},
+	},
 ];
 const toolNameFilter: readonly UiTableFilterField[] = [
-	{ key: "search_tool_name", label: "Name", control: { kind: "text", placeholder: "Filter search tool name" } },
+	{
+		key: "search_tool_name",
+		get label() {
+			return t("Name");
+		},
+		control: {
+			kind: "text",
+			get placeholder() {
+				return t("Filter search tool name");
+			},
+		},
+	},
 ];
 const providerFilter = computed<readonly UiTableFilterField[]>(() => [
 	{
 		key: "provider",
-		label: "Provider",
+		label: t("Provider"),
 		control: {
 			kind: "select",
 			searchable: true,
@@ -88,13 +115,13 @@ const providerFilter = computed<readonly UiTableFilterField[]>(() => [
 	},
 ]);
 const columns = computed(() => [
-	{ key: "search_tool_id", label: "Search Tool ID", width: 180, sortable: true, filters: toolIdFilter },
-	{ key: "search_tool_name", label: "Name", width: 200, sortable: true, filters: toolNameFilter },
-	{ key: "provider", label: "Provider", width: 160, sortable: true, filters: providerFilter.value },
-	{ key: "created_at", label: "Created At", width: 140, sortable: true, initialSortOrder: "desc" as const, filterable: true },
-	{ key: "updated_at", label: "Updated At", width: 140, sortable: true, initialSortOrder: "desc" as const, filterable: true },
-	{ key: "source", label: "Source", width: 130 },
-	{ key: "actions", label: "Actions", width: 120, sticky: "right" as const },
+	{ key: "search_tool_id", label: t("Search Tool ID"), width: 180, sortable: true, filters: toolIdFilter },
+	{ key: "search_tool_name", label: t("Name"), width: 200, sortable: true, filters: toolNameFilter },
+	{ key: "provider", label: t("Provider"), width: 160, sortable: true, filters: providerFilter.value },
+	{ key: "created_at", label: t("Created At"), width: 140, sortable: true, initialSortOrder: "desc" as const, filterable: true },
+	{ key: "updated_at", label: t("Updated At"), width: 140, sortable: true, initialSortOrder: "desc" as const, filterable: true },
+	{ key: "source", label: t("Source"), width: 130 },
+	{ key: "actions", label: t("Actions"), width: 120, sticky: "right" as const },
 ]);
 /** 手机端卡片与表格共用同一份排序状态；默认保持接口顺序。 */
 const sort = ref<UiTableSort>({ key: "", order: null });
@@ -120,7 +147,7 @@ const filteredRows = computed(() => {
 	return updatedTime.filterRows(createdTime.filterRows(rowsByFields));
 });
 const cardRows = computed(() => sortTableRows(filteredRows.value, columns.value, sort.value) as SearchTool[]);
-const emptyText = computed(() => (allFilters.value.length ? "No records match the current filters" : "No search tools configured"));
+const emptyText = computed(() => (allFilters.value.length ? t("No records match the current filters") : t("No search tools configured")));
 function applyToolFilters(entries: readonly UiTableActiveFilter[]): void {
 	const next = activeFilters.value.filter((filter) => !entries.some((entry) => entry.key === filter.key));
 	for (const entry of entries) {
@@ -163,22 +190,22 @@ function formClosed() {
 const deleteInfo = computed(() =>
 	deleting.value
 		? [
-				{ label: "Name", value: deleting.value.search_tool_name },
+				{ label: t("Name"), value: deleting.value.search_tool_name },
 				{ label: "ID", value: deleting.value.search_tool_id, code: true },
 				{
-					label: "Provider",
+					label: t("Provider"),
 					value:
 						providers.value.find((p) => p.provider_name === deleting.value?.litellm_params.search_provider)?.ui_friendly_name ||
 						deleting.value.litellm_params.search_provider,
 				},
-				{ label: "Description", value: deleting.value.search_tool_info?.description || "-" },
+				{ label: t("Description"), value: deleting.value.search_tool_info?.description || "-" },
 			]
 		: [],
 );
 async function remove() {
 	const id = deleting.value?.search_tool_id;
 	if (!id) return;
-	if (await store.run(() => searchToolsApi.delete(id), "Deleted search tool successfully")) deleting.value = null;
+	if (await store.run(() => searchToolsApi.delete(id), t("Deleted search tool successfully"))) deleting.value = null;
 }
 onMounted(() => {
 	void store.refresh();
@@ -188,7 +215,7 @@ onMounted(() => {
 			providers.value = value;
 		})
 		.catch((error) => {
-			state.error = error instanceof Error ? error.message : "Failed to fetch search providers";
+			state.error = error instanceof Error ? error.message : t("Failed to fetch search providers");
 		});
 });
 onBeforeUnmount(store.dispose);
@@ -196,8 +223,8 @@ onBeforeUnmount(store.dispose);
 <template>
 	<main class="tools-search-page">
 		<AccessNoticeComponent :error="state.error" :message="state.message" />
-		<h1>Search Tools</h1>
-		<p class="tools-search-subtitle">Configure and manage your search providers</p>
+		<h1>{{ t("Search Tools") }}</h1>
+		<p class="tools-search-subtitle">{{ t("Configure and manage your search providers") }}</p>
 		<UiButton
 			v-if="admin"
 			class="tools-search-add"
@@ -207,7 +234,7 @@ onBeforeUnmount(store.dispose);
 				editing = null;
 				formOpen = true;
 			"
-			>+ Add New Search Tool</UiButton
+			>{{ t("+ Add New Search Tool") }}</UiButton
 		><SearchToolDetailsComponent
 			v-if="selected"
 			:tool="selected"
@@ -221,17 +248,26 @@ onBeforeUnmount(store.dispose);
 		/>
 		<div v-if="!selected" class="tools-mobile-only">
 			<div class="tools-mobile-controls">
-				<UiHeaderFilterButton label="Search tools" :fields="mobileFilterFields" :active="allFilters" @change="applyToolFilters" />
+				<UiHeaderFilterButton
+					:label="t('Search tools')"
+					:fields="mobileFilterFields"
+					:active="allFilters"
+					@change="applyToolFilters"
+				/>
 				<UiSelect
 					class="tools-mobile-sort"
 					size="large"
 					:model-value="mobileSortValue || null"
 					:options="mobileSortOptions"
-					placeholder="Sort search tools"
-					aria-label="Sort search tools"
+					:placeholder="t('Sort search tools')"
+					:aria-label="t('Sort search tools')"
 					@update:model-value="changeSort"
 				/>
-				<UiHeaderFilterButton label="Created at" :fields="[]" :active="createdTime.activeFilter ? [createdTime.activeFilter] : []">
+				<UiHeaderFilterButton
+					:label="t('Created at')"
+					:fields="[]"
+					:active="createdTime.activeFilter ? [createdTime.activeFilter] : []"
+				>
 					<template #default="{ close }">
 						<UiTimeRangeFilter
 							:start-time="createdTime.current.startTime"
@@ -240,13 +276,17 @@ onBeforeUnmount(store.dispose);
 							:end-unbounded="createdTime.current.endUnbounded"
 							:preset="createdTime.current.preset"
 							:presets="DATE_RANGE_PRESETS"
-							title="Created at"
+							:title="t('Created at')"
 							@apply="applyTime(createdTime, $event, close)"
 							@dismiss="close()"
 						/>
 					</template>
 				</UiHeaderFilterButton>
-				<UiHeaderFilterButton label="Updated at" :fields="[]" :active="updatedTime.activeFilter ? [updatedTime.activeFilter] : []">
+				<UiHeaderFilterButton
+					:label="t('Updated at')"
+					:fields="[]"
+					:active="updatedTime.activeFilter ? [updatedTime.activeFilter] : []"
+				>
 					<template #default="{ close }">
 						<UiTimeRangeFilter
 							:start-time="updatedTime.current.startTime"
@@ -255,7 +295,7 @@ onBeforeUnmount(store.dispose);
 							:end-unbounded="updatedTime.current.endUnbounded"
 							:preset="updatedTime.current.preset"
 							:presets="DATE_RANGE_PRESETS"
-							title="Updated at"
+							:title="t('Updated at')"
 							@apply="applyTime(updatedTime, $event, close)"
 							@dismiss="close()"
 						/>
@@ -263,7 +303,7 @@ onBeforeUnmount(store.dispose);
 				</UiHeaderFilterButton>
 			</div>
 			<UiActiveFilters v-if="allFilters.length" :filters="allFilters" @remove="removeToolFilter" @clear="clearToolFilters" />
-			<div v-if="state.loading" class="tools-cards-state">Loading search tools...</div>
+			<div v-if="state.loading" class="tools-cards-state">{{ t("Loading search tools...") }}</div>
 			<div v-else-if="!cardRows.length" class="tools-cards-state">{{ emptyText }}</div>
 			<SearchToolsCardsComponent
 				v-else
@@ -300,7 +340,7 @@ onBeforeUnmount(store.dispose);
 					:end-unbounded="createdTime.current.endUnbounded"
 					:preset="createdTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Created at"
+					:title="t('Created at')"
 					@apply="applyTime(createdTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/>
@@ -313,7 +353,7 @@ onBeforeUnmount(store.dispose);
 					:end-unbounded="updatedTime.current.endUnbounded"
 					:preset="updatedTime.current.preset"
 					:presets="DATE_RANGE_PRESETS"
-					title="Updated at"
+					:title="t('Updated at')"
 					@apply="applyTime(updatedTime, $event, slotClose(slotProps))"
 					@dismiss="slotClose(slotProps)()"
 				/> </template
@@ -330,7 +370,7 @@ onBeforeUnmount(store.dispose);
 				><span class="tools-search-date">{{ value ? new Date(String(value)).toLocaleDateString() : "-" }}</span></template
 			><template #cell-source="{ row }"
 				><UiTag :color="tool(row).is_from_config ? 'default' : 'blue'">{{
-					tool(row).is_from_config ? "Config" : "DB"
+					tool(row).is_from_config ? t("Config") : "DB"
 				}}</UiTag></template
 			><template #cell-actions="{ row }"
 				><div class="tools-tags">
@@ -338,8 +378,8 @@ onBeforeUnmount(store.dispose);
 						name="SquarePen"
 						:label="
 							tool(row).is_from_config
-								? 'Config search tool cannot be edited on the dashboard. Please edit it from the config file.'
-								: 'Edit search tool'
+								? t('Config search tool cannot be edited on the dashboard. Please edit it from the config file.')
+								: t('Edit search tool')
 						"
 						:disabled="tool(row).is_from_config"
 						@click="edit(tool(row))"
@@ -347,8 +387,8 @@ onBeforeUnmount(store.dispose);
 						name="Trash2"
 						:label="
 							tool(row).is_from_config
-								? 'Config search tool cannot be deleted on the dashboard. Please delete it from the config file.'
-								: 'Delete search tool'
+								? t('Config search tool cannot be deleted on the dashboard. Please delete it from the config file.')
+								: t('Delete search tool')
 						"
 						:disabled="tool(row).is_from_config"
 						@click="deleting = tool(row)"
@@ -364,9 +404,9 @@ onBeforeUnmount(store.dispose);
 			@update:open="!$event && formClosed()"
 		/><AccessDeleteDialogComponent
 			:open="Boolean(deleting)"
-			title="Delete Search Tool"
-			message="Are you sure you want to delete this search tool? This action cannot be undone."
-			information-title="Search Tool Information"
+			:title="t('Delete Search Tool')"
+			:message="t('Are you sure you want to delete this search tool? This action cannot be undone.')"
+			:information-title="t('Search Tool Information')"
 			:information="deleteInfo"
 			:pending="state.pending"
 			@update:open="!$event && (deleting = null)"

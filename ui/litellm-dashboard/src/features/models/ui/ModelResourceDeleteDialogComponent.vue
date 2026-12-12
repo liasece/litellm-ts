@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref, watch } from "vue";
 import "./ModelDetailsStyles.css";
 import UiDialog from "../../platform/ui/UiDialog.vue";
@@ -74,10 +75,10 @@ function confirm() {
 			<p>{{ message }}</p>
 			<div v-if="requiredConfirmation" class="model-resource-delete__confirmation">
 				<p>
-					<span>Type </span
+					<span>{{ t("Type") }} </span
 					><span class="model-resource-delete__confirmation-value"
 						><strong>{{ requiredConfirmation }}</strong></span
-					><span> to confirm deletion:</span>
+					><span> {{ t("to confirm deletion:") }}</span>
 				</p>
 				<UiInput v-model="confirmation" :placeholder="requiredConfirmation" autofocus
 					><template #prefix><UiIcon name="ExclamationCircleOutlined" /></template
@@ -85,14 +86,14 @@ function confirm() {
 			</div>
 		</div>
 		<template #footer
-			><UiButton :disabled="pending" @click="emit('update:open', false)">Cancel</UiButton
+			><UiButton :disabled="pending" @click="emit('update:open', false)">{{ t("Cancel") }}</UiButton
 			><UiButton
 				variant="primary"
 				danger
 				:loading="pending"
 				:disabled="Boolean(requiredConfirmation && confirmation !== requiredConfirmation) || pending"
 				@click="confirm"
-				>{{ pending ? "Deleting..." : "Delete" }}</UiButton
+				>{{ pending ? "Deleting..." : t("Delete") }}</UiButton
 			></template
 		></UiDialog
 	>

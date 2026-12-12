@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UsageChart from "./charts/UsageChartComponent.vue";
@@ -38,9 +39,11 @@ const mode = computed({
 		const field = props.dimension === "tokens" ? "tokens" : "spend";
 		return [...source].sort((a, b) => Number(b[field]) - Number(a[field]));
 	}),
-	title = computed(
-		() =>
-			`${mode.value === "groups" ? "Top Public Model Names" : "Top Litellm Models"} by ${props.dimension === "tokens" ? "Tokens" : "Spend"}`,
+	title = computed(() =>
+		t("{model} by {metric}", {
+			model: mode.value === "groups" ? t("Top Public Model Names") : t("Top Litellm Models"),
+			metric: props.dimension === "tokens" ? "Tokens" : t("Spend"),
+		}),
 	),
 	narrow = ref(false),
 	displayRows = computed(() => rows.value.slice(0, narrow.value ? NARROW_MODEL_LIMIT : DESKTOP_MODEL_LIMIT)),
@@ -71,8 +74,8 @@ function modelLabel(key: string): string {
 		<header class="usage-panel-heading">
 			<h2>{{ title }}</h2>
 			<div v-if="showModeToggle" class="usage-segmented">
-				<button :class="{ active: mode === 'groups' }" @click="mode = 'groups'">Public Name</button
-				><button :class="{ active: mode === 'individual' }" @click="mode = 'individual'">Litellm Name</button>
+				<button :class="{ active: mode === 'groups' }" @click="mode = 'groups'">{{ t("Public Name") }}</button
+				><button :class="{ active: mode === 'individual' }" @click="mode = 'individual'">{{ t("Litellm Name") }}</button>
 			</div>
 		</header>
 		<UsageChartLoader v-if="loading" :is-date-changing="isDateChanging" />
@@ -94,13 +97,13 @@ function modelLabel(key: string): string {
 			>
 				<template #tooltip="{ row }"
 					><ModelName class="usage-tooltip-model" :model="String(row.key)" :size="14" variant="strong" />
-					<p class="usage-cyan">Spend: {{ money(Number(row.spend), 2, String(row.key)) }}</p>
-					<p>Total Requests: {{ Number(row.requests).toLocaleString() }}</p>
-					<p class="usage-success">Successful: {{ Number(row.successful_requests).toLocaleString() }}</p>
-					<p class="usage-failed">Failed: {{ Number(row.failed_requests).toLocaleString() }}</p>
+					<p class="usage-cyan">{{ t("Spend:") }} {{ money(Number(row.spend), 2, String(row.key)) }}</p>
+					<p>{{ t("Total Requests:") }} {{ Number(row.requests).toLocaleString() }}</p>
+					<p class="usage-success">{{ t("Successful:") }} {{ Number(row.successful_requests).toLocaleString() }}</p>
+					<p class="usage-failed">{{ t("Failed:") }} {{ Number(row.failed_requests).toLocaleString() }}</p>
 					<p>Tokens: {{ formatNumberWithCommas(Number(row.tokens), 0, false) }}</p>
 					<p>
-						Tokens From Cache:
+						{{ t("Tokens From Cache:") }}
 						{{
 							cacheHitRate(Number(modelRow(row).metrics.cache_read_input_tokens), Number(modelRow(row).metrics.total_tokens))
 						}}%

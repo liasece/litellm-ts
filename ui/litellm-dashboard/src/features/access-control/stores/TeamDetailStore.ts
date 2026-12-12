@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive, shallowRef } from "vue";
 import { accessApi, type AccessApi } from "../api/AccessApi";
 import type { AccessMember, AccessRecord, TeamDetail } from "../support/AccessModels";
@@ -25,7 +26,7 @@ export function createTeamDetailStore(id: string, onChanged: () => void | Promis
 			if (current === generation) data.value = result;
 		} catch (reason) {
 			if (current === generation && !(reason instanceof DOMException && reason.name === "AbortError"))
-				state.error = reason instanceof Error ? reason.message : "Failed to load team information";
+				state.error = reason instanceof Error ? reason.message : t("Failed to load team information");
 		} finally {
 			if (current === generation) state.loading = false;
 		}
@@ -41,7 +42,7 @@ export function createTeamDetailStore(id: string, onChanged: () => void | Promis
 			await onChanged();
 			return true;
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Request failed";
+			state.error = reason instanceof Error ? reason.message : t("Request failed");
 			return false;
 		} finally {
 			state.pending = false;
@@ -50,20 +51,20 @@ export function createTeamDetailStore(id: string, onChanged: () => void | Promis
 	async function save(draft: AccessRecord) {
 		try {
 			const payload = buildTeamUpdatePayload(id, draft);
-			if (await run(() => api.updateTeam(payload), "Team settings updated successfully")) state.editing = false;
+			if (await run(() => api.updateTeam(payload), t("Team settings updated successfully"))) state.editing = false;
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Failed to update team";
+			state.error = reason instanceof Error ? reason.message : t("Failed to update team");
 		}
 	}
 	async function member(value: AccessMember) {
-		if (await run(() => api.addTeamMember(id, value), "Team member added successfully")) {
+		if (await run(() => api.addTeamMember(id, value), t("Team member added successfully"))) {
 			state.memberOpen = false;
 		}
 	}
 	async function deleteMember() {
 		const member = state.deletingMember;
 		if (member) {
-			await run(() => api.deleteTeamMember(id, member), "Team member removed successfully");
+			await run(() => api.deleteTeamMember(id, member), t("Team member removed successfully"));
 			state.deletingMember = null;
 		}
 	}

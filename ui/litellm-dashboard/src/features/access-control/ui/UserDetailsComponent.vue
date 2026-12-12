@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiDrawer from "../../platform/ui/UiDrawer.vue";
@@ -47,43 +48,43 @@ async function copy() {
 	}, 2000);
 }
 function duration(value: string | null | undefined) {
-	return budgetDurationOptions.find((option) => option.value === value)?.label || value || "Not set";
+	return budgetDurationOptions.find((option) => option.value === value)?.label || value || t("Not set");
 }
 onMounted(() => void store.refresh());
 onBeforeUnmount(store.dispose);
 </script>
 <template>
-	<UiDrawer open class="access-user-drawer" :title="data?.user_email || 'User details'" @close="emit('close')"
+	<UiDrawer open class="access-user-drawer" :title="data?.user_email || t('User details')" @close="emit('close')"
 		><template #title
 			><div class="access-drawer-resource-title">
 				<div class="access-drawer-resource-identity">
-					<div>{{ data?.user_email || "User details" }}</div>
+					<div>{{ data?.user_email || t("User details") }}</div>
 					<div v-if="data" class="access-drawer-resource-subtitle">{{ data.user_id }}</div>
 				</div>
 				<div v-if="canManage" class="access-drawer-resource-actions">
-					<UiButton appearance="tremor" variant="primary" @click="state.editing = true">Edit</UiButton>
+					<UiButton appearance="tremor" variant="primary" @click="state.editing = true">{{ t("Edit") }}</UiButton>
 				</div>
 			</div></template
 		><AccessNoticeComponent :error="state.error" :message="state.message" />
-		<p v-if="state.loading && !data">Loading user data...</p>
-		<p v-else-if="!data">User not found</p>
+		<p v-if="state.loading && !data">{{ t("Loading user data...") }}</p>
+		<p v-else-if="!data">{{ t("User not found") }}</p>
 		<div v-else class="access-user-detail">
 			<header class="access-user-detail-header">
 				<div>
 					<UiButton appearance="tremor" variant="text" class="access-user-back" @click="emit('close')"
-						><template #icon><AccessHeroIconComponent name="ArrowLeft" /></template>Back to Users</UiButton
+						><template #icon><AccessHeroIconComponent name="ArrowLeft" /></template>{{ t("Back to Users") }}</UiButton
 					>
-					<h2>{{ data.user_email || "User" }}</h2>
+					<h2>{{ data.user_email || t("User") }}</h2>
 					<div class="access-user-detail-id">
 						<span>{{ data.user_id }}</span
-						><UiButton variant="text" size="small" :class="{ copied }" aria-label="Copy user ID" @click="copy"
+						><UiButton variant="text" size="small" :class="{ copied }" :aria-label="t('Copy user ID')" @click="copy"
 							><UiLucideIcon :name="copied ? 'Check' : 'Copy'" :size="12"
 						/></UiButton>
 					</div>
 				</div>
 				<div v-if="canManage" class="access-user-detail-actions">
 					<UiButton appearance="tremor" class="access-user-delete" @click="state.deleteOpen = true"
-						><template #icon><AccessHeroIconComponent name="Trash" /></template>Delete User</UiButton
+						><template #icon><AccessHeroIconComponent name="Trash" /></template>{{ t("Delete User") }}</UiButton
 					>
 				</div>
 			</header>
@@ -91,27 +92,27 @@ onBeforeUnmount(store.dispose);
 				v-model="state.tab"
 				appearance="tremor"
 				:items="[
-					{ key: 'overview', label: 'Overview' },
-					{ key: 'details', label: 'Details' },
+					{ key: 'overview', label: t('Overview') },
+					{ key: 'details', label: t('Details') },
 				]"
 			/>
 			<div v-if="state.tab === 'overview'" class="access-overview-grid">
 				<UiCard
-					><p>Spend</p>
+					><p>{{ t("Spend") }}</p>
 					<h3>{{ money(data.spend || 0, 4) }}</h3>
-					<p>of {{ data.max_budget !== null ? money(data.max_budget, 4) : "Unlimited" }}</p></UiCard
+					<p>of {{ data.max_budget !== null ? money(data.max_budget, 4) : t("Unlimited") }}</p></UiCard
 				><UiCard
 					><header class="access-card-inline-header">
-						<p>Teams</p>
+						<p>{{ t("Teams") }}</p>
 						<UiButton v-if="proxyAdmin" appearance="tremor" variant="link" size="small" @click="store.openTeam"
-							><template #icon><UiLucideIcon name="PlusIcon" :size="12" /></template>Add Team</UiButton
+							><template #icon><UiLucideIcon name="PlusIcon" :size="12" /></template>{{ t("Add Team") }}</UiButton
 						>
 					</header>
 					<table v-if="teams.length" class="access-budget-table">
 						<thead>
 							<tr>
-								<th>Team Name</th>
-								<th v-if="proxyAdmin">Actions</th>
+								<th>{{ t("Team Name") }}</th>
+								<th v-if="proxyAdmin">{{ t("Actions") }}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -121,7 +122,7 @@ onBeforeUnmount(store.dispose);
 									<button
 										type="button"
 										class="access-user-team-remove"
-										aria-label="Remove from Team"
+										:aria-label="t('Remove from Team')"
 										@click="state.removingTeam = team"
 									>
 										<UiLucideIcon name="Trash" :size="16" />
@@ -130,17 +131,17 @@ onBeforeUnmount(store.dispose);
 							</tr>
 						</tbody>
 					</table>
-					<p v-else>No teams</p>
+					<p v-else>{{ t("No teams") }}</p>
 					<UiButton
 						v-if="teams.length > 20"
 						appearance="tremor"
 						variant="link"
 						size="small"
 						@click="state.teamsExpanded = !state.teamsExpanded"
-						>{{ state.teamsExpanded ? "Show Less" : "+" + (teams.length - 20) + " more" }}</UiButton
+						>{{ state.teamsExpanded ? t("Show Less") : "+" + (teams.length - 20) + " " + t("more") }}</UiButton
 					></UiCard
 				><UiCard
-					><p>Personal Models</p>
+					><p>{{ t("Personal Models") }}</p>
 					<div class="access-overview-values">
 						<template v-if="data.models.length"
 							><ModelName
@@ -151,16 +152,16 @@ onBeforeUnmount(store.dispose);
 								:size="12"
 								:truncate="true"
 						/></template>
-						<p v-else>All proxy models</p>
+						<p v-else>{{ t("All proxy models") }}</p>
 					</div></UiCard
 				>
 			</div>
 			<UiCard v-else
 				><header class="access-card-inline-header">
-					<h3>User Settings</h3>
-					<UiButton v-if="!state.editing && canManage" appearance="tremor" variant="primary" @click="state.editing = true"
-						>Edit Settings</UiButton
-					>
+					<h3>{{ t("User Settings") }}</h3>
+					<UiButton v-if="!state.editing && canManage" appearance="tremor" variant="primary" @click="state.editing = true">{{
+						t("Edit Settings")
+					}}</UiButton>
 				</header>
 				<UserEditFieldsComponent
 					v-if="state.editing"
@@ -173,33 +174,33 @@ onBeforeUnmount(store.dispose);
 				/>
 				<div v-else class="access-settings-summary">
 					<div>
-						<p>User ID</p>
+						<p>{{ t("User ID") }}</p>
 						<button type="button" class="access-copy-text" @click="copy">
 							<code>{{ data.user_id }}</code> {{ copied ? "✓" : "⧉" }}
 						</button>
 					</div>
 					<div>
-						<p>Email</p>
-						{{ data.user_email || "Not Set" }}
+						<p>{{ t("Email") }}</p>
+						{{ data.user_email || t("Not Set") }}
 					</div>
 					<div>
-						<p>User Alias</p>
-						{{ data.user_alias || "Not Set" }}
+						<p>{{ t("User Alias") }}</p>
+						{{ data.user_alias || t("Not Set") }}
 					</div>
 					<div>
-						<p>Global Proxy Role</p>
-						{{ data.user_role || "Not Set" }}
+						<p>{{ t("Global Proxy Role") }}</p>
+						{{ data.user_role || t("Not Set") }}
 					</div>
 					<div>
-						<p>Created</p>
-						{{ data.created_at ? new Date(data.created_at).toLocaleString() : "Unknown" }}
+						<p>{{ t("Created") }}</p>
+						{{ data.created_at ? new Date(data.created_at).toLocaleString() : t("Unknown") }}
 					</div>
 					<div>
-						<p>Last Updated</p>
-						{{ data.updated_at ? new Date(data.updated_at).toLocaleString() : "Unknown" }}
+						<p>{{ t("Last Updated") }}</p>
+						{{ data.updated_at ? new Date(data.updated_at).toLocaleString() : t("Unknown") }}
 					</div>
 					<div>
-						<p>Personal Models</p>
+						<p>{{ t("Personal Models") }}</p>
 						<div class="access-tags">
 							<ModelName
 								v-for="model in data.models"
@@ -208,27 +209,27 @@ onBeforeUnmount(store.dispose);
 								:model="model"
 								:size="12"
 								:truncate="true"
-							/><span v-if="!data.models.length">All proxy models</span>
+							/><span v-if="!data.models.length">{{ t("All proxy models") }}</span>
 						</div>
 					</div>
 					<div>
-						<p>Max Budget</p>
-						{{ data.max_budget != null ? money(data.max_budget, 4) : "Unlimited" }}
+						<p>{{ t("Max Budget") }}</p>
+						{{ data.max_budget != null ? money(data.max_budget, 4) : t("Unlimited") }}
 					</div>
 					<div>
-						<p>Budget Reset</p>
+						<p>{{ t("Budget Reset") }}</p>
 						{{ duration(data.budget_duration) }}
 					</div>
 					<div>
-						<p>Metadata</p>
+						<p>{{ t("Metadata") }}</p>
 						<pre>{{ JSON.stringify(data.metadata || {}, null, 2) }}</pre>
 					</div>
 				</div></UiCard
 			><UiDialog
 				v-model:open="state.deleteOpen"
-				title="Delete User?"
-				message="Are you sure you want to delete this user? This action cannot be undone."
-				information-title="User Information"
+				:title="t('Delete User?')"
+				:message="t('Are you sure you want to delete this user? This action cannot be undone.')"
+				:information-title="t('User Information')"
 				:information="[
 					{ label: 'Email', value: data.user_email },
 					{ label: 'User ID', value: data.user_id, code: true },
@@ -240,32 +241,32 @@ onBeforeUnmount(store.dispose);
 			/><UiDialog
 				scroll-mode="overlay"
 				v-model:open="state.teamOpen"
-				title="Add User to Team"
+				:title="t('Add User to Team')"
 				:width="600"
-				ok-text="Add to Team"
+				:ok-text="t('Add to Team')"
 				:confirm-loading="state.pending"
 				@ok="store.addTeam"
 				><AccessFieldComponent
 					v-model="state.selectedTeamId"
 					name="add-user-team"
-					label="Team"
+					:label="t('Team')"
 					type="select"
 					:options="availableTeams.map((team) => ({ value: team.team_id, label: team.team_alias || team.team_id }))"
-					placeholder="Select a team" /><AccessFieldComponent
+					:placeholder="t('Select a team')" /><AccessFieldComponent
 					v-model="state.selectedRole"
 					name="add-user-team-role"
-					label="Team Role"
+					:label="t('Team Role')"
 					type="select"
 					:options="[
-						{ value: 'user', label: 'User' },
+						{ value: 'user', label: t('User') },
 						{ value: 'admin', label: 'Admin' },
 					]" /></UiDialog
 			><AccessDeleteDialogComponent
 				:open="Boolean(state.removingTeam)"
-				title="Remove from Team"
+				:title="t('Remove from Team')"
 				warning="Removing this user from the team will also delete any keys the user created for this team."
-				message="Are you sure you want to remove this user from the team? This action cannot be undone."
-				information-title="Team Membership"
+				:message="t('Are you sure you want to remove this user from the team? This action cannot be undone.')"
+				:information-title="t('Team Membership')"
 				:information="[
 					{ label: 'Team', value: state.removingTeam?.team_alias || state.removingTeam?.team_id },
 					{ label: 'User ID', value: data.user_id, code: true },

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { pageTitle } from "../../application/logic/NavigationLogic";
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -58,14 +60,6 @@ const overview = createUsageOverviewStore(),
 /** 同一个组件承载多个页面：分区来自 URL 解析出的页面 id，切页面时组件实例不重建，日期与视图选择都留着。 */
 const page = inject(currentPageKey, null);
 const section = computed(() => usageSection(page?.value ?? "new_usage"));
-const sectionTitles = {
-	cost: "Cost",
-	models: "Model Activity",
-	keys: "Key Activity",
-	endpoints: "Endpoint Activity",
-	accounts: "Upstream Account Activity",
-	quota: "Upstream Account Quota",
-} as const;
 const effectiveUser = computed(() => (admin.value ? selectedUser.value : (auth.state.session?.user_id ?? null)));
 /**
  * 当前页面的查询：Global 视图下的全局用量，普通用户收敛到自己的 user_id。
@@ -134,28 +128,28 @@ onBeforeUnmount(() => {
 const viewOptions = computed(() => [
 	{
 		value: "global",
-		label: admin.value ? "Global Usage" : "Your Usage",
-		description: admin.value ? "View usage across all resources" : "View your usage",
+		label: admin.value ? t("Global Usage") : t("Your Usage"),
+		description: admin.value ? t("View usage across all resources") : t("View your usage"),
 		icon: "GlobalOutlined",
 	},
 	{
 		value: "organization",
-		label: admin.value ? "Organization Usage" : "Your Organization Usage",
-		description: admin.value ? "View usage across all organizations" : "View your organization's usage",
+		label: admin.value ? t("Organization Usage") : t("Your Organization Usage"),
+		description: admin.value ? t("View usage across all organizations") : t("View your organization's usage"),
 		icon: "BankOutlined",
 	},
-	{ value: "team", label: "Team Usage", description: "View usage by team", icon: "TeamOutlined" },
+	{ value: "team", label: t("Team Usage"), description: t("View usage by team"), icon: "TeamOutlined" },
 	...(admin.value
 		? [
 				{
 					value: "customer",
-					label: "Customer Usage",
-					description: "View usage by customer accounts",
+					label: t("Customer Usage"),
+					description: t("View usage by customer accounts"),
 					icon: "ShoppingCartOutlined",
 				},
-				{ value: "tag", label: "Tag Usage", description: "View usage grouped by tags", icon: "TagsOutlined" },
-				{ value: "agent", label: "Agent Usage (A2A)", description: "View usage by AI agents", icon: "RobotOutlined" },
-				{ value: "user", label: "User Usage", description: "View usage by individual users", icon: "UserOutlined" },
+				{ value: "tag", label: t("Tag Usage"), description: t("View usage grouped by tags"), icon: "TagsOutlined" },
+				{ value: "agent", label: t("Agent Usage (A2A)"), description: t("View usage by AI agents"), icon: "RobotOutlined" },
+				{ value: "user", label: t("User Usage"), description: t("View usage by individual users"), icon: "UserOutlined" },
 			]
 		: []),
 ]);
@@ -228,7 +222,11 @@ function icon(value: unknown) {
 		<div class="usage-page-content">
 			<header v-if="section !== 'quota'" class="usage-heading">
 				<div>
-					<h2>{{ view === "global" ? sectionTitles[section] : viewOptions.find((option) => option.value === view)?.label }}</h2>
+					<h2>
+						{{
+							view === "global" ? pageTitle(page ?? "new_usage") : viewOptions.find((option) => option.value === view)?.label
+						}}
+					</h2>
 				</div>
 				<UiButton
 					v-if="view === 'global' && section !== 'accounts'"
@@ -244,24 +242,24 @@ function icon(value: unknown) {
 								stroke-width="2"
 								d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
 							/></svg></template
-					>Export Data</UiButton
+					>{{ t("Export Data") }}</UiButton
 				>
 			</header>
 			<template v-if="section === 'quota'">
-				<UiAccessDenied v-if="!admin" message="Ask your proxy admin for access to upstream account quota" />
+				<UiAccessDenied v-if="!admin" :message="t('Ask your proxy admin for access to upstream account quota')" />
 				<UsageUpstreamQuota v-else :enabled="true" />
 			</template>
 			<template v-else>
 				<UiAccessDenied
 					v-if="section === 'accounts' && !accountAdmin"
-					message="Ask your proxy admin for access to upstream account activity"
+					:message="t('Ask your proxy admin for access to upstream account activity')"
 				/>
 				<template v-if="section !== 'accounts' || accountAdmin">
 					<div class="usage-toolbar">
 						<div class="usage-view-select">
 							<div class="usage-view-label">
-								<h3>Usage View</h3>
-								<p>Select the usage data you want to view</p>
+								<h3>{{ t("Usage View") }}</h3>
+								<p>{{ t("Select the usage data you want to view") }}</p>
 							</div>
 							<UiSelect class="usage-view-control" :model-value="view" :options="viewOptions" @update:model-value="changeView"
 								><template #value="{ option }"
@@ -286,12 +284,12 @@ function icon(value: unknown) {
 							class="usage-user-filter"
 							:model-value="selectedUser"
 							:options="lists.users"
-							placeholder="Select user to filter..."
+							:placeholder="t('Select user to filter...')"
 							searchable
 							clearable
 							:filterable="false"
 							:loading="lists.usersLoading"
-							:empty-text="lists.usersLoading ? '' : 'No users found'"
+							:empty-text="lists.usersLoading ? '' : t('No users found')"
 							@update:model-value="changeUser"
 							@search="catalog.searchUsers"
 							@popup-scroll="catalog.scrollUsers"
@@ -341,7 +339,7 @@ function icon(value: unknown) {
 									:is-date-changing="dateChanging"
 								/>
 								<UiCard class="usage-panel usage-global-half" appearance="tremor"
-									><h2>Top Virtual Keys</h2>
+									><h2>{{ t("Top Virtual Keys") }}</h2>
 									<UsageTopKeys :rows="keys"
 								/></UiCard>
 								<UsageProviderSpend
@@ -411,7 +409,7 @@ function icon(value: unknown) {
 			entity-type="team"
 			:data="exportData"
 			:date-range="date"
-			custom-title="Export Usage Data"
+			:custom-title="t('Export Usage Data')"
 		/>
 	</div>
 </template>

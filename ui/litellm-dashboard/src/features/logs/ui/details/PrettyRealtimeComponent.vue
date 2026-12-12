@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import { copyText } from "../../../content/logic/ClipboardLogic";
 import { asRecord } from "../../logic/PrettyMessagesBlocksLogic";
@@ -27,13 +28,13 @@ const configRows = computed(() => {
 	const s = session.value ?? {};
 	return [
 		["Model", s.model],
-		["Voice", s.voice],
-		["Temperature", s.temperature],
-		["Max Output Tokens", s.max_response_output_tokens],
-		["Input Audio Format", s.input_audio_format],
-		["Output Audio Format", s.output_audio_format],
-		["Turn Detection", asRecord(s.turn_detection)?.type],
-		["Tools", Array.isArray(s.tools) && s.tools.length ? s.tools.length + " tool(s)" : undefined],
+		[t("Voice"), s.voice],
+		[t("Temperature"), s.temperature],
+		[t("Max Output Tokens"), s.max_response_output_tokens],
+		[t("Input Audio Format"), s.input_audio_format],
+		[t("Output Audio Format"), s.output_audio_format],
+		[t("Turn Detection"), asRecord(s.turn_detection)?.type],
+		[t("Tools"), Array.isArray(s.tools) && s.tools.length ? s.tools.length : undefined],
 	].filter(([, value]) => value !== undefined && value !== null);
 });
 function number(value: unknown) {
@@ -53,7 +54,7 @@ function copy() {
 				<div class="pretty-section-header__left">
 					<UiIcon :name="sessionCollapsed ? 'DownOutlined' : 'UpOutlined'" class="pretty-section-header__arrow" /><span
 						class="pretty-section-header__title"
-						><UiIcon name="SettingOutlined" /> Session</span
+						><UiIcon name="SettingOutlined" /> {{ t("Session") }}</span
 					><ModelName
 						class="pretty-section-header__metric pretty-realtime-model"
 						:model="String(session.model)"
@@ -70,7 +71,7 @@ function copy() {
 				<div class="pretty-card__body">
 					<div class="pretty-realtime-config">
 						<div v-for="[label, value] in configRows" :key="String(label)">
-							<span class="ld-secondary" style="font-size: 11px">{{ label }}</span>
+							<span class="ld-secondary" style="font-size: 11px">{{ label === "Model" ? t("Model") : label }}</span>
 							<ModelName
 								v-if="label === 'Model' && typeof value === 'string'"
 								:class="{ 'pretty-realtime-config__model': label === 'Model' }"
@@ -81,7 +82,7 @@ function copy() {
 						</div>
 					</div>
 					<div v-if="session.instructions" style="margin-top: 12px">
-						<span class="pretty-label pretty-label--block">Instructions</span>
+						<span class="pretty-label pretty-label--block">{{ t("Instructions") }}</span>
 						<div class="pretty-realtime-instructions">{{ session.instructions }}</div>
 					</div>
 				</div>
@@ -103,10 +104,10 @@ function copy() {
 						<div class="pretty-realtime-turn__header">
 							<UiTag :color="turn.status === 'completed' ? 'green' : 'orange'">{{ turn.status || "unknown" }}</UiTag
 							><span v-if="turn.usage" class="ld-secondary"
-								>{{ asRecord(turn.usage)?.input_tokens ?? 0 }} in / {{ asRecord(turn.usage)?.output_tokens ?? 0 }} out
-								tokens</span
+								>{{ asRecord(turn.usage)?.input_tokens ?? 0 }} {{ t("in /") }}
+								{{ asRecord(turn.usage)?.output_tokens ?? 0 }} {{ t("out tokens") }}</span
 							><span v-if="turn.conversation_id" class="ld-secondary" :title="String(turn.conversation_id)"
-								>conv: {{ String(turn.conversation_id).slice(0, 12) }}...</span
+								>{{ t("conv:") }} {{ String(turn.conversation_id).slice(0, 12) }}...</span
 							>
 						</div>
 						<div
@@ -137,7 +138,7 @@ function copy() {
 								v-if="tokenEntries(asRecord(turn.usage)?.[kind + '_token_details']).length"
 								class="pretty-realtime-breakdown"
 							>
-								<span class="pretty-label">{{ kind }} Token Breakdown</span>
+								<span class="pretty-label">{{ kind }} {{ t("Token Breakdown") }}</span>
 								<div class="pretty-meta-tags">
 									<UiTag v-for="[key, value] in tokenEntries(asRecord(turn.usage)?.[kind + '_token_details'])" :key="key"
 										>{{ tokenLabel(key) }}: {{ Number(value).toLocaleString() }}</UiTag
@@ -149,6 +150,6 @@ function copy() {
 				</div>
 			</div>
 		</div>
-		<div v-if="!session && !responses.length" class="pretty-realtime-empty">No recognized realtime events found</div>
+		<div v-if="!session && !responses.length" class="pretty-realtime-empty">{{ t("No recognized realtime events found") }}</div>
 	</div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
@@ -23,7 +24,7 @@ onMounted(() => {
 	for (const pre of block.value?.querySelectorAll<HTMLElement>(".content-code-block pre") ?? []) {
 		pre.tabIndex = 0;
 		pre.setAttribute("role", "region");
-		pre.setAttribute("aria-label", "Code sample, scroll horizontally to read full lines");
+		pre.setAttribute("aria-label", t("Code sample, scroll horizontally to read full lines"));
 		const onScroll = () => syncCodeScroll(pre);
 		pre.addEventListener("scroll", onScroll, { passive: true });
 		scrollCleanups.push(() => pre.removeEventListener("scroll", onScroll));
@@ -41,23 +42,26 @@ const baseUrl = computed(() => apiReferenceBaseUrl(application.state.proxySettin
 	<div class="api-reference-grid">
 		<div ref="block" class="api-reference-block">
 			<div class="api-reference-heading">
-				<p>OpenAI Compatible Proxy: API Reference</p>
+				<p>{{ t("OpenAI Compatible Proxy: API Reference") }}</p>
 				<a
 					href="https://docs.litellm.ai/docs/proxy/user_keys"
 					target="_blank"
 					rel="noopener noreferrer"
-					title="Open documentation in a new tab"
+					:title="t('Open documentation in a new tab')"
 					class="api-reference-doc-link"
-					><span>API Reference Docs</span
+					><span>{{ t("API Reference Docs") }}</span
 					><UiLucideIcon name="ExternalLink" :size="24" aria-hidden="true" style="width: 16px; height: 16px; opacity: 0.8" /><span
 						class="api-reference-sr-only"
-						>(opens in a new tab)</span
+						>{{ t("(opens in a new tab)") }}</span
 					></a
 				>
 			</div>
 			<p class="api-reference-description">
-				LiteLLM is OpenAI Compatible. This means your API Key works with the OpenAI SDK. Just replace the base_url to point to your
-				litellm proxy. Example Below
+				{{
+					t(
+						"LiteLLM is OpenAI Compatible. This means your API Key works with the OpenAI SDK. Just replace the base_url to point to your litellm proxy. Example Below",
+					)
+				}}
 			</p>
 			<UiTabs v-model="active" appearance="tremor" :items="examples.map((example) => ({ key: example.key, label: example.label }))"
 				><div v-for="example in examples" :key="example.key" :hidden="active !== example.key">

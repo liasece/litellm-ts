@@ -83,31 +83,7 @@
 	justify-content: space-between;
 	gap: 12px;
 }
-.model-pagination {
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
-	margin-top: 16px;
-	font-size: 14px;
-	line-height: 20px;
-	color: #374151;
-}
-.model-pagination > div {
-	display: flex;
-	gap: 8px;
-}
-.model-pagination button {
-	padding: 4px 12px;
-	border: 1px solid #e5e7eb;
-	border-radius: 6px;
-	white-space: nowrap;
-	background: white;
-}
-.model-pagination button:disabled {
-	background: #f3f4f6;
-	color: #9ca3af;
-	cursor: not-allowed;
-}
+
 .model-id {
 	display: block;
 	max-width: 15ch;
@@ -627,19 +603,6 @@
 	}
 	.model-toolbar .ui-button {
 		min-height: 40px;
-	}
-	/* 计数与翻页在手机上分两行居中，避免按钮被挤到右侧只占半个屏幕。 */
-	.model-pagination {
-		flex-direction: column;
-		align-items: center;
-		gap: 8px;
-	}
-	.model-pagination > div {
-		margin-left: 0;
-	}
-	.model-pagination button {
-		min-height: 40px;
-		padding-inline: 16px;
 	}
 }
 

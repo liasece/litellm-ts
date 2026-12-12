@@ -1,3 +1,4 @@
+import { type Message, t } from "@/features/platform/i18n/Locale";
 /**
  * 请求时冻结的计费单价：读取与展示。
  *
@@ -43,20 +44,30 @@ export interface LogPriceSnapshot {
 }
 
 /** 计费字段的展示顺序与名称。 */
-const PRICE_FIELDS: ReadonlyArray<readonly [string, string]> = [
-	["input_cost_per_token", "输入"],
-	["output_cost_per_token", "输出"],
-	["cache_read_input_token_cost", "缓存读取"],
-	["cache_creation_input_token_cost", "缓存写入"],
+const PRICE_FIELDS: ReadonlyArray<readonly [string, Message]> = [
+	["input_cost_per_token", "Input"],
+	["output_cost_per_token", "Output"],
+	["cache_read_input_token_cost", "Cache read"],
+	["cache_creation_input_token_cost", "Cache write"],
 ];
 
 /** 来源的中文说明。 */
 const SOURCE_LABELS: Readonly<Record<PriceFieldSource, string>> = {
-	config: "部署配置",
-	upstream: "上游目录",
-	model_cost_map: "内置价目表",
-	default: "默认缓存价",
-	unset: "未配置",
+	get config() {
+		return t("Deployment config");
+	},
+	get upstream() {
+		return t("Upstream catalog");
+	},
+	get model_cost_map() {
+		return t("Built-in price list");
+	},
+	get default() {
+		return t("Default cache price");
+	},
+	get unset() {
+		return t("Not configured");
+	},
 };
 
 /**
@@ -210,7 +221,7 @@ export function priceSnapshotRows(snapshot: LogPriceSnapshot): PriceSnapshotRow[
 		const applied = snapshot.appliedUnitPrices?.[field] ?? perToken * factor;
 		rows.push({
 			field: field,
-			label: label,
+			label: t(label),
 			perMillion: formatPerMillion(perToken),
 			appliedPerMillion: formatPerMillion(applied),
 			source: source,
@@ -244,14 +255,27 @@ export function priceTierView(peak: LogPricePeak | undefined): PriceTierView | u
 		const scaled = peak.multiplier > 1;
 		return {
 			tier: "peak",
-			label: "峰时",
+			get label() {
+				return t("Peak");
+			},
 			icon: "Sun",
 			...(scaled ? { multiplier: `×${peak.multiplier}` } : {}),
-			description: scaled ? `高峰时段，单价按基础价 ×${peak.multiplier} 计费` : "高峰时段，按基础价计费",
+			description: scaled
+				? t("Peak hours at {factor}× the base price", { factor: peak.multiplier })
+				: t("Peak hours, billed at the base price"),
 		};
 	}
 	if (peak.tier === "off_peak") {
-		return { tier: "off_peak", label: "谷时", icon: "Moon", description: "空闲时段，按谷时基础价计费" };
+		return {
+			tier: "off_peak",
+			get label() {
+				return t("Off-peak");
+			},
+			icon: "Moon",
+			get description() {
+				return t("Idle hours, billed at the off-peak base price");
+			},
+		};
 	}
 	return undefined;
 }

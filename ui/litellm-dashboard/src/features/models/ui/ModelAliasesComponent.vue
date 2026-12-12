@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -54,14 +55,26 @@ const props = defineProps<{ catalog: ModelCatalog }>();
 const emit = defineEmits<{ changed: [aliases: ModelGroupAliases] }>();
 /** 列表里只展示非默认分配规则，避免每一行都挂一个「Ordered」标签。 */
 const allocationLabels: Record<ModelGroupAliasAllocation, string> = {
-	ordered: "Ordered",
-	balanced: "Balanced",
-	"least-recently-used": "Least recently used",
+	get ordered() {
+		return t("Ordered");
+	},
+	get balanced() {
+		return t("Balanced");
+	},
+	get "least-recently-used"() {
+		return t("Least recently used");
+	},
 };
 const allocationHints: Record<ModelGroupAliasAllocation, string> = {
-	ordered: "The first target serves every session.",
-	balanced: "New sessions take turns across targets; each session keeps its target.",
-	"least-recently-used": "New sessions go to the target that has served least recently.",
+	get ordered() {
+		return t("The first target serves every session.");
+	},
+	get balanced() {
+		return t("New sessions take turns across targets; each session keeps its target.");
+	},
+	get "least-recently-used"() {
+		return t("New sessions go to the target that has served least recently.");
+	},
 };
 interface Draft extends ModelAliasDraft {
 	originalName: string | null;
@@ -247,7 +260,7 @@ async function persistRouterSettings(body: Record<string, unknown>): Promise<str
 		emit("changed", updated);
 		return null;
 	} catch (error) {
-		const message = error instanceof Error ? error.message : "Failed to save aliases";
+		const message = error instanceof Error ? error.message : t("Failed to save aliases");
 		formError.value = message;
 		notification.error(message);
 		return message;
@@ -274,7 +287,7 @@ async function saveEditor() {
 		// 把刚写回的 router_settings 记到本地，再次打开编辑器时读到的是新链而不是旧副本。
 		routerSettings.value = { ...routerSettings.value, ...body };
 		editor.value = null;
-		notification.success(draft.originalName === null ? "Alias added" : "Alias updated");
+		notification.success(draft.originalName === null ? t("Alias added") : t("Alias updated"));
 	}
 }
 async function run(name: string) {
@@ -298,10 +311,10 @@ async function run(name: string) {
 			error: unhealthy
 				? typeof failure === "string"
 					? failure
-					: "One or more target deployments failed"
+					: t("One or more target deployments failed")
 				: healthy
 					? undefined
-					: "Health check returned no deployments",
+					: t("Health check returned no deployments"),
 		};
 	} catch (error) {
 		if (!disposed)
@@ -325,7 +338,7 @@ async function split(name: string) {
 		const next = splitAliasName(aliases.value, name);
 		if (await save(next)) notification.success(`Split "${name}" into its own alias`);
 	} catch (error) {
-		notification.error(error instanceof Error ? error.message : "Failed to split alias");
+		notification.error(error instanceof Error ? error.message : t("Failed to split alias"));
 	}
 }
 async function promote(name: string) {
@@ -333,7 +346,7 @@ async function promote(name: string) {
 		const next = promoteAliasName(aliases.value, name);
 		if (await save(next)) notification.success(`"${name}" is now the primary alias name`);
 	} catch (error) {
-		notification.error(error instanceof Error ? error.message : "Failed to promote alias name");
+		notification.error(error instanceof Error ? error.message : t("Failed to promote alias name"));
 	}
 }
 function openMerge(name: string) {
@@ -370,7 +383,7 @@ async function merge(targetKey: string, carryAllNames = false) {
 			mergeError.value = message;
 		}
 	} catch (error) {
-		mergeError.value = error instanceof Error ? error.message : "Failed to merge alias";
+		mergeError.value = error instanceof Error ? error.message : t("Failed to merge alias");
 	}
 }
 function openTransfer(name: string) {
@@ -404,7 +417,7 @@ async function transfer(targetKey: string, carryAllNames = false) {
 			transferError.value = message;
 		}
 	} catch (error) {
-		transferError.value = error instanceof Error ? error.message : "Failed to transfer alias";
+		transferError.value = error instanceof Error ? error.message : t("Failed to transfer alias");
 	}
 }
 async function remove(name: string) {
@@ -473,7 +486,7 @@ onMounted(async () => {
 	]);
 	if (disposed) return;
 	if (results[0].status === "fulfilled") modelOptions.value = results[0].value;
-	else notification.error(results[0].reason instanceof Error ? results[0].reason.message : "Failed to load models");
+	else notification.error(results[0].reason instanceof Error ? results[0].reason.message : t("Failed to load models"));
 	if (results[2].status === "fulfilled") {
 		modelOverrides.value = results[2].value;
 		modelOverridesReady.value = true;
@@ -501,18 +514,21 @@ onBeforeUnmount(() => {
 	<UiCard class="model-alias-card" :padding="16"
 		><header class="model-alias-heading">
 			<div>
-				<h3>Model Group Aliases</h3>
+				<h3>{{ t("Model Group Aliases") }}</h3>
 				<p>
-					An alias dispatches to its first target; the remaining targets are tried only when the one above fails. Optional daily
-					time windows replace the first target while they are active. Balanced or least-recently-used allocation has no fixed
-					order: each session lands on one target, so the Resolution column lists every target side by side with its own health.
+					{{
+						t(
+							"An alias dispatches to its first target; the remaining targets are tried only when the one above fails. Optional daily time windows replace the first target while they are active. Balanced or least-recently-used allocation has no fixed order: each session lands on one target, so the Resolution column lists every target side by side with its own health.",
+						)
+					}}
 				</p>
 			</div>
 			<div class="model-inline">
 				<UiButton appearance="tremor" size="small" :disabled="checking || !Object.keys(aliases).length || saving" @click="all"
-					><template #icon><UiIcon :name="checking ? 'LoadingOutlined' : 'ReloadOutlined'" /></template>Check all</UiButton
+					><template #icon><UiIcon :name="checking ? 'LoadingOutlined' : 'ReloadOutlined'" /></template
+					>{{ t("Check all") }}</UiButton
 				><UiButton appearance="tremor" size="small" variant="primary" :disabled="saving" @click="open()"
-					><template #icon><UiIcon name="PlusOutlined" /></template>Add Alias</UiButton
+					><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add Alias") }}</UiButton
 				>
 			</div>
 		</header>
@@ -520,10 +536,10 @@ onBeforeUnmount(() => {
 			<table class="model-simple-table">
 				<thead>
 					<tr>
-						<th>Alias</th>
-						<th>Resolution</th>
-						<th>Health · current target</th>
-						<th class="model-text-right">Actions</th>
+						<th>{{ t("Alias") }}</th>
+						<th>{{ t("Resolution") }}</th>
+						<th>{{ t("Health · current target") }}</th>
+						<th class="model-text-right">{{ t("Actions") }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -551,24 +567,28 @@ onBeforeUnmount(() => {
 											:size="16"
 											:variant="index === 0 ? 'strong' : 'plain'"
 										/>
-										<button class="model-icon-button" :aria-label="'Copy alias ' + aliasName" @click="copy(aliasName)">
+										<button
+											class="model-icon-button"
+											:aria-label="t('Copy alias') + ' ' + aliasName"
+											@click="copy(aliasName)"
+										>
 											<UiIcon name="CopyOutlined" />
 										</button>
-										<UiTooltip v-if="index > 0" title="Set as primary alias name">
+										<UiTooltip v-if="index > 0" :title="t('Set as primary alias name')">
 											<button
 												class="model-icon-button"
 												:disabled="saving"
-												:aria-label="'Set alias ' + aliasName + ' as primary alias name'"
+												:aria-label="t('Set alias') + ' ' + aliasName + ' ' + t('as primary alias name')"
 												@click="promote(aliasName)"
 											>
 												<UiIcon name="ArrowUpOutlined" />
 											</button>
 										</UiTooltip>
-										<UiTooltip v-if="index > 0" title="Split this name into its own alias">
+										<UiTooltip v-if="index > 0" :title="t('Split this name into its own alias')">
 											<button
 												class="model-icon-button"
 												:disabled="saving"
-												:aria-label="'Split alias ' + aliasName"
+												:aria-label="t('Split alias') + ' ' + aliasName"
 												@click="split(aliasName)"
 											>
 												<UiIcon name="BranchesOutlined" />
@@ -576,12 +596,12 @@ onBeforeUnmount(() => {
 										</UiTooltip>
 										<UiTooltip
 											v-if="mergeCandidateCounts[aliasName]"
-											:title="'Merge ' + aliasName + ' into another alias'"
+											:title="t('Merge') + ' ' + aliasName + ' ' + t('into another alias')"
 										>
 											<button
 												class="model-icon-button"
 												:disabled="saving"
-												:aria-label="'Merge alias ' + aliasName"
+												:aria-label="t('Merge alias') + ' ' + aliasName"
 												@click="openMerge(aliasName)"
 											>
 												<UiIcon name="SwapOutlined" />
@@ -589,12 +609,12 @@ onBeforeUnmount(() => {
 										</UiTooltip>
 										<UiTooltip
 											v-if="transferCandidateCounts[aliasName]"
-											:title="'Transfer ' + aliasName + ' to another alias'"
+											:title="t('Transfer') + ' ' + aliasName + ' ' + t('to another alias')"
 										>
 											<button
 												class="model-icon-button"
 												:disabled="saving"
-												:aria-label="'Transfer alias ' + aliasName"
+												:aria-label="t('Transfer alias') + ' ' + aliasName"
 												@click="openTransfer(aliasName)"
 											>
 												<UiIcon name="ExportOutlined" />
@@ -606,7 +626,7 @@ onBeforeUnmount(() => {
 							<td>
 								<div v-if="objectAlias(value)?.schedule?.length" class="model-alias-schedule-summary">
 									<p>
-										Default:
+										{{ t("Default:") }}
 										<ModelName
 											v-for="(target, index) in aliasTargets(value)"
 											:key="index"
@@ -617,7 +637,7 @@ onBeforeUnmount(() => {
 											><code>{{ (index ? " → " : "") + target }}</code></ModelName
 										>
 									</p>
-									<strong>Daily · {{ objectAlias(value)?.timezone }}</strong>
+									<strong>{{ t("Daily ·") }} {{ objectAlias(value)?.timezone }}</strong>
 									<p v-for="(window, index) in objectAlias(value)?.schedule" :key="index">
 										<ModelName class="model-alias-target" :model="window.model" :size="14"
 											><code
@@ -636,7 +656,9 @@ onBeforeUnmount(() => {
 									class="model-alias-parallel"
 									:aria-label="
 										allocationLabels[getModelGroupAliasAllocation(value)] +
-										' targets, no fixed order: ' +
+										' ' +
+										t('targets, no fixed order:') +
+										' ' +
 										parallelResolutions[name].map((item) => item.target).join(', ')
 									"
 								>
@@ -667,7 +689,7 @@ onBeforeUnmount(() => {
 									<span
 										v-if="resolutions[name].path.some((node) => objectAlias(expandedAliases[node])?.schedule?.length)"
 										class="model-muted"
-										>Now:</span
+										>{{ t("Now:") }}</span
 									><template v-for="(node, index) in resolutions[name].path.slice(1)" :key="index"
 										><span v-if="index">→</span
 										><ModelName class="model-alias-target" :model="node" :size="14"
@@ -698,7 +720,7 @@ onBeforeUnmount(() => {
 									class="model-alias-then"
 								>
 									<template v-if="!displayTargets(value).parallel && displayTargets(value).targets.length > 1">
-										<span class="model-alias-then-label">then</span>
+										<span class="model-alias-then-label">{{ t("then") }}</span>
 										<span
 											v-for="(target, index) in displayTargets(value).targets.slice(1)"
 											:key="index"
@@ -720,14 +742,16 @@ onBeforeUnmount(() => {
 									</UiTooltip>
 									<UiTooltip
 										v-if="!getModelGroupAliasRecurse(value)"
-										title="A failed target stops here: its own fallback chain is not used."
+										:title="t('A failed target stops here: its own fallback chain is not used.')"
 									>
-										<span class="model-alias-final"><UiHeroIcon name="BanIcon" :size="12" />No recursion</span>
+										<span class="model-alias-final"
+											><UiHeroIcon name="BanIcon" :size="12" />{{ t("No recursion") }}</span
+										>
 									</UiTooltip>
 								</div>
 							</td>
 							<td>
-								<UiTooltip :title="checked(name).error ?? 'Checks the target selected at the time of the request'"
+								<UiTooltip :title="checked(name).error ?? t('Checks the target selected at the time of the request')"
 									><div class="model-inline">
 										<UiTag
 											appearance="tremor"
@@ -741,7 +765,7 @@ onBeforeUnmount(() => {
 															? 'blue'
 															: 'gray'
 											"
-											>{{ checked(name).status === "none" ? "not checked" : checked(name).status }}</UiTag
+											>{{ checked(name).status === "none" ? t("not checked") : checked(name).status }}</UiTag
 										><UiIcon
 											v-if="checked(name).status === 'healthy' || checked(name).status === 'unhealthy'"
 											:name="checked(name).status === 'healthy' ? 'CheckCircleOutlined' : 'CloseCircleOutlined'"
@@ -749,7 +773,7 @@ onBeforeUnmount(() => {
 										/><button
 											class="model-icon-button"
 											:disabled="checked(name).status === 'checking' || saving"
-											:aria-label="'Check health for ' + name"
+											:aria-label="t('Check health for') + ' ' + name"
 											@click="run(name)"
 										>
 											<UiIcon :name="checked(name).status === 'checking' ? 'LoadingOutlined' : 'ReloadOutlined'" />
@@ -763,7 +787,7 @@ onBeforeUnmount(() => {
 										variant="text"
 										size="small"
 										:disabled="saving"
-										:aria-label="'Edit alias ' + name"
+										:aria-label="t('Edit alias') + ' ' + name"
 										@click="open(name)"
 										><template #icon><UiIcon name="EditOutlined" /></template></UiButton
 									><UiButton
@@ -772,7 +796,7 @@ onBeforeUnmount(() => {
 										size="small"
 										danger
 										:disabled="saving"
-										:aria-label="'Delete alias ' + name"
+										:aria-label="t('Delete alias') + ' ' + name"
 										@click="requestRemove(name)"
 										><template #icon><UiHeroIcon name="TrashIcon" /></template
 									></UiButton>
@@ -781,14 +805,14 @@ onBeforeUnmount(() => {
 						</tr>
 					</template>
 					<tr v-if="!Object.keys(aliases).length">
-						<td colspan="4" class="model-table-empty">No aliases configured</td>
+						<td colspan="4" class="model-table-empty">{{ t("No aliases configured") }}</td>
 					</tr>
 				</tbody>
 			</table>
 		</div>
 		<UiDialog
 			:open="!!editor"
-			:title="editor?.originalName === null ? 'Add Alias' : 'Edit Alias'"
+			:title="editor?.originalName === null ? t('Add Alias') : t('Edit Alias')"
 			:width="760"
 			scroll-mode="overlay"
 			@update:open="!$event && !saving && (editor = null)"
@@ -798,8 +822,10 @@ onBeforeUnmount(() => {
 			</div>
 			<template #footer>
 				<div class="model-alias-editor-footer">
-					<UiButton appearance="tremor" size="small" :disabled="saving" @click="editor = null">Cancel</UiButton
-					><UiButton appearance="tremor" variant="primary" size="small" :loading="saving" @click="saveEditor">Save</UiButton>
+					<UiButton appearance="tremor" size="small" :disabled="saving" @click="editor = null">{{ t("Cancel") }}</UiButton
+					><UiButton appearance="tremor" variant="primary" size="small" :loading="saving" @click="saveEditor">{{
+						t("Save")
+					}}</UiButton>
 				</div>
 			</template></UiDialog
 		>
@@ -831,25 +857,25 @@ onBeforeUnmount(() => {
 		/>
 		<UiDialog
 			:open="!!deleteEditor"
-			title="Delete alias with multiple names?"
+			:title="t('Delete alias with multiple names?')"
 			:width="560"
 			scroll-mode="overlay"
 			@update:open="!$event && !saving && (deleteEditor = null)"
 		>
 			<div v-if="deleteEditor" class="model-alias-delete">
-				<p>This record is callable as all of these names:</p>
+				<p>{{ t("This record is callable as all of these names:") }}</p>
 				<div class="model-alias-delete-names">
 					<code v-for="aliasName in deleteEditor.names" :key="aliasName">{{ aliasName }}</code>
 				</div>
-				<p>Deleting it removes every name and its routing configuration. This cannot be undone.</p>
+				<p>{{ t("Deleting it removes every name and its routing configuration. This cannot be undone.") }}</p>
 				<p v-if="deleteError" role="alert" class="model-error">{{ deleteError }}</p>
 			</div>
 			<template #footer>
 				<div class="model-alias-editor-footer">
-					<UiButton appearance="tremor" size="small" :disabled="saving" @click="deleteEditor = null">Cancel</UiButton>
-					<UiButton appearance="tremor" variant="primary" size="small" danger :loading="saving" @click="confirmRemove"
-						>Delete all names</UiButton
-					>
+					<UiButton appearance="tremor" size="small" :disabled="saving" @click="deleteEditor = null">{{ t("Cancel") }}</UiButton>
+					<UiButton appearance="tremor" variant="primary" size="small" danger :loading="saving" @click="confirmRemove">{{
+						t("Delete all names")
+					}}</UiButton>
 				</div>
 			</template>
 		</UiDialog>

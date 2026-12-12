@@ -6,7 +6,7 @@
 	height: 32px;
 	padding: 0 15px;
 	border: 1px solid var(--ui-border);
-	border-radius: 6px;
+	border-radius: var(--ui-radius);
 	background: var(--ui-surface);
 	color: var(--ui-text-antd);
 	box-shadow: 0 2px 0 rgb(0 0 0 / 2%);
@@ -16,9 +16,24 @@
 	white-space: nowrap;
 	text-align: center;
 	flex-shrink: 0;
+	transition:
+		color 130ms ease-out,
+		background-color 130ms ease-out,
+		border-color 130ms ease-out;
 }
+.ui-button__label {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+}
+.ui-button:focus-visible {
+	outline: 2px solid var(--ui-primary);
+	outline-offset: 2px;
+}
+
 .ui-button--antd {
-	font-weight: 400;
+	font-weight: 500;
 }
 /* AntD leaves flex items shrinkable; Tremor explicitly keeps shrink-0. */
 .ui-button--antd,
@@ -88,7 +103,7 @@
 	border-color: transparent;
 }
 .ui-button--link:not(:disabled):hover {
-	color: #69b1ff;
+	color: var(--ui-primary-hover);
 	border-color: transparent;
 }
 .ui-button--danger {
@@ -132,7 +147,6 @@
 	color: currentColor;
 }
 .ui-button--tremor {
-	outline: 2px solid transparent;
 	outline-offset: 2px;
 	gap: 0;
 	border-radius: 8px;
@@ -192,8 +206,8 @@
 }
 
 .ui-button--tremor .ui-button__label {
-	font-size: 12.4px;
-	line-height: 18.4px;
+	font-size: inherit;
+	line-height: inherit;
 }
 .ui-button--tremor.ui-button--default {
 	color: var(--ui-tremor-brand);
@@ -218,13 +232,13 @@
 	background: transparent;
 }
 .ui-button--tremor.ui-button--danger {
-	color: #ef4444;
-	border-color: #ef4444;
+	color: var(--ui-danger);
+	border-color: var(--ui-danger);
 	background: transparent;
 }
 .ui-button--tremor.ui-button--primary.ui-button--danger {
 	color: white;
-	background: #ef4444;
+	background: var(--ui-danger);
 }
 .ui-button--tremor.ui-button--primary:disabled {
 	color: white;

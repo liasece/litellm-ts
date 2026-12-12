@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -44,8 +45,12 @@ const money = useMoneyFormatter();
 const ACCOUNT_KIND_LABELS: Readonly<Record<string, string>> = {
 	subscription: "Subscription",
 	credential: "Credential",
-	unassociated: "Inline key",
-	unattributed: "Not recorded",
+	get unassociated() {
+		return t("Inline key");
+	},
+	get unattributed() {
+		return t("Not recorded");
+	},
 };
 function accountKindLabel(kind: string | undefined): string {
 	return kind === undefined ? "Account" : (ACCOUNT_KIND_LABELS[kind] ?? kind);
@@ -76,7 +81,7 @@ function toggle(name: string) {
 <template>
 	<div class="usage-activity">
 		<UsageActivityTrends v-if="series && !loading" :series="series" :entity-kind="trendKind" :dates="dates" />
-		<div v-if="loading && !names.length" class="usage-empty">Loading usage details…</div>
+		<div v-if="loading && !names.length" class="usage-empty">{{ t("Loading usage details…") }}</div>
 		<div v-else class="usage-collapse">
 			<section v-for="name in names" :key="name">
 				<button :aria-expanded="open.has(name)" @click="toggle(name)">
@@ -88,7 +93,7 @@ function toggle(name: string) {
 								:name="modelMetrics[name].label || 'Unknown Item'"
 								:size="16"
 							/>
-							<span v-else>{{ modelMetrics[name].label || "Unknown Account" }}</span>
+							<span v-else>{{ modelMetrics[name].label || t("Unknown Account") }}</span>
 						</h2>
 						<span v-if="entityKind === 'account'" class="usage-account-meta">
 							<span
@@ -107,12 +112,12 @@ function toggle(name: string) {
 							<span v-if="(modelMetrics[name].keyCount ?? 0) > 0" class="usage-account-keys">
 								{{ modelMetrics[name].keyCount }} {{ modelMetrics[name].keyCount === 1 ? "key" : "keys" }}
 							</span>
-							<span v-if="modelMetrics[name].trashed" class="usage-account-warning">Trashed</span>
-							<span v-if="modelMetrics[name].deleted" class="usage-account-warning">Deleted</span>
+							<span v-if="modelMetrics[name].trashed" class="usage-account-warning">{{ t("Trashed") }}</span>
+							<span v-if="modelMetrics[name].deleted" class="usage-account-warning">{{ t("Deleted") }}</span>
 						</span>
 						<span
 							>{{ money(modelMetrics[name].total_spend, 2, name)
-							}}<span>{{ modelMetrics[name].total_requests.toLocaleString() }} requests</span></span
+							}}<span>{{ modelMetrics[name].total_requests.toLocaleString() }} {{ t("requests") }}</span></span
 						></span
 					>
 				</button>
@@ -130,7 +135,7 @@ function toggle(name: string) {
 			</section>
 			<div v-if="hasMore" class="usage-load-more">
 				<UiButton :loading="loadingMore" :disabled="loadingMore" @click="emit('loadMore')">{{
-					loadingMore ? "Loading…" : "Load more"
+					loadingMore ? t("Loading…") : t("Load more")
 				}}</UiButton>
 			</div>
 		</div>

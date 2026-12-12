@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { provideKeyFormIdentity } from "../support/KeyFormIdentity";
 import { computed, ref } from "vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
@@ -29,33 +30,35 @@ const errors = ref<Record<string, string>>({});
 const team = computed(() => props.catalog.teams.find((team) => team.team_id === draft.value.team_id));
 const models = computed(() => [...new Set([...(team.value?.models || []), ...props.catalog.models, ...props.keyData.models])]);
 const fields = computed<KeyField[]>(() => [
-	{ name: "key_alias", kind: "text", label: "Key Alias", tremor: true },
+	{ name: "key_alias", kind: "text", label: t("Key Alias"), tremor: true },
 	{
 		name: "models",
 		kind: "multiple",
-		label: "Models",
-		options: [{ value: "all-team-models", label: "All Team Models" }, ...selectOptions(models.value)],
+		label: t("Models"),
+		options: [{ value: "all-team-models", label: t("All Team Models") }, ...selectOptions(models.value)],
 		disabled: ["management", "read_only"].includes(draft.value.key_type),
 	},
 	{
 		name: "key_type",
 		kind: "select",
-		label: "Key Type",
+		label: t("Key Type"),
 		options: keyTypeOptions,
 	},
 	{
 		name: "allowed_routes",
 		kind: "text",
-		label: "Allowed Routes",
-		placeholder:
+		label: t("Allowed Routes"),
+		placeholder: t(
 			"Enter allowed routes (comma-separated). Special values: llm_api_routes, management_routes. Examples: llm_api_routes, /chat/completions, /keys/*. Leave empty to allow all routes",
-		tooltip:
+		),
+		tooltip: t(
 			"List of allowed routes for the key (comma-separated). Can be specific routes (e.g., '/chat/completions') or route patterns (e.g., 'llm_api_routes', 'management_routes', '/keys/*'). Leave empty to allow all routes.",
+		),
 	},
 	...budgetFields(team.value, false, formatMoney),
-	{ name: "max_parallel_requests", kind: "number", label: "Max Parallel Requests", tremor: true },
-	{ name: "model_tpm_limit", kind: "textarea", label: "Model TPM Limit", placeholder: '{"gpt-4": 100, "claude-v1": 200}' },
-	{ name: "model_rpm_limit", kind: "textarea", label: "Model RPM Limit", placeholder: '{"gpt-4": 100, "claude-v1": 200}' },
+	{ name: "max_parallel_requests", kind: "number", label: t("Max Parallel Requests"), tremor: true },
+	{ name: "model_tpm_limit", kind: "textarea", label: t("Model TPM Limit"), placeholder: '{"gpt-4": 100, "claude-v1": 200}' },
+	{ name: "model_rpm_limit", kind: "textarea", label: t("Model RPM Limit"), placeholder: '{"gpt-4": 100, "claude-v1": 200}' },
 ]);
 const teams = computed(() =>
 	props.catalog.teams
@@ -89,7 +92,7 @@ function submit() {
 			}),
 		);
 	} catch (reason: unknown) {
-		notificationManager.fromBackend(reason instanceof Error ? reason.message : "Invalid metadata JSON");
+		notificationManager.fromBackend(reason instanceof Error ? reason.message : t("Invalid metadata JSON"));
 	}
 }
 const fieldId = provideKeyFormIdentity("key-edit");
@@ -98,17 +101,17 @@ const fieldId = provideKeyFormIdentity("key-edit");
 	<form class="vk-edit-form" @submit.prevent="submit">
 		<UiAlert v-if="error" type="error" class="vk-form-error">{{ error }}</UiAlert>
 		<KeyFieldComponent
-			label="Enabled"
+			:label="t('Enabled')"
 			tooltip-icon="QuestionCircleOutlined"
-			tooltip="When disabled, this key cannot be used for API requests. Re-enable it to restore access."
-			><UiSwitch :model-value="!draft.blocked" label="Enabled" @update:model-value="draft.blocked = !$event">{{
-				draft.blocked ? "Disabled" : "Enabled"
+			:tooltip="t('When disabled, this key cannot be used for API requests. Re-enable it to restore access.')"
+			><UiSwitch :model-value="!draft.blocked" :label="t('Enabled')" @update:model-value="draft.blocked = !$event">{{
+				draft.blocked ? t("Disabled") : t("Enabled")
 			}}</UiSwitch></KeyFieldComponent
 		>
 		<KeyFormFields v-model="draft" :fields="fields" :errors="errors" editing />
 		<KeyFieldComponent
-			label="Organization"
-			tooltip="The organization this key belongs to. Selecting an organization filters the available teams."
+			:label="t('Organization')"
+			:tooltip="t('The organization this key belongs to. Selecting an organization filters the available teams.')"
 			><UiSelect
 				:model-value="draft.organization_id || null"
 				:options="
@@ -119,19 +122,19 @@ const fieldId = provideKeyFormIdentity("key-edit");
 				"
 				:disabled="auth.userRole.value !== 'Admin'"
 				clearable
-				placeholder="All Organizations"
+				:placeholder="t('All Organizations')"
 				@update:model-value="organization"
 		/></KeyFieldComponent>
-		<KeyFieldComponent label="Team ID"
+		<KeyFieldComponent :label="t('Team ID')"
 			><UiSelect
 				:model-value="draft.team_id || null"
 				:options="teams"
 				searchable
-				placeholder="Select team"
+				:placeholder="t('Select team')"
 				@update:model-value="selectTeam"
 		/></KeyFieldComponent>
-		<KeyFieldComponent label="Logging Settings"><KeyLoggingFields v-model="draft" /></KeyFieldComponent>
-		<KeyFieldComponent label="Metadata" name="metadataText" :error="errors.metadataText"
+		<KeyFieldComponent :label="t('Logging Settings')"><KeyLoggingFields v-model="draft" /></KeyFieldComponent>
+		<KeyFieldComponent :label="t('Metadata')" name="metadataText" :error="errors.metadataText"
 			><UiInput
 				:id="fieldId('metadataText')"
 				:model-value="draft.metadataText"
@@ -141,8 +144,8 @@ const fieldId = provideKeyFormIdentity("key-edit");
 		/></KeyFieldComponent>
 		<KeyLifecycleFields v-model="draft" :errors="errors" />
 		<footer class="vk-edit-footer">
-			<UiButton appearance="tremor" :disabled="pending" @click="emit('cancel')">Cancel</UiButton
-			><UiButton type="submit" appearance="tremor" variant="primary" :loading="pending">Save Changes</UiButton>
+			<UiButton appearance="tremor" :disabled="pending" @click="emit('cancel')">{{ t("Cancel") }}</UiButton
+			><UiButton type="submit" appearance="tremor" variant="primary" :loading="pending">{{ t("Save Changes") }}</UiButton>
 		</footer>
 	</form>
 </template>

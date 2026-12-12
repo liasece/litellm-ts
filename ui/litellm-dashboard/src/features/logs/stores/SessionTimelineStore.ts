@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, shallowReactive } from "vue";
 import {
 	openSessionTimelineSocket,
@@ -121,7 +122,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 				}
 			} catch (error) {
 				if (selectedEpoch === epoch && !requestController.signal.aborted)
-					state.error = safeSessionError(error, "Session 历史加载失败");
+					state.error = safeSessionError(error, t("Failed to load session history"));
 			} finally {
 				if (selectedEpoch === epoch && controller === requestController) {
 					state.loading = false;
@@ -154,7 +155,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			state.earlierLoaded = true;
 		} catch (error) {
 			if (selectedEpoch === epoch && !requestController.signal.aborted)
-				state.earlierError = safeSessionError(error, "加载更早的请求失败", 200);
+				state.earlierError = safeSessionError(error, t("Failed to load earlier requests"), 200);
 		} finally {
 			if (selectedEpoch === epoch && earlierController === requestController) {
 				state.loadingEarlier = false;
@@ -189,7 +190,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			state.laterLoaded = true;
 		} catch (error) {
 			if (selectedEpoch === epoch && !requestController.signal.aborted)
-				state.laterError = safeSessionError(error, "加载更新的请求失败", 200);
+				state.laterError = safeSessionError(error, t("Failed to load newer requests"), 200);
 		} finally {
 			if (selectedEpoch === epoch && laterController === requestController) {
 				state.loadingLater = false;

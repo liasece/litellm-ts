@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, ref, watch } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
@@ -121,7 +122,7 @@ onMounted(() => {
 					descriptions.value = result.routing_strategy_descriptions ?? {};
 				})
 	).catch((reason) => {
-		error.value = reason instanceof Error ? reason.message : "Failed to load router settings";
+		error.value = reason instanceof Error ? reason.message : t("Failed to load router settings");
 	});
 	publish();
 });
@@ -132,17 +133,17 @@ onMounted(() => {
 			v-model="tab"
 			appearance="tremor"
 			:items="[
-				{ key: 'loadbalancing', label: 'Loadbalancing' },
-				{ key: 'fallbacks', label: 'Fallbacks' },
+				{ key: 'loadbalancing', label: t('Loadbalancing') },
+				{ key: 'fallbacks', label: t('Fallbacks') },
 			]"
 		/>
 		<div class="access-router-panel">
 			<template v-if="tab === 'loadbalancing'"
 				><section>
-					<h3>Routing Settings</h3>
-					<p>Configure how requests are routed to deployments</p>
+					<h3>{{ t("Routing Settings") }}</h3>
+					<p>{{ t("Configure how requests are routed to deployments") }}</p>
 					<label v-if="strategies.length" class="access-router-field"
-						><span>{{ field("routing_strategy")?.ui_field_name || "Routing Strategy" }}</span
+						><span>{{ field("routing_strategy")?.ui_field_name || t("Routing Strategy") }}</span
 						><small>{{ field("routing_strategy")?.field_description }}</small
 						><UiSelect
 							:model-value="strategy"
@@ -152,8 +153,8 @@ onMounted(() => {
 					/></label>
 					<div class="access-router-toggle">
 						<div>
-							<strong>{{ field("enable_tag_filtering")?.ui_field_name || "Enable Tag Filtering" }}</strong>
-							<p>{{ field("enable_tag_filtering")?.field_description || "Filter deployments based on request tags" }}</p>
+							<strong>{{ field("enable_tag_filtering")?.ui_field_name || t("Enable Tag Filtering") }}</strong>
+							<p>{{ field("enable_tag_filtering")?.field_description || t("Filter deployments based on request tags") }}</p>
 						</div>
 						<UiSwitch
 							:model-value="Boolean(values.enable_tag_filtering)"
@@ -163,8 +164,8 @@ onMounted(() => {
 				</section>
 				<hr />
 				<section v-if="strategy === 'latency-based-routing'">
-					<h3>Latency-Based Configuration</h3>
-					<p>Fine-tune latency-based routing behavior</p>
+					<h3>{{ t("Latency-Based Configuration") }}</h3>
+					<p>{{ t("Fine-tune latency-based routing behavior") }}</p>
 					<div class="access-router-grid">
 						<label
 							v-for="(value, name) in Object.keys(objectValue(values.routing_strategy_args)).length
@@ -175,8 +176,12 @@ onMounted(() => {
 							><span>{{ String(name).replace(/_/g, " ") }}</span
 							><small>{{
 								name === "ttl"
-									? "Sliding window to look back over when calculating the average latency of a deployment. Default - 1 hour (in seconds)."
-									: "Shuffle between deployments within this % of the lowest latency. Default - 0 (i.e. always pick lowest latency)."
+									? t(
+											"Sliding window to look back over when calculating the average latency of a deployment. Default - 1 hour (in seconds).",
+										)
+									: t(
+											"Shuffle between deployments within this % of the lowest latency. Default - 0 (i.e. always pick lowest latency).",
+										)
 							}}</small
 							><UiInput
 								:model-value="String(value)"
@@ -188,8 +193,8 @@ onMounted(() => {
 					<hr />
 				</section>
 				<section>
-					<h3>Reliability &amp; Retries</h3>
-					<p>Configure retry logic and failure handling</p>
+					<h3>{{ t("Reliability & Retries") }}</h3>
+					<p>{{ t("Configure retry logic and failure handling") }}</p>
 					<div class="access-router-grid">
 						<label v-for="name in reliability" :key="name" class="access-router-field"
 							><span>{{ field(name)?.ui_field_name || name }}</span
@@ -205,7 +210,7 @@ onMounted(() => {
 			><template v-else
 				><div v-for="(group, index) in groups" :key="group.id" class="access-fallback-group">
 					<header>
-						<strong>Fallback Group {{ index + 1 }}</strong
+						<strong>{{ t("Fallback Group") }} {{ index + 1 }}</strong
 						><UiButton
 							v-if="groups.length > 1"
 							variant="text"
@@ -214,31 +219,36 @@ onMounted(() => {
 								groups.splice(index, 1);
 								publish();
 							"
-							>Remove</UiButton
+							>{{ t("Remove") }}</UiButton
 						>
 					</header>
 					<label
-						>Primary Model<UiSelect
+						>{{ t("Primary Model")
+						}}<UiSelect
 							:model-value="group.primary || null"
 							:options="models"
 							searchable
 							clearable
-							placeholder="Select primary model"
+							:placeholder="t('Select primary model')"
 							@update:model-value="updateGroup(index, 'primary', $event)" /></label
 					><label
-						>Add fallback model<UiSelect
+						>{{ t("Add fallback model")
+						}}<UiSelect
 							:model-value="null"
 							:options="groupCandidates(group)"
 							searchable
-							placeholder="Select a fallback model"
-							:aria-label="'Add fallback model to group ' + (index + 1)"
+							:placeholder="t('Select a fallback model')"
+							:aria-label="t('Add fallback model to group') + ' ' + (index + 1)"
 							@update:model-value="addGroupModel(index, $event)"
 					/></label>
-					<p class="access-fallback-chain-hint">Tried top to bottom after the primary model fails.</p>
+					<p class="access-fallback-chain-hint">{{ t("Tried top to bottom after the primary model fails.") }}</p>
 					<UiSortableList
 						:items="group.models"
 						:item-key="(model) => model"
-						:label="(position, total) => 'fallback ' + (position + 1) + ' of ' + total + ' in group ' + (index + 1)"
+						:label="
+							(position, total) =>
+								t('fallback') + ' ' + (position + 1) + ' of ' + total + ' ' + t('in group') + ' ' + (index + 1)
+						"
 						@update:items="setGroupModels(index, $event)"
 					>
 						<template #item="{ item: model, index: position, itemProps, itemClass, handleProps }">
@@ -246,12 +256,12 @@ onMounted(() => {
 								<template #handle><UiDragHandle v-bind="handleProps" /></template>
 								<span>{{ model }}</span>
 								<template #actions>
-									<UiEntryRemove :label="'Remove fallback ' + model" @click="removeGroupModel(index, model)" />
+									<UiEntryRemove :label="t('Remove fallback') + ' ' + model" @click="removeGroupModel(index, model)" />
 								</template>
 							</UiSortableRow>
 						</template>
 					</UiSortableList>
-					<p v-if="!group.models.length" class="access-fallback-chain-hint">No fallback models yet.</p>
+					<p v-if="!group.models.length" class="access-fallback-chain-hint">{{ t("No fallback models yet.") }}</p>
 				</div>
 				<UiButton
 					v-if="groups.length < 5"
@@ -260,7 +270,7 @@ onMounted(() => {
 						groups.push({ id: Math.max(...groups.map((group) => group.id)) + 1, primary: '', models: [] });
 						publish();
 					"
-					>＋ Add Fallback Group</UiButton
+					>{{ t("＋ Add Fallback Group") }}</UiButton
 				></template
 			>
 		</div>

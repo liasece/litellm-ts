@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
@@ -69,7 +70,9 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 			</div></template
 		>
 		<template #extra
-			><UiButton size="small" :loading="quotaState.status === 'loading'" @click="$emit('refresh')">Refresh</UiButton></template
+			><UiButton size="small" :loading="quotaState.status === 'loading'" @click="$emit('refresh')">{{
+				t("Refresh")
+			}}</UiButton></template
 		>
 		<!--
 			账号当前的状态：被禁号、额度耗尽、调度冷却、刚失败过。没有问题时整行不渲染。
@@ -82,23 +85,25 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 		</p>
 		<div v-if="quotaState.status === 'loading' && !quotaState.data" class="cp-quota-empty"><UiSpinner /></div>
 		<div v-else-if="quotaState.status === 'idle'" class="cp-quota-empty">
-			<span class="cp-secondary">Quota has not been queried yet.</span
-			><UiButton @click="$emit('refresh')">Load subscription quota</UiButton>
+			<span class="cp-secondary">{{ t("Quota has not been queried yet.") }}</span
+			><UiButton @click="$emit('refresh')">{{ t("Load subscription quota") }}</UiButton>
 		</div>
 		<UiAlert
 			v-else-if="quotaState.status === 'error' && !quotaState.data"
 			type="error"
-			title="Quota query failed"
+			:title="t('Quota query failed')"
 			class="cp-alert-with-description"
-			>{{ quotaState.error }}<UiButton size="small" danger @click="$emit('refresh')">Retry</UiButton></UiAlert
+			>{{ quotaState.error }}<UiButton size="small" danger @click="$emit('refresh')">{{ t("Retry") }}</UiButton></UiAlert
 		>
 		<div v-if="quotaState.data" class="cp-stack cp-gap-16">
 			<div class="cp-inset">
 				<div class="cp-between">
-					<span class="cp-secondary">Subscription plan</span><strong>{{ quotaState.data.plan ?? "—" }}</strong>
+					<span class="cp-secondary">{{ t("Subscription plan") }}</span
+					><strong>{{ quotaState.data.plan ?? "—" }}</strong>
 				</div>
 				<div v-if="quotaState.data.subscription_expires_at" class="cp-between cp-mt-4">
-					<span class="cp-secondary">Expires</span><span>{{ date(quotaState.data.subscription_expires_at) }}</span>
+					<span class="cp-secondary">{{ t("Expires") }}</span
+					><span>{{ date(quotaState.data.subscription_expires_at) }}</span>
 				</div>
 			</div>
 			<div v-for="window in quotaState.data.windows" :key="window.id">
@@ -107,7 +112,7 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 					><span>{{
 						roundedRemainingPercent(window.remaining_percent) === null
 							? "—"
-							: roundedRemainingPercent(window.remaining_percent) + "% remaining"
+							: roundedRemainingPercent(window.remaining_percent) + t("% remaining")
 					}}</span>
 				</div>
 				<div
@@ -143,17 +148,17 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 			</div>
 			<UiAlert
 				v-if="quotaState.data.windows.length === 0 && quotaState.data.balances.length === 0"
-				title="This provider returned no quota windows or balances."
+				:title="t('This provider returned no quota windows or balances.')"
 			/>
 			<UiAlert
 				v-if="quotaState.status === 'error'"
 				type="warning"
-				title="Refresh failed; showing the previous result."
+				:title="t('Refresh failed; showing the previous result.')"
 				class="cp-alert-with-description"
 				>{{ quotaState.error }}</UiAlert
 			>
 			<div>
-				<span class="cp-secondary cp-xs">Updated {{ date(quotaState.data.fetched_at) }}</span>
+				<span class="cp-secondary cp-xs">{{ t("Updated") }} {{ date(quotaState.data.fetched_at) }}</span>
 			</div>
 		</div>
 		<!--
@@ -164,10 +169,10 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 			<UiButton
 				size="small"
 				class="cp-quota-actions__inflight"
-				:aria-label="'Show the ' + inFlightRequests.length + ' requests in progress on this account'"
+				:aria-label="t('Show the') + ' ' + inFlightRequests.length + ' ' + t('requests in progress on this account')"
 				@click="$emit('openRequests', { account: account, identity: identity })"
 			>
-				In progress · {{ inFlightRequests.length }}
+				{{ t("In progress ·") }} {{ inFlightRequests.length }}
 			</UiButton>
 		</div>
 	</UiCard>

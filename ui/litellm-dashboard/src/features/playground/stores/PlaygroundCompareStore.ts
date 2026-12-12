@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { shallowReactive } from "vue";
 import type { ComparisonInstance, ComparisonSettings } from "../support/PlaygroundCompareModels";
 import type { PlaygroundAuth, PlaygroundCallbacks, PlaygroundRequest } from "../support/PlaygroundModels";
@@ -114,11 +115,11 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 			attachment = state.file;
 		if (!input && !attachment) return;
 		if (state.source === "custom" && !state.apiKey.trim()) {
-			notify("error", "Please provide a Virtual Key or select Current UI Session");
+			notify("error", t("Please provide a Virtual Key or select Current UI Session"));
 			return;
 		}
 		if (state.comparisons.some((item) => !item.model)) {
-			notify("error", "Select a model before sending a message.");
+			notify("error", t("Select a model before sending a message."));
 			return;
 		}
 		const current = generation,

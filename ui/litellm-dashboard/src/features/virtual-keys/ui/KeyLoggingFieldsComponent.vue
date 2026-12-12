@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive } from "vue";
 import "./styles/KeyLoggingForms.css";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -43,18 +44,18 @@ function display(id: unknown) {
 	<div class="vk-logging-fields">
 		<section class="vk-disabled-logging">
 			<h3>
-				<KeyHeroIcon name="BanIcon" />Disabled Callbacks<UiTooltip
-					title="Select callbacks to disable for this key. Disabled callbacks will not receive any logging data."
+				<KeyHeroIcon name="BanIcon" />{{ t("Disabled Callbacks")
+				}}<UiTooltip :title="t('Select callbacks to disable for this key. Disabled callbacks will not receive any logging data.')"
 					><UiIcon name="InfoCircleOutlined" :size="14"
 				/></UiTooltip>
 			</h3>
 			<div class="vk-disabled-logging-controls">
-				<label>Disabled Callbacks</label
+				<label>{{ t("Disabled Callbacks") }}</label
 				><UiSelect
 					:model-value="draft.disabled_callbacks"
 					:options="all"
 					multiple
-					placeholder="Select callbacks to disable"
+					:placeholder="t('Select callbacks to disable')"
 					@update:model-value="draft.disabled_callbacks = stringValues($event)"
 					><template #option="{ option }"
 						><UiTooltip :title="getCallbackById(String(option.value))?.description"
@@ -70,18 +71,19 @@ function display(id: unknown) {
 						></template
 					></UiSelect
 				>
-				<p>Select callbacks that should be disabled for this key. These callbacks will not receive any logging data.</p>
+				<p>{{ t("Select callbacks that should be disabled for this key. These callbacks will not receive any logging data.") }}</p>
 			</div>
 		</section>
 		<hr />
 		<div class="vk-logging-heading">
 			<h3>
-				<KeyHeroIcon name="CogIcon" />Logging Integrations<UiTooltip title="Configure callback logging integrations for this team."
+				<KeyHeroIcon name="CogIcon" />{{ t("Logging Integrations")
+				}}<UiTooltip :title="t('Configure callback logging integrations for this team.')"
 					><UiIcon name="InfoCircleOutlined" :size="14"
 				/></UiTooltip>
 			</h3>
 			<UiButton appearance="tremor" @click="add"
-				><template #icon><KeyHeroIcon name="PlusIcon" /></template>Add Integration</UiButton
+				><template #icon><KeyHeroIcon name="PlusIcon" /></template>{{ t("Add Integration") }}</UiButton
 			>
 		</div>
 		<div class="vk-logging-cards">
@@ -92,7 +94,7 @@ function display(id: unknown) {
 							v-if="logo(config.callback_name)"
 							:src="logo(config.callback_name)"
 							:alt="display(config.callback_name)"
-						/><span>{{ display(config.callback_name) || "New Integration" }} Configuration</span>
+						/><span>{{ display(config.callback_name) || t("New Integration") }} {{ t("Configuration") }}</span>
 					</div>
 					<UiButton
 						appearance="tremor"
@@ -100,15 +102,16 @@ function display(id: unknown) {
 						size="small"
 						danger
 						@click="draft.logging = draft.logging.filter((_, position) => position !== index)"
-						><template #icon><KeyHeroIcon name="TrashIcon" /></template>Remove</UiButton
+						><template #icon><KeyHeroIcon name="TrashIcon" /></template>{{ t("Remove") }}</UiButton
 					>
 				</header>
 				<div class="vk-logging-grid">
 					<label
-						>Integration Type<UiSelect
+						>{{ t("Integration Type")
+						}}<UiSelect
 							:model-value="config.callback_name || null"
 							:options="supported"
-							placeholder="Select integration"
+							:placeholder="t('Select integration')"
 							@update:model-value="update(index, 'callback_name', $event)"
 							><template #option="{ option }"
 								><UiTooltip :title="getCallbackById(String(option.value))?.description"
@@ -125,12 +128,13 @@ function display(id: unknown) {
 							></UiSelect
 						></label
 					><label
-						>Event Type<UiSelect
+						>{{ t("Event Type")
+						}}<UiSelect
 							:model-value="selectedString(config.callback_type) || 'success'"
 							:options="[
-								{ value: 'success', label: 'Success Only' },
-								{ value: 'failure', label: 'Failure Only' },
-								{ value: 'success_and_failure', label: 'Success & Failure' },
+								{ value: 'success', label: t('Success Only') },
+								{ value: 'failure', label: t('Failure Only') },
+								{ value: 'success_and_failure', label: t('Success & Failure') },
 							]"
 							@update:model-value="update(index, 'callback_type', $event)"
 							><template #option="{ option }"
@@ -145,16 +149,16 @@ function display(id: unknown) {
 					v-if="config.callback_name && Object.keys(getCallbackById(config.callback_name)?.dynamic_params || {}).length"
 					class="vk-logging-parameters"
 				>
-					<h4><i />Integration Parameters</h4>
+					<h4><i />{{ t("Integration Parameters") }}</h4>
 					<label v-for="(type, name) in getCallbackById(config.callback_name)?.dynamic_params" :key="name"
 						><span
 							>{{ String(name).replace(/_/g, " ")
-							}}<UiTooltip :title="'Environment variable reference recommended: os.environ/' + String(name).toUpperCase()"
+							}}<UiTooltip :title="t('Environment variable reference recommended: os.environ/') + String(name).toUpperCase()"
 								><UiIcon name="InfoCircleOutlined" :size="12" /></UiTooltip
 							><small v-if="type === 'password' || type === 'number'">{{
-								type === "password" ? "Sensitive" : "Number"
+								type === "password" ? t("Sensitive") : t("Number")
 							}}</small></span
-						><small v-if="type === 'number'">Value must be between 0 and 1</small
+						><small v-if="type === 'number'">{{ t("Value must be between 0 and 1") }}</small
 						><UiInputNumber
 							v-if="type === 'number'"
 							:model-value="
@@ -178,8 +182,8 @@ function display(id: unknown) {
 			</section>
 		</div>
 		<div v-if="!draft.logging.length" class="vk-logging-empty">
-			<KeyHeroIcon name="CogIcon" /><strong>No logging integrations configured</strong>
-			<p>Click "Add Integration" to configure logging for this team</p>
+			<KeyHeroIcon name="CogIcon" /><strong>{{ t("No logging integrations configured") }}</strong>
+			<p>{{ t('Click "Add Integration" to configure logging for this team') }}</p>
 		</div>
 	</div>
 </template>

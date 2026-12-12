@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { LogEntry } from "../../support/LogsModels";
 import { asRecord } from "../../logic/PrettyMessagesBlocksLogic";
@@ -36,7 +37,7 @@ const downstreamResponse = computed(() => {
 	return props.log.metadata?.status === "failure" && error
 		? {
 				error: {
-					message: error.error_message || "An error occurred",
+					message: error.error_message || t("An error occurred"),
 					type: error.error_class || "error",
 					code: error.error_code || "unknown",
 					param: null,
@@ -47,9 +48,9 @@ const downstreamResponse = computed(() => {
 const responsePresent = computed(() => hasResponse(props.log.response) || props.log.metadata?.status === "failure");
 const hasUpstream = computed(() => Boolean(upstream.value.request || upstream.value.response));
 const tabs = computed(() => [
-	{ key: "downstream", label: "Downstream" },
-	{ key: "upstream", label: "Upstream" },
-	...(raw.value.recorded && upstream.value.request ? [{ key: "diff", label: "Diff" }] : []),
+	{ key: "downstream", label: t("Downstream") },
+	{ key: "upstream", label: t("Upstream") },
+	...(raw.value.recorded && upstream.value.request ? [{ key: "diff", label: t("Diff") }] : []),
 ]);
 const metrics = computed(() => {
 	const prompt = props.log.prompt_tokens || 0,
@@ -67,11 +68,17 @@ const metrics = computed(() => {
 });
 </script>
 <template>
-	<LogDetailsCollapseComponent label="Request &amp; Response" default-open
+	<LogDetailsCollapseComponent :label="t('Request & Response')" default-open
 		><template #label
 			><div class="ld-request-heading">
-				<h3>Request &amp; Response</h3>
-				<div v-if="source === 'downstream'" class="ld-radio-group" role="group" aria-label="Request response view" @click.stop>
+				<h3>{{ t("Request & Response") }}</h3>
+				<div
+					v-if="source === 'downstream'"
+					class="ld-radio-group"
+					role="group"
+					:aria-label="t('Request response view')"
+					@click.stop
+				>
 					<button
 						v-for="mode in ['pretty', 'json']"
 						:key="mode"
@@ -80,7 +87,7 @@ const metrics = computed(() => {
 						:aria-pressed="view === mode"
 						@click="view = mode"
 					>
-						{{ mode === "pretty" ? "Pretty" : "JSON" }}
+						{{ mode === "pretty" ? t("Pretty") : "JSON" }}
 					</button>
 				</div>
 			</div></template
@@ -106,17 +113,18 @@ const metrics = computed(() => {
 				:request="upstream.request"
 				:response="upstream.response"
 				:has-response="Boolean(upstream.response)"
-			/><UiAlert v-else-if="upstreamLogsEnabled === true" type="info" title="This request has no recorded upstream details"
-				>Upstream log details are already enabled, so new requests record the provider exchange. This entry has none: it was written
-				before that setting was turned on, or the provider call never completed. Check the matching audit entry for the provider
-				response.</UiAlert
-			><UiAlert v-else type="info" title="Upstream request and response details are not available"
+			/><UiAlert v-else-if="upstreamLogsEnabled === true" type="info" :title="t('This request has no recorded upstream details')">{{
+				t(
+					"Upstream log details are already enabled, so new requests record the provider exchange. This entry has none: it was written before that setting was turned on, or the provider call never completed. Check the matching audit entry for the provider response.",
+				)
+			}}</UiAlert
+			><UiAlert v-else type="info" :title="t('Upstream request and response details are not available')"
 				><template v-if="upstreamLogsEnabled === false"
-					>Enable upstream log details in Spend Logs Settings to record future provider exchanges.
-					<UiButton variant="link" style="padding: 0; margin-left: 4px" @click="$emit('open-settings')"
-						>Open settings</UiButton
-					></template
-				><template v-else>Upstream request and response details were not recorded for this exchange.</template></UiAlert
+					>{{ t("Enable upstream log details in Spend Logs Settings to record future provider exchanges.") }}
+					<UiButton variant="link" style="padding: 0; margin-left: 4px" @click="$emit('open-settings')">{{
+						t("Open settings")
+					}}</UiButton></template
+				><template v-else>{{ t("Upstream request and response details were not recorded for this exchange.") }}</template></UiAlert
 			></template
 		>
 		<LogDetailsDiffComponent

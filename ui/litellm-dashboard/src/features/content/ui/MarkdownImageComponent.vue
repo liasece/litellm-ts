@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import { useOverlayDialog } from "../../platform/ui/overlay/OverlayLifecycle";
@@ -74,20 +75,28 @@ function doubleClick() {
 	<span v-if="unavailable" class="markdown-image-unavailable"
 		><span v-if="alt" class="markdown-image-unavailable__label">{{ alt }}</span
 		><span>{{
-			src && isLocalImagePath(src) ? "图片保存在生成设备上，日志中没有可显示的图片数据。" : "日志中的图片地址或数据不可用。"
+			src && isLocalImagePath(src)
+				? t("The image is stored on the generating device. The log contains no image data.")
+				: t("The image URL or data in the log is unavailable.")
 		}}</span></span
 	>
 	<span v-else class="markdown-image" :class="{ 'markdown-image--preview': preview }"
-		><button v-if="preview" type="button" class="markdown-image__trigger" :aria-label="'预览图片 ' + (alt || '图片')" @click="show">
-			<img :src="src" :alt="alt || '图片'" :title="title" /><span class="markdown-image__mask"
-				><UiIcon name="EyeOutlined" /> Preview</span
+		><button
+			v-if="preview"
+			type="button"
+			class="markdown-image__trigger"
+			:aria-label="t('Preview image') + ' ' + (alt || t('Image'))"
+			@click="show"
+		>
+			<img :src="src" :alt="alt || t('Image')" :title="title" /><span class="markdown-image__mask"
+				><UiIcon name="EyeOutlined" /> {{ t("Preview") }}</span
 			></button
 		><img v-else :src="src" :alt="alt" :title="title" />
 		<Teleport v-if="preview" to="body"
 			><dialog
 				ref="dialog"
 				class="markdown-image-preview"
-				aria-label="Image preview"
+				:aria-label="t('Image preview')"
 				@cancel="cancel"
 				@click="backdrop"
 				@wheel="wheel"
@@ -95,7 +104,7 @@ function doubleClick() {
 				<div class="markdown-image-preview__viewport">
 					<img
 						:src="src"
-						:alt="alt || '图片'"
+						:alt="alt || t('Image')"
 						draggable="false"
 						:class="{ 'markdown-image-preview__image--dragging': dragging }"
 						:style="{
@@ -124,24 +133,24 @@ function doubleClick() {
 				<button
 					type="button"
 					class="markdown-image-preview__close"
-					title="Close"
-					aria-label="Close image preview"
+					:title="t('Close')"
+					:aria-label="t('Close image preview')"
 					@click="open = false"
 				>
 					<UiIcon name="CloseOutlined" />
 				</button>
 				<div class="markdown-image-preview__toolbar">
-					<button type="button" title="Flip vertically" aria-label="Flip vertically" @click="flipY *= -1">
+					<button type="button" :title="t('Flip vertically')" :aria-label="t('Flip vertically')" @click="flipY *= -1">
 						<UiIcon name="SwapOutlined" style="transform: rotate(90deg)" /></button
-					><button type="button" title="Flip horizontally" aria-label="Flip horizontally" @click="flipX *= -1">
+					><button type="button" :title="t('Flip horizontally')" :aria-label="t('Flip horizontally')" @click="flipX *= -1">
 						<UiIcon name="SwapOutlined" /></button
-					><button type="button" title="Rotate left" aria-label="Rotate left" @click="rotation -= 90">
+					><button type="button" :title="t('Rotate left')" :aria-label="t('Rotate left')" @click="rotation -= 90">
 						<UiIcon name="RotateLeftOutlined" /></button
-					><button type="button" title="Rotate right" aria-label="Rotate right" @click="rotation += 90">
+					><button type="button" :title="t('Rotate right')" :aria-label="t('Rotate right')" @click="rotation += 90">
 						<UiIcon name="RotateRightOutlined" /></button
-					><button type="button" title="Zoom out" aria-label="Zoom out" :disabled="zoom <= 1" @click="scale(1 / 1.5)">
+					><button type="button" :title="t('Zoom out')" :aria-label="t('Zoom out')" :disabled="zoom <= 1" @click="scale(1 / 1.5)">
 						<UiIcon name="ZoomOutOutlined" /></button
-					><button type="button" title="Zoom in" aria-label="Zoom in" :disabled="zoom >= 50" @click="scale(1.5)">
+					><button type="button" :title="t('Zoom in')" :aria-label="t('Zoom in')" :disabled="zoom >= 50" @click="scale(1.5)">
 						<UiIcon name="ZoomInOutlined" />
 					</button>
 				</div></dialog

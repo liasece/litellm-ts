@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, onBeforeUnmount, onMounted, ref, useAttrs, watch, type StyleValue } from "vue";
 import UiIcon from "./UiIcon.vue";
 import passwordPaths from "./UiTremorPasswordIconDefinitions.json";
@@ -142,7 +143,7 @@ function update(event: Event) {
 			v-if="clearable && modelValue !== '' && modelValue != null && (!disabled || appearance === 'antd')"
 			type="button"
 			class="ui-input__clear"
-			aria-label="Clear"
+			:aria-label="t('Clear')"
 			@click="emit('update:modelValue', '')"
 		>
 			×
@@ -152,7 +153,7 @@ function update(event: Event) {
 			type="button"
 			class="ui-input__password-toggle"
 			:disabled="disabled"
-			:aria-label="passwordVisible ? 'Hide password' : 'Show Password'"
+			:aria-label="passwordVisible ? t('Hide password') : t('Show Password')"
 			@click="passwordVisible = !passwordVisible"
 		>
 			<svg v-if="appearance === 'tremor'" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">

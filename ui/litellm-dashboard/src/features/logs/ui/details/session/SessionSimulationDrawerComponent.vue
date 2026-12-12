@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { SessionGroupRef } from "../../../support/LogsModels";
 import type { SessionTimelineEvent } from "../../../support/SessionTimelineModels";
@@ -339,7 +340,7 @@ const tones = {
 function date(value: string) {
 	const date = new Date(value);
 	return Number.isFinite(date.getTime())
-		? new Intl.DateTimeFormat("zh-CN", {
+		? new Intl.DateTimeFormat(locale.value, {
 				year: "numeric",
 				month: "2-digit",
 				day: "2-digit",
@@ -356,34 +357,34 @@ function date(value: string) {
 		:open="open"
 		width="min(1100px, calc(100vw - 32px))"
 		class="session-simulation-drawer"
-		title="Session 模拟"
+		:title="t('Session simulation')"
 		@close="$emit('close')"
 		><template #title
-			><span class="session-simulation-title">Session 模拟</span
+			><span class="session-simulation-title">{{ t("Session simulation") }}</span
 			><span class="session-simulation-id">{{ sessionGroup.id }}</span></template
 		>
 		<div ref="root" data-testid="session-simulation-drawer" class="session-simulation">
 			<div ref="summaryEl" class="session-simulation__summary">
 				<div class="session-simulation__summary-row">
 					<div class="session-simulation__stats">
-						<span :title="keys.join('、') || '未记录 Key'"
-							><UiLucideIcon name="KeyRound" :size="13" /><span>{{ keys.length > 1 ? "Keys" : "Key" }}</span
+						<span :title="keys.join('、') || t('No key recorded')"
+							><UiLucideIcon name="KeyRound" :size="13" /><span>{{ keys.length > 1 ? t("Keys") : t("Key") }}</span
 							><strong data-testid="session-simulation-keys" class="session-simulation__keys">{{
 								keys.join("、") || "-"
 							}}</strong></span
 						><span
-							><strong>{{ summary?.request_count ?? 0 }}</strong> 请求</span
+							><strong>{{ summary?.request_count ?? 0 }}</strong> {{ t("Requests") }}</span
 						><span
-							><strong>{{ summary?.event_count ?? store.combined.value.length }}</strong> 时间线事件</span
+							><strong>{{ summary?.event_count ?? store.combined.value.length }}</strong> {{ t("Timeline events") }}</span
 						><span
 							><strong>{{ (summary?.total_tokens ?? 0).toLocaleString() }}</strong> tokens</span
 						><strong>{{ money(summary?.total_spend ?? 0) }}</strong
 						><strong>{{ (summary?.duration_seconds ?? 0).toFixed(2) }}s</strong>
 					</div>
 					<div class="ld-inline">
-						<UiTag v-if="state.streaming && state.newestFirst" color="processing" data-testid="session-simulation-streaming"
-							>实时更新</UiTag
-						>
+						<UiTag v-if="state.streaming && state.newestFirst" color="processing" data-testid="session-simulation-streaming">{{
+							t("Live updates")
+						}}</UiTag>
 						<UiTag
 							v-if="
 								state.newestFirst &&
@@ -391,21 +392,26 @@ function date(value: string) {
 							"
 							color="blue"
 							data-testid="session-simulation-in-progress"
-							>{{ summary?.in_progress_request_count ?? state.response?.active_requests?.length }} 个请求进行中</UiTag
+							>{{ summary?.in_progress_request_count ?? state.response?.active_requests?.length }}
+							{{ t("requests in progress") }}</UiTag
 						><UiButton size="small" @click="store.setNewestFirst(!state.newestFirst)"
 							><template #icon
 								><UiIcon :name="state.newestFirst ? 'SortDescendingOutlined' : 'SortAscendingOutlined'" /></template
-							>{{ state.newestFirst ? "最新优先" : "最早优先" }}</UiButton
+							>{{ state.newestFirst ? t("Newest first") : t("Oldest first") }}</UiButton
 						>
 					</div>
 				</div>
 				<div class="session-simulation__explanation">
 					{{
 						!state.newestFirst
-							? "最早优先：从最早的请求开始按页回放，滚到底部加载更新的请求；切回最新优先后恢复实时更新。仅用于查看，不会重新调用模型。"
+							? t(
+									"Oldest first: replays from the earliest request page by page; scroll to the bottom to load newer requests. Switching back to newest first restores live updates. View only; it never calls the model again.",
+								)
 							: state.streaming
-								? "按历史 Spend Logs 重放并实时更新，进行中的请求会随推送补全；仅用于查看，不会重新调用模型。"
-								: "按历史 Spend Logs 重放，仅用于查看，不会重新调用模型。"
+								? t(
+										"Replays historical Spend Logs with live updates; in-progress requests fill in as pushes arrive. View only; it never calls the model again.",
+									)
+								: t("Replays historical Spend Logs. View only; it never calls the model again.")
 					}}
 				</div>
 				<UiTabs
@@ -414,7 +420,7 @@ function date(value: string) {
 					data-testid="session-simulation-branches"
 					:model-value="store.activeBranchId.value"
 					:items="branchItems"
-					label="会话分支"
+					:label="t('Session branches')"
 					@update:model-value="store.setBranch"
 				/>
 			</div>
@@ -438,7 +444,7 @@ function date(value: string) {
 				</button>
 			</nav>
 			<div v-if="anchorPreview" class="session-timeline-nav__preview" :style="{ top: anchorPreview.top + 'px' }" role="tooltip">
-				<span class="session-timeline-nav__preview-meta">用户消息 · {{ date(anchorPreview.timestamp) }}</span>
+				<span class="session-timeline-nav__preview-meta">{{ t("User message ·") }} {{ date(anchorPreview.timestamp) }}</span>
 				<span class="session-timeline-nav__preview-text">{{ anchorPreview.preview }}</span>
 			</div>
 			<div
@@ -450,15 +456,13 @@ function date(value: string) {
 				data-testid="session-simulation-window"
 			>
 				<span v-if="state.newestFirst"
-					>长会话按窗口加载：已显示最近 {{ state.response.window.returned_requests }} 个请求（会话共
-					{{ state.response.window.total_requests }} 个）{{
-						state.earlier.length ? "，另外加载了更早的 " + state.earlier.length + " 个事件" : ""
-					}}</span
+					>{{ t("Long sessions load in windows: showing the most recent") }} {{ state.response.window.returned_requests }}
+					{{ t("requests (session total") }} {{ state.response.window.total_requests }} {{ t(")")
+					}}{{ state.earlier.length ? t(", plus the earlier") + " " + state.earlier.length + " " + t("events") : "" }}</span
 				><span v-else
-					>长会话按窗口加载：已显示最早 {{ state.response.window.returned_requests }} 个请求（会话共
-					{{ state.response.window.total_requests }} 个）{{
-						state.later.length ? "，另外加载了更新的 " + state.later.length + " 个事件" : ""
-					}}</span
+					>{{ t("Long sessions load in windows: showing the earliest") }} {{ state.response.window.returned_requests }}
+					{{ t("requests (session total") }} {{ state.response.window.total_requests }} {{ t(")")
+					}}{{ state.later.length ? t(", plus the newer") + " " + state.later.length + " " + t("events") : "" }}</span
 				><span class="ld-inline"
 					><span v-if="state.earlierError" class="ld-danger">{{ state.earlierError }}</span
 					><span v-if="state.laterError" class="ld-danger">{{ state.laterError }}</span
@@ -468,28 +472,30 @@ function date(value: string) {
 						:loading="state.loadingEarlier"
 						data-testid="session-simulation-load-earlier"
 						@click="store.loadEarlier"
-						>加载更早</UiButton
+						>{{ t("Load earlier") }}</UiButton
 					><UiButton
 						v-if="store.canLoadLater.value"
 						size="small"
 						:loading="state.loadingLater"
 						data-testid="session-simulation-load-later"
 						@click="store.loadLater"
-						>加载更多</UiButton
+						>{{ t("Load more") }}</UiButton
 					></span
 				>
 			</div>
-			<div v-if="state.loading && !state.response" class="session-simulation__empty"><UiSpinner />正在加载 Session 历史…</div>
+			<div v-if="state.loading && !state.response" class="session-simulation__empty">
+				<UiSpinner />{{ t("Loading Session history…") }}
+			</div>
 			<div v-else-if="state.error && !state.response" class="session-simulation__error">
-				<UiAlert type="error" title="Session 模拟加载失败"
+				<UiAlert type="error" :title="t('Failed to load the Session simulation')"
 					>{{ state.error
 					}}<template #action
-						><UiButton size="small" :loading="state.refreshing" @click="store.refresh">重试</UiButton></template
+						><UiButton size="small" :loading="state.refreshing" @click="store.refresh">{{ t("Retry") }}</UiButton></template
 					></UiAlert
 				>
 			</div>
 			<div v-else-if="!store.displayed.value.length" class="session-simulation__empty">
-				<UiEmptyState description="暂无历史会话" />
+				<UiEmptyState :description="t('No historical sessions')" />
 			</div>
 			<div v-else class="session-timeline" :class="{ 'session-timeline--with-nav': userAnchors.length > 0 }">
 				<div class="session-timeline__line" />
@@ -518,16 +524,17 @@ function date(value: string) {
 							<span>{{ date(item.timestamp) }}</span
 							><UiTag :color="tones[item.role].tag"
 								><UiLucideIcon :name="tones[item.role].icon" :size="13" />{{ item.label }}</UiTag
-							><UiTag v-if="item.internal_call" color="purple">内置能力 · {{ item.builtin_capability ?? "unknown" }}</UiTag
-							><UiTag v-if="item.private_tool_call" color="blue">模型发起</UiTag
-							><UiTag v-if="item.status === 'in_progress'" color="processing">进行中</UiTag
+							><UiTag v-if="item.internal_call" color="purple"
+								>{{ t("Built-in capability ·") }} {{ item.builtin_capability ?? "unknown" }}</UiTag
+							><UiTag v-if="item.private_tool_call" color="blue">{{ t("Model-initiated") }}</UiTag
+							><UiTag v-if="item.status === 'in_progress'" color="processing">{{ t("In progress") }}</UiTag
 							><ModelName v-if="item.model" class="session-timeline__model" :model="item.model" :size="14" :title="item.model"
 								><span class="session-timeline__model-name">{{ item.model }}</span></ModelName
 							><button
 								type="button"
 								class="session-timeline__log-link"
-								:title="'查看 Log ' + item.request_id"
-								:aria-label="'查看 Log ' + item.request_id"
+								:title="t('View Log') + ' ' + item.request_id"
+								:aria-label="t('View Log') + ' ' + item.request_id"
 								@click="$emit('open-log', item)"
 							>
 								{{ item.request_id }}

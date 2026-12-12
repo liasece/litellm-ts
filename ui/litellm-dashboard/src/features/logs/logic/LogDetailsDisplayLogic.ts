@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { LogEntry } from "../support/LogsModels";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import notificationManager from "../../notifications/logic/NotificationManager";
@@ -98,9 +99,9 @@ export function upstreamRequest(proxy: unknown, messages: unknown): { request: u
 }
 const pad = (value: number, length = 2) => String(value).padStart(length, "0");
 export function detailDate(value: unknown, iso = false): string {
-	if (typeof value !== "string" && !(value instanceof Date)) return "Invalid date";
+	if (typeof value !== "string" && !(value instanceof Date)) return t("Invalid date");
 	const date = new Date(value);
-	if (!Number.isFinite(date.getTime())) return "Invalid date";
+	if (!Number.isFinite(date.getTime())) return t("Invalid date");
 	if (iso)
 		return (
 			date.getFullYear() +
@@ -137,7 +138,7 @@ export function detailDate(value: unknown, iso = false): string {
 }
 export function relativeDetailDate(value: string, now = Date.now()): string {
 	const seconds = Math.round(Math.abs(now - new Date(value).getTime()) / 1000);
-	if (!Number.isFinite(seconds)) return "Invalid date";
+	if (!Number.isFinite(seconds)) return t("Invalid date");
 	const phrase =
 		seconds < 45
 			? "a few seconds"
@@ -178,7 +179,7 @@ export const isMcp = (log: LogEntry): boolean => log.call_type === "call_mcp_too
 export const isAgent = (log: LogEntry): boolean => log.call_type === "asend_message";
 export function eventDisplayName(log: LogEntry): string {
 	if (log.metadata?.internal_call_type === "builtin_capability")
-		return "Built-in · " + String(log.metadata.builtin_capability ?? "unknown");
+		return t("Built-in ·") + " " + String(log.metadata.builtin_capability ?? "unknown");
 	const raw = (log.model || "").trim();
 	if (isMcp(log))
 		return (

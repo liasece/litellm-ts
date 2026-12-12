@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref, watch } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
@@ -44,37 +45,42 @@ watch(
 <template>
 	<UiDialog
 		:open="open"
-		:title="'Merge “' + name + '”'"
+		:title="t('Merge “') + name + '”'"
 		:width="600"
 		scroll-mode="overlay"
 		@update:open="!$event && !busy && emit('close')"
 	>
 		<div class="model-alias-merge">
 			<p>
-				Choose an alias with the same effective route. A directly connected alias in either direction also qualifies; merging
-				removes that extra hop. <template v-if="carryAll && otherNames.length">All names on this alias will move together.</template
+				{{
+					t(
+						"Choose an alias with the same effective route. A directly connected alias in either direction also qualifies; merging removes that extra hop.",
+					)
+				}}
+				<template v-if="carryAll && otherNames.length">{{ t("All names on this alias will move together.") }}</template
 				><template v-else
-					>Only <strong>{{ name }}</strong> moves; every other name on its current record stays where it is.</template
+					>{{ t("Only") }} <strong>{{ name }}</strong>
+					{{ t("moves; every other name on its current record stays where it is.") }}</template
 				>
 			</p>
 			<label v-if="otherNames.length" class="model-alias-carry">
 				<input v-model="carryAll" type="checkbox" :disabled="busy" />
 				<span>
-					<strong>Carry all names on this alias</strong>
+					<strong>{{ t("Carry all names on this alias") }}</strong>
 					<span class="model-alias-carry__names"
-						>Also move <code v-for="other in otherNames" :key="other">{{ other }}</code
+						>{{ t("Also move") }} <code v-for="other in otherNames" :key="other">{{ other }}</code
 						>.</span
 					>
 				</span>
 			</label>
 			<p v-if="!carryAll && willRekey && remainingNames.length" class="model-alias-merge-note">
-				<strong>{{ remainingNames[0] }}</strong> will become the primary name of the source alias. The remaining names stay together
-				under it.
+				<strong>{{ remainingNames[0] }}</strong>
+				{{ t("will become the primary name of the source alias. The remaining names stay together under it.") }}
 			</p>
 			<p v-if="carryAll && otherNames.length" class="model-alias-merge-note">
-				The whole source record will be removed after its names are appended to the target.
+				{{ t("The whole source record will be removed after its names are appended to the target.") }}
 			</p>
-			<div class="model-alias-merge-options" role="radiogroup" aria-label="Merge target">
+			<div class="model-alias-merge-options" role="radiogroup" :aria-label="t('Merge target')">
 				<label
 					v-for="candidate in candidates"
 					:key="candidate.key"
@@ -85,13 +91,17 @@ watch(
 					<span class="model-alias-merge-option__body">
 						<ModelName :model="candidate.key" :size="15" variant="strong" />
 						<span v-if="candidate.redirect" class="model-alias-merge-option__names">
-							Direct forward target; merging removes the extra hop.
+							{{ t("Direct forward target; merging removes the extra hop.") }}
 						</span>
 						<span v-else-if="candidate.reverse" class="model-alias-merge-option__names">
-							Direct reverse target; merging replaces the target's route with this alias's route and removes the extra hop.
+							{{
+								t(
+									"Direct reverse target; merging replaces the target's route with this alias's route and removes the extra hop.",
+								)
+							}}
 						</span>
 						<span v-if="candidate.publicNames.length > 1" class="model-alias-merge-option__names">
-							also callable as
+							{{ t("also callable as") }}
 							<ModelName
 								v-for="other in candidate.publicNames.slice(1)"
 								:key="other"
@@ -106,35 +116,47 @@ watch(
 				</label>
 			</div>
 			<p v-if="!candidates.length" class="model-error">
-				No alias currently has an equivalent route or is a safe direct link in either direction.
+				{{ t("No alias currently has an equivalent route or is a safe direct link in either direction.") }}
 			</p>
 			<p v-if="error" role="alert" class="model-error">{{ error }}</p>
 			<p v-if="!target?.reverse" class="model-muted model-small">
-				The target keeps its routing configuration and gains
-				{{ carryAll && otherNames.length ? "these names" : "this name" }} at the end of its name list.
+				{{ t("The target keeps its routing configuration and gains") }}
+				{{ carryAll && otherNames.length ? t("these names") : t("this name") }} {{ t("at the end of its name list.") }}
 			</p>
 			<p v-else class="model-muted model-small">
-				The selected alias forwards to this alias today. Merging keeps this alias as the primary name, replaces its route with the
-				selected alias's route, and appends
-				{{ carryAll && otherNames.length ? "these names" : "the selected name" }} to the end of this alias's name list.
+				{{
+					t(
+						"The selected alias forwards to this alias today. Merging keeps this alias as the primary name, replaces its route with the selected alias's route, and appends",
+					)
+				}}
+				{{ carryAll && otherNames.length ? t("these names") : t("the selected name") }}
+				{{ t("to the end of this alias's name list.") }}
 			</p>
-			<p class="model-muted model-small">This action cannot be undone from the list; split the name again to separate it.</p>
+			<p class="model-muted model-small">
+				{{ t("This action cannot be undone from the list; split the name again to separate it.") }}
+			</p>
 			<p v-if="target?.redirect" class="model-alias-merge-note">
-				This name forwards to the selected target today. After merging, it becomes one of that alias's names, so the extra hop
-				disappears and the selected target's route applies directly.
+				{{
+					t(
+						"This name forwards to the selected target today. After merging, it becomes one of that alias's names, so the extra hop disappears and the selected target's route applies directly.",
+					)
+				}}
 			</p>
 			<p v-if="target?.reverse" class="model-alias-merge-note">
-				The selected target forwards to this alias today. After merging, the selected target keeps its primary name, adopts this
-				alias's route, and this alias becomes one of its names, so the extra hop disappears.
+				{{
+					t(
+						"The selected target forwards to this alias today. After merging, the selected target keeps its primary name, adopts this alias's route, and this alias becomes one of its names, so the extra hop disappears.",
+					)
+				}}
 			</p>
 			<p v-if="target" class="model-muted model-small">
-				After merging, <strong>{{ name }}</strong> and <strong>{{ target.key }}</strong> will both use
-				{{ target.reverse ? "this alias's targets" : "the selected target's targets" }}.
+				{{ t("After merging,") }} <strong>{{ name }}</strong> {{ t("and") }} <strong>{{ target.key }}</strong>
+				{{ t("will both use") }} {{ target.reverse ? t("this alias's targets") : t("the selected target's targets") }}.
 			</p>
 		</div>
 		<template #footer>
 			<div class="model-alias-editor-footer">
-				<UiButton appearance="tremor" size="small" :disabled="busy" @click="emit('close')">Cancel</UiButton>
+				<UiButton appearance="tremor" size="small" :disabled="busy" @click="emit('close')">{{ t("Cancel") }}</UiButton>
 				<UiButton
 					appearance="tremor"
 					variant="primary"
@@ -142,7 +164,7 @@ watch(
 					:disabled="!selected || busy"
 					:loading="busy"
 					@click="emit('confirm', selected, carryAll && otherNames.length > 0)"
-					>{{ carryAll && otherNames.length ? "Merge all names" : "Merge" }}</UiButton
+					>{{ carryAll && otherNames.length ? t("Merge all names") : t("Merge") }}</UiButton
 				>
 			</div>
 		</template>

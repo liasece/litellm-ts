@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { KeyDraft, KeyTeam, VirtualKey } from "../support/VirtualKeyModels";
 import { recordValue, stringValues } from "../support/VirtualKeyModels";
 
@@ -61,40 +62,33 @@ export function validateKeyDraft(
 	options: { creating: boolean; team?: KeyTeam; customKeysDisabled?: boolean; rows?: readonly VirtualKey[] },
 ): Record<string, string> {
 	const errors: Record<string, string> = {};
-	if (options.creating && !draft.key_alias.trim()) errors.key_alias = "Please input a key name";
+	if (options.creating && !draft.key_alias.trim()) errors.key_alias = t("Please input a key name");
 	if (draft.owner === "another_user" && !draft.user_id)
-		errors.user_id = "Please input the user ID of the user you are assigning the key to";
+		errors.user_id = t("Please input the user ID of the user you are assigning the key to");
 	if (options.creating && !options.customKeysDisabled && draft.key.trim()) {
-		if (!draft.key.trim().startsWith("sk-")) errors.key = "Custom Key must start with 'sk-'";
-		else if (draft.key.trim().length < 16) errors.key = "Custom Key must be at least 16 characters long";
+		if (!draft.key.trim().startsWith("sk-")) errors.key = t("Custom Key must start with 'sk-'");
+		else if (draft.key.trim().length < 16) errors.key = t("Custom Key must be at least 16 characters long");
 	}
 	if (options.creating && options.rows?.some((key) => key.key_alias === draft.key_alias && (key.team_id ?? "") === draft.team_id))
-		errors.key_alias =
-			"Key alias " +
-			draft.key_alias +
-			" already exists for team with ID " +
-			(draft.team_id || "null") +
-			", please provide another key alias";
-	for (const [field, label] of [
-		["max_budget", "Budget"],
-		["tpm_limit", "TPM limit"],
-		["rpm_limit", "RPM limit"],
+		errors.key_alias = t("The alias “{alias}” already exists for team {team}. Choose another name.", {
+			alias: draft.key_alias,
+			team: draft.team_id || "null",
+		});
+	for (const [field, message] of [
+		["max_budget", "Budget cannot exceed the team budget of {max}."],
+		["tpm_limit", "TPM cannot exceed the team limit of {max}."],
+		["rpm_limit", "RPM cannot exceed the team limit of {max}."],
 	] as const) {
 		const value = draft[field];
 		const maximum = options.team?.[field];
-		if (options.creating && value !== null && maximum != null && value > maximum)
-			errors[field] =
-				label +
-				" cannot exceed team " +
-				(field === "max_budget" ? "max budget: " : field === "tpm_limit" ? "TPM limit: " : "RPM limit: ") +
-				maximum;
+		if (options.creating && value !== null && maximum != null && value > maximum) errors[field] = t(message, { max: maximum });
 	}
 	for (const field of ["metadataText", "model_tpm_limit", "model_rpm_limit"] as const) {
 		if (field === "metadataText" && options.creating) continue;
 		try {
 			if (draft[field].trim()) JSON.parse(draft[field]);
 		} catch {
-			errors[field] = field === "metadataText" ? "Invalid metadata JSON" : "Must be a valid JSON object";
+			errors[field] = field === "metadataText" ? t("Invalid metadata JSON") : t("Must be a valid JSON object");
 		}
 	}
 	return errors;

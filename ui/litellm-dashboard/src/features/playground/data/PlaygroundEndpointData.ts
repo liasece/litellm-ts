@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { EndpointType, PlaygroundModel } from "../support/PlaygroundModels";
 export const endpointOptions = [
 	{ value: "chat", label: "/v1/chat/completions" },
@@ -10,16 +11,66 @@ export const endpointOptions = [
 	{ value: "realtime", label: "/v1/realtime" },
 ] as const;
 export const voiceOptions = [
-	{ value: "alloy", label: "Alloy - Professional and confident" },
-	{ value: "ash", label: "Ash - Casual and relaxed" },
-	{ value: "ballad", label: "Ballad - Smooth and melodic" },
-	{ value: "coral", label: "Coral - Warm and engaging" },
-	{ value: "echo", label: "Echo - Friendly and conversational" },
-	{ value: "fable", label: "Fable - Wise and measured" },
-	{ value: "nova", label: "Nova - Friendly and conversational" },
-	{ value: "onyx", label: "Onyx - Deep and authoritative" },
-	{ value: "sage", label: "Sage - Wise and measured" },
-	{ value: "shimmer", label: "Shimmer - Bright and cheerful" },
+	{
+		value: "alloy",
+		get label() {
+			return t("Alloy - Professional and confident");
+		},
+	},
+	{
+		value: "ash",
+		get label() {
+			return t("Ash - Casual and relaxed");
+		},
+	},
+	{
+		value: "ballad",
+		get label() {
+			return t("Ballad - Smooth and melodic");
+		},
+	},
+	{
+		value: "coral",
+		get label() {
+			return t("Coral - Warm and engaging");
+		},
+	},
+	{
+		value: "echo",
+		get label() {
+			return t("Echo - Friendly and conversational");
+		},
+	},
+	{
+		value: "fable",
+		get label() {
+			return t("Fable - Wise and measured");
+		},
+	},
+	{
+		value: "nova",
+		get label() {
+			return t("Nova - Friendly and conversational");
+		},
+	},
+	{
+		value: "onyx",
+		get label() {
+			return t("Onyx - Deep and authoritative");
+		},
+	},
+	{
+		value: "sage",
+		get label() {
+			return t("Sage - Wise and measured");
+		},
+	},
+	{
+		value: "shimmer",
+		get label() {
+			return t("Shimmer - Bright and cheerful");
+		},
+	},
 ] as const;
 const modeMapping: Record<string, EndpointType> = {
 	image_generation: "image",
@@ -47,6 +98,6 @@ export function modelOptions(models: PlaygroundModel[], endpoint?: EndpointType)
 		.flatMap((model) => {
 			if (seen.has(model.model_group)) return [];
 			seen.add(model.model_group);
-			return [{ value: model.model_group, label: (model.type === "alias" ? "Alias: " : "模型: ") + model.model_group }];
+			return [{ value: model.model_group, label: (model.type === "alias" ? "Alias: " : t("Model") + " ") + model.model_group }];
 		});
 }

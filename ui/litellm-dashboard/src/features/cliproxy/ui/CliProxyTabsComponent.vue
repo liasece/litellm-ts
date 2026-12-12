@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -117,7 +118,7 @@ onBeforeUnmount(() => {
 			<button
 				ref="moreButton"
 				type="button"
-				aria-label="More tabs"
+				:aria-label="t('More tabs')"
 				aria-haspopup="menu"
 				:aria-expanded="menuOpen"
 				@click="menuOpen = !menuOpen"

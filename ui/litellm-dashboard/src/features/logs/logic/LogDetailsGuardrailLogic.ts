@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { asRecord } from "./PrettyMessagesBlocksLogic";
 import { maskedEntityCount } from "./LogDetailsDisplayLogic";
 export function guardrailMode(value: unknown): string | null {
@@ -36,7 +37,15 @@ export function guardrailLifecycle(entries: Record<string, unknown>[]): Guardrai
 	const sorted = [...entries].sort((a, b) => Number(a.start_time ?? 0) - Number(b.start_time ?? 0));
 	if (!sorted.length) return [];
 	const base = Number(sorted[0].start_time ?? 0),
-		items: GuardrailLifecycleItem[] = [{ type: "request", label: "Request received", offsetMs: 0 }];
+		items: GuardrailLifecycleItem[] = [
+			{
+				type: "request",
+				get label() {
+					return t("Request received");
+				},
+				offsetMs: 0,
+			},
+		];
 	const pre = sorted.filter((entry) => guardrailModeMatches(entry.guardrail_mode, "pre_call"));
 	const post = sorted.filter(
 		(entry) => guardrailModeMatches(entry.guardrail_mode, "post_call") || guardrailModeMatches(entry.guardrail_mode, "logging_only"),
@@ -51,15 +60,15 @@ export function guardrailLifecycle(entries: Record<string, unknown>[]): Guardrai
 				success: guardrailPassed(entry),
 			});
 	};
-	append(pre, "Pre-call guardrail");
+	append(pre, t("Pre-call guardrail"));
 	const lastPre = pre.length ? Math.max(...pre.map((entry) => Number(entry.end_time))) : base,
 		firstPost = post.length ? Math.min(...post.map((entry) => Number(entry.start_time))) : undefined;
-	items.push({ type: "llm", label: "LLM call", offsetMs: Math.round(((firstPost ?? lastPre + 1) - base) * 1000) });
-	append(during, "During-call guardrail");
-	append(post, "Post-call guardrail");
+	items.push({ type: "llm", label: t("LLM call"), offsetMs: Math.round(((firstPost ?? lastPre + 1) - base) * 1000) });
+	append(during, t("During-call guardrail"));
+	append(post, t("Post-call guardrail"));
 	items.push({
 		type: "response",
-		label: "Response returned",
+		label: t("Response returned"),
 		offsetMs: Math.round((Math.max(...sorted.map((entry) => Number(entry.end_time))) - base) * 1000) + 1,
 	});
 	return items;

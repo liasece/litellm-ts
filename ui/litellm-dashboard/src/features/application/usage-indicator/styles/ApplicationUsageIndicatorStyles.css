@@ -6,7 +6,7 @@
 	font-family: var(--ui-font-antd);
 	font-size: 14px;
 	line-height: 21px;
-	color: #000;
+	color: var(--ui-text-antd);
 }
 .application-usage-indicator .ui-lucide-icon {
 	display: block;
@@ -19,7 +19,7 @@
 	box-shadow: 0 1px 2px #0000000d;
 	padding: 12px;
 	width: 100%;
-	transition: all 0.15s;
+	transition: box-shadow 150ms ease-out;
 }
 .application-usage-minimized:hover {
 	box-shadow:
@@ -41,9 +41,7 @@
 	font-size: 14px;
 	line-height: 20px;
 	font-weight: 500;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	flex-wrap: wrap;
 }
 .application-usage-minimized > div > div > span:not(.application-usage-fallback) {
 	flex-shrink: 0;
@@ -93,9 +91,7 @@
 	color: #6b7280;
 	font-size: 14px;
 	line-height: 20px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	flex-wrap: wrap;
 }
 .application-usage-error {
 	display: flex;
@@ -150,9 +146,7 @@
 	font-size: 14px;
 	line-height: 20px;
 	font-weight: 500;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	flex-wrap: wrap;
 }
 .application-usage-card > div {
 	display: grid;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import AccessActionComponent from "../../access-control/ui/AccessActionComponent.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
 import ProviderLogo from "../../providers/ui/ProviderLogoComponent.vue";
@@ -32,11 +33,11 @@ function date(value: unknown): string {
 						><ProviderLogo :provider="providerName(tool)" :logo="providerLogo(tool)" />{{ providerName(tool) }}</span
 					>
 				</div>
-				<UiTag :color="tool.is_from_config ? 'default' : 'blue'">{{ tool.is_from_config ? "Config" : "DB" }}</UiTag>
+				<UiTag :color="tool.is_from_config ? 'default' : 'blue'">{{ tool.is_from_config ? t("Config") : "DB" }}</UiTag>
 			</div>
 			<div class="tools-tool-card__facts">
 				<div class="tools-tool-card__fact">
-					<span>Search Tool ID</span>
+					<span>{{ t("Search Tool ID") }}</span>
 					<button
 						v-if="!tool.is_from_config"
 						type="button"
@@ -46,14 +47,14 @@ function date(value: unknown): string {
 					>
 						{{ tool.search_tool_id }}
 					</button>
-					<span v-else class="tools-tool-card__muted">From config file</span>
+					<span v-else class="tools-tool-card__muted">{{ t("From config file") }}</span>
 				</div>
 				<div class="tools-tool-card__fact">
-					<span>Created</span>
+					<span>{{ t("Created") }}</span>
 					<span>{{ date(tool.created_at) }}</span>
 				</div>
 				<div class="tools-tool-card__fact">
-					<span>Updated</span>
+					<span>{{ t("Updated") }}</span>
 					<span>{{ date(tool.updated_at) }}</span>
 				</div>
 			</div>
@@ -62,8 +63,8 @@ function date(value: unknown): string {
 					name="SquarePen"
 					:label="
 						tool.is_from_config
-							? 'Config search tool cannot be edited on the dashboard. Please edit it from the config file.'
-							: 'Edit search tool'
+							? t('Config search tool cannot be edited on the dashboard. Please edit it from the config file.')
+							: t('Edit search tool')
 					"
 					:disabled="tool.is_from_config"
 					@click="emit('edit', tool)"
@@ -72,8 +73,8 @@ function date(value: unknown): string {
 					name="Trash2"
 					:label="
 						tool.is_from_config
-							? 'Config search tool cannot be deleted on the dashboard. Please delete it from the config file.'
-							: 'Delete search tool'
+							? t('Config search tool cannot be deleted on the dashboard. Please delete it from the config file.')
+							: t('Delete search tool')
 					"
 					:disabled="tool.is_from_config"
 					@click="emit('delete', tool)"

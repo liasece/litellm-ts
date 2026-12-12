@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -16,11 +17,11 @@ const draft = reactive({ name: "", model: "" }),
 function add() {
 	error.value = "";
 	if (!draft.name || !draft.model) {
-		error.value = "Please provide both alias name and target model";
+		error.value = t("Please provide both alias name and target model");
 		return;
 	}
 	if (Object.prototype.hasOwnProperty.call(aliases.value, draft.name)) {
-		error.value = "An alias with this name already exists";
+		error.value = t("An alias with this name already exists");
 		return;
 	}
 	aliases.value = { ...aliases.value, [draft.name]: draft.model };
@@ -30,11 +31,11 @@ function add() {
 function save() {
 	error.value = "";
 	if (!edit.name || !edit.model) {
-		error.value = "Please provide both alias name and target model";
+		error.value = t("Please provide both alias name and target model");
 		return;
 	}
 	if (edit.name !== editing.value && Object.prototype.hasOwnProperty.call(aliases.value, edit.name)) {
-		error.value = "An alias with this name already exists";
+		error.value = t("An alias with this name already exists");
 		return;
 	}
 	const next = { ...aliases.value };
@@ -52,19 +53,21 @@ function remove(name: string) {
 <template>
 	<div class="access-aliases">
 		<UiAlert v-if="error" type="error" :title="error" />
-		<p>Add New Alias</p>
+		<p>{{ t("Add New Alias") }}</p>
 		<div class="access-alias-add">
-			<label>Alias Name<UiInput v-model="draft.name" placeholder="e.g., gpt-4o" /></label
-			><label>Target Model<UiSelect v-model="draft.model" :options="models" searchable placeholder="Select target model" /></label
-			><UiButton :disabled="!draft.name || !draft.model" @click="add">＋ Add Alias</UiButton>
+			<label>{{ t("Alias Name") }}<UiInput v-model="draft.name" placeholder="e.g., gpt-4o" /></label
+			><label
+				>{{ t("Target Model")
+				}}<UiSelect v-model="draft.model" :options="models" searchable :placeholder="t('Select target model')" /></label
+			><UiButton :disabled="!draft.name || !draft.model" @click="add">{{ t("＋ Add Alias") }}</UiButton>
 		</div>
-		<p>Manage Existing Aliases</p>
+		<p>{{ t("Manage Existing Aliases") }}</p>
 		<table class="access-alias-table">
 			<thead>
 				<tr>
-					<th>Alias Name</th>
-					<th>Target Model</th>
-					<th>Actions</th>
+					<th>{{ t("Alias Name") }}</th>
+					<th>{{ t("Target Model") }}</th>
+					<th>{{ t("Actions") }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -73,8 +76,8 @@ function remove(name: string) {
 						><td><UiInput v-model="edit.name" /></td>
 						<td><UiSelect v-model="edit.model" :options="models" searchable /></td>
 						<td>
-							<UiButton size="small" @click="save">Save</UiButton
-							><UiButton size="small" @click="editing = null">Cancel</UiButton>
+							<UiButton size="small" @click="save">{{ t("Save") }}</UiButton
+							><UiButton size="small" @click="editing = null">{{ t("Cancel") }}</UiButton>
 						</td></template
 					><template v-else
 						><td>
@@ -86,17 +89,17 @@ function remove(name: string) {
 						<td>
 							<AccessActionComponent
 								name="Pencil"
-								label="Edit alias"
+								:label="t('Edit alias')"
 								@click="
 									editing = String(name);
 									edit.name = String(name);
 									edit.model = target;
 								"
-							/><AccessActionComponent name="Trash2" label="Delete alias" danger @click="remove(String(name))" /></td
+							/><AccessActionComponent name="Trash2" :label="t('Delete alias')" danger @click="remove(String(name))" /></td
 					></template>
 				</tr>
 				<tr v-if="!Object.keys(aliases).length">
-					<td colspan="3" class="access-muted">No aliases added yet. Add a new alias above.</td>
+					<td colspan="3" class="access-muted">{{ t("No aliases added yet. Add a new alias above.") }}</td>
 				</tr>
 			</tbody>
 		</table>

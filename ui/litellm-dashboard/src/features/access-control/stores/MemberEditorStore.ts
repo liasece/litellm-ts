@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive } from "vue";
 import { requestJson } from "../../platform/api/HttpApiClient";
 import { queryPath } from "../api/AccessApi";
@@ -42,7 +43,7 @@ export function createMemberEditorStore() {
 				if (current === generation) state.options = options;
 			} catch (error: unknown) {
 				if (current === generation && !(error instanceof DOMException && error.name === "AbortError"))
-					state.error = error instanceof Error ? error.message : "Failed to fetch users";
+					state.error = error instanceof Error ? error.message : t("Failed to fetch users");
 			} finally {
 				if (current === generation) state.loading = false;
 			}

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { shallowReactive } from "vue";
 import { sendInference } from "../api/PlaygroundInferenceApi";
 import { createPlaygroundCatalogStore, type PlaygroundCatalogStore } from "./PlaygroundCatalogStore";
@@ -65,16 +66,16 @@ export function createPlaygroundChatStore(options: PlaygroundChatOptions = {}) {
 			input = state.input;
 		if (!input.trim() && endpoint !== "transcription") return;
 		if (endpoint === "transcription" && !state.audio) {
-			notifyError("Please upload an audio file for transcription");
+			notifyError(t("Please upload an audio file for transcription"));
 			return;
 		}
 		if (!config.selectedModel) {
-			notifyError("Please select a model before sending a request");
+			notifyError(t("Please select a model before sending a request"));
 			return;
 		}
 		if (options.authenticated && !options.authenticated()) return;
 		if (!settings.hasAuth()) {
-			notifyError("Please provide a Virtual Key or select Current UI Session");
+			notifyError(t("Please provide a Virtual Key or select Current UI Session"));
 			return;
 		}
 		controller = new AbortController();
@@ -185,11 +186,11 @@ export function createPlaygroundChatStore(options: PlaygroundChatOptions = {}) {
 				},
 			};
 			await sendRequest(request, callbacks);
-			if (active() && endpoint === "transcription") notify("success", "Audio transcribed successfully");
+			if (active() && endpoint === "transcription") notify("success", t("Audio transcribed successfully"));
 		} catch (error) {
 			if (active()) {
 				state.error = error instanceof Error ? error.message : String(error);
-				history.callbacks.text("Error fetching response:" + String(error));
+				history.callbacks.text(t("Error fetching response:") + String(error));
 			}
 		} finally {
 			if (generation === current) {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import UiButton from "../../../platform/ui/UiButton.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
 import { useMoneyFormatter } from "../../../platform/stores/PriceDisplayStore";
@@ -18,14 +19,14 @@ const money = useMoneyFormatter();
 				name="MessageOutlined"
 				class="pretty-section-header__message"
 			/><span v-else class="pretty-section-header__sparkle">✨</span
-			><span class="pretty-section-header__title">{{ type === "input" ? "Input" : "Output" }}</span
+			><span class="pretty-section-header__title">{{ type === "input" ? t("Input") : t("Output") }}</span
 			><span v-if="tokens !== undefined" class="pretty-section-header__metric">{{ tokens.toLocaleString() }} tokens</span
 			><span v-if="cost !== undefined" class="pretty-section-header__metric">{{ money(cost, 6) }}</span
 			><span v-if="turnCount && turnCount > 0" class="pretty-section-header__metric"
-				>{{ turnCount }} turn{{ turnCount === 1 ? "" : "s" }}</span
+				>{{ turnCount }} {{ t("turn") }}{{ turnCount === 1 ? "" : "s" }}</span
 			>
 		</div>
-		<UiButton variant="text" size="small" title="Copy" aria-label="Copy" @click.stop="$emit('copy')"
+		<UiButton variant="text" size="small" :title="t('Copy')" :aria-label="t('Copy')" @click.stop="$emit('copy')"
 			><UiIcon name="CopyOutlined"
 		/></UiButton>
 	</div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { provideKeyFormIdentity } from "../support/KeyFormIdentity";
 import { computed, reactive, ref, watch } from "vue";
 import { z } from "zod";
@@ -49,11 +50,11 @@ async function submit() {
 			z.record(z.string(), z.unknown()).parse(value),
 		);
 		const id = selectedString(recordValue(result.data).user_id ?? result.user_id);
-		if (!id) throw new Error("User creation returned no user ID");
+		if (!id) throw new Error(t("User creation returned no user ID"));
 		emit("created", id, draft.user_email);
 		open.value = false;
 	} catch (reason: unknown) {
-		error.value = reason instanceof Error ? reason.message : "Error creating the user";
+		error.value = reason instanceof Error ? reason.message : t("Error creating the user");
 	} finally {
 		pending.value = false;
 	}
@@ -63,31 +64,31 @@ const fieldId = provideKeyFormIdentity("key-owner-user");
 <template>
 	<UiDialog
 		v-model:open="open"
-		title="Create New User"
+		:title="t('Create New User')"
 		scroll-mode="overlay"
 		class="vk-owner-user-modal"
 		:width="800"
 		:show-footer="false"
 		><form class="vk-create-form" @submit.prevent="submit">
-			<UiAlert type="info" title="Email invitations" class="vk-email-invitations"
-				>New users receive an email invite only when an email integration (SMTP, Resend, or SendGrid) is configured.
-				<a href="https://docs.litellm.ai/docs/proxy/email" target="_blank" rel="noopener noreferrer"
-					>Learn how to set up email notifications</a
-				></UiAlert
+			<UiAlert type="info" :title="t('Email invitations')" class="vk-email-invitations"
+				>{{ t("New users receive an email invite only when an email integration (SMTP, Resend, or SendGrid) is configured.") }}
+				<a href="https://docs.litellm.ai/docs/proxy/email" target="_blank" rel="noopener noreferrer">{{
+					t("Learn how to set up email notifications")
+				}}</a></UiAlert
 			><UiAlert v-if="error" type="error">{{ error }}</UiAlert
-			><KeyField label="User Email" name="user_email" horizontal
+			><KeyField :label="t('User Email')" name="user_email" horizontal
 				><UiInput
 					:id="fieldId('user_email')"
 					:model-value="draft.user_email"
 					appearance="tremor"
 					@update:model-value="draft.user_email = selectedString($event)" /></KeyField
-			><KeyField label="User Role" name="user_role" horizontal
+			><KeyField :label="t('User Role')" name="user_role" horizontal
 				><UiSelect
 					:id="fieldId('user_role')"
 					:model-value="draft.user_role || null"
 					:options="roles"
 					@update:model-value="draft.user_role = selectedString($event)" /></KeyField
-			><KeyField label="Team" name="team_id" horizontal
+			><KeyField :label="t('Team')" name="team_id" horizontal
 				><UiSelect
 					:id="fieldId('team_id')"
 					:model-value="draft.team_id || null"
@@ -95,16 +96,18 @@ const fieldId = provideKeyFormIdentity("key-owner-user");
 					searchable
 					clearable
 					@update:model-value="draft.team_id = selectedString($event)" /></KeyField
-			><KeyField label="Metadata" name="metadata" horizontal
+			><KeyField :label="t('Metadata')" name="metadata" horizontal
 				><UiInput
 					:id="fieldId('metadata')"
 					:model-value="draft.metadata"
 					multiline
 					:rows="4"
-					placeholder="Enter metadata as JSON"
+					:placeholder="t('Enter metadata as JSON')"
 					@update:model-value="draft.metadata = selectedString($event)"
 			/></KeyField>
-			<footer class="vk-form-submit"><UiButton type="submit" :loading="pending">Create User</UiButton></footer>
+			<footer class="vk-form-submit">
+				<UiButton type="submit" :loading="pending">{{ t("Create User") }}</UiButton>
+			</footer>
 		</form></UiDialog
 	>
 </template>

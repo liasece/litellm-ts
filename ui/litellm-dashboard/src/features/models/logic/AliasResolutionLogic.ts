@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import {
 	expandModelGroupAliases,
 	getModelGroupAliasTarget,
@@ -47,7 +48,7 @@ export function resolveAliasPath(
 				path,
 				resolvedModel: current,
 				reachable: false,
-				error: error instanceof Error ? error.message : "Invalid schedule",
+				error: error instanceof Error ? error.message : t("Invalid schedule"),
 			};
 		}
 		if (target === undefined) break;

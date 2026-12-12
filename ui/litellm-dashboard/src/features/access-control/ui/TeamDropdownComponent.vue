@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { watch, onBeforeUnmount } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
@@ -50,11 +51,11 @@ onBeforeUnmount(store.dispose);
 		:disabled="disabled"
 		:options="store.options.value"
 		:loading="store.loading.value"
-		placeholder="Search or select a team"
+		:placeholder="t('Search or select a team')"
 		searchable
 		:filterable="false"
 		clearable
-		empty-text="No teams found"
+		:empty-text="t('No teams found')"
 		@search="store.queue"
 		@popup-scroll="scroll"
 		@update:model-value="choose"

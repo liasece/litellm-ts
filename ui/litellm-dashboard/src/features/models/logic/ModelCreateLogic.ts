@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import {
 	isSubscriptionProviderSlug,
 	providerSlugFromValue,
@@ -90,7 +91,8 @@ export function validateModelCreate(
 	if (!values.custom_llm_provider) errors.custom_llm_provider = "Required";
 	const models = typeof values.model === "string" ? (values.model ? [values.model] : []) : modelStrings(values.model);
 	if (!models.length)
-		errors.model = values.custom_llm_provider === "Azure" ? "Please enter a deployment name." : "Please enter at least one model.";
+		errors.model =
+			values.custom_llm_provider === "Azure" ? t("Please enter a deployment name.") : t("Please enter at least one model.");
 	if (models.includes("custom") && !values.custom_model_name) errors.custom_model_name = "Please enter a custom model name.";
 	if (
 		!models.includes("all-wildcard") &&
@@ -98,8 +100,8 @@ export function validateModelCreate(
 	)
 		errors.model_mappings = values.model_mappings?.length
 			? "All model mappings must have valid public names"
-			: "At least one model mapping is required";
-	if (teamRequired && !values.team_id) errors.team_id = "Please select a team";
+			: t("At least one model mapping is required");
+	if (teamRequired && !values.team_id) errors.team_id = t("Please select a team");
 	const managedProvider = isSubscriptionProviderSlug(providerSlug(values.custom_llm_provider ?? ""));
 	if (!values.litellm_credential_name && !managedProvider)
 		for (const field of providerFields) if (field.required && !values[field.key]) errors[field.key] = "Required";
@@ -108,12 +110,12 @@ export function validateModelCreate(
 		try {
 			JSON.parse(modelString(values[name]));
 		} catch {
-			errors[name] = "Invalid JSON";
+			errors[name] = t("Invalid JSON");
 		}
 	}
 	for (const name of ["input_cost_per_token", "output_cost_per_token", "input_cost_per_second"]) {
 		if (values[name] && (Number.isNaN(Number(values[name])) || Number(values[name]) < 0))
-			errors[name] = "Please enter a valid positive number";
+			errors[name] = t("Please enter a valid positive number");
 	}
 	return errors;
 }

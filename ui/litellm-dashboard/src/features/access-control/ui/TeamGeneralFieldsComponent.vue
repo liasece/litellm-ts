@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import AccessFieldComponent from "./AccessFieldComponent.vue";
 import AccessModelOverflowComponent from "./AccessModelOverflowComponent.vue";
@@ -24,22 +25,45 @@ const fields = computed(() => {
 	return result;
 });
 const tooltips: Record<string, string> = {
-	team_member_budget: "This is the individual budget for a user in the team.",
-	team_member_key_duration:
-		"Set a limit to the duration of a team member's key. Format: 30s (seconds), 30m (minutes), 30h (hours), 30d (days), 1mo (month)",
-	team_member_tpm_limit:
-		"Default tokens per minute limit for an individual team member. This limit applies to all requests the user makes within this team. Can be overridden per member.",
-	team_member_rpm_limit:
-		"Default requests per minute limit for an individual team member. This limit applies to all requests the user makes within this team. Can be overridden per member.",
-	soft_budget_alerting_emails: "Comma-separated email addresses to receive alerts when the soft budget is reached",
+	get team_member_budget() {
+		return t("This is the individual budget for a user in the team.");
+	},
+	get team_member_key_duration() {
+		return t(
+			"Set a limit to the duration of a team member's key. Format: 30s (seconds), 30m (minutes), 30h (hours), 30d (days), 1mo (month)",
+		);
+	},
+	get team_member_tpm_limit() {
+		return t(
+			"Default tokens per minute limit for an individual team member. This limit applies to all requests the user makes within this team. Can be overridden per member.",
+		);
+	},
+	get team_member_rpm_limit() {
+		return t(
+			"Default requests per minute limit for an individual team member. This limit applies to all requests the user makes within this team. Can be overridden per member.",
+		);
+	},
+	get soft_budget_alerting_emails() {
+		return t("Comma-separated email addresses to receive alerts when the soft budget is reached");
+	},
 };
 function options(name: string): ResourceOption[] {
 	if (name === "models") {
 		const org = props.catalog.organizations.find((value) => value.organization_id === draft.value.organization_id),
 			allowed = org?.models;
 		return [
-			{ value: "all-proxy-models", label: "All Proxy Models" },
-			{ value: "no-default-models", label: "No Default Models" },
+			{
+				value: "all-proxy-models",
+				get label() {
+					return t("All Proxy Models");
+				},
+			},
+			{
+				value: "no-default-models",
+				get label() {
+					return t("No Default Models");
+				},
+			},
 			...(allowed?.length && !allowed.includes("all-proxy-models")
 				? allowed.map((value) => ({ value, label: value }))
 				: props.catalog.models),
@@ -65,7 +89,7 @@ function change(name: string) {
 			:required="field.required"
 			:placeholder="
 				field.placeholder ||
-				(field.type === 'number' ? 'Enter a numerical value' : field.name === 'models' ? 'Select Models' : undefined)
+				(field.type === 'number' ? t('Enter a numerical value') : field.name === 'models' ? t('Select Models') : undefined)
 			"
 			:tooltip="tooltips[field.name]"
 			:step="field.step"

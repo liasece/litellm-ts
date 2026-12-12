@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, inject, reactive, type InjectionKey } from "vue";
 import { HttpApiError } from "../../platform/support/HttpApiErrorSupport";
 import { identityService, type IdentityService } from "../logic/IdentityService";
@@ -128,14 +129,14 @@ export function createAuthenticationStore(service: IdentityService = identitySer
 						if (!disposed && generation === current) {
 							state.session = null;
 							if (!(error instanceof HttpApiError && [401, 403].includes(error.status))) {
-								state.error = error instanceof Error ? error.message : "Failed to load session";
+								state.error = error instanceof Error ? error.message : t("Failed to load session");
 							}
 						}
 					}
 				}
 			} catch (error: unknown) {
 				if (!disposed && generation === current)
-					state.error = error instanceof Error ? error.message : "Failed to load configuration";
+					state.error = error instanceof Error ? error.message : t("Failed to load configuration");
 			} finally {
 				if (!disposed && generation === current) {
 					state.loading = false;
@@ -161,7 +162,7 @@ export function createAuthenticationStore(service: IdentityService = identitySer
 			return result;
 		} catch (error: unknown) {
 			if (!disposed && generation === current) {
-				state.error = error instanceof Error ? error.message : "Failed to login";
+				state.error = error instanceof Error ? error.message : t("Failed to login");
 				if (options.workerId) service.switchWorker(null);
 			}
 			throw error;

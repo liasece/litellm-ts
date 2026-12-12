@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createPlaygroundChatStore } from "../../stores/PlaygroundChatStore";
 import { useAuthenticationStore } from "../../../identity/stores/AuthenticationStore";
@@ -50,19 +51,19 @@ defineExpose({ store });
 						:base-url="store.settings.state.customBaseUrl"
 					/><template v-else
 						><header class="pg-chat__header">
-							<h2>Test Key</h2>
+							<h2>{{ t("Test Key") }}</h2>
 							<div>
 								<UiButton appearance="tremor" variant="default" class="pg-chat__action" @click="store.clear()"
-									><template #icon><UiIcon name="ClearOutlined" /></template>Clear Chat</UiButton
+									><template #icon><UiIcon name="ClearOutlined" /></template>{{ t("Clear Chat") }}</UiButton
 								><UiButton appearance="tremor" variant="default" class="pg-chat__action" @click="codeOpen = true"
-									><template #icon><UiIcon name="CodeOutlined" /></template>Get Code</UiButton
+									><template #icon><UiIcon name="CodeOutlined" /></template>{{ t("Get Code") }}</UiButton
 								>
 							</div>
 						</header>
 						<div class="pg-chat__messages">
 							<div v-if="!store.history.state.messages.length" class="pg-chat__empty">
 								<UiIcon name="RobotOutlined" />
-								<p>Start a conversation, generate an image, or handle audio</p>
+								<p>{{ t("Start a conversation, generate an image, or handle audio") }}</p>
 							</div>
 							<PlaygroundMessageComponent
 								v-for="(message, index) in store.history.state.messages"

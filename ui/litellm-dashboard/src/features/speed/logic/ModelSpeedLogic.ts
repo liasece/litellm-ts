@@ -1,3 +1,4 @@
+import { t, locale } from "@/features/platform/i18n/Locale";
 /**
  * Speed 页面纯函数工具：区间推导、时间轴标签、图表行构建、模型过滤与曲线配色。
  *
@@ -15,11 +16,36 @@ import type { SpeedBucket, SpeedModelSeries, SpeedPoint } from "../support/Speed
  * 无需改后端。
  */
 export const SPEED_RANGE_OPTIONS: ReadonlyArray<{ readonly value: number; readonly label: string }> = [
-	{ value: 1, label: "最近 24 小时" },
-	{ value: 7, label: "最近 7 天" },
-	{ value: 15, label: "最近 15 天" },
-	{ value: 30, label: "最近 30 天" },
-	{ value: 90, label: "最近 90 天" },
+	{
+		value: 1,
+		get label() {
+			return t("Last 24 hours");
+		},
+	},
+	{
+		value: 7,
+		get label() {
+			return t("Last 7 days");
+		},
+	},
+	{
+		value: 15,
+		get label() {
+			return t("Last 15 days");
+		},
+	},
+	{
+		value: 30,
+		get label() {
+			return t("Last 30 days");
+		},
+	},
+	{
+		value: 90,
+		get label() {
+			return t("Last 90 days");
+		},
+	},
 ];
 
 /** 曲线配色的默认上界：250 TPS 视为 100% 饱和（纯红），更高的取值不再更红 */
@@ -140,7 +166,7 @@ export function formatSpeedBucketLabel(timestamp: number, bucket: SpeedBucket, t
 		bucket === "hour"
 			? { timeZone: timezone, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }
 			: { timeZone: timezone, month: "2-digit", day: "2-digit" };
-	return new Intl.DateTimeFormat("zh-CN", options).format(date);
+	return new Intl.DateTimeFormat(locale.value, options).format(date);
 }
 
 /**

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { onBeforeUnmount, ref, watch } from "vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 defineProps<{ items: readonly { label: string; href: string }[] }>();
@@ -16,7 +17,8 @@ onBeforeUnmount(() => document.removeEventListener("mousedown", outside));
 <template>
 	<div ref="root" class="docs-menu" @keydown.esc="open = false">
 		<button type="button" :aria-expanded="open" aria-haspopup="true" @click="open = !open">
-			<span><slot>Docs</slot></span
+			<span
+				><slot>{{ t("Docs") }}</slot></span
 			><UiLucideIcon name="ChevronDown" :size="12" :style="open ? { transform: 'rotate(180deg)' } : undefined" aria-hidden="true" />
 		</button>
 		<div v-if="open" class="docs-menu-popup">

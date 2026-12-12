@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -61,23 +62,23 @@ const date = (value: string) => new Date(value).toLocaleString();
 		<template #title
 			><div>
 				<div class="cp-inline cp-gap-8">
-					<strong>{{ compact ? "Recent activity" : "Runtime logs" }}</strong
-					><UiTag color="green">Live</UiTag>
+					<strong>{{ compact ? t("Recent activity") : t("Runtime logs") }}</strong
+					><UiTag color="green">{{ t("Live") }}</UiTag>
 				</div>
 				<span class="cp-secondary cp-xs">{{
 					compact
-						? "Latest subscription process and management events."
-						: "Structured view of subscription OAuth and runtime events emitted by LiteLLM."
+						? t("Latest subscription process and management events.")
+						: t("Structured view of subscription OAuth and runtime events emitted by LiteLLM.")
 				}}</span>
 			</div></template
 		>
 		<template #extra
 			><div class="cp-inline cp-wrap cp-gap-8">
 				<UiButton size="small" @click="rawOpen = true"
-					><template #icon><UiIcon name="CodeOutlined" /></template>Raw log</UiButton
+					><template #icon><UiIcon name="CodeOutlined" /></template>{{ t("Raw log") }}</UiButton
 				><UiButton v-if="canRefresh" size="small" :loading="refreshing" @click="emit('refresh')"
-					><template #icon><UiIcon name="ReloadOutlined" /></template>Refresh</UiButton
-				><UiButton v-if="compact && canViewAll" size="small" variant="link" @click="emit('viewAll')">View all</UiButton>
+					><template #icon><UiIcon name="ReloadOutlined" /></template>{{ t("Refresh") }}</UiButton
+				><UiButton v-if="compact && canViewAll" size="small" variant="link" @click="emit('viewAll')">{{ t("View all") }}</UiButton>
 			</div></template
 		>
 		<div v-if="!compact" class="cp-stack cp-gap-16 cp-mb-16">
@@ -88,14 +89,14 @@ const date = (value: string) => new Date(value).toLocaleString();
 				</div>
 			</div>
 			<div class="cp-inline cp-wrap cp-gap-8">
-				<UiInput v-model="search" clearable placeholder="Search message, method or path" class="cp-log-search"
+				<UiInput v-model="search" clearable :placeholder="t('Search message, method or path')" class="cp-log-search"
 					><template #prefix><UiIcon name="SearchOutlined" class="cp-search-icon" /></template></UiInput
 				><UiSelect
 					v-model="streams"
 					max-tag-count="responsive"
 					multiple
 					clearable
-					placeholder="Filter source"
+					:placeholder="t('Filter source')"
 					:options="sourceOptions"
 					class="cp-log-filter"
 				/><UiSelect
@@ -103,18 +104,21 @@ const date = (value: string) => new Date(value).toLocaleString();
 					max-tag-count="responsive"
 					multiple
 					clearable
-					placeholder="Filter level"
+					:placeholder="t('Filter level')"
 					:options="levelOptions"
 					class="cp-log-filter"
 				/><UiButton v-if="canClear" danger @click="emit('clear')"
-					><template #icon><UiIcon name="DeleteOutlined" /></template>Clear view</UiButton
+					><template #icon><UiIcon name="DeleteOutlined" /></template>{{ t("Clear view") }}</UiButton
 				>
 			</div>
-			<UiAlert v-if="entries.length > 500" :title="'Showing the newest 500 of ' + entries.length + ' buffered entries.'" />
+			<UiAlert
+				v-if="entries.length > 500"
+				:title="t('Showing the newest 500 of') + ' ' + entries.length + ' ' + t('buffered entries.')"
+			/>
 		</div>
 		<UiEmptyState
 			v-if="visible.length === 0"
-			:description="entries.length === 0 ? 'No runtime logs yet.' : 'No logs match the current filters.'"
+			:description="entries.length === 0 ? t('No runtime logs yet.') : t('No logs match the current filters.')"
 		/>
 		<div v-else class="cp-log-entries" :class="{ 'cp-log-entries--compact': compact }">
 			<div
@@ -141,11 +145,11 @@ const date = (value: string) => new Date(value).toLocaleString();
 			</div>
 		</div>
 		<div class="cp-between cp-mt-12 cp-secondary cp-xs">
-			<span>{{ filtered.length }} matching / {{ entries.length }} buffered</span
-			><span v-if="compact && entries.length > visible.length">Showing newest {{ visible.length }}</span>
+			<span>{{ filtered.length }} {{ t("matching /") }} {{ entries.length }} {{ t("buffered") }}</span
+			><span v-if="compact && entries.length > visible.length">{{ t("Showing newest") }} {{ visible.length }}</span>
 		</div>
 	</UiCard>
-	<UiDialog v-model:open="rawOpen" title="Raw runtime log" scroll-mode="overlay" :width="960" :show-footer="false">
+	<UiDialog v-model:open="rawOpen" :title="t('Raw runtime log')" scroll-mode="overlay" :width="960" :show-footer="false">
 		<pre class="cp-terminal cp-raw-log">{{ formatRawLogs(entries) || "No runtime logs yet." }}</pre>
 	</UiDialog>
 </template>

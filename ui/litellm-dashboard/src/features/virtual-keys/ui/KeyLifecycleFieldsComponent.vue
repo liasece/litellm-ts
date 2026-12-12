@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiCheckbox from "../../platform/ui/UiCheckbox.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -24,13 +25,21 @@ function duration(value: unknown) {
 <template>
 	<div class="vk-lifecycle">
 		<div class="vk-lifecycle-section">
-			<h3>Key Expiry Settings</h3>
+			<h3>{{ t("Key Expiry Settings") }}</h3>
 			<label
-				>Expire Key<UiTooltip
-					title="Set when this key should expire. Format: 30s (seconds), 30m (minutes), 30h (hours), 30d (days). Leave empty to keep the current expiry unchanged."
+				>{{ t("Expire Key")
+				}}<UiTooltip
+					:title="
+						t(
+							'Set when this key should expire. Format: 30s (seconds), 30m (minutes), 30h (hours), 30d (days). Leave empty to keep the current expiry unchanged.',
+						)
+					"
 					><UiIcon name="InfoCircleOutlined" :size="12" /></UiTooltip
-				><UiCheckbox v-if="!creating" v-model="draft.never_expire" @update:model-value="draft.never_expire && (draft.duration = '')"
-					>Never Expire</UiCheckbox
+				><UiCheckbox
+					v-if="!creating"
+					v-model="draft.never_expire"
+					@update:model-value="draft.never_expire && (draft.duration = '')"
+					>{{ t("Never Expire") }}</UiCheckbox
 				></label
 			><UiInput
 				:model-value="draft.duration"
@@ -44,35 +53,40 @@ function duration(value: unknown) {
 		</div>
 		<hr />
 		<div class="vk-lifecycle-section">
-			<h3>Auto-Rotation Settings</h3>
+			<h3>{{ t("Auto-Rotation Settings") }}</h3>
 			<div class="vk-lifecycle-grid">
 				<div>
 					<label
-						>Enable Auto-Rotation<UiTooltip
-							title="Key will automatically regenerate at the specified interval for enhanced security."
+						>{{ t("Enable Auto-Rotation")
+						}}<UiTooltip :title="t('Key will automatically regenerate at the specified interval for enhanced security.')"
 							><UiIcon name="InfoCircleOutlined" :size="12" /></UiTooltip></label
 					><UiSwitch
 						v-model="draft.auto_rotate"
-						label="Enable Auto-Rotation"
+						:label="t('Enable Auto-Rotation')"
 						:class="{ 'vk-rotation-disabled': !draft.auto_rotate }"
 					/>
 				</div>
 				<div v-if="draft.auto_rotate">
 					<label
-						>Rotation Interval<UiTooltip
-							title="How often the key should be automatically rotated. Choose the interval that best fits your security requirements."
+						>{{ t("Rotation Interval")
+						}}<UiTooltip
+							:title="
+								t(
+									'How often the key should be automatically rotated. Choose the interval that best fits your security requirements.',
+								)
+							"
 							><UiIcon name="InfoCircleOutlined" :size="12" /></UiTooltip></label
 					><UiSelect
 						:model-value="interval"
 						:options="[
-							{ value: '7d', label: '7 days' },
-							{ value: '30d', label: '30 days' },
-							{ value: '90d', label: '90 days' },
-							{ value: '180d', label: '180 days' },
-							{ value: '365d', label: '365 days' },
-							{ value: 'custom', label: 'Custom interval' },
+							{ value: '7d', label: t('7 days') },
+							{ value: '30d', label: t('30 days') },
+							{ value: '90d', label: t('90 days') },
+							{ value: '180d', label: t('180 days') },
+							{ value: '365d', label: t('365 days') },
+							{ value: 'custom', label: t('Custom interval') },
 						]"
-						placeholder="Select interval"
+						:placeholder="t('Select interval')"
 						@update:model-value="selectInterval"
 					/>
 					<div v-if="custom" class="vk-custom-interval">
@@ -81,14 +95,17 @@ function duration(value: unknown) {
 							appearance="tremor"
 							placeholder="e.g., 1s, 5m, 2h, 14d"
 							@update:model-value="draft.rotation_interval = selectedString($event)"
-						/><small>Supported formats: seconds (s), minutes (m), hours (h), days (d)</small>
+						/><small>{{ t("Supported formats: seconds (s), minutes (m), hours (h), days (d)") }}</small>
 					</div>
 					<p v-if="errors.rotation_interval" class="vk-field-error">{{ errors.rotation_interval }}</p>
 				</div>
 			</div>
 			<div v-if="draft.auto_rotate" class="vk-rotation-notice">
-				When rotation occurs, you'll receive a notification with the new key. The old key will be deactivated after a brief grace
-				period.
+				{{
+					t(
+						"When rotation occurs, you'll receive a notification with the new key. The old key will be deactivated after a brief grace period.",
+					)
+				}}
 			</div>
 		</div>
 	</div>

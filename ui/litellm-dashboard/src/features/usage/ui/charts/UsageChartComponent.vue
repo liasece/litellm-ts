@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import "../../styles/UsageChartsStyles.css";
 import { computed, onBeforeUnmount, onMounted, ref, useSlots, watch } from "vue";
 import VChart from "vue-echarts";
@@ -319,7 +320,7 @@ function select(params: unknown) {
 						font-size="11"
 						dy="0.355em"
 					>
-						No data
+						{{ t("No data") }}
 					</text>
 				</g>
 			</svg>
@@ -373,7 +374,7 @@ function select(params: unknown) {
 			</svg>
 		</UsageChartDrawingLayer>
 		<UsageChartLegend v-if="ranking && legend && data.length" :categories="categories" :colors="palette" />
-		<div v-if="!data.length" class="usage-chart-empty">No data</div>
+		<div v-if="!data.length" class="usage-chart-empty">{{ t("No data") }}</div>
 		<Teleport to="body"
 			><div
 				v-if="hover"
@@ -388,7 +389,7 @@ function select(params: unknown) {
 			>
 				<div v-if="isNoDataRow(hover.row)" class="usage-chart-tooltip-no-data">
 					<b>{{ chartValue(hover.row, index) }}</b>
-					<p>No data</p>
+					<p>{{ t("No data") }}</p>
 				</div>
 				<slot v-else name="tooltip" :row="hover.row"
 					><UsageDefaultTooltip

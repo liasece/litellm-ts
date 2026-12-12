@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 const props = defineProps<{ value: string; label: string; copied: boolean }>();
@@ -51,7 +52,12 @@ onBeforeUnmount(() => observer?.disconnect());
 	<span ref="element" class="vk-key-fact-value-text vk-key-fact-truncate" :aria-label="value"
 		><strong
 			>{{ text
-			}}<button type="button" :aria-label="'Copy ' + label" :title="copied ? 'Copied!' : 'Copy ' + label" @click="emit('copy')">
+			}}<button
+				type="button"
+				:aria-label="t('Copy') + ' ' + label"
+				:title="copied ? t('Copied!') : t('Copy') + ' ' + label"
+				@click="emit('copy')"
+			>
 				<UiIcon :name="copied ? 'CheckOutlined' : 'CopyOutlined'" /></button></strong
 	></span>
 </template>

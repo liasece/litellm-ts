@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, ref } from "vue";
 import type { ChatMessage } from "../../support/ChatModels";
 import { chatTimestamp } from "../../logic/ChatHistoryLogic";
@@ -42,14 +43,14 @@ function key(event: KeyboardEvent) {
 		<div v-if="editing" class="chat-user-message__editor">
 			<textarea ref="input" v-model="value" @input="resize" @keydown="key" />
 			<div>
-				<button type="button" @click="editing = false">Cancel</button
-				><button type="button" :disabled="!value.trim()" @click="save">Save &amp; Send</button>
+				<button type="button" @click="editing = false">{{ t("Cancel") }}</button
+				><button type="button" :disabled="!value.trim()" @click="save">{{ t("Save & Send") }}</button>
 			</div>
 		</div>
 		<template v-else
 			><div class="chat-user-message__row">
-				<UiTooltip v-if="!streaming" title="Edit message"
-					><button type="button" class="chat-user-message__edit" aria-label="Edit message" @click="start">
+				<UiTooltip v-if="!streaming" :title="t('Edit message')"
+					><button type="button" class="chat-user-message__edit" :aria-label="t('Edit message')" @click="start">
 						<UiIcon name="EditOutlined" /></button
 				></UiTooltip>
 				<div><PrivacyPlaceholderText :text="message.content" /></div>

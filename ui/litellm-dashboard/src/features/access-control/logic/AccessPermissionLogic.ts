@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { AccessOrganization, AccessTeam } from "../support/AccessModels";
 export function adminOrganizations(role: string, userId: string, organizations: AccessOrganization[]): AccessOrganization[] {
 	return role === "Admin"
@@ -16,12 +17,12 @@ export function canEditTeam(team: AccessTeam, role: string, userId: string, orga
 }
 export function teamTabs(canEdit: boolean) {
 	return [
-		{ key: "overview", label: "Overview" },
-		{ key: "virtual-keys", label: "Virtual Keys" },
+		{ key: "overview", label: t("Overview") },
+		{ key: "virtual-keys", label: t("Virtual Keys") },
 		...(canEdit
 			? [
-					{ key: "members", label: "Members" },
-					{ key: "settings", label: "Settings" },
+					{ key: "members", label: t("Members") },
+					{ key: "settings", label: t("Settings") },
 				]
 			: []),
 	];

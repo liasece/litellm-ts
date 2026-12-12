@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
+import UiLucideIcon from "./UiLucideIcon.vue";
 import { computed } from "vue";
 
 const props = withDefaults(
@@ -9,16 +11,21 @@ const props = withDefaults(
 		showSizeChanger?: boolean;
 		pageSizeOptions?: readonly number[];
 		showTotal?: boolean;
+		compact?: boolean;
+		loading?: boolean;
+		pageCount?: number;
 		disabled?: boolean;
 	}>(),
-	{ pageSize: 10, pageSizeOptions: () => [10, 20, 50, 100] },
+	{ pageCount: undefined, pageSize: 10, pageSizeOptions: () => [10, 20, 50, 100] },
 );
 const emit = defineEmits<{
 	"update:modelValue": [page: number];
 	"update:pageSize": [size: number];
 	change: [page: number, size: number];
 }>();
-const pages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)));
+const pages = computed(() => Math.max(1, props.pageCount ?? Math.ceil(props.total / props.pageSize)));
+const from = computed(() => (props.total ? Math.min((props.modelValue - 1) * props.pageSize + 1, props.total) : 0));
+const to = computed(() => Math.min(props.modelValue * props.pageSize, props.total));
 const items = computed(() => {
 	if (pages.value <= 7) return Array.from({ length: pages.value }, (_, index) => index + 1);
 	const visible: (number | string)[] = [1];
@@ -31,14 +38,14 @@ const items = computed(() => {
 	return visible;
 });
 function change(page: number) {
-	if (props.disabled) return;
+	if (props.disabled || props.loading) return;
 	const next = Math.max(1, Math.min(page, pages.value));
 	emit("update:modelValue", next);
 	emit("change", next, props.pageSize);
 }
 function resize(event: Event) {
 	const size = Number((event.target as HTMLSelectElement).value);
-	const page = Math.min(props.modelValue, Math.max(1, Math.ceil(props.total / size)));
+	const page = props.compact ? 1 : Math.min(props.modelValue, Math.max(1, Math.ceil(props.total / size)));
 	emit("update:pageSize", size);
 	emit("update:modelValue", page);
 	emit("change", page, size);
@@ -46,66 +53,71 @@ function resize(event: Event) {
 </script>
 
 <template>
-	<nav class="ui-pagination" aria-label="Pagination">
-		<span v-if="showTotal" class="ui-pagination__total"
-			><slot
-				name="total"
-				:total="total"
-				:from="total ? (modelValue - 1) * pageSize + 1 : 0"
-				:to="Math.min(modelValue * pageSize, total)"
-				>{{ total ? (modelValue - 1) * pageSize + 1 : 0 }}–{{ Math.min(modelValue * pageSize, total) }} of {{ total }} items</slot
-			></span
-		>
-		<button
-			type="button"
-			class="ui-pagination__item"
-			aria-label="Previous page"
-			:disabled="disabled || modelValue <= 1"
-			@click="change(modelValue - 1)"
-		>
-			‹
-		</button>
-		<template v-for="item in items" :key="item"
-			><button
-				v-if="typeof item === 'number'"
+	<nav
+		v-if="!compact || loading || total || showSizeChanger || modelValue > 1"
+		class="ui-pagination"
+		:class="{ 'ui-pagination--compact': compact }"
+		:aria-label="t('Pagination')"
+	>
+		<span v-if="showTotal && (!compact || total || loading)" class="ui-pagination__total" role="status">
+			<slot name="total" :total="total" :from="from" :to="to">
+				{{ loading ? t("Loading...") : total ? t("{from}–{to} of {total} items", { from, to, total }) : t("No results") }}
+			</slot>
+		</span>
+		<template v-if="!compact || pages > 1 || modelValue > 1">
+			<button
 				type="button"
 				class="ui-pagination__item"
-				:class="{ 'ui-pagination__item--active': item === modelValue }"
-				:disabled="disabled"
-				:aria-label="'Page ' + item"
-				:aria-current="item === modelValue ? 'page' : undefined"
-				@click="change(item)"
+				:aria-label="t('Previous page')"
+				:disabled="disabled || loading || modelValue <= 1"
+				@click="change(modelValue - 1)"
 			>
-				{{ item }}</button
-			><button
-				v-else
+				<UiLucideIcon name="ArrowLeft" :size="15" />
+			</button>
+			<span v-if="compact" class="ui-pagination__count">{{ t("Page {page} of {pages}", { page: modelValue, pages }) }}</span>
+			<template v-else
+				><template v-for="item in items" :key="item"
+					><button
+						v-if="typeof item === 'number'"
+						type="button"
+						class="ui-pagination__item"
+						:class="{ 'ui-pagination__item--active': item === modelValue }"
+						:disabled="disabled || loading"
+						:aria-label="t('Page {page}', { page: item })"
+						:aria-current="item === modelValue ? 'page' : undefined"
+						@click="change(item)"
+					>
+						{{ item }}</button
+					><button
+						v-else
+						type="button"
+						class="ui-pagination__item ui-pagination__jump"
+						:disabled="disabled || loading"
+						:aria-label="item === 'previous' ? t('Previous 5 pages') : t('Next 5 pages')"
+						@click="change(modelValue + (item === 'previous' ? -5 : 5))"
+					>
+						•••
+					</button></template
+				></template
+			>
+			<button
 				type="button"
-				class="ui-pagination__item ui-pagination__jump"
-				:disabled="disabled"
-				:aria-label="item === 'previous' ? 'Previous 5 pages' : 'Next 5 pages'"
-				@click="change(modelValue + (item === 'previous' ? -5 : 5))"
+				class="ui-pagination__item"
+				:aria-label="t('Next page')"
+				:disabled="disabled || loading || modelValue >= pages"
+				@click="change(modelValue + 1)"
 			>
-				•••
-			</button></template
-		>
-		<button
-			type="button"
-			class="ui-pagination__item"
-			aria-label="Next page"
-			:disabled="disabled || modelValue >= pages"
-			@click="change(modelValue + 1)"
-		>
-			›
-		</button>
-		<select
+				<UiLucideIcon name="ArrowRight" :size="15" />
+			</button> </template
+		><select
 			v-if="showSizeChanger"
 			class="ui-pagination__size"
 			:value="pageSize"
-			:disabled="disabled"
-			aria-label="Items per page"
+			:disabled="disabled || loading"
+			:aria-label="t('Items per page')"
 			@change="resize"
 		>
-			<option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }} / page</option>
+			<option v-for="size in pageSizeOptions" :key="size" :value="size">{{ t("{count} per page", { count: size }) }}</option>
 		</select>
 	</nav>
 </template>

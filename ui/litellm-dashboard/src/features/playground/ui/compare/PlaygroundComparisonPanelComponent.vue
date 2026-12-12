@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { ComparisonInstance, ComparisonSettings } from "../../support/PlaygroundCompareModels";
 import type { PlaygroundCompareStore } from "../../stores/PlaygroundCompareStore";
@@ -32,28 +33,31 @@ function numeric(event: Event) {
 						:options="options"
 						:loading="store.catalog.state.loading"
 						searchable
-						placeholder="Select a model"
+						:placeholder="t('Select a model')"
 						@update:model-value="store.update(comparison.id, { model: String($event || '') })"
 					/>
 				</div>
 				<UiPopover ref="popover" trigger="click" placement="bottom"
-					><button type="button" aria-label="Comparison settings"><UiLucideIcon name="Settings" :size="18" /></button
+					><button type="button" :aria-label="t('Comparison settings')"><UiLucideIcon name="Settings" :size="18" /></button
 					><template #content
 						><div class="pg-compare-settings">
 							<button
 								type="button"
 								class="pg-compare-settings__close"
-								aria-label="Close comparison settings"
+								:aria-label="t('Close comparison settings')"
 								@click="popover?.hide()"
 							>
 								<UiLucideIcon name="X" :size="14" /></button
-							><UiCheckbox :model-value="comparison.applyAcrossModels" @update:model-value="store.sync(comparison.id, $event)"
-								>Sync Settings Across Models</UiCheckbox
+							><UiCheckbox
+								:model-value="comparison.applyAcrossModels"
+								@update:model-value="store.sync(comparison.id, $event)"
+								>{{ t("Sync Settings Across Models") }}</UiCheckbox
 							>
 							<hr />
-							<h4>General Settings</h4>
+							<h4>{{ t("General Settings") }}</h4>
 							<label
-								>Tags<UiSelect
+								>{{ t("Tags")
+								}}<UiSelect
 									:model-value="comparison.tags"
 									clearable
 									max-tag-count="responsive"
@@ -62,24 +66,24 @@ function numeric(event: Event) {
 									searchable
 									creatable
 									:token-separators="[',']"
-									placeholder="Select or create tags"
+									:placeholder="t('Select or create tags')"
 									@update:model-value="setting('tags', array($event))"
 							/></label>
-							<h4>Advanced Settings</h4>
+							<h4>{{ t("Advanced Settings") }}</h4>
 							<UiCheckbox
 								:model-value="comparison.useAdvancedParams"
 								@update:model-value="setting('useAdvancedParams', $event)"
-								>Use Advanced Parameters</UiCheckbox
+								>{{ t("Use Advanced Parameters") }}</UiCheckbox
 							>
 							<div :style="{ opacity: comparison.useAdvancedParams ? 1 : 0.4 }">
 								<label
 									><div class="pg-between">
-										Temperature<span>{{ comparison.temperature.toFixed(2) }}</span>
+										{{ t("Temperature") }}<span>{{ comparison.temperature.toFixed(2) }}</span>
 									</div>
 									<input
 										type="range"
 										:value="comparison.temperature"
-										aria-label="Comparison temperature"
+										:aria-label="t('Comparison temperature')"
 										min="0"
 										max="2"
 										step=".01"
@@ -87,12 +91,12 @@ function numeric(event: Event) {
 										@input="setting('temperature', numeric($event))" /></label
 								><label
 									><div class="pg-between">
-										Max Tokens<span>{{ comparison.maxTokens }}</span>
+										{{ t("Max Tokens") }}<span>{{ comparison.maxTokens }}</span>
 									</div>
 									<input
 										type="range"
 										:value="comparison.maxTokens"
-										aria-label="Comparison max tokens"
+										:aria-label="t('Comparison max tokens')"
 										min="1"
 										max="32768"
 										step="1"
@@ -106,7 +110,7 @@ function numeric(event: Event) {
 				v-if="store.state.comparisons.length > 1"
 				type="button"
 				class="pg-compare-panel__remove"
-				aria-label="Remove comparison"
+				:aria-label="t('Remove comparison')"
 				@click="store.remove(comparison.id)"
 			>
 				<UiLucideIcon name="X" :size="18" />

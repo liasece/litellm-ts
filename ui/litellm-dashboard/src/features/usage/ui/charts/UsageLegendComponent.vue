@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import "../../styles/UsageChartsStyles.css";
 import { usageColors } from "../../logic/UsageChartLogic";
 defineProps<{ categories: string[]; colors: string[]; dashed?: boolean[] }>();
 function label(value: string) {
+	if (value === "metrics.successful_requests" || value === "successful_requests") return t("Successful Requests");
+	if (value === "metrics.failed_requests" || value === "failed_requests") return t("Failed Requests");
 	return value
 		.replace("metrics.", "")
 		.replace(/_/g, " ")

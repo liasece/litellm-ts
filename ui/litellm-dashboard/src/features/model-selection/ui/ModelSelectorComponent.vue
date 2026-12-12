@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, watch, type CSSProperties } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -23,12 +24,12 @@ const props = withDefaults(
 		modelValue: undefined,
 		value: undefined,
 		accessToken: undefined,
-		placeholder: "Select a Model",
+		placeholder: undefined,
 		disabled: false,
 		style: undefined,
 		className: undefined,
 		showLabel: true,
-		labelText: "Select Model",
+		labelText: undefined,
 	},
 );
 const emit = defineEmits<{ "update:modelValue": [value: string]; change: [value: string] }>();
@@ -57,11 +58,11 @@ function custom(value: string | number | null) {
 </script>
 <template>
 	<div v-bind="$attrs" class="model-selection">
-		<label v-if="showLabel"><UiIcon name="RobotOutlined" />{{ labelText }}</label
+		<label v-if="showLabel"><UiIcon name="RobotOutlined" />{{ labelText ?? t("Select Model") }}</label
 		><UiSelect
 			:model-value="store.selected.value"
 			:options="store.options.value"
-			:placeholder="placeholder"
+			:placeholder="placeholder ?? t('Select a Model')"
 			:disabled="disabled"
 			:style="{ width: '100%', ...style }"
 			:class="['model-selection-select', className]"
@@ -71,7 +72,7 @@ function custom(value: string | number | null) {
 			v-if="store.custom.value"
 			:model-value="store.customText.value"
 			appearance="tremor"
-			placeholder="Enter custom model name"
+			:placeholder="t('Enter custom model name')"
 			:disabled="disabled"
 			@update:model-value="custom"
 		/>

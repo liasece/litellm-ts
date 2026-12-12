@@ -27,23 +27,7 @@
 	padding: 16px 24px;
 	border-bottom: 1px solid #e5e7eb;
 }
-.access-user-pagination {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	margin-top: 16px;
-	color: #374151;
-}
-.access-user-pagination > div {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-.access-user-pagination .ui-button {
-	height: 32px;
-}
+
 .access-user-id-cell {
 	display: flex;
 	align-items: center;
@@ -593,17 +577,6 @@
 	margin-top: 20px;
 }
 
-.access-user-pagination > div > button {
-	padding: 4px 12px;
-	border: 1px solid #e5e7eb;
-	border-radius: 4px;
-	background: #fff;
-	color: #000;
-	font: inherit;
-}
-.access-user-pagination > div > button:disabled {
-	opacity: 0.5;
-}
 .access-user-filters > .ui-button {
 	padding-top: 0;
 	padding-bottom: 0;

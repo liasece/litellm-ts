@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { t, type Message } from "@/features/platform/i18n/Locale";
+import { computed, ref, shallowRef } from "vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
-import { usePriceDisplayStore, DEFAULT_PRICE_SETTINGS } from "../../platform/stores/PriceDisplayStore";
+import { ExchangeRateError, usePriceDisplayStore, DEFAULT_PRICE_SETTINGS } from "../../platform/stores/PriceDisplayStore";
 import { fetchExchangeRates } from "../../platform/logic/ExchangeRatesService";
 const store = usePriceDisplayStore(),
 	source = ref(store.state.settings.source),
-	message = ref(""),
+	result = shallowRef<Message | ExchangeRateError | null>(null),
+	message = computed(() =>
+		result.value instanceof ExchangeRateError ? t(result.value.reason, result.value.values) : result.value ? t(result.value) : "",
+	),
 	saving = ref(false);
 const currencies = computed(() =>
 	[
@@ -31,55 +35,78 @@ const currencies = computed(() =>
 function currency(value: unknown) {
 	try {
 		store.save({ ...store.state.settings, currency: String(value ?? "USD") });
-		message.value = "";
+		result.value = null;
 	} catch {
-		message.value = "无法保存显示设置";
+		result.value = "Could not save display settings.";
 	}
 }
 async function save() {
 	saving.value = true;
-	message.value = "";
+	result.value = null;
 	try {
 		const rates = await fetchExchangeRates(source.value);
 		store.save({ ...store.state.settings, source: source.value });
 		store.state.exchange = rates;
-		message.value = "汇率源已验证并保存";
+		result.value = "Exchange rate source verified and saved.";
 	} catch (error) {
-		message.value = error instanceof Error ? error.message : "无法保存汇率源";
+		result.value = error instanceof ExchangeRateError ? error : "Could not save the exchange rate source.";
 	} finally {
 		saving.value = false;
 	}
 }
+const example = JSON.stringify({ base: "USD", date: "YYYY-MM-DD", rates: { CNY: 7.0 } });
 </script>
 <template>
 	<div class="admin-price-display">
-		<h4>价格显示</h4>
-		<p>仅转换显示金额，计费、预算、排序和数据库金额保持 USD。金额编辑框仍以 USD 输入。显示偏好保存在当前浏览器。</p>
+		<h4>{{ t("Price display") }}</h4>
+		<p>
+			{{
+				t(
+					"The selected currency applies to displayed amounts only. Billing, budgets, sorting, stored values and amount inputs stay in USD. This browser saves your preference.",
+				)
+			}}
+		</p>
 		<div class="admin-price-currency">
-			<span>全局显示币种</span
+			<span>{{ t("Display currency") }}</span
 			><UiSelect
 				:model-value="store.state.settings.currency"
 				:options="currencies"
 				searchable
-				aria-label="价格显示币种"
+				:aria-label="t('Display currency')"
 				@update:model-value="currency"
 			/>
 		</div>
 		<div>
-			<span>汇率数据源</span><UiInput v-model="source" aria-label="汇率数据源" />
-			<p class="admin-secondary">
-				默认 Frankfurter / ECB 每日参考汇率。自定义 HTTPS 数据源须支持浏览器跨域访问，返回 USD 为基准的 Frankfurter v2 数组，或
-				{base: 'USD', date: 'YYYY-MM-DD', rates: {CNY: 7.0, ...}}。不向汇率源发送登录凭据。
-			</p>
+			<span>{{ t("Exchange rate source") }}</span
+			><UiInput v-model="source" :aria-label="t('Exchange rate source')" />
+			<div class="admin-secondary">
+				{{
+					t(
+						"The default source uses daily Frankfurter / ECB reference rates. A custom HTTPS source must allow cross-origin requests and use USD as the base currency. The browser sends no login credentials.",
+					)
+				}}
+				<details>
+					<summary>{{ t("Supported response formats") }}</summary>
+					{{ t("Frankfurter v2 array or an object in this format") }}
+					<code>{{ example }}</code>
+				</details>
+			</div>
 			<div class="admin-price-actions">
-				<UiButton :loading="saving" @click="save">验证并保存数据源</UiButton
-				><UiButton @click="source = DEFAULT_PRICE_SETTINGS.source">恢复默认地址</UiButton>
+				<UiButton :loading="saving" @click="save">{{ t("Verify and save source") }}</UiButton
+				><UiButton @click="source = DEFAULT_PRICE_SETTINGS.source">{{ t("Restore default URL") }}</UiButton>
 			</div>
 		</div>
-		<p v-if="store.state.exchange">汇率日期：{{ store.state.exchange.date }} · 每小时刷新；超过 10 天的汇率不用于显示。</p>
-		<UiAlert v-if="store.state.error" type="warning" :show-icon="false" :title="store.state.error" /><UiAlert
+		<p v-if="store.state.exchange">
+			{{ t("Rate date") }} {{ store.state.exchange.date }} {{ t("· Rates refresh hourly and expire after 10 days.") }}
+		</p>
+		<UiAlert
+			v-if="store.state.loadFailed"
+			type="warning"
+			:show-icon="false"
+			:title="t('Could not load exchange rates. Amounts with missing rates will be hidden.')"
+		/><UiAlert
 			v-if="message"
-			type="info"
+			:type="result === 'Exchange rate source verified and saved.' ? 'success' : 'error'"
 			:show-icon="false"
 			:title="message"
 		/>

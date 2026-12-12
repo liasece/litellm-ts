@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import { copyText } from "../../../content/logic/ClipboardLogic";
 import type { PlaygroundChatStore } from "../../stores/PlaygroundChatStore";
@@ -30,7 +31,7 @@ const code = computed(() =>
 async function copy() {
 	try {
 		await copyText(code.value);
-		notify("success", "Copied to clipboard!");
+		notify("success", t("Copied to clipboard!"));
 	} catch {
 		// copyText 已提示失败。
 	}
@@ -40,14 +41,14 @@ async function copy() {
 	<UiDialog
 		:show-footer="false"
 		:open="open"
-		title="Generated Code"
+		:title="t('Generated Code')"
 		:width="800"
 		scroll-mode="overlay"
 		class="pg-code-dialog"
 		@update:open="emit('update:open', $event)"
 		><div class="pg-between pg-code-dialog__toolbar">
 			<div>
-				<label>SDK Type</label
+				<label>{{ t("SDK Type") }}</label
 				><UiSelect
 					:model-value="sdk"
 					:options="[
@@ -58,7 +59,7 @@ async function copy() {
 					@update:model-value="sdk = $event === 'azure' ? 'azure' : 'openai'"
 				/>
 			</div>
-			<UiButton @click="copy">Copy to Clipboard</UiButton>
+			<UiButton @click="copy">{{ t("Copy to Clipboard") }}</UiButton>
 		</div>
 		<CodeHighlightComponent
 			:code="code"

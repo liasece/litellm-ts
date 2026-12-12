@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, shallowReactive } from "vue";
 import { z } from "zod";
 import { createChatHistoryStore } from "./ChatHistoryStore";
@@ -52,7 +53,7 @@ export function createChatInferenceStore(navigate: (id: string | null, replace?:
 			state.selected = saved.length ? saved : models.slice(0, 1);
 			persistModels();
 		} catch {
-			if (!modelController.signal.aborted) messageManager.error("Could not load models");
+			if (!modelController.signal.aborted) messageManager.error(t("Could not load models"));
 		} finally {
 			state.loadingModels = false;
 		}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 /**
  * 费用来源提示：只在本次请求确实按上游目录价计费时出现。
  *
@@ -34,28 +35,38 @@ const props = withDefaults(
 const upstreamFields = computed(() => upstreamPriceFields(props.snapshot));
 const rows = computed<readonly PriceSnapshotRow[]>(() => (props.snapshot === undefined ? [] : priceSnapshotRows(props.snapshot)));
 const upstreamRows = computed(() => rows.value.filter((row) => row.fromUpstream));
-const title = computed(() => props.model ?? "本次请求");
+const title = computed(() => props.model ?? t("This request"));
 const upstream = computed(() => props.snapshot?.upstream);
 </script>
 
 <template>
 	<UiPopover v-if="upstreamFields.length > 0 && snapshot" trigger="hover" placement="top" popup-class="logs-price-hint__popover">
-		<button type="button" class="logs-price-hint__anchor" aria-label="查看本次请求的上游计费单价">
+		<button type="button" class="logs-price-hint__anchor" :aria-label="t('View the upstream unit price for this request')">
 			<UiLucideIcon name="CircleDollarSign" :size="13" />
 		</button>
 		<template #content>
 			<div class="logs-price-hint">
 				<header class="logs-price-hint__header">
 					<span class="logs-price-hint__title">{{ title }}</span>
-					<span class="logs-price-hint__chip">{{ backfill ? "按上游价补记" : "本次按上游价计费" }}</span>
+					<span class="logs-price-hint__chip">{{
+						backfill ? t("Backfilled at the upstream price") : t("Billed at the upstream price this time")
+					}}</span>
 				</header>
 				<p v-if="backfill" class="logs-price-hint__note">
-					该行费用是按上游目录价事后补记的（原始请求发生在计费口径生效前），之后上游调价不会改变它。
+					{{
+						t(
+							"This row's cost was backfilled at the upstream catalog price (the original request happened before this pricing basis took effect), so later upstream price changes will not affect it.",
+						)
+					}}
 				</p>
-				<p v-else class="logs-price-hint__note">单价在请求发生时记录，之后上游调价不会改变这次费用。</p>
+				<p v-else class="logs-price-hint__note">
+					{{
+						t("The unit price is recorded when the request happens, so later upstream price changes will not affect this cost.")
+					}}
+				</p>
 				<dl class="logs-price-hint__rows">
 					<div v-for="row in rows" :key="row.field" class="logs-price-hint__row" :class="{ 'is-upstream': row.fromUpstream }">
-						<dt>{{ row.label }}单价</dt>
+						<dt>{{ row.label }}{{ t("Unit price") }}</dt>
 						<dd>
 							<span
 								class="logs-price-hint__value"
@@ -71,14 +82,16 @@ const upstream = computed(() => props.snapshot?.upstream);
 				</dl>
 				<footer v-if="upstream" class="logs-price-hint__footer">
 					<span
-						>上游 <code>{{ upstream.upstreamModel }}</code> · {{ upstream.source }}</span
+						>{{ t("Upstream") }} <code>{{ upstream.upstreamModel }}</code> · {{ upstream.source }}</span
 					>
 					<span>
-						抓取于 {{ formatFreshness(upstream.fetchedAt) }}
-						<span v-if="upstreamRows.length === 0" class="logs-price-hint__muted">（本次单价仍来自上游补位）</span>
+						{{ t("Fetched at") }} {{ formatFreshness(upstream.fetchedAt) }}
+						<span v-if="upstreamRows.length === 0" class="logs-price-hint__muted">{{
+							t("(the unit price still comes from the upstream backfill)")
+						}}</span>
 					</span>
 					<span v-if="snapshot.peak && snapshot.peak.multiplier !== 1" class="logs-price-hint__muted"
-						>峰时 ×{{ snapshot.peak.multiplier }} 已计入上方单价</span
+						>{{ t("Peak ×") }}{{ snapshot.peak.multiplier }} {{ t("Already included in the unit price above") }}</span
 					>
 				</footer>
 			</div>

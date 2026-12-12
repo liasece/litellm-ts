@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref } from "vue";
 withDefaults(defineProps<{ provider: string; logo?: string | null; alt?: string; imageClass?: string; fallbackClass?: string }>(), {
 	logo: null,
@@ -10,7 +11,14 @@ const failed = ref(false);
 </script>
 <template>
 	<span v-if="!logo || failed" class="provider-logo-fallback" :class="fallbackClass">{{ provider.charAt(0) || "-" }}</span
-	><img v-else :src="logo" :alt="alt ?? provider + ' logo'" class="provider-logo-image" :class="imageClass" @error="failed = true" />
+	><img
+		v-else
+		:src="logo"
+		:alt="alt ?? provider + ' ' + t('logo')"
+		class="provider-logo-image"
+		:class="imageClass"
+		@error="failed = true"
+	/>
 </template>
 <style>
 .provider-logo-image {

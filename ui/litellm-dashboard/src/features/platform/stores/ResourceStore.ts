@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive, shallowRef } from "vue";
 type AccessRecord = Record<string, unknown>;
 export function createResourceStore<T extends AccessRecord>(
@@ -34,7 +35,7 @@ export function createResourceStore<T extends AccessRecord>(
 			if (current === generation) rows.value = result;
 		} catch (error: unknown) {
 			if (current === generation && !(error instanceof DOMException && error.name === "AbortError"))
-				state.error = error instanceof Error ? error.message : "Failed to load data";
+				state.error = error instanceof Error ? error.message : t("Failed to load data");
 		} finally {
 			if (current === generation) state.loading = false;
 		}
@@ -53,7 +54,7 @@ export function createResourceStore<T extends AccessRecord>(
 			}
 		} catch (error: unknown) {
 			if (current === detailGeneration && !(error instanceof DOMException && error.name === "AbortError"))
-				state.error = error instanceof Error ? error.message : "Failed to load details";
+				state.error = error instanceof Error ? error.message : t("Failed to load details");
 		} finally {
 			if (current === detailGeneration) state.detailLoading = false;
 		}
@@ -76,7 +77,7 @@ export function createResourceStore<T extends AccessRecord>(
 			await after?.();
 			return true;
 		} catch (error: unknown) {
-			state.error = error instanceof Error ? error.message : "Request failed";
+			state.error = error instanceof Error ? error.message : t("Request failed");
 			return false;
 		} finally {
 			state.pending = false;

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive } from "vue";
 import { builtinCapabilitiesApi, type BuiltinCapabilitiesApi } from "../api/BuiltinCapabilitiesApi";
 import type { Capabilities, Choice, BuiltinCapabilitiesResponse } from "../support/BuiltinCapabilitiesModels";
@@ -28,7 +29,7 @@ export function createBuiltinCapabilitiesStore(api: BuiltinCapabilitiesApi = bui
 				state.capabilities = structuredClone(value.capabilities);
 			}
 		} catch {
-			if (!disposed) notificationManager.fromBackend("Failed to load built-in capabilities");
+			if (!disposed) notificationManager.fromBackend(t("Failed to load built-in capabilities"));
 		} finally {
 			if (!disposed) state.loading = false;
 		}
@@ -46,7 +47,7 @@ export function createBuiltinCapabilitiesStore(api: BuiltinCapabilitiesApi = bui
 			}
 		} catch (error: unknown) {
 			if (!disposed)
-				notificationManager.fromBackend(error instanceof Error ? error.message : "Failed to update built-in capabilities");
+				notificationManager.fromBackend(error instanceof Error ? error.message : t("Failed to update built-in capabilities"));
 		} finally {
 			if (!disposed) state.saving = false;
 		}

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive, shallowRef } from "vue";
 import { auxiliaryLogsApi } from "../api/AuxiliaryLogsApi";
 import { createEmptyDeletedKeyFilters, type DeletedKeyFilters } from "../support/DeletedLogFilterModels";
@@ -34,7 +35,7 @@ export function createDeletedLogsStore(kind: "keys" | "teams") {
 			}
 		} catch (error: unknown) {
 			if (!disposed && generation === current && !(error instanceof DOMException && error.name === "AbortError"))
-				state.error = error instanceof Error ? error.message : "Failed to load deleted " + kind;
+				state.error = error instanceof Error ? error.message : t("Failed to load deleted") + " " + kind;
 		} finally {
 			if (!disposed && generation === current) {
 				state.loading = false;

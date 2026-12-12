@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiPopover from "../../platform/ui/UiPopover.vue";
@@ -11,7 +12,7 @@ function copy(value: string) {
 	<span v-if="!userId && !userAlias && !userEmail">-</span>
 	<UiPopover v-else placement="bottomLeft"
 		><span class="vk-user-cell">{{
-			userId === "default_user_id" && !userAlias && !userEmail ? "Default Proxy Admin" : userAlias || userEmail || userId
+			userId === "default_user_id" && !userAlias && !userEmail ? t("Default Proxy Admin") : userAlias || userEmail || userId
 		}}</span
 		><template #content
 			><div class="vk-user-popover">
@@ -26,7 +27,7 @@ function copy(value: string) {
 					<span>{{ field.label }}</span>
 					<div>
 						<code>{{ field.value || "-" }}</code
-						><button v-if="field.value" type="button" :aria-label="'Copy ' + field.label" @click="copy(field.value)">
+						><button v-if="field.value" type="button" :aria-label="t('Copy') + ' ' + field.label" @click="copy(field.value)">
 							<UiIcon name="CopyOutlined" />
 						</button>
 					</div>

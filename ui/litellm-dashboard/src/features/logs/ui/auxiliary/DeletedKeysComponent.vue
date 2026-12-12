@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import UiPagination from "@/features/platform/ui/UiPagination.vue";
+import { t } from "@/features/platform/i18n/Locale";
 import "./DeletedLogsStyles.css";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { createDeletedLogsStore } from "../../stores/DeletedLogsStore";
@@ -11,13 +13,17 @@ import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../../platform/ui/use
 const store = createDeletedLogsStore("keys");
 const createdTime = useTimeRangeFilter<Record<string, unknown>>({
 	key: "created_at",
-	label: "Created At",
+	get label() {
+		return t("Created At");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (row) => row.created_at,
 });
 const deletedTime = useTimeRangeFilter<Record<string, unknown>>({
 	key: "deleted_at",
-	label: "Deleted At",
+	get label() {
+		return t("Deleted At");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (row) => row.deleted_at,
 });
@@ -36,32 +42,33 @@ function teamChoices(term: string): UiTableFilterChoice[] {
 	});
 }
 const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() => ({
-	token: [{ key: "key_hash", label: "Key Hash", control: { kind: "text", placeholder: "Filter key hash" } }],
-	key_alias: [{ key: "key_alias", label: "Key Alias", control: { kind: "text", placeholder: "Filter key alias" } }],
+	token: [{ key: "key_hash", label: t("Key Hash"), control: { kind: "text", placeholder: t("Filter key hash") } }],
+	key_alias: [{ key: "key_alias", label: t("Key Alias"), control: { kind: "text", placeholder: t("Filter key alias") } }],
 	team_alias: [
 		{
 			key: "team_id",
-			label: "Team ID",
+			label: t("Team ID"),
 			control: {
 				kind: "remote",
-				placeholder: "Search teams…",
+				placeholder: t("Search teams…"),
 				initialOptions: teamChoices(""),
 				search: async (term) => teamChoices(term),
 			},
 		},
 	],
-	user_id: [{ key: "user_id", label: "User ID", control: { kind: "text", placeholder: "Filter user ID" } }],
+	user_id: [{ key: "user_id", label: t("User ID"), control: { kind: "text", placeholder: t("Filter user ID") } }],
 }));
 const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const filters = store.state.filters;
 	const entries: UiTableActiveFilter[] = [];
 	if (filters.key_hash)
-		entries.push({ key: "key_hash", label: "Key Hash", value: filters.key_hash, text: filters.key_hash, match: "exact" });
+		entries.push({ key: "key_hash", label: t("Key Hash"), value: filters.key_hash, text: filters.key_hash, match: "exact" });
 	if (filters.key_alias)
-		entries.push({ key: "key_alias", label: "Key Alias", value: filters.key_alias, text: filters.key_alias, match: "fuzzy" });
+		entries.push({ key: "key_alias", label: t("Key Alias"), value: filters.key_alias, text: filters.key_alias, match: "fuzzy" });
 	if (filters.team_id)
-		entries.push({ key: "team_id", label: "Team ID", value: filters.team_id, text: teamLabel(filters.team_id), match: "exact" });
-	if (filters.user_id) entries.push({ key: "user_id", label: "User ID", value: filters.user_id, text: filters.user_id, match: "exact" });
+		entries.push({ key: "team_id", label: t("Team ID"), value: filters.team_id, text: teamLabel(filters.team_id), match: "exact" });
+	if (filters.user_id)
+		entries.push({ key: "user_id", label: t("User ID"), value: filters.user_id, text: filters.user_id, match: "exact" });
 	return entries;
 });
 function applyFilters(entries: readonly UiTableActiveFilter[]): void {
@@ -85,30 +92,16 @@ onBeforeUnmount(store.dispose);
 </script>
 <template>
 	<div class="deleted-log-section">
-		<div class="deleted-log-header">
-			<span v-if="store.state.loading || store.state.fetching">Loading...</span
-			><span v-else
-				>Showing {{ (store.state.page - 1) * 50 + 1 }} - {{ Math.min(store.state.page * 50, store.state.total) }} of
-				{{ store.state.total }} results</span
-			>
-			<div class="deleted-log-pages">
-				<span v-if="store.state.loading || store.state.fetching">Loading...</span
-				><span v-else>Page {{ store.state.page }} of {{ store.pages.value }}</span
-				><button
-					class="logs-native-button"
-					:disabled="store.state.loading || store.state.fetching || store.state.page === 1"
-					@click="store.page(store.state.page - 1)"
-				>
-					Previous</button
-				><button
-					class="logs-native-button"
-					:disabled="store.state.loading || store.state.fetching || store.state.page >= store.pages.value"
-					@click="store.page(store.state.page + 1)"
-				>
-					Next
-				</button>
-			</div>
-		</div>
+		<UiPagination
+			compact
+			show-total
+			:loading="store.state.loading || store.state.fetching"
+			:model-value="store.state.page"
+			:page-count="store.pages.value"
+			:page-size="50"
+			:total="store.state.total"
+			@change="store.page($event)"
+		/>
 		<DeletedRecordsTableComponent
 			:rows="store.rows.value"
 			:columns="deletedKeyColumns"

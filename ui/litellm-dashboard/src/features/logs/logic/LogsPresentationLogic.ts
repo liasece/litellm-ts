@@ -1,3 +1,4 @@
+import { t, locale } from "@/features/platform/i18n/Locale";
 import type { LogEntry } from "../support/LogsModels";
 import { isInProgressLog } from "./LogsIdentityLogic";
 import { modelSupplier } from "../../providers/logic/ProviderIdentityLogic";
@@ -64,10 +65,10 @@ export const TPS_USAGE_SCALE = { input: 2000, output: 200 } as const;
  * @param metrics - 由 tokenMetrics 得到的三段用量
  */
 export function tokenUsageTooltip(metrics: TokenMetrics): string {
-	return (
-		"Cache read + input / output" +
-		(metrics.creation > 0 ? "\nCache creation: " + metrics.creation.toLocaleString("en-US") + " (included in input)" : "")
-	);
+	const summary = t("Cache read + input / output");
+	return metrics.creation > 0
+		? summary + "\n" + t("Cache creation: {tokens} (included in input)", { tokens: metrics.creation.toLocaleString(locale.value) })
+		: summary;
 }
 export function tokenMetrics(log: LogEntry): TokenMetrics {
 	const safe = (value: unknown) => {
@@ -99,9 +100,9 @@ export function localLogTime(value: string | null | undefined, milliseconds = fa
 	if (!value) return "-";
 	try {
 		const date = new Date(value);
-		if (!Number.isFinite(date.getTime())) return "Invalid time";
+		if (!Number.isFinite(date.getTime())) return t("Invalid time");
 		return date
-			.toLocaleString("en-US", {
+			.toLocaleString(locale.value, {
 				year: "numeric",
 				month: "2-digit",
 				day: "2-digit",
@@ -113,7 +114,7 @@ export function localLogTime(value: string | null | undefined, milliseconds = fa
 			})
 			.replace(",", "");
 	} catch {
-		return "Error converting time";
+		return t("Error converting time");
 	}
 }
 export function logStatus(log: LogEntry): string {
@@ -127,14 +128,14 @@ export function logStatus(log: LogEntry): string {
  * @param inProgress - 详情侧实时状态；为 true 时优先于行内状态显示进行中
  */
 export function logStatusView(log: LogEntry, inProgress = false): { label: string; color: string } {
-	if (inProgress || logStatus(log) === "in_progress") return { label: "In Progress", color: "processing" };
+	if (inProgress || logStatus(log) === "in_progress") return { label: t("In Progress"), color: "processing" };
 	switch (logStatus(log)) {
 		case "aborted":
-			return { label: "Aborted", color: "warning" };
+			return { label: t("Aborted"), color: "warning" };
 		case "failure":
-			return { label: "Failure", color: "error" };
+			return { label: t("Failure"), color: "error" };
 		default:
-			return { label: "Success", color: "success" };
+			return { label: t("Success"), color: "success" };
 	}
 }
 /**
@@ -261,6 +262,7 @@ export interface ModelResolutionChainEntry {
 	resolution_path: string[];
 }
 export interface ModelResolutionLine {
+	kind: "request" | "fallback" | "alias" | "executed";
 	label: string;
 	path: string[];
 }
@@ -309,10 +311,14 @@ export function buildModelResolutionLines(fallbackValue: unknown, chainValue: un
 		if (!path.length) continue;
 		// 每一行只显示这一跳实际尝试的模型。来源模型已经由上一行（Request 或上一个 Fallback）说明过，
 		// 再写一遍会让同一串模型名在卡片里出现两次，长名字还会被挤成两行。
-		lines.push({ label: i === 0 ? "Request" : "Fallback " + i, path: [path[0]] });
-		for (let hop = 1; hop < path.length; hop++) lines.push({ label: "Alias", path: [path[hop - 1], path[hop]] });
+		lines.push({
+			kind: i === 0 ? "request" : "fallback",
+			label: i === 0 ? t("Request") : t("Fallback {index}", { index: i }),
+			path: [path[0]],
+		});
+		for (let hop = 1; hop < path.length; hop++) lines.push({ kind: "alias", label: t("Alias"), path: [path[hop - 1], path[hop]] });
 	}
-	if (executed) lines.push({ label: "Executed", path: [executed] });
+	if (executed) lines.push({ kind: "executed", label: t("Executed"), path: [executed] });
 	return lines;
 }
 export interface TokenCostBreakdown {

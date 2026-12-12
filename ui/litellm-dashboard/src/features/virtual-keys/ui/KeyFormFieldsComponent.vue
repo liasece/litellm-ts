@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { useKeyFieldIdentity } from "../support/KeyFormIdentity";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
@@ -65,7 +66,7 @@ const fieldId = useKeyFieldIdentity();
 				:precision="field.tremor ? undefined : field.precision"
 				:appearance="field.tremor ? 'tremor' : 'antd'"
 				:disabled="field.disabled"
-				placeholder="Enter a numerical value"
+				:placeholder="t('Enter a numerical value')"
 				style="width: 100%"
 				@update:model-value="update(field, $event)"
 			/>
@@ -75,7 +76,7 @@ const fieldId = useKeyFieldIdentity();
 				:model-value="draft[field.name] || null"
 				:options="field.options"
 				:clearable="field.clearable"
-				:placeholder="field.placeholder || 'Select ' + field.label.toLowerCase()"
+				:placeholder="field.placeholder || t('Select') + ' ' + field.label.toLowerCase()"
 				:disabled="field.disabled"
 				@update:model-value="update(field, $event)"
 			/>
@@ -88,7 +89,7 @@ const fieldId = useKeyFieldIdentity();
 				searchable
 				clearable
 				:creatable="field.creatable"
-				:placeholder="field.placeholder || 'Select ' + field.label.toLowerCase()"
+				:placeholder="field.placeholder || t('Select') + ' ' + field.label.toLowerCase()"
 				:disabled="field.disabled"
 				@update:model-value="update(field, $event)"
 			/>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UsageSeriesCard from "./UsageSeriesCardComponent.vue";
@@ -104,6 +105,7 @@ onBeforeUnmount(() => controller?.abort());
 		</UiCard>
 	</div>
 	<p v-else-if="!failed" class="usage-cross-empty">
-		No usage recorded in other dimensions for this {{ kind === "account" ? "account" : kind }} in the selected range.
+		{{ t("No usage recorded in other dimensions for this") }} {{ kind === "account" ? "account" : kind }}
+		{{ t("in the selected range.") }}
 	</p>
 </template>

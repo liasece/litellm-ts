@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive, shallowRef } from "vue";
 import { accessApi, type AccessApi } from "../api/AccessApi";
 import { buildOrganizationPayload } from "../logic/ResourceDraftLogic";
@@ -24,7 +25,7 @@ export function createOrganizationDetailStore(id: string, onChanged: () => void 
 			if (current === generation) data.value = result;
 		} catch (reason) {
 			if (current === generation && !(reason instanceof DOMException && reason.name === "AbortError"))
-				state.error = reason instanceof Error ? reason.message : "Failed to load organization information";
+				state.error = reason instanceof Error ? reason.message : t("Failed to load organization information");
 		} finally {
 			if (current === generation) state.loading = false;
 		}
@@ -40,7 +41,7 @@ export function createOrganizationDetailStore(id: string, onChanged: () => void 
 			await onChanged();
 			return true;
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Request failed";
+			state.error = reason instanceof Error ? reason.message : t("Request failed");
 			return false;
 		} finally {
 			state.pending = false;
@@ -50,19 +51,19 @@ export function createOrganizationDetailStore(id: string, onChanged: () => void 
 		if (!data.value) return;
 		try {
 			const payload = buildOrganizationPayload(draft, data.value);
-			if (await run(() => api.updateOrganization(payload), "Organization settings updated successfully")) state.editing = false;
+			if (await run(() => api.updateOrganization(payload), t("Organization settings updated successfully"))) state.editing = false;
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Failed to update organization settings";
+			state.error = reason instanceof Error ? reason.message : t("Failed to update organization settings");
 		}
 	}
 	async function member(value: AccessMember) {
-		if (await run(() => api.addOrganizationMember(id, value), "Organization member added successfully")) {
+		if (await run(() => api.addOrganizationMember(id, value), t("Organization member added successfully"))) {
 			state.memberOpen = false;
 		}
 	}
 	async function deleteMember(member: AccessMember) {
 		if (member.user_id)
-			await run(() => api.deleteOrganizationMember(id, member.user_id as string), "Organization member deleted successfully");
+			await run(() => api.deleteOrganizationMember(id, member.user_id as string), t("Organization member deleted successfully"));
 	}
 	function dispose() {
 		++generation;

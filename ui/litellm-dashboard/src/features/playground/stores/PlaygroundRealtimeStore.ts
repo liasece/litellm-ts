@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { shallowReactive } from "vue";
 import type { PlaygroundAuth } from "../support/PlaygroundModels";
 import { inferenceUrl } from "../api/PlaygroundTransportApi";
@@ -54,7 +55,7 @@ export function createPlaygroundRealtimeStore(options: {
 	function connect() {
 		if (socket) return;
 		if (!options.model()) {
-			append("status", "Please select a model first");
+			append("status", t("Please select a model first"));
 			return;
 		}
 		state.connecting = true;
@@ -110,7 +111,7 @@ export function createPlaygroundRealtimeStore(options: {
 							break;
 						}
 						case "error":
-							append("status", "Error: " + (asRecord(data.error)?.message || json(data.error)));
+							append("status", t("Error:") + " " + (asRecord(data.error)?.message || json(data.error)));
 							break;
 					}
 				} catch {

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { shallowReactive } from "vue";
 import { dailyActivityApi } from "../api/DailyActivityApi";
 import type {
@@ -20,7 +21,7 @@ interface UsageOverviewState {
 }
 
 function messageOf(error: unknown): string {
-	return error instanceof Error ? error.message : "Failed to load usage data";
+	return error instanceof Error ? error.message : t("Failed to load usage data");
 }
 
 /** 补齐分页时的请求上限；只防御 has_more 异常，正常维度的实体远少于此。 */

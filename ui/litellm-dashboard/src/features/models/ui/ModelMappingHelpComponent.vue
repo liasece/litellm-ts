@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref } from "vue";
 import UiPopover from "../../platform/ui/UiPopover.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -19,17 +20,21 @@ function place(event: MouseEvent | FocusEvent) {
 			<UiIcon name="QuestionCircleOutlined" />
 			<template #content>
 				<template v-if="kind === 'public'">
-					<div class="model-mapping-help-paragraph">The name you specify in your API calls to LiteLLM Proxy</div>
+					<div class="model-mapping-help-paragraph">{{ t("The name you specify in your API calls to LiteLLM Proxy") }}</div>
 					<div class="model-mapping-help-paragraph">
-						<strong>Example:</strong> If you name your public model <code>example-name</code>, and choose
-						<code>openai/qwen-plus-latest</code> as the LiteLLM model
+						<strong>{{ t("Example:") }}</strong> {{ t("If you name your public model") }} <code>example-name</code
+						>{{ t(", and choose") }} <code>openai/qwen-plus-latest</code> {{ t("as the LiteLLM model") }}
 					</div>
 					<div class="model-mapping-help-paragraph">
-						<strong>Usage:</strong> You make an API call to the LiteLLM proxy with <code>model = "example-name"</code>
+						<strong>{{ t("Usage:") }}</strong> {{ t("You make an API call to the LiteLLM proxy with") }}
+						<code>model = "example-name"</code>
 					</div>
-					<div><strong>Result:</strong> LiteLLM sends <code>qwen-plus-latest</code> to the provider</div>
+					<div>
+						<strong>{{ t("Result:") }}</strong> {{ t("LiteLLM sends") }} <code>qwen-plus-latest</code>
+						{{ t("to the provider") }}
+					</div>
 				</template>
-				<div v-else>The model name LiteLLM will send to the LLM API</div>
+				<div v-else>{{ t("The model name LiteLLM will send to the LLM API") }}</div>
 			</template>
 		</UiPopover>
 	</div>

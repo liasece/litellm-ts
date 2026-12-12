@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { use, graphic, type ComposeOption } from "echarts/core";
 import { CustomChart, type CustomSeriesOption } from "echarts/charts";
@@ -272,12 +273,12 @@ watch(
 			role="tooltip"
 		>
 			<div>{{ activeRow.label }}</div>
-			<div v-if="activeRow.tps !== null" class="speed-tooltip-average">中位 {{ formatTps(activeRow.tps) }} TPS</div>
+			<div v-if="activeRow.tps !== null" class="speed-tooltip-average">{{ t("Median") }} {{ formatTps(activeRow.tps) }} TPS</div>
 			<div v-if="activeRow.tps !== null">
-				平均 {{ formatTps(activeRow.avgTps) }} · {{ activeRow.requests.toLocaleString("en-US") }} 个请求
+				{{ t("Average") }} {{ formatTps(activeRow.avgTps) }} · {{ activeRow.requests.toLocaleString("en-US") }} {{ t("requests") }}
 			</div>
-			<div v-if="activeRow.ttft !== null" class="speed-tooltip-ttft">首字中位 {{ formatTtft(activeRow.ttft) }} s</div>
-			<div v-if="activeRow.ttft !== null">首字平均 {{ formatTtft(activeRow.avgTtft) }} s</div>
+			<div v-if="activeRow.ttft !== null" class="speed-tooltip-ttft">{{ t("Median TTFT") }} {{ formatTtft(activeRow.ttft) }} s</div>
+			<div v-if="activeRow.ttft !== null">{{ t("Avg TTFT") }} {{ formatTtft(activeRow.avgTtft) }} s</div>
 		</div>
 	</div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, watch } from "vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -37,10 +38,10 @@ const groups = computed(() => groupQuotaAccountRows(rows.value));
 // 点比进度条更亮并带呼吸动画（颜色与动画都在 UsageQuotaStyles.css 里）：
 // 红=有窗口真正用完，黄=有窗口不高于 33%，绿=全部高于 33%。
 function urgencyLabel(row: QuotaAccountRow): string {
-	if (row.urgency === "critical") return "Quota exhausted · a window is used up";
+	if (row.urgency === "critical") return t("Quota exhausted · a window is used up");
 	const lowest = row.lowestPercent === null ? "" : ` · lowest window ${Math.round(row.lowestPercent)}% remaining`;
-	if (row.urgency === "warning") return "Quota low" + lowest;
-	return "Quota healthy · all windows above 33%";
+	if (row.urgency === "warning") return t("Quota low") + lowest;
+	return t("Quota healthy · all windows above 33%");
 }
 </script>
 <template>
@@ -48,20 +49,31 @@ function urgencyLabel(row: QuotaAccountRow): string {
 	<section v-if="enabled" class="usage-upstream-quota" data-testid="upstream-account-quota">
 		<header>
 			<div>
-				<h4>Upstream account quota</h4>
-				<p>Remaining quota and balance for subscription accounts and built-in provider keys, grouped by upstream provider.</p>
+				<h4>{{ t("Upstream account quota") }}</h4>
+				<p>
+					{{
+						t("Remaining quota and balance for subscription accounts and built-in provider keys, grouped by upstream provider.")
+					}}
+				</p>
 			</div>
 			<UiButton :loading="state.refreshing" data-testid="upstream-quota-refresh" @click="store.load(true)"
-				><template #icon><UiIcon name="ReloadOutlined" /></template>Refresh</UiButton
+				><template #icon><UiIcon name="ReloadOutlined" /></template>{{ t("Refresh") }}</UiButton
 			>
 		</header>
-		<UiAlert v-if="state.accountsError" type="warning" title="Subscription accounts unavailable">{{ state.accountsError }}</UiAlert>
-		<UiAlert v-if="state.builtInError" type="warning" title="Built-in provider quota unavailable">{{ state.builtInError }}</UiAlert>
+		<UiAlert v-if="state.accountsError" type="warning" :title="t('Subscription accounts unavailable')">{{
+			state.accountsError
+		}}</UiAlert>
+		<UiAlert v-if="state.builtInError" type="warning" :title="t('Built-in provider quota unavailable')">{{
+			state.builtInError
+		}}</UiAlert>
 		<UiEmptyState
 			v-if="!groups.length && !state.builtInError && !state.accountsError && state.refreshing"
-			description="Loading upstream account quota…"
+			:description="t('Loading upstream account quota…')"
 		/>
-		<UiEmptyState v-else-if="!groups.length" description="No subscription accounts or built-in provider keys to report quota for" />
+		<UiEmptyState
+			v-else-if="!groups.length"
+			:description="t('No subscription accounts or built-in provider keys to report quota for')"
+		/>
 		<div v-else class="usage-quota-table-wrap">
 			<table class="usage-quota-table">
 				<colgroup>
@@ -74,11 +86,11 @@ function urgencyLabel(row: QuotaAccountRow): string {
 				</colgroup>
 				<thead>
 					<tr>
-						<th scope="col">Account</th>
-						<th scope="col">Type</th>
-						<th scope="col">Quota windows</th>
-						<th scope="col">Balances</th>
-						<th scope="col">Updated</th>
+						<th scope="col">{{ t("Account") }}</th>
+						<th scope="col">{{ t("Type") }}</th>
+						<th scope="col">{{ t("Quota windows") }}</th>
+						<th scope="col">{{ t("Balances") }}</th>
+						<th scope="col">{{ t("Updated") }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -88,7 +100,7 @@ function urgencyLabel(row: QuotaAccountRow): string {
 								<span class="usage-quota-band-label"
 									><ProviderIdentityComponent :provider="group.provider" :tag="false" /><span
 										class="usage-quota-band-count"
-										:aria-label="group.rows.length + ' accounts'"
+										:aria-label="group.rows.length + ' ' + t('accounts')"
 										>{{ group.rows.length }}</span
 									></span
 								>
@@ -126,13 +138,13 @@ function urgencyLabel(row: QuotaAccountRow): string {
 								<div class="usage-quota-type">
 									<UiTag>{{ row.kind }}</UiTag>
 									<UiTag v-if="row.plan" color="blue">{{ row.plan }}</UiTag>
-									<small v-if="row.expires">Expires {{ new Date(row.expires).toLocaleDateString() }}</small>
+									<small v-if="row.expires">{{ t("Expires") }} {{ new Date(row.expires).toLocaleDateString() }}</small>
 								</div>
 							</td>
 							<td class="usage-quota-cell--windows">
 								<UsageQuotaWindows v-if="row.windows.length" :windows="row.windows" />
 								<UiSpinner v-else-if="row.loading" />
-								<span v-else-if="!row.error" class="usage-quota-muted">No quota details</span>
+								<span v-else-if="!row.error" class="usage-quota-muted">{{ t("No quota details") }}</span>
 							</td>
 							<td class="usage-quota-cell--balances">
 								<div v-if="row.balances.length" class="usage-quota-balances">

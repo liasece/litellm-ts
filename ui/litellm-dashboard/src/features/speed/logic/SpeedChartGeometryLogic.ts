@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { buildMonotonePath } from "../../platform/logic/MonotonePathLogic";
 import { formatSpeedBucketLabel, formatTtftAxis, type SpeedChartRow } from "./ModelSpeedLogic";
 import { speedTimeTicks } from "./SpeedTimeTickLogic";
@@ -120,7 +121,7 @@ export function speedChartGeometry(input: {
 	// 右端延伸到现在时补一个末端刻度：整点刻度都落在右侧之前，读者看不到右边缘是哪一刻，
 	// 容易把它当成下一个整点。末端刻度带「现在」两字，明确曲线到此刻为止。
 	if (extendsToNow && xCandidates[xCandidates.length - 1]?.value !== axisEnd) {
-		xCandidates.push({ value: axisEnd, coordinate: x(axisEnd), labelCoordinate: x(axisEnd), label: "现在" });
+		xCandidates.push({ value: axisEnd, coordinate: x(axisEnd), labelCoordinate: x(axisEnd), label: t("Now") });
 	}
 	const yCandidates = speedValueTicks(maximum).map((value) => ({
 		value,

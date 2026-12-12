@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { createPlaygroundCompareStore } from "../../stores/PlaygroundCompareStore";
 import { useAuthenticationStore } from "../../../identity/stores/AuthenticationStore";
@@ -22,15 +23,15 @@ const auth = useAuthenticationStore(),
 	allLoading = computed(() => state.comparisons.every((item) => item.loading)),
 	/** Phones drop the desktop keyboard hint so the placeholder stays on one line. */
 	compact = useCompactViewport(),
-	placeholder = computed(() => (compact.value ? "Type your message..." : "Type your message... (Shift+Enter for new line)")),
+	placeholder = computed(() => (compact.value ? t("Type your message...") : t("Type your message... (Shift+Enter for new line)"))),
 	allResponses = computed(() =>
 		state.comparisons.every((item) => !item.loading && item.history.state.messages.some((message) => message.role === "assistant")),
 	);
 const suggestions = computed(() =>
 	!hasMessages.value
-		? ["Write me a poem", "Explain quantum computing", "Draft a polite email requesting a meeting"]
+		? [t("Write me a poem"), t("Explain quantum computing"), t("Draft a polite email requesting a meeting")]
 		: allResponses.value
-			? ["Can you summarize the key points?", "What assumptions did you make?", "What are the next steps?"]
+			? [t("Can you summarize the key points?"), t("What assumptions did you make?"), t("What are the next steps?")]
 			: [],
 );
 function upload(event: Event) {
@@ -52,12 +53,12 @@ defineExpose({ store });
 		<div class="pg-compare__card">
 			<header>
 				<div class="pg-inline">
-					<label>Virtual Key Source</label
+					<label>{{ t("Virtual Key Source") }}</label
 					><UiSelect
 						:model-value="state.source"
 						:options="[
-							{ value: 'session', label: 'Current UI Session', disabled: !auth.isAuthorized.value },
-							{ value: 'custom', label: 'Virtual Key' },
+							{ value: 'session', label: t('Current UI Session'), disabled: !auth.isAuthorized.value },
+							{ value: 'custom', label: t('Virtual Key') },
 						]"
 						:disabled="disabled"
 						style="width: 192px"
@@ -65,16 +66,16 @@ defineExpose({ store });
 					/><PlaygroundPasswordInputComponent
 						v-if="state.source === 'custom'"
 						v-model="state.apiKey"
-						placeholder="Enter Virtual Key"
+						:placeholder="t('Enter Virtual Key')"
 						style="width: 224px"
 					/>
 				</div>
 				<div class="pg-inline">
 					<UiButton :disabled="!hasMessages" @click="store.clear"
-						><template #icon><UiIcon name="ClearOutlined" /></template>Clear All Chats</UiButton
-					><UiTooltip :title="state.comparisons.length >= 3 ? 'Compare up to 3 models at a time' : 'Add another comparison'"
+						><template #icon><UiIcon name="ClearOutlined" /></template>{{ t("Clear All Chats") }}</UiButton
+					><UiTooltip :title="state.comparisons.length >= 3 ? t('Compare up to 3 models at a time') : t('Add another comparison')"
 						><UiButton :disabled="state.comparisons.length >= 3" @click="store.add"
-							><template #icon><UiIcon name="PlusOutlined" /></template>Add Comparison</UiButton
+							><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add Comparison") }}</UiButton
 						></UiTooltip
 					>
 				</div>
@@ -91,7 +92,7 @@ defineExpose({ store });
 				<div>
 					<div class="pg-compare__composer">
 						<div class="pg-compare__suggestions">
-							<span v-if="state.file">Attachment ready to send</span
+							<span v-if="state.file">{{ t("Attachment ready to send") }}</span
 							><template v-else-if="suggestions.length"
 								><button
 									v-for="suggestion in suggestions"
@@ -102,18 +103,18 @@ defineExpose({ store });
 									{{ suggestion }}
 								</button></template
 							><span v-else>{{
-								loading ? "Gathering responses from all models..." : "Send a prompt to compare models"
+								loading ? t("Gathering responses from all models...") : t("Send a prompt to compare models")
 							}}</span>
 						</div>
 						<div v-if="state.file" class="pg-upload-file">
 							<span v-if="state.file.name.toLowerCase().endsWith('.pdf')" class="pg-upload-file__pdf"
 								><UiIcon name="FilePdfOutlined" /></span
-							><img v-else :src="state.preview" alt="Upload preview" />
+							><img v-else :src="state.preview" :alt="t('Upload preview')" />
 							<div>
 								<strong>{{ state.file.name }}</strong
-								><small>{{ state.file.name.toLowerCase().endsWith(".pdf") ? "PDF" : "Image" }}</small>
+								><small>{{ state.file.name.toLowerCase().endsWith(".pdf") ? "PDF" : t("Image") }}</small>
 							</div>
-							<button type="button" aria-label="Remove attachment" @click="store.file(null)">
+							<button type="button" :aria-label="t('Remove attachment')" @click="store.file(null)">
 								<UiIcon name="DeleteOutlined" />
 							</button>
 						</div>
@@ -123,11 +124,11 @@ defineExpose({ store });
 								<span class="pg-compare__attachment-wrap"
 									><span class="pg-compare__attachment-table"
 										><span class="pg-compare__attachment-cell">
-											<UiTooltip title="Attach image or PDF"
+											<UiTooltip :title="t('Attach image or PDF')"
 												><button
 													type="button"
 													class="pg-attachment"
-													aria-label="Attach image or PDF"
+													:aria-label="t('Attach image or PDF')"
 													@click="fileInput?.click()"
 												>
 													<UiIcon name="PaperClipOutlined" /></button></UiTooltip></span></span
@@ -140,7 +141,7 @@ defineExpose({ store });
 								class="pg-composer__textarea"
 								@keydown="key"
 							/><UiButton
-								aria-label="Send comparison message"
+								:aria-label="t('Send comparison message')"
 								class="pg-compare__send"
 								:disabled="allLoading || (!state.input.trim() && !state.file)"
 								@click="store.send"

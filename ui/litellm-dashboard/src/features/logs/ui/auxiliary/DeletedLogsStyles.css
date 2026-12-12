@@ -15,11 +15,6 @@
 	font-size: 14px;
 	line-height: 20px;
 }
-.deleted-log-pages {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-}
 
 /* 手机：分页与结果计数上下排列，删除记录表切成带字段名的卡片。 */
 @media (max-width: 767px) {
@@ -28,17 +23,7 @@
 		align-items: stretch;
 		gap: 8px;
 	}
-	.deleted-log-pages {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 8px;
-	}
-	.deleted-log-pages > span {
-		grid-column: 1 / -1;
-	}
-	.deleted-log-pages .logs-native-button {
-		min-height: 40px;
-	}
+
 	.ui-table--cards .deleted-models {
 		max-width: 100%;
 	}

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 const AUTH_MATCH = [
 	"invalid api key",
 	"invalid authorization header format",
@@ -90,7 +91,7 @@ const FILE_UPLOAD_MATCH = ["invalid purpose", "service must be specified", "inva
 
 const CLOUDZERO_MATCH = ["cloudzero settings not configured", "failed to decrypt cloudzero api key", "cloudzero settings not found"];
 
-export function titleFor(status?: number, desc?: string): string {
+export function titleFor(status?: number, desc?: string) {
 	const d = (desc || "").toLowerCase();
 
 	if (AUTH_MATCH.some((s) => d.includes(s))) return "Authentication Error";
@@ -165,10 +166,10 @@ const CONFIG_WARN_MATCH = [
 export function classifyGeneralMessage(desc?: string): { kind: "success" | "info" | "warning"; title: string } | null {
 	const d = (desc || "").toLowerCase();
 
-	if (SUCCESS_MATCH.some((s) => d.includes(s))) return { kind: "success", title: "Success" };
-	if (DEPRECATION_FEATURE_WARN_MATCH.some((s) => d.includes(s))) return { kind: "warning", title: "Feature Notice" };
-	if (CONFIG_WARN_MATCH.some((s) => d.includes(s))) return { kind: "warning", title: "Configuration Warning" };
-	if (INFO_MATCH.some((s) => d.includes(s))) return { kind: "warning", title: "Rate Limit" }; // show as warning for visibility
+	if (SUCCESS_MATCH.some((s) => d.includes(s))) return { kind: "success", title: t("Success") };
+	if (DEPRECATION_FEATURE_WARN_MATCH.some((s) => d.includes(s))) return { kind: "warning", title: t("Feature Notice") };
+	if (CONFIG_WARN_MATCH.some((s) => d.includes(s))) return { kind: "warning", title: t("Configuration Warning") };
+	if (INFO_MATCH.some((s) => d.includes(s))) return { kind: "warning", title: t("Rate Limit") }; // show as warning for visibility
 
 	return null;
 }

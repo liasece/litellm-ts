@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { SessionTimelineEvent } from "../../../support/SessionTimelineModels";
 import PrivacyPlaceholderText from "../../../../content/ui/PrivacyPlaceholderText.vue";
@@ -17,7 +18,7 @@ let observer: IntersectionObserver | null = null;
  */
 const preview = computed(() => {
 	const text = (props.item.content || "").replace(/\s+/g, " ").trim();
-	return text.length > 240 ? `${text.slice(0, 240)}…` : text || "（空内容）";
+	return text.length > 240 ? `${text.slice(0, 240)}…` : text || t("(empty content)");
 });
 onMounted(() => {
 	if (typeof IntersectionObserver === "undefined") {

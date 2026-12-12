@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref, watch } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
@@ -26,13 +27,13 @@ watch(
 function submit() {
 	error.value = "";
 	if (!unlimited.value && draft.value.max_budget == null) {
-		error.value = "Please enter a budget or select Unlimited Budget";
+		error.value = t("Please enter a budget or select Unlimited Budget");
 		return;
 	}
 	try {
 		emit("submit", buildUserUpdatePayload(draft.value, unlimited.value));
 	} catch (reason) {
-		error.value = reason instanceof Error ? reason.message : "Invalid metadata";
+		error.value = reason instanceof Error ? reason.message : t("Invalid metadata");
 	}
 }
 </script>
@@ -42,24 +43,24 @@ function submit() {
 			input-appearance="tremor"
 			v-model="draft.user_id"
 			name="edit-user-id"
-			label="User ID"
+			:label="t('User ID')"
 			disabled
 		/><AccessFieldComponent
 			input-appearance="tremor"
 			v-model="draft.user_email"
 			name="edit-user-email"
-			label="Email"
+			:label="t('Email')"
 		/><AccessFieldComponent
 			input-appearance="tremor"
 			v-model="draft.user_alias"
 			name="edit-user-alias"
-			label="User Alias"
-			placeholder="Type..."
+			:label="t('User Alias')"
+			:placeholder="t('Type...')"
 		/><AccessFieldComponent
 			input-appearance="tremor"
 			v-model="draft.user_role"
 			name="edit-user-role"
-			label="Global Proxy Role"
+			:label="t('Global Proxy Role')"
 			placeholder=""
 			:searchable="false"
 			:clearable="false"
@@ -69,44 +70,52 @@ function submit() {
 				Object.entries(catalog.roles).map(([value, role]) => ({ value, label: role.ui_label, description: role.description }))
 			"
 			><template #label
-				>Global Proxy Role
+				>{{ t("Global Proxy Role") }}
 				<UiTooltip
-					title="This is the role that the user will globally on the proxy. This role is independent of any team/org specific roles."
+					:title="
+						t(
+							'This is the role that the user will globally on the proxy. This role is independent of any team/org specific roles.',
+						)
+					"
 					><UiIcon name="InfoCircleOutlined" /></UiTooltip></template></AccessFieldComponent
 		><AccessFieldComponent
 			input-appearance="tremor"
 			v-model="draft.models"
 			name="edit-user-models"
-			label="Personal Models"
+			:label="t('Personal Models')"
 			type="select"
 			multiple
 			:disabled="!all_admin_roles.includes(role)"
 			:options="[
-				{ value: 'all-proxy-models', label: 'All Proxy Models' },
-				{ value: 'no-default-models', label: 'No Default Models' },
+				{ value: 'all-proxy-models', label: t('All Proxy Models') },
+				{ value: 'no-default-models', label: t('No Default Models') },
 				...catalog.models,
 			]"
-			placeholder="Select models"
+			:placeholder="t('Select models')"
 			:searchable="false"
 			:clearable="false"
 			><template #label
-				>Personal Models
+				>{{ t("Personal Models") }}
 				<UiTooltip
-					title="Select which models this user can access outside of team-scope. Choose 'All Proxy Models' to grant access to all models available on the proxy."
+					:title="
+						t(
+							'Select which models this user can access outside of team-scope. Choose \'All Proxy Models\' to grant access to all models available on the proxy.',
+						)
+					"
 					><UiIcon name="InfoCircleOutlined" class="access-user-model-info" /></UiTooltip></template
 		></AccessFieldComponent>
 		<div class="access-budget-label">
-			<span>Max Budget (USD)</span
-			><UiCheckbox v-model="unlimited" label="Unlimited Budget" @update:model-value="$event && (draft.max_budget = null)"
-				>Unlimited Budget</UiCheckbox
-			>
+			<span>{{ t("Max Budget (USD)") }}</span
+			><UiCheckbox v-model="unlimited" :label="t('Unlimited Budget')" @update:model-value="$event && (draft.max_budget = null)">{{
+				t("Unlimited Budget")
+			}}</UiCheckbox>
 		</div>
 		<AccessFieldComponent
 			input-appearance="tremor"
 			v-model="draft.max_budget"
 			name="edit-user-budget"
 			:precision="2"
-			placeholder="Enter a numerical value"
+			:placeholder="t('Enter a numerical value')"
 			type="number"
 			:step="0.01"
 			:disabled="unlimited"
@@ -114,23 +123,23 @@ function submit() {
 			input-appearance="tremor"
 			v-model="draft.budget_duration"
 			name="edit-user-duration"
-			label="Reset Budget"
+			:label="t('Reset Budget')"
 			:searchable="false"
 			:clearable="false"
 			type="select"
 			:options="budgetDurationOptions"
-			placeholder="n/a"
+			:placeholder="t('n/a')"
 		/><AccessFieldComponent
 			input-appearance="tremor"
 			v-model="draft.metadata"
 			name="edit-user-metadata"
-			label="Metadata"
+			:label="t('Metadata')"
 			type="textarea"
-			placeholder="Enter metadata as JSON"
+			:placeholder="t('Enter metadata as JSON')"
 		/>
 		<footer class="access-form-footer">
-			<UiButton appearance="tremor" :disabled="pending" @click="emit('cancel')">Cancel</UiButton
-			><UiButton appearance="tremor" variant="primary" type="submit" :loading="pending">Save Changes</UiButton>
+			<UiButton appearance="tremor" :disabled="pending" @click="emit('cancel')">{{ t("Cancel") }}</UiButton
+			><UiButton appearance="tremor" variant="primary" type="submit" :loading="pending">{{ t("Save Changes") }}</UiButton>
 		</footer>
 	</form>
 </template>

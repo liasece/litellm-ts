@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import { asRecord, safeJsonStringify } from "../../../logic/PrettyMessagesBlocksLogic";
 import { recordArray } from "../../../logic/PrettyMessagesRealtimeLogic";
@@ -7,10 +8,38 @@ import LogDetailsGuardrailSectionComponent from "./LogDetailsGuardrailSectionCom
 const props = defineProps<{ response: unknown }>();
 const record = computed(() => asRecord(props.response) ?? {});
 const groups = [
-	{ path: "wordPolicy.customWords", title: "Custom Words", open: true, type: "word" },
-	{ path: "wordPolicy.managedWordLists", title: "Managed Word Lists", open: false, type: "word" },
-	{ path: "sensitiveInformationPolicy.piiEntities", title: "PII Entities", open: true, type: "pii" },
-	{ path: "sensitiveInformationPolicy.regexes", title: "Custom Regexes", open: false, type: "regex" },
+	{
+		path: "wordPolicy.customWords",
+		get title() {
+			return t("Custom Words");
+		},
+		open: true,
+		type: "word",
+	},
+	{
+		path: "wordPolicy.managedWordLists",
+		get title() {
+			return t("Managed Word Lists");
+		},
+		open: false,
+		type: "word",
+	},
+	{
+		path: "sensitiveInformationPolicy.piiEntities",
+		get title() {
+			return t("PII Entities");
+		},
+		open: true,
+		type: "pii",
+	},
+	{
+		path: "sensitiveInformationPolicy.regexes",
+		get title() {
+			return t("Custom Regexes");
+		},
+		open: false,
+		type: "regex",
+	},
 ];
 const policies = [
 	["wordPolicy", "word"],
@@ -20,30 +49,34 @@ const policies = [
 	["contextualGroundingPolicy", "contextual-grounding"],
 	["automatedReasoningPolicy", "automated-reasoning"],
 ];
-const tables = [
+const tables = computed(() => [
 	{
 		path: "contentPolicy.filters",
-		title: "Content Policy",
+		get title() {
+			return t("Content Policy");
+		},
 		fields: [
-			["type", "Type"],
-			["action", "Action"],
-			["detected", "Detected"],
-			["filterStrength", "Strength"],
-			["confidence", "Confidence"],
+			["type", t("Type")],
+			["action", t("Action")],
+			["detected", t("Detected")],
+			["filterStrength", t("Strength")],
+			["confidence", t("Confidence")],
 		],
 	},
 	{
 		path: "contextualGroundingPolicy.filters",
-		title: "Contextual Grounding",
+		get title() {
+			return t("Contextual Grounding");
+		},
 		fields: [
-			["type", "Type"],
-			["action", "Action"],
-			["detected", "Detected"],
-			["score", "Score"],
-			["threshold", "Threshold"],
+			["type", t("Type")],
+			["action", t("Action")],
+			["detected", t("Detected")],
+			["score", t("Score")],
+			["threshold", t("Threshold")],
 		],
 	},
-];
+]);
 const values = (value: unknown) =>
 	Object.entries(asRecord(value) ?? {}).filter((entry): entry is [string, number] => typeof entry[1] === "number");
 function coverage(value: unknown, prefix = false) {
@@ -63,21 +96,23 @@ function coverage(value: unknown, prefix = false) {
 			<div class="ld-grid-two">
 				<div>
 					<div class="ld-kv">
-						<strong>Action:</strong
+						<strong>{{ t("Action:") }}</strong
 						><span class="ld-chip" :class="record.action === 'GUARDRAIL_INTERVENED' ? 'ld-chip--red' : 'ld-chip--green'">{{
 							record.action ?? "N/A"
 						}}</span>
 					</div>
 					<div v-if="record.actionReason" class="ld-kv">
-						<strong>Action Reason:</strong><span>{{ record.actionReason }}</span>
+						<strong>{{ t("Action Reason:") }}</strong
+						><span>{{ record.actionReason }}</span>
 					</div>
 					<div v-if="record.blockedResponse" class="ld-kv">
-						<strong>Blocked Response:</strong><em>{{ record.blockedResponse }}</em>
+						<strong>{{ t("Blocked Response:") }}</strong
+						><em>{{ record.blockedResponse }}</em>
 					</div>
 				</div>
 				<div>
 					<div class="ld-kv">
-						<strong>Coverage:</strong
+						<strong>{{ t("Coverage:") }}</strong
 						><span class="ld-inline ld-wrap"
 							><span v-for="item in coverage(record.guardrailCoverage, true)" :key="item" class="ld-chip ld-chip--blue">{{
 								item
@@ -85,7 +120,7 @@ function coverage(value: unknown, prefix = false) {
 						>
 					</div>
 					<div class="ld-kv">
-						<strong>Usage:</strong
+						<strong>{{ t("Usage:") }}</strong
 						><span class="ld-inline ld-wrap"
 							><span v-for="[key, value] in values(record.usage)" :key="key" class="ld-chip"
 								>{{ key }}: {{ value }}</span
@@ -96,17 +131,17 @@ function coverage(value: unknown, prefix = false) {
 			</div>
 			<template v-if="recordArray(record.outputs ?? record.output).length"
 				><div class="ld-divider" />
-				<h4>Outputs</h4>
+				<h4>{{ t("Outputs") }}</h4>
 				<div v-for="(output, index) in recordArray(record.outputs ?? record.output)" :key="index" class="ld-guardrail-subcard">
 					<span v-if="output.text !== undefined">{{ output.text }}</span
-					><em v-else>(non-text output)</em>
+					><em v-else>{{ t("(non-text output)") }}</em>
 				</div></template
 			>
 		</div>
 		<LogDetailsGuardrailSectionComponent
 			v-for="(assessment, index) in recordArray(record.assessments)"
 			:key="index"
-			:title="'Assessment #' + (index + 1)"
+			:title="t('Assessment #') + (index + 1)"
 			><template #right
 				><span class="ld-inline ld-wrap"
 					><span
@@ -137,7 +172,7 @@ function coverage(value: unknown, prefix = false) {
 									><span class="ld-mono">{{ group.type === "regex" ? item.regex : item.match }}</span></span
 								><span class="ld-inline"
 									><span class="ld-chip" :class="item.detected ? 'ld-chip--red' : ''">{{
-										item.detected ? "detected" : "not detected"
+										item.detected ? "detected" : t("not detected")
 									}}</span
 									><span v-if="group.type === 'regex' && item.match" class="ld-mono">{{ item.match }}</span></span
 								>
@@ -162,7 +197,7 @@ function coverage(value: unknown, prefix = false) {
 												v-if="field === 'detected'"
 												class="ld-chip"
 												:class="item.detected ? 'ld-chip--red' : ''"
-												>{{ item.detected ? "detected" : "not detected" }}</span
+												>{{ item.detected ? "detected" : t("not detected") }}</span
 											><span
 												v-else-if="field === 'action'"
 												class="ld-chip"
@@ -177,7 +212,7 @@ function coverage(value: unknown, prefix = false) {
 					</div></template
 				>
 				<div v-if="recordArray(readFieldPath(assessment, 'topicPolicy.topics')).length">
-					<h6>Topic Policy</h6>
+					<h6>{{ t("Topic Policy") }}</h6>
 					<div class="ld-inline ld-wrap">
 						<div
 							v-for="(item, i) in recordArray(readFieldPath(assessment, 'topicPolicy.topics'))"
@@ -188,20 +223,23 @@ function coverage(value: unknown, prefix = false) {
 							><strong>{{ item.name ?? "topic" }}</strong
 							><span v-if="item.type" class="ld-chip">{{ item.type }}</span
 							><span class="ld-chip" :class="item.detected ? 'ld-chip--red' : ''">{{
-								item.detected ? "detected" : "not detected"
+								item.detected ? "detected" : t("not detected")
 							}}</span>
 						</div>
 					</div>
 				</div>
-				<LogDetailsGuardrailSectionComponent v-if="assessment.invocationMetrics" title="Invocation Metrics" :default-open="false"
+				<LogDetailsGuardrailSectionComponent
+					v-if="assessment.invocationMetrics"
+					:title="t('Invocation Metrics')"
+					:default-open="false"
 					><div class="ld-grid-two">
 						<div>
 							<div class="ld-kv">
-								<strong>Latency (ms)</strong
+								<strong>{{ t("Latency (ms)") }}</strong
 								><span>{{ asRecord(assessment.invocationMetrics)?.guardrailProcessingLatency ?? "—" }}</span>
 							</div>
 							<div class="ld-kv">
-								<strong>Coverage:</strong
+								<strong>{{ t("Coverage:") }}</strong
 								><span class="ld-inline ld-wrap"
 									><span
 										v-for="item in coverage(asRecord(assessment.invocationMetrics)?.guardrailCoverage)"
@@ -213,7 +251,7 @@ function coverage(value: unknown, prefix = false) {
 							</div>
 						</div>
 						<div class="ld-kv">
-							<strong>Usage:</strong
+							<strong>{{ t("Usage:") }}</strong
 							><span class="ld-inline ld-wrap"
 								><span
 									v-for="[key, value] in values(asRecord(assessment.invocationMetrics)?.usage)"
@@ -230,7 +268,7 @@ function coverage(value: unknown, prefix = false) {
 						Array.isArray(readFieldPath(assessment, 'automatedReasoningPolicy.findings')) &&
 						(readFieldPath(assessment, 'automatedReasoningPolicy.findings') as unknown[]).length
 					"
-					title="Automated Reasoning Findings"
+					:title="t('Automated Reasoning Findings')"
 					:default-open="false"
 				>
 					<pre
@@ -242,7 +280,7 @@ function coverage(value: unknown, prefix = false) {
 				</LogDetailsGuardrailSectionComponent>
 			</div>
 		</LogDetailsGuardrailSectionComponent>
-		<LogDetailsGuardrailSectionComponent title="Raw Bedrock Guardrail Response" :default-open="false">
+		<LogDetailsGuardrailSectionComponent :title="t('Raw Bedrock Guardrail Response')" :default-open="false">
 			<pre class="ld-guardrail-json">{{ safeJsonStringify(response, true) }}</pre>
 		</LogDetailsGuardrailSectionComponent>
 	</div>

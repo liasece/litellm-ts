@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref, watch } from "vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -39,7 +40,7 @@ watch(
 			routes.value = routesFromConfig(typeof config === "string" ? JSON.parse(config) : config);
 		} catch {
 			routes.value = [];
-			notification.fromBackend("Error loading auto router configuration");
+			notification.fromBackend(t("Error loading auto router configuration"));
 		}
 		errors.value = {};
 	},
@@ -47,8 +48,8 @@ watch(
 );
 async function save() {
 	errors.value = {};
-	if (!name.value) errors.value.name = "Auto router name is required";
-	if (!defaultModel.value) errors.value.default = "Default model is required";
+	if (!name.value) errors.value.name = t("Auto router name is required");
+	if (!defaultModel.value) errors.value.default = t("Default model is required");
 	if (Object.keys(errors.value).length) return;
 	pending.value = true;
 	try {
@@ -72,10 +73,10 @@ async function save() {
 			"updated",
 			transformModels([{ ...props.model, model_name: name.value, litellm_params: params, model_info: info }], props.catalog.costs)[0],
 		);
-		notification.success("Auto router configuration updated successfully");
+		notification.success(t("Auto router configuration updated successfully"));
 		open.value = false;
 	} catch {
-		notification.fromBackend("Failed to update auto router configuration");
+		notification.fromBackend(t("Failed to update auto router configuration"));
 	} finally {
 		pending.value = false;
 	}
@@ -84,34 +85,36 @@ async function save() {
 <template>
 	<UiDialog
 		v-model:open="open"
-		title="Edit Auto Router Configuration"
+		:title="t('Edit Auto Router Configuration')"
 		:width="1000"
 		scroll-mode="overlay"
-		ok-text="Save Changes"
+		:ok-text="t('Save Changes')"
 		:confirm-loading="pending"
 		@ok="save"
 		><div class="model-auto-router-edit">
-			<p class="model-text">Edit the auto router configuration including routing logic, default models, and access settings.</p>
-			<ModelField label="Auto Router Name" vertical required :error="errors.name"
+			<p class="model-text">
+				{{ t("Edit the auto router configuration including routing logic, default models, and access settings.") }}
+			</p>
+			<ModelField :label="t('Auto Router Name')" vertical required :error="errors.name"
 				><UiInput v-model="name" appearance="tremor" placeholder="e.g., auto_router_1, smart_routing" /></ModelField
 			><ModelSemanticRoutes v-model="routes" :models="models" :catalog="catalog" /><ModelField
-				label="Default Model"
+				:label="t('Default Model')"
 				vertical
 				required
 				:error="errors.default"
 				><UiSelect
 					v-model="defaultModel"
-					:options="[...modelOptions(models), { value: 'custom', label: 'Enter custom model name' }]"
+					:options="[...modelOptions(models), { value: 'custom', label: t('Enter custom model name') }]"
 					searchable
-					placeholder="Select a default model" /></ModelField
-			><ModelField label="Embedding Model" vertical
+					:placeholder="t('Select a default model')" /></ModelField
+			><ModelField :label="t('Embedding Model')" vertical
 				><UiSelect
 					v-model="embedding"
-					:options="[...modelOptions(models), { value: 'custom', label: 'Enter custom model name' }]"
+					:options="[...modelOptions(models), { value: 'custom', label: t('Enter custom model name') }]"
 					searchable
 					clearable
-					placeholder="Select an embedding model (optional)" /></ModelField
-			><ModelField v-if="admin" label="Model Access Groups" vertical tooltip="Control who can access this auto router"
+					:placeholder="t('Select an embedding model (optional)')" /></ModelField
+			><ModelField v-if="admin" :label="t('Model Access Groups')" vertical :tooltip="t('Control who can access this auto router')"
 				><UiSelect
 					v-model="groups"
 					max-tag-count="responsive"
@@ -121,7 +124,7 @@ async function save() {
 					creatable
 					clearable
 					:token-separators="[',']"
-					placeholder="Select existing groups or type to create new ones"
+					:placeholder="t('Select existing groups or type to create new ones')"
 			/></ModelField></div
 	></UiDialog>
 </template>

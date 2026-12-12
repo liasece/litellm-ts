@@ -1,11 +1,40 @@
+import { t } from "@/features/platform/i18n/Locale";
 import type { MessagePart, RoleStyle, ToolCall } from "../support/PrettyMessagesModels";
 import { PRETTY_FIELD_RULES, readFieldRule, type FieldRule } from "./PrettyMessagesFieldRules";
 export const stringValue = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 export const ROLE_STYLES: Record<string, RoleStyle> = {
-	system: { background: "transparent", borderColor: "#8c8c8c", label: "SYSTEM", labelColor: "#8c8c8c" },
-	user: { background: "transparent", borderColor: "#1677ff", label: "USER", labelColor: "#1677ff" },
-	assistant: { background: "transparent", borderColor: "#52c41a", label: "ASSISTANT", labelColor: "#52c41a" },
-	tool: { background: "transparent", borderColor: "#fa8c16", label: "TOOL RESULT", labelColor: "#fa8c16" },
+	system: {
+		background: "transparent",
+		borderColor: "#8c8c8c",
+		get label() {
+			return t("SYSTEM");
+		},
+		labelColor: "#8c8c8c",
+	},
+	user: {
+		background: "transparent",
+		borderColor: "#1677ff",
+		get label() {
+			return t("USER");
+		},
+		labelColor: "#1677ff",
+	},
+	assistant: {
+		background: "transparent",
+		borderColor: "#52c41a",
+		get label() {
+			return t("ASSISTANT");
+		},
+		labelColor: "#52c41a",
+	},
+	tool: {
+		background: "transparent",
+		borderColor: "#fa8c16",
+		get label() {
+			return t("TOOL RESULT");
+		},
+		labelColor: "#fa8c16",
+	},
 };
 
 export const safeJsonStringify = (value: unknown, pretty = false): string => {
@@ -98,7 +127,7 @@ const imageSource = (value: unknown, mimeType: string, base64 = false): string |
 	return base64 ? `data:${mimeType};base64,${source}` : undefined;
 };
 
-const TRUNCATED_IMAGE_MESSAGE = "图片数据在日志入库时被截断，无法显示。";
+const truncatedImageMessage = () => t("Image data was truncated when the log was stored and cannot be displayed.");
 
 export const generatedImagePart = (value: unknown, outputFormat?: unknown, sourceType = "image_generation"): MessagePart | null => {
 	const image = asRecord(value);
@@ -113,11 +142,11 @@ export const generatedImagePart = (value: unknown, outputFormat?: unknown, sourc
 	if (!source && !wasTruncated) return null;
 	return {
 		kind: "image",
-		label: "Generated image",
+		label: t("Generated image"),
 		sourceType,
 		id: typeof image.id === "string" ? image.id : undefined,
 		status: typeof image.status === "string" ? image.status : undefined,
-		text: wasTruncated ? TRUNCATED_IMAGE_MESSAGE : typeof image.revised_prompt === "string" ? image.revised_prompt : undefined,
+		text: wasTruncated ? truncatedImageMessage() : typeof image.revised_prompt === "string" ? image.revised_prompt : undefined,
 		data: source ? { src: source, mimeType } : { truncated: true },
 	};
 };
@@ -166,7 +195,7 @@ const toolResultSummary = (parts: MessagePart[]): string =>
 		.map((part) => {
 			if (part.kind === "image") {
 				const data = asRecord(part.data);
-				return data?.truncated === true ? TRUNCATED_IMAGE_MESSAGE : "[Image]";
+				return data?.truncated === true ? truncatedImageMessage() : "[Image]";
 			}
 			if (part.kind === "thinking") return `[Thinking]\n${part.text || ""}`.trim();
 			if (part.kind === "redacted_thinking") return "[Redacted thinking]";
@@ -177,14 +206,14 @@ const toolResultSummary = (parts: MessagePart[]): string =>
 
 export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolCall?: ToolCall } {
 	if (typeof rawBlock === "string") {
-		return { part: { kind: "text", label: "Text", text: rawBlock } };
+		return { part: { kind: "text", label: t("Text"), text: rawBlock } };
 	}
 	const block = asRecord(rawBlock);
 	if (!block) {
 		return {
 			part: {
 				kind: "unknown",
-				label: "Unsupported block",
+				label: t("Unsupported block"),
 				sourceType: "unknown",
 				data: rawBlock,
 			},
@@ -202,7 +231,7 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 		return {
 			part: {
 				kind: "tool_result",
-				label: "Function result",
+				label: t("Function result"),
 				sourceType: "functionResponse",
 				name: stringValue(functionResponse.name),
 				text: parts ? toolResultSummary(parts) : valueToText(result),
@@ -225,7 +254,7 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 		return {
 			part: {
 				kind: "code_result",
-				label: "Code result",
+				label: t("Code result"),
 				sourceType: "codeExecutionResult",
 				status: stringValue(asRecord(block.codeExecutionResult)?.outcome),
 				text: valueToText(asRecord(block.codeExecutionResult)?.output),
@@ -240,7 +269,7 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 		return {
 			part: {
 				kind: "image",
-				label: "Media",
+				label: t("Media"),
 				sourceType: block.inlineData || block.inline_data ? "inlineData" : "fileData",
 				text: String(media?.mimeType || media?.mime_type || media?.fileUri || media?.file_uri || "Attached media"),
 				data: source ? { src: source, mimeType } : undefined,
@@ -251,9 +280,9 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 	const type = typeof block.type === "string" ? block.type : "";
 	if (["text", "input_text", "output_text"].includes(type) || (!type && typeof block.text === "string")) {
 		if (block.thought === true) {
-			return { part: { kind: "thinking", label: "Thinking", sourceType: type || "thought", text: valueToText(block.text) } };
+			return { part: { kind: "thinking", label: t("Thinking"), sourceType: type || "thought", text: valueToText(block.text) } };
 		}
-		return { part: { kind: "text", label: "Text", sourceType: type || "text", text: valueToText(block.text) } };
+		return { part: { kind: "text", label: t("Text"), sourceType: type || "text", text: valueToText(block.text) } };
 	}
 	if (["thinking", "reasoning", "analysis"].includes(type)) {
 		const text = valueToText(pickField(block, PRETTY_FIELD_RULES.reasoning));
@@ -263,9 +292,9 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 			return {
 				part: {
 					kind: "redacted_thinking",
-					label: "Redacted thinking",
+					label: t("Redacted thinking"),
 					sourceType: type,
-					text: "Content redacted by provider",
+					text: t("Content redacted by provider"),
 				},
 			};
 		}
@@ -282,9 +311,9 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 		return {
 			part: {
 				kind: "redacted_thinking",
-				label: "Redacted thinking",
+				label: t("Redacted thinking"),
 				sourceType: type,
-				text: "Content redacted by provider",
+				text: t("Content redacted by provider"),
 			},
 		};
 	}
@@ -339,7 +368,7 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 		return {
 			part: {
 				kind: "file_search",
-				label: "File search",
+				label: t("File search"),
 				sourceType: type,
 				id: String(block.id || block.call_id || ""),
 				status: stringValue(block.status),
@@ -352,7 +381,7 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 		return {
 			part: {
 				kind: "computer",
-				label: "Computer action",
+				label: t("Computer action"),
 				sourceType: type,
 				id: String(block.id || block.call_id || ""),
 				status: stringValue(block.status),
@@ -378,7 +407,7 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 		return {
 			part: {
 				kind: "code_result",
-				label: "Code result",
+				label: t("Code result"),
 				sourceType: type,
 				status: stringValue(block.status ?? block.outcome),
 				text: valueToText(pickField(block, PRETTY_FIELD_RULES.codeResult)),
@@ -402,9 +431,9 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 		return {
 			part: {
 				kind: "image",
-				label: "Image",
+				label: t("Image"),
 				sourceType: type,
-				text: wasTruncated ? TRUNCATED_IMAGE_MESSAGE : valueToText(source ?? rawSource ?? block.file_id ?? "Attached image"),
+				text: wasTruncated ? truncatedImageMessage() : valueToText(source ?? rawSource ?? block.file_id ?? "Attached image"),
 				data: source ? { src: source, mimeType } : wasTruncated ? { truncated: true } : undefined,
 			},
 		};
@@ -413,18 +442,23 @@ export function parseContentBlock(rawBlock: unknown): { part: MessagePart; toolC
 		return {
 			part: {
 				kind: "document",
-				label: "Document",
+				label: t("Document"),
 				sourceType: type,
 				text: valueToText(pickField(block, PRETTY_FIELD_RULES.documentLabel)),
 			},
 		};
 	}
 	if (["audio", "input_audio", "output_audio"].includes(type)) {
-		return { part: { kind: "audio", label: "Audio", sourceType: type, text: "Audio content" } };
+		return { part: { kind: "audio", label: t("Audio"), sourceType: type, text: t("Audio content") } };
 	}
 	if (type === "refusal") {
 		return {
-			part: { kind: "refusal", label: "Refusal", sourceType: type, text: valueToText(pickField(block, PRETTY_FIELD_RULES.refusal)) },
+			part: {
+				kind: "refusal",
+				label: t("Refusal"),
+				sourceType: type,
+				text: valueToText(pickField(block, PRETTY_FIELD_RULES.refusal)),
+			},
 		};
 	}
 

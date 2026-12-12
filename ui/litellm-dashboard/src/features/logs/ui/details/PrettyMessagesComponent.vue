@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import { parseRequestMessages, parseResponseMessage } from "../../logic/PrettyMessagesParseLogic";
 import { hasRequestMetaBody, parseRequestMeta } from "../../logic/PrettyMessagesMetaLogic";
@@ -43,11 +44,12 @@ const hasMeta = computed(
 	<PrettyRealtimeComponent v-if="isRealtimeResponse(response)" :response="response" :metrics="metrics" />
 	<div v-else>
 		<div v-if="hasMeta" class="pretty-meta-tags">
-			<UiTag v-if="meta.stream" color="geekblue">streaming</UiTag
-			><UiTag v-if="meta.reasoningEffort !== undefined" color="purple">Reasoning: {{ meta.reasoningEffort }}</UiTag
-			><UiTag v-if="meta.thinkingBudget !== undefined" color="purple">Thinking budget: {{ meta.thinkingBudget }} tokens</UiTag
+			<UiTag v-if="meta.stream" color="geekblue">{{ t("streaming") }}</UiTag
+			><UiTag v-if="meta.reasoningEffort !== undefined" color="purple">{{ t("Reasoning:") }} {{ meta.reasoningEffort }}</UiTag
+			><UiTag v-if="meta.thinkingBudget !== undefined" color="purple"
+				>{{ t("Thinking budget:") }} {{ meta.thinkingBudget }} tokens</UiTag
 			><UiTag v-if="meta.tools.length" color="blue"
-				>Tools:
+				>{{ t("Tools:") }}
 				{{
 					meta.tools
 						.slice(0, 3)
@@ -71,16 +73,18 @@ const hasMeta = computed(
 				<div class="pretty-card__body">
 					<PrettyCollapsibleComponent v-if="system?.content" :default-open="system.content.length < 200"
 						><template #label
-							><span class="pretty-label">SYSTEM</span
-							><span class="pretty-label">({{ system.content.length.toLocaleString() }} chars)</span></template
+							><span class="pretty-label">{{ t("SYSTEM") }}</span
+							><span class="pretty-label">({{ system.content.length.toLocaleString() }} {{ t("chars)") }}</span></template
 						>
 						<div class="pretty-text"><PrivacyPlaceholderText :text="system.content" /></div
 					></PrettyCollapsibleComponent>
 					<PrettyCollapsibleComponent
 						v-if="history.length"
-						:label="'HISTORY (' + history.length + ' message' + (history.length === 1 ? '' : 's') + ')'"
+						:label="t('HISTORY (') + history.length + ' ' + t('message') + (history.length === 1 ? '' : 's') + ')'"
 						><template v-for="(message, index) in history" :key="index"
-							><div v-if="message.missingBlockRef" class="pretty-block-ref-missing">该条内容在日志块存储中已不可用</div>
+							><div v-if="message.missingBlockRef" class="pretty-block-ref-missing">
+								{{ t("This content is no longer available in the log block storage") }}
+							</div>
 							<PrettySimpleMessageComponent
 								v-else
 								:label="message.role.toUpperCase()"
@@ -91,7 +95,9 @@ const hasMeta = computed(
 						/></template>
 					</PrettyCollapsibleComponent>
 					<PrettyInputToolsComponent :tools="meta.tools" />
-					<div v-if="last?.missingBlockRef" class="pretty-block-ref-missing">该条内容在日志块存储中已不可用</div>
+					<div v-if="last?.missingBlockRef" class="pretty-block-ref-missing">
+						{{ t("This content is no longer available in the log block storage") }}
+					</div>
 					<PrettySimpleMessageComponent
 						v-else-if="last"
 						:label="last.role.toUpperCase()"
@@ -115,11 +121,13 @@ const hasMeta = computed(
 				<div class="pretty-card__body">
 					<PrettySimpleMessageComponent
 						v-if="responseMessage"
-						label="ASSISTANT"
+						:label="t('ASSISTANT')"
 						:content="responseMessage.content"
 						:tool-calls="responseMessage.toolCalls"
 						:parts="responseMessage.parts"
-					/><span v-else class="ld-secondary" style="font-size: 13px; font-style: italic">No response data available</span>
+					/><span v-else class="ld-secondary" style="font-size: 13px; font-style: italic">{{
+						t("No response data available")
+					}}</span>
 				</div>
 			</div>
 		</div>

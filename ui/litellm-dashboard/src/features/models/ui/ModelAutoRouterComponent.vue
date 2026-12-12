@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -35,15 +36,16 @@ async function submit() {
 	try {
 		await modelsApi.createModel(request);
 		notification.success(
-			"Successfully created " +
-				(type.value === "complexity" ? "Complexity Router" : "Semantic Router") +
+			t("Successfully created") +
+				" " +
+				(type.value === "complexity" ? t("Complexity Router") : t("Semantic Router")) +
 				": " +
 				modelString(values.value.auto_router_name),
 		);
 		values.value = {};
 		emit("created");
 	} catch (error) {
-		notification.fromBackend("Failed to add auto router: " + (error instanceof Error ? error.message : String(error)));
+		notification.fromBackend(t("Failed to add auto router:") + " " + (error instanceof Error ? error.message : String(error)));
 	} finally {
 		pending.value = false;
 	}
@@ -51,40 +53,40 @@ async function submit() {
 </script>
 <template>
 	<div class="model-auto-router">
-		<h2 class="model-ant-title">Add Auto Router</h2>
+		<h2 class="model-ant-title">{{ t("Add Auto Router") }}</h2>
 		<p class="model-text model-auto-description">
-			Create an auto router that automatically selects the best model based on request complexity or semantic matching.
+			{{ t("Create an auto router that automatically selects the best model based on request complexity or semantic matching.") }}
 		</p>
 		<UiCard appearance="antd" class="model-router-type-card"
-			><p>Router Type</p>
+			><p>{{ t("Router Type") }}</p>
 			<label class="model-router-choice"
 				><input v-model="type" type="radio" value="complexity" name="router-type" /><span
 					><span class="model-inline"
-						><UiIcon name="ThunderboltOutlined" class="model-warning" /><strong>Complexity Router</strong
-						><small>Recommended</small></span
+						><UiIcon name="ThunderboltOutlined" class="model-warning" /><strong>{{ t("Complexity Router") }}</strong
+						><small>{{ t("Recommended") }}</small></span
 					><span class="model-router-description"
-						>Automatically routes based on request complexity. No training data needed — just pick 4 models and go.<br /><span
-							class="model-success"
-							>✓ Zero API calls</span
-						>
-						· <span class="model-success">✓ &lt;1ms latency</span> · <span class="model-success">✓ No cost</span></span
+						>{{ t("Automatically routes based on request complexity. No training data needed — just pick 4 models and go.")
+						}}<br /><span class="model-success">{{ t("✓ Zero API calls") }}</span> ·
+						<span class="model-success">{{ t("✓ <1ms latency") }}</span> ·
+						<span class="model-success">{{ t("✓ No cost") }}</span></span
 					></span
 				></label
 			><label class="model-router-choice"
 				><input v-model="type" type="radio" value="semantic" name="router-type" /><span
-					><span class="model-inline"><UiIcon name="BranchesOutlined" class="model-link" /><strong>Semantic Router</strong></span
-					><span class="model-router-description"
-						>Routes based on semantic similarity to example utterances. Requires embedding model and training examples.</span
-					></span
+					><span class="model-inline"
+						><UiIcon name="BranchesOutlined" class="model-link" /><strong>{{ t("Semantic Router") }}</strong></span
+					><span class="model-router-description">{{
+						t("Routes based on semantic similarity to example utterances. Requires embedding model and training examples.")
+					}}</span></span
 				></label
 			></UiCard
 		><UiCard appearance="antd"
 			><form @submit.prevent="submit">
 				<ModelField
-					label="Auto Router Name"
+					:label="t('Auto Router Name')"
 					:id="prefix + '-name'"
 					required
-					tooltip="Unique name for this auto router configuration"
+					:tooltip="t('Unique name for this auto router configuration')"
 					><UiInput
 						:id="prefix + '-name'"
 						:model-value="modelString(values.auto_router_name)"
@@ -93,36 +95,38 @@ async function submit() {
 						@update:model-value="values.auto_router_name = $event" /></ModelField
 				><ModelComplexityTiers v-if="type === 'complexity'" v-model="tiers" :models="models" /><template v-else
 					><ModelSemanticRoutes v-model="routes" :models="models" :catalog="catalog" /><ModelField
-						label="Default Model"
+						:label="t('Default Model')"
 						:id="prefix + '-default'"
 						required
-						tooltip="Fallback model to use when auto routing logic cannot determine the best model"
+						:tooltip="t('Fallback model to use when auto routing logic cannot determine the best model')"
 						><UiSelect
 							:id="prefix + '-default'"
 							:model-value="modelString(values.auto_router_default_model) || null"
-							:options="[...modelOptions(models), { value: 'custom', label: 'Enter custom model name' }]"
+							:options="[...modelOptions(models), { value: 'custom', label: t('Enter custom model name') }]"
 							searchable
-							placeholder="Select a default model"
+							:placeholder="t('Select a default model')"
 							@update:model-value="values.auto_router_default_model = $event" /></ModelField
 					><ModelField
-						label="Embedding Model"
+						:label="t('Embedding Model')"
 						:id="prefix + '-embedding'"
-						tooltip="Optional: Embedding model to use for semantic routing decisions"
+						:tooltip="t('Optional: Embedding model to use for semantic routing decisions')"
 						><UiSelect
 							:id="prefix + '-embedding'"
 							:model-value="modelString(values.auto_router_embedding_model) || null"
-							:options="[...modelOptions(models), { value: 'custom', label: 'Enter custom model name' }]"
+							:options="[...modelOptions(models), { value: 'custom', label: t('Enter custom model name') }]"
 							searchable
 							clearable
-							placeholder="Select an embedding model (optional)"
+							:placeholder="t('Select an embedding model (optional)')"
 							@update:model-value="values.auto_router_embedding_model = $event" /></ModelField
 				></template>
-				<div class="model-divider"><span>Additional Settings</span></div>
+				<div class="model-divider">
+					<span>{{ t("Additional Settings") }}</span>
+				</div>
 				<ModelField
 					v-if="admin"
-					label="Model Access Group"
+					:label="t('Model Access Group')"
 					:id="prefix + '-access'"
-					tooltip="Use model access groups to control who can access this auto router"
+					:tooltip="t('Use model access groups to control who can access this auto router')"
 					><UiSelect
 						:id="prefix + '-access'"
 						:model-value="modelStrings(values.model_access_group)"
@@ -133,13 +137,13 @@ async function submit() {
 						creatable
 						:token-separators="[',']"
 						clearable
-						placeholder="Select existing groups or type to create new ones"
+						:placeholder="t('Select existing groups or type to create new ones')"
 						@update:model-value="values.model_access_group = $event"
 				/></ModelField>
 				<div class="model-form-footer">
-					<a href="https://github.com/BerriAI/litellm/issues" target="_blank" rel="noreferrer">Need Help?</a>
+					<a href="https://github.com/BerriAI/litellm/issues" target="_blank" rel="noreferrer">{{ t("Need Help?") }}</a>
 					<div>
-						<UiButton variant="primary" :loading="pending" @click="submit">Add Auto Router</UiButton>
+						<UiButton variant="primary" :loading="pending" @click="submit">{{ t("Add Auto Router") }}</UiButton>
 					</div>
 				</div>
 			</form></UiCard

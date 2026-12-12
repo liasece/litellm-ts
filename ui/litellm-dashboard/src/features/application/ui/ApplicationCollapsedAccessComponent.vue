@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, onBeforeUnmount, ref } from "vue";
-import UiIcon from "../../platform/ui/UiIcon.vue";
+import UiIcon from "../../platform/ui/UiLucideIcon.vue";
 import { nextUiIdentity } from "../../platform/ui/UiIdentity";
 import { dashboardHref } from "../logic/NavigationLogic";
 import { useBrowserPreferences } from "../stores/BrowserPreferencesStore";
@@ -82,7 +83,9 @@ onBeforeUnmount(hide);
 		ref="anchor"
 		type="button"
 		class="application-collapsed-access-anchor"
-		aria-label="ACCESS CONTROL"
+		:class="{ 'application-navigation-item--selected': items.some((item) => item.page === selectedPage) }"
+		:title="t('ACCESS CONTROL')"
+		:aria-label="t('ACCESS CONTROL')"
 		aria-haspopup="menu"
 		:aria-expanded="open"
 		:aria-controls="open ? identity : undefined"
@@ -91,7 +94,9 @@ onBeforeUnmount(hide);
 		@focus="enter"
 		@click="show"
 		@keydown="keyboard"
-	></button>
+	>
+		<UiIcon name="Users" :size="17" />
+	</button>
 	<Teleport to="body"
 		><div
 			v-if="open"
@@ -103,7 +108,7 @@ onBeforeUnmount(hide);
 			@mouseleave="leave"
 			@keydown="keyboard"
 		>
-			<div class="application-collapsed-access-menu" role="menu" aria-label="ACCESS CONTROL">
+			<div class="application-collapsed-access-menu" role="menu" :aria-label="t('ACCESS CONTROL')">
 				<a
 					v-for="item in items"
 					:key="item.page"
@@ -112,7 +117,7 @@ onBeforeUnmount(hide);
 					:aria-current="selectedPage === item.page ? 'page' : undefined"
 					:class="{ 'application-navigation-item--selected': selectedPage === item.page }"
 					@click="navigate($event, item.page)"
-					><UiIcon :name="item.icon" :size="15" /><span>{{ item.label }}</span
+					><UiIcon :name="item.icon" :size="15" /><span>{{ t(item.label) }}</span
 					><span v-if="item.badge && !preferences.disableShowNewBadge" class="application-new-badge">{{ item.badge }}</span></a
 				>
 			</div>
@@ -121,7 +126,9 @@ onBeforeUnmount(hide);
 </template>
 <style>
 .application-collapsed-access-anchor {
-	display: block;
+	display: grid;
+	place-items: center;
+	color: var(--ui-text-secondary);
 	width: calc(100% - 8px);
 	height: 30px;
 	margin: 4px;

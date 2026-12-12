@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
+import { usageEntityLabel, type UsageEntityKind } from "../logic/UsageEntityLabels";
 import { computed } from "vue";
 import UsageMergedChart from "./charts/UsageMergedChartComponent.vue";
 import UsageChartLoader from "./UsageChartLoaderComponent.vue";
@@ -22,7 +24,7 @@ import { padUsageRows } from "../logic/UsageEmptyDaysLogic";
  */
 const props = defineProps<{
 	series: ActivitySeries;
-	entityKind: "model" | "key" | "mcp" | "endpoint" | "agent" | "account";
+	entityKind: UsageEntityKind;
 	/** 所选范围内每一天；用来给没有请求的日子补占位。 */
 	dates?: string[];
 	/** 明细还在路上时先撑住卡片，避免先闪一句「范围内没有用量」。 */
@@ -32,11 +34,9 @@ const props = defineProps<{
 	height?: number;
 }>();
 const money = useMoneyFormatter();
-const NOUNS = { model: "Model", key: "Key", mcp: "MCP Server", endpoint: "Endpoint", agent: "Agent", account: "Account" } as const;
-/** 句中用的小写说法；MCP 是缩写，不能整词转小写。 */
-const LOWER = { model: "model", key: "key", mcp: "MCP server", endpoint: "endpoint", agent: "agent", account: "account" } as const;
-const noun = computed(() => NOUNS[props.entityKind]);
-const nounLower = computed(() => LOWER[props.entityKind]);
+const noun = computed(() => usageEntityLabel(props.entityKind));
+const nounLower = computed(() => usageEntityLabel(props.entityKind, true));
+
 const tokensChart = computed<ActivitySeriesChart>(() => props.series.tokens);
 const spendChart = computed<ActivitySeriesChart>(() => props.series.spend);
 /**
@@ -73,15 +73,15 @@ const legend = computed(() => {
 	}
 	return entries;
 });
-const title = computed(() => `Tokens & Spend Over Time by ${noun.value}`);
+const title = computed(() => t("Token usage and spend by {entity}", { entity: noun.value }));
 /**
  * 全区间花费都是 0：图例照列实体（免费模型、按 $0 记账的请求），但带子只能贴着零线。
  * 补一句说明，读者才不会把它当成下方那层没画出来。
  */
 const noSpend = computed(() => spendChart.value.slices.length > 0 && spendChart.value.slices.every((slice) => slice.spend === 0));
 const hint = computed(() => {
-	const base = `Bars are daily tokens; the smooth bands are daily spend, one color per ${nounLower.value}.`;
-	return noSpend.value ? `${base} No spend was recorded in this range.` : base;
+	const base = t("Bars show daily tokens and bands show daily spend. Each {entity} has its own color.", { entity: nounLower.value });
+	return noSpend.value ? base + " " + t("No spend was recorded in this range.") : base;
 });
 /**
  * 十亿级 token 用 1.2B 这类紧凑写法，否则纵轴会被 11 位数字撑爆。
@@ -129,7 +129,7 @@ function spendTotal(entries: { value: number }[]): string {
 					><i :style="{ backgroundColor: entry.color }" />{{ entry.label }}</span
 				>
 			</div>
-			<p v-else class="usage-trends-empty">No {{ nounLower }} usage in the selected range.</p>
+			<p v-else class="usage-trends-empty">{{ t("No {entity} usage in the selected range.", { entity: nounLower }) }}</p>
 			<UsageMergedChart
 				v-if="legend.length"
 				:data="rows"
@@ -158,7 +158,8 @@ function spendTotal(entries: { value: number }[]): string {
 							</div>
 							<div class="usage-merged-tooltip-column">
 								<p class="usage-merged-tooltip-head">
-									<span>Spend</span><b>{{ spendTotal(activityTooltipRows(spendChart, spendRowOf(row))) }}</b>
+									<span>{{ t("Spend") }}</span
+									><b>{{ spendTotal(activityTooltipRows(spendChart, spendRowOf(row))) }}</b>
 								</p>
 								<div v-for="entry in activityTooltipRows(spendChart, spendRowOf(row))" :key="entry.label">
 									<span :title="entry.label"><i :style="{ backgroundColor: entry.color }" />{{ entry.label }}</span

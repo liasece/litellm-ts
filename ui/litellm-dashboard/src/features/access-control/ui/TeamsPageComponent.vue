@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, shallowRef } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -37,18 +38,31 @@ const store = createTeamsStore(role.value, userId.value, () => application.initi
 	{ state, rows } = store;
 const createdTime = useTimeRangeFilter<AccessRecord>({
 	key: "created_at",
-	label: "Created",
+	get label() {
+		return t("Created");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (row) => row.created_at,
 });
 const canCreate = computed(() => canManageTeams(role.value, userId.value, catalog.value.organizations));
 const teamAliasFilter: readonly UiTableFilterField[] = [
-	{ key: "team_alias", label: "Team Alias", control: { kind: "text", placeholder: "Filter team alias" } },
+	{
+		key: "team_alias",
+		get label() {
+			return t("Team Alias");
+		},
+		control: {
+			kind: "text",
+			get placeholder() {
+				return t("Filter team alias");
+			},
+		},
+	},
 ];
 const organizationFilter = computed<readonly UiTableFilterField[]>(() => [
 	{
 		key: "organization_id",
-		label: "Organization",
+		label: t("Organization"),
 		control: {
 			kind: "select",
 			searchable: true,
@@ -60,29 +74,29 @@ const organizationFilter = computed<readonly UiTableFilterField[]>(() => [
 	},
 ]);
 const columns = computed(() => [
-	{ key: "team_id", label: "Team ID", width: 170, ellipsis: true },
-	{ key: "team_alias", label: "Team Alias", width: 150, sortable: true, ellipsis: true, filters: teamAliasFilter },
+	{ key: "team_id", label: t("Team ID"), width: 170, ellipsis: true },
+	{ key: "team_alias", label: t("Team Alias"), width: 150, sortable: true, ellipsis: true, filters: teamAliasFilter },
 	{
 		key: "organization",
-		label: "Organization",
+		label: t("Organization"),
 		width: 160,
 		ellipsis: true,
 		filters: organizationFilter.value,
 	},
-	{ key: "resources", label: "Resources", width: 180 },
-	{ key: "spend", label: "Spend / Budget", width: 180, sortable: true },
-	{ key: "created_at", label: "Created", width: 150, sortable: true, ellipsis: true, filterable: true },
-	{ key: "actions", label: "Actions", width: 120, align: "right" as const, sticky: "right" as const },
+	{ key: "resources", label: t("Resources"), width: 180 },
+	{ key: "spend", label: t("Spend / Budget"), width: 180, sortable: true },
+	{ key: "created_at", label: t("Created"), width: 150, sortable: true, ellipsis: true, filterable: true },
+	{ key: "actions", label: t("Actions"), width: 120, align: "right" as const, sticky: "right" as const },
 ]);
 const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const entries: UiTableActiveFilter[] = [];
-	if (state.query) entries.push({ key: "team_alias", label: "Team Alias", value: state.query, text: state.query, match: "fuzzy" });
+	if (state.query) entries.push({ key: "team_alias", label: t("Team Alias"), value: state.query, text: state.query, match: "fuzzy" });
 	if (createdTime.activeFilter) entries.push(createdTime.activeFilter);
 	if (state.organizationId) {
 		const org = catalog.value.organizations.find((item) => item.organization_id === state.organizationId);
 		entries.push({
 			key: "organization_id",
-			label: "Organization",
+			label: t("Organization"),
 			value: state.organizationId,
 			text: org?.organization_alias || state.organizationId,
 			match: "exact",
@@ -140,7 +154,7 @@ async function copy(value: AccessTeam) {
 	} catch {
 		return;
 	}
-	state.message = "Team ID copied";
+	state.message = t("Team ID copied");
 }
 onMounted(() => {
 	void store.refresh();
@@ -149,7 +163,7 @@ onMounted(() => {
 			catalog.value = value;
 		})
 		.catch((error) => {
-			state.error = error instanceof Error ? error.message : "Failed to load team options";
+			state.error = error instanceof Error ? error.message : t("Failed to load team options");
 		});
 });
 onBeforeUnmount(store.dispose);
@@ -159,17 +173,17 @@ onBeforeUnmount(store.dispose);
 		<AccessNoticeComponent :error="state.error" :message="state.message" /><template v-if="!state.detailId"
 			><header class="access-list-header">
 				<div>
-					<h2><UiIcon name="TeamOutlined" :size="30" />Teams</h2>
-					<span class="access-muted">Manage teams, members, and their access to models and budgets</span>
+					<h2><UiIcon name="TeamOutlined" :size="30" />{{ t("Teams") }}</h2>
+					<span class="access-muted">{{ t("Manage teams, members, and their access to models and budgets") }}</span>
 				</div>
 				<UiButton v-if="canCreate" variant="primary" @click="state.createOpen = true"
-					><template #icon><UiIcon name="PlusOutlined" /></template>Create Team</UiButton
+					><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Create Team") }}</UiButton
 				>
 			</header>
 			<UiCard appearance="antd" :padding="0"
 				><div class="access-list-toolbar access-team-toolbar">
 					<div class="access-pagination">
-						<span>{{ state.total }} teams</span
+						<span>{{ state.total }} {{ t("teams") }}</span
 						><UiPagination
 							v-model="state.page"
 							v-model:page-size="state.pageSize"
@@ -198,7 +212,7 @@ onBeforeUnmount(store.dispose);
 					@filter-change="applyTeamFilters"
 					@remove-filter="removeTeamFilter"
 					@clear-filters="clearTeamFilters"
-					empty-text="No teams yet"
+					:empty-text="t('No teams yet')"
 					><template #filter-created_at="slotProps">
 						<UiTimeRangeFilter
 							:start-time="createdTime.current.startTime"
@@ -207,7 +221,7 @@ onBeforeUnmount(store.dispose);
 							:end-unbounded="createdTime.current.endUnbounded"
 							:preset="createdTime.current.preset"
 							:presets="DATE_RANGE_PRESETS"
-							title="Created at"
+							:title="t('Created at')"
 							@apply="applyCreatedTime($event, slotClose(slotProps))"
 							@dismiss="slotClose(slotProps)()"
 						/>
@@ -220,12 +234,13 @@ onBeforeUnmount(store.dispose);
 							:end-unbounded="createdTime.current.endUnbounded"
 							:preset="createdTime.current.preset"
 							:presets="DATE_RANGE_PRESETS"
-							title="Created at"
+							:title="t('Created at')"
 							@apply="applyCreatedTime($event, slotClose(slotProps))"
 							@dismiss="slotClose(slotProps)()"
 						/>
 					</template>
-					<template #header-team_alias><span class="access-team-header-label" title="Team Alias">Team Alias</span></template
+					<template #header-team_alias
+						><span class="access-team-header-label" :title="t('Team Alias')">{{ t("Team Alias") }}</span></template
 					><template #cell-team_id="{ row }"
 						><button type="button" class="access-id" :title="team(row).team_id" @click="open(team(row))">
 							{{ team(row).team_id }}
@@ -241,16 +256,20 @@ onBeforeUnmount(store.dispose);
 								color="purple"
 								:title="
 									team(row).members_with_roles.length +
-									(team(row).members_with_roles.length === 1 ? ' member' : ' members')
+									(team(row).members_with_roles.length === 1 ? ' ' + t('member') : ' ' + t('members'))
 								"
 								><UiLucideIcon name="Users" :size="14" />{{ team(row).members_with_roles.length
-								}}<span class="access-resource-unit">members</span></UiTag
-							><UiTag color="blue" :title="team(row).models.length + (team(row).models.length === 1 ? ' model' : ' models')"
+								}}<span class="access-resource-unit">{{ t("members") }}</span></UiTag
+							><UiTag
+								color="blue"
+								:title="team(row).models.length + (team(row).models.length === 1 ? ' ' + t('model') : ' ' + t('models'))"
 								><UiLucideIcon name="LayersIcon" :size="14" />{{ team(row).models.length
-								}}<span class="access-resource-unit">models</span></UiTag
-							><UiTag color="cyan" :title="team(row).keys.length + (team(row).keys.length === 1 ? ' key' : ' keys')"
+								}}<span class="access-resource-unit">{{ t("models") }}</span></UiTag
+							><UiTag
+								color="cyan"
+								:title="team(row).keys.length + (team(row).keys.length === 1 ? ' ' + t('key') : ' ' + t('keys'))"
 								><UiLucideIcon name="KeyIcon" :size="14" />{{ team(row).keys.length
-								}}<span class="access-resource-unit">keys</span></UiTag
+								}}<span class="access-resource-unit">{{ t("keys") }}</span></UiTag
 							>
 						</div></template
 					><template #cell-spend="{ row }"
@@ -258,7 +277,7 @@ onBeforeUnmount(store.dispose);
 							<span>
 								{{ money(team(row).spend ?? 0, 4)
 								}}<small class="access-muted">
-									/ {{ team(row).max_budget == null ? "Unlimited" : money(team(row).max_budget, 4) }}</small
+									/ {{ team(row).max_budget == null ? t("Unlimited") : money(team(row).max_budget, 4) }}</small
 								></span
 							>
 							<div v-if="team(row).max_budget != null && Number(team(row).max_budget) > 0" class="access-team-progress">
@@ -278,15 +297,15 @@ onBeforeUnmount(store.dispose);
 						}}</span></template
 					><template #cell-actions="{ row }"
 						><div class="access-tags">
-							<AccessActionComponent name="Copy" label="Copy Team ID" @click="copy(team(row))" /><template
+							<AccessActionComponent name="Copy" :label="t('Copy Team ID')" @click="copy(team(row))" /><template
 								v-if="role === 'Admin'"
 								><AccessActionComponent
 									name="SquarePen"
-									label="Edit team"
+									:label="t('Edit team')"
 									data-testid="edit-team-button"
 									@click="open(team(row), true)" /><AccessActionComponent
 									name="Trash2"
-									label="Delete team"
+									:label="t('Delete team')"
 									data-testid="delete-team-button"
 									danger
 									@click="state.deleting = team(row)"
@@ -315,7 +334,7 @@ onBeforeUnmount(store.dispose);
 			@submit="store.create"
 		/><AccessDeleteDialogComponent
 			:open="Boolean(state.deleting)"
-			title="Delete Team?"
+			:title="t('Delete Team?')"
 			:warning="
 				state.deleting?.keys.length
 					? 'Warning: This team has ' +
@@ -323,8 +342,8 @@ onBeforeUnmount(store.dispose);
 						' keys associated with it. Deleting the team will also delete all associated keys. This action is irreversible.'
 					: undefined
 			"
-			message="Are you sure you want to delete this team and all its keys? This action cannot be undone."
-			information-title="Team Information"
+			:message="t('Are you sure you want to delete this team and all its keys? This action cannot be undone.')"
+			:information-title="t('Team Information')"
 			:information="[
 				{ label: 'Team ID', value: state.deleting?.team_id, code: true },
 				{ label: 'Team Name', value: state.deleting?.team_alias },

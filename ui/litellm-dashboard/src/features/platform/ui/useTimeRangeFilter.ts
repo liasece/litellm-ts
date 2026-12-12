@@ -1,28 +1,95 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { TimeRangePresetOption, TimeRangeSelection } from "../logic/TimeRangeLogic";
 import { formatTimeRangeText, isAllTimeInterval, parseLocalDateTime } from "../logic/TimeRangeLogic";
 import type { UiTableActiveFilter } from "./UiTableFilterModels";
 
-export const ALL_TIME_PRESET = { label: "All Time", value: 0, unit: "all" } as const;
+export const ALL_TIME_PRESET = {
+	get label() {
+		return t("All Time");
+	},
+	value: 0,
+	unit: "all",
+} as const;
 
 /** 管理列表常见的“日粒度”档位：注册、创建、更新、删除时间。 */
 export const DATE_RANGE_PRESETS: readonly TimeRangePresetOption[] = [
 	ALL_TIME_PRESET,
-	{ label: "Last 24 Hours", value: 24, unit: "hours" },
-	{ label: "Last 7 Days", value: 7, unit: "days" },
-	{ label: "Last 30 Days", value: 30, unit: "days" },
-	{ label: "Last 90 Days", value: 90, unit: "days" },
-	{ label: "Last Year", value: 365, unit: "days" },
+	{
+		get label() {
+			return t("Last 24 Hours");
+		},
+		value: 24,
+		unit: "hours",
+	},
+	{
+		get label() {
+			return t("Last 7 Days");
+		},
+		value: 7,
+		unit: "days",
+	},
+	{
+		get label() {
+			return t("Last 30 Days");
+		},
+		value: 30,
+		unit: "days",
+	},
+	{
+		get label() {
+			return t("Last 90 Days");
+		},
+		value: 90,
+		unit: "days",
+	},
+	{
+		get label() {
+			return t("Last Year");
+		},
+		value: 365,
+		unit: "days",
+	},
 ];
 
 /** 非日志列表的默认档位；日志仍使用自己的 QUICK_SELECT_OPTIONS。 */
 export const DEFAULT_TIME_RANGE_PRESETS: readonly TimeRangePresetOption[] = [
 	ALL_TIME_PRESET,
-	{ label: "Last 15 Minutes", value: 15, unit: "minutes" },
-	{ label: "Last Hour", value: 1, unit: "hours" },
-	{ label: "Last 4 Hours", value: 4, unit: "hours" },
-	{ label: "Last 24 Hours", value: 24, unit: "hours" },
-	{ label: "Last 7 Days", value: 7, unit: "days" },
+	{
+		get label() {
+			return t("Last 15 Minutes");
+		},
+		value: 15,
+		unit: "minutes",
+	},
+	{
+		get label() {
+			return t("Last Hour");
+		},
+		value: 1,
+		unit: "hours",
+	},
+	{
+		get label() {
+			return t("Last 4 Hours");
+		},
+		value: 4,
+		unit: "hours",
+	},
+	{
+		get label() {
+			return t("Last 24 Hours");
+		},
+		value: 24,
+		unit: "hours",
+	},
+	{
+		get label() {
+			return t("Last 7 Days");
+		},
+		value: 7,
+		unit: "days",
+	},
 ];
 
 /** 把后端可能返回的 ISO 字符串、毫秒/秒时间戳统一成毫秒；无法解析时返回 null。 */

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { LogEntry } from "../../support/LogsModels";
 import { cacheTokens, costView } from "../../logic/LogDetailsMetricsLogic";
@@ -46,7 +47,16 @@ const observed = computed(() => (props.log.prompt_tokens ?? 0) + (props.log.comp
 const pendingTokens = computed(() => tokenDataPending(props.log) || (props.inProgress && !observed.value));
 const tokenTooltip = computed(() => tokenUsageTooltip(tokens.value));
 const tokenAriaLabel = computed(
-	() => "Cache read " + tokens.value.cacheRead + ", input " + tokens.value.input + ", output " + tokens.value.output,
+	() =>
+		t("Cache read") +
+		" " +
+		tokens.value.cacheRead +
+		t(", input") +
+		" " +
+		tokens.value.input +
+		t(", output") +
+		" " +
+		tokens.value.output,
 );
 const cacheValue = computed(() => String(props.log.cache_hit ?? "None"));
 // 单价快照（含只剩结算列的 applied 单价与峰谷档位的历史行）也要进费用区：没有
@@ -74,7 +84,7 @@ const showCosts = computed(() => {
 		<div>
 			<span>Tokens</span>
 			<span v-if="pendingTokens" class="ld-descriptions__usage">
-				<UiTooltip content="请求进行中，暂无 token 数据">
+				<UiTooltip :content="t('The request is still in progress; no token data yet')">
 					<span class="logs-tokens logs-mono">-</span>
 				</UiTooltip>
 			</span>
@@ -85,7 +95,7 @@ const showCosts = computed(() => {
 							:value="tokens.cacheRead"
 							:max-value="TOKEN_USAGE_SCALE.cacheRead"
 							color="green"
-							:label="'Cache read ' + tokens.cacheRead + ' tokens'"
+							:label="t('Cache read') + ' ' + tokens.cacheRead + ' tokens'"
 						>
 							<UiLucideIcon name="Database" :size="12" />
 							{{ tokens.cacheRead.toLocaleString("en-US") }}
@@ -94,7 +104,7 @@ const showCosts = computed(() => {
 							:value="tokens.input"
 							:max-value="TOKEN_USAGE_SCALE.input"
 							color="green"
-							:label="'Input ' + tokens.input + ' tokens'"
+							:label="t('Input') + ' ' + tokens.input + ' tokens'"
 						>
 							<UiLucideIcon name="ArrowDownToLine" :size="12" />
 							{{ tokens.input.toLocaleString("en-US") }}
@@ -103,14 +113,14 @@ const showCosts = computed(() => {
 							:value="tokens.output"
 							:max-value="TOKEN_USAGE_SCALE.output"
 							color="green"
-							:label="'Output ' + tokens.output + ' tokens'"
+							:label="t('Output') + ' ' + tokens.output + ' tokens'"
 						>
 							<UiLucideIcon name="ArrowUpFromLine" :size="12" />
 							{{ tokens.output.toLocaleString("en-US") }}
 						</LogsMetricComponent>
 					</span>
 				</UiTooltip>
-				<UiTag v-if="inProgress" color="processing">partial</UiTag>
+				<UiTag v-if="inProgress" color="processing">{{ t("partial") }}</UiTag>
 			</span>
 		</div>
 		<div v-if="tps">
@@ -119,76 +129,86 @@ const showCosts = computed(() => {
 				><span
 					class="logs-tokens logs-tps logs-mono"
 					:aria-label="
-						'Input TPS ' +
+						t('Input TPS') +
+						' ' +
 						tps.input.value.toFixed(1) +
-						', output TPS ' +
+						t(', output TPS') +
+						' ' +
 						(tps.output ? tps.output.value.toFixed(1) : 'unavailable')
 					"
 					><LogsMetricComponent
 						:value="tps.input.value"
 						:max-value="TPS_USAGE_SCALE.input"
 						color="blue"
-						:label="'Input TPS ' + tps.input.value.toFixed(1)"
+						:label="t('Input TPS') + ' ' + tps.input.value.toFixed(1)"
 						:display="tps.input.value.toFixed(1)"
-						:tooltip="'Input ' + tps.input.tokens + ' tokens / ' + tps.input.seconds.toFixed(2) + 's'"
+						:tooltip="t('Input') + ' ' + tps.input.tokens + ' ' + t('tokens /') + ' ' + tps.input.seconds.toFixed(2) + 's'"
 						><UiLucideIcon name="ArrowDownToLine" :size="12" />{{ tps.input.value.toFixed(1) }}</LogsMetricComponent
 					><LogsMetricComponent
 						v-if="tps.output"
 						:value="tps.output.value"
 						:max-value="TPS_USAGE_SCALE.output"
 						color="blue"
-						:label="'Output TPS ' + tps.output.value.toFixed(1)"
+						:label="t('Output TPS') + ' ' + tps.output.value.toFixed(1)"
 						:display="tps.output.value.toFixed(1)"
-						:tooltip="'Output ' + tps.output.tokens + ' tokens / ' + tps.output.seconds.toFixed(2) + 's'"
+						:tooltip="t('Output') + ' ' + tps.output.tokens + ' ' + t('tokens /') + ' ' + tps.output.seconds.toFixed(2) + 's'"
 						><UiLucideIcon name="ArrowUpFromLine" :size="12" />{{ tps.output.value.toFixed(1) }}</LogsMetricComponent
 					><span v-else class="logs-tps-empty" aria-hidden="true">-</span></span
 				></span
 			>
 		</div>
 		<div>
-			<span>Duration</span
+			<span>{{ t("Duration") }}</span
 			><span
 				>{{ duration !== null ? (duration / 1000).toFixed(3) : "-" }} s<span v-if="inProgress" class="ld-pending">
-					(running)</span
+					{{ t("(running)") }}</span
 				></span
 			>
 		</div>
 		<div v-if="ttft !== null && ttft > 0">
-			<span>Time to First Token</span><span>{{ (ttft / 1000).toFixed(3) }} s</span>
+			<span>{{ t("Time to First Token") }}</span
+			><span>{{ (ttft / 1000).toFixed(3) }} s</span>
 		</div>
 		<div>
-			<span>Start Time</span><span class="ld-mono">{{ localLogTime(log.startTime, true) }}</span>
+			<span>{{ t("Start Time") }}</span
+			><span class="ld-mono">{{ localLogTime(log.startTime, true) }}</span>
 		</div>
 		<div>
-			<span>End Time</span
+			<span>{{ t("End Time") }}</span
 			><span class="ld-mono" :class="{ 'ld-pending': inProgress }">{{ inProgress ? "—" : localLogTime(log.endTime, true) }}</span>
 		</div>
 		<template v-if="log.cache_hit || readCache > 0 || writeCache > 0">
 			<div>
-				<span>Cache Hit</span
+				<span>{{ t("Cache Hit") }}</span
 				><UiTag :color="cacheValue.toLowerCase() === 'true' ? 'green' : cacheValue.toLowerCase() === 'false' ? 'red' : 'default'">{{
 					cacheValue
 				}}</UiTag>
 			</div>
 			<div v-if="readCache > 0">
-				<span>Cache Read Tokens</span><span>{{ readCache.toLocaleString() }}</span>
+				<span>{{ t("Cache Read Tokens") }}</span
+				><span>{{ readCache.toLocaleString() }}</span>
 			</div>
 			<div v-if="writeCache > 0">
-				<span>Cache Creation Tokens</span><span>{{ writeCache.toLocaleString() }}</span>
+				<span>{{ t("Cache Creation Tokens") }}</span
+				><span>{{ writeCache.toLocaleString() }}</span>
 			</div>
 		</template>
 		<div v-if="typeof metadata.litellm_overhead_time_ms === 'number'">
-			<span>LiteLLM Overhead</span><span>{{ metadata.litellm_overhead_time_ms.toFixed(2) }} ms</span>
+			<span>{{ t("LiteLLM Overhead") }}</span
+			><span>{{ metadata.litellm_overhead_time_ms.toFixed(2) }} ms</span>
 		</div>
 		<div v-if="typeof metadata.litellm_body_received_ms === 'number'">
-			<span>Body Upload</span><span>{{ metadata.litellm_body_received_ms.toFixed(2) }} ms</span>
+			<span>{{ t("Body Upload") }}</span
+			><span>{{ metadata.litellm_body_received_ms.toFixed(2) }} ms</span>
 		</div>
 		<div>
-			<span>Retries</span
+			<span>{{ t("Retries") }}</span
 			><span v-if="typeof metadata.attempted_retries === 'number' && metadata.attempted_retries > 0"
 				>{{ metadata.attempted_retries
 				}}{{ metadata.max_retries !== undefined && metadata.max_retries !== null ? " / " + metadata.max_retries : "" }}</span
-			><UiTag v-else-if="metadata.attempted_retries !== undefined && metadata.attempted_retries !== null" color="green">None</UiTag
+			><UiTag v-else-if="metadata.attempted_retries !== undefined && metadata.attempted_retries !== null" color="green">{{
+				t("None")
+			}}</UiTag
 			><span v-else>-</span>
 		</div>
 	</div>

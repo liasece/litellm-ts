@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
 import { getProviderLogoAndName, modelSupplier } from "../../providers/logic/ProviderIdentityLogic";
@@ -44,12 +45,12 @@ const title = computed(() => (provider.value ? props.model.model + " · " + prov
 						<span class="speed-card-provider-name">{{ provider.displayName }}</span>
 					</span>
 					<span v-if="provider" class="speed-card-meta-separator" aria-hidden="true">·</span>
-					<span class="speed-card-requests">{{ formatNumberWithCommas(model.requests) }} 个可用请求</span>
+					<span class="speed-card-requests">{{ formatNumberWithCommas(model.requests) }} {{ t("usable requests") }}</span>
 				</p>
 			</div>
 			<div class="speed-card-metric">
 				<div>{{ formatTps(model.p50_tps) }}</div>
-				<div>中位 TPS</div>
+				<div>{{ t("Median TPS") }}</div>
 			</div>
 		</div>
 		<ModelSpeedChartComponent
@@ -62,8 +63,8 @@ const title = computed(() => (provider.value ? props.model.model + " · " + prov
 			:axis-end="axisEnd ?? null"
 		/>
 		<div class="speed-card-footer">
-			平均 {{ formatTps(model.avg_tps) }} TPS · 首字平均 {{ formatTtft(model.avg_ttft) }} s · 全部调用
-			{{ formatNumberWithCommas(model.calls) }}
+			{{ t("Average") }} {{ formatTps(model.avg_tps) }} {{ t("TPS · avg TTFT") }} {{ formatTtft(model.avg_ttft) }}
+			{{ t("s · all calls") }} {{ formatNumberWithCommas(model.calls) }}
 		</div>
 	</div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { onBeforeUnmount, ref } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -23,16 +24,16 @@ onBeforeUnmount(() => {
 </script>
 <template>
 	<div class="vk-secret-display">
-		<h2 class="vk-tremor-title">Save your Key</h2>
+		<h2 class="vk-tremor-title">{{ t("Save your Key") }}</h2>
 		<p>
-			Please save this secret key somewhere safe and accessible. For security reasons,
-			<b>you will not be able to view it again</b> through your LiteLLM account. If you lose this secret key, you will need to
-			generate a new one.
+			{{ t("Please save this secret key somewhere safe and accessible. For security reasons,") }}
+			<b>{{ t("you will not be able to view it again") }}</b>
+			{{ t("through your LiteLLM account. If you lose this secret key, you will need to generate a new one.") }}
 		</p>
-		<p class="vk-secret-label">Virtual Key:</p>
+		<p class="vk-secret-label">{{ t("Virtual Key:") }}</p>
 		<div class="vk-secret-value">
 			<pre>{{ value }}</pre>
 		</div>
-		<UiButton variant="primary" @click="copy">{{ copied ? "Copied!" : "Copy Virtual Key" }}</UiButton>
+		<UiButton variant="primary" @click="copy">{{ copied ? t("Copied!") : t("Copy Virtual Key") }}</UiButton>
 	</div>
 </template>

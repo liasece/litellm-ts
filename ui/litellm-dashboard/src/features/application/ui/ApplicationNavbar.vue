@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { clearStoredReturnUrl } from "../../identity/logic/ReturnUrlLogic";
@@ -8,9 +9,11 @@ import { createSessionNavigation } from "../logic/ApplicationSessionNavigationLo
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import { useApplicationStore } from "../stores/ApplicationStore";
 import ApplicationBrandLogo from "./ApplicationBrandLogo.vue";
+import UiLanguageSelect from "../../platform/ui/UiLanguageSelect.vue";
+import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import ApplicationUserMenu from "./ApplicationUserMenu.vue";
 
-defineProps<{ collapsed: boolean; mobileOpen: boolean; publicPage?: boolean }>();
+defineProps<{ collapsed: boolean; mobileOpen: boolean; publicPage?: boolean; title?: string }>();
 defineEmits<{ toggleSidebar: []; toggleMobile: [] }>();
 const auth = useAuthenticationStore();
 const application = useApplicationStore();
@@ -47,8 +50,8 @@ function switchWorker(value: unknown): void {
 					v-if="!publicPage"
 					type="button"
 					class="application-mobile-menu-button"
-					:title="mobileOpen ? 'Close navigation' : 'Open navigation'"
-					:aria-label="mobileOpen ? 'Close navigation' : 'Open navigation'"
+					:title="mobileOpen ? t('Close navigation') : t('Open navigation')"
+					:aria-label="mobileOpen ? t('Close navigation') : t('Open navigation')"
 					:aria-expanded="mobileOpen"
 					aria-controls="dashboard-mobile-navigation"
 					@click="$emit('toggleMobile')"
@@ -59,8 +62,10 @@ function switchWorker(value: unknown): void {
 					v-if="!publicPage"
 					type="button"
 					class="application-desktop-menu-button"
-					:title="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
-					:aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+					:aria-expanded="!collapsed"
+					aria-controls="dashboard-mobile-navigation"
+					:title="collapsed ? t('Expand sidebar') : t('Collapse sidebar')"
+					:aria-label="collapsed ? t('Expand sidebar') : t('Collapse sidebar')"
 					@click="$emit('toggleSidebar')"
 				>
 					<UiIcon :name="collapsed ? 'MenuUnfoldOutlined' : 'MenuFoldOutlined'" :size="18" />
@@ -70,14 +75,16 @@ function switchWorker(value: unknown): void {
 						><span class="application-navbar-brand-image-box"><ApplicationBrandLogo /></span></span
 				></a>
 			</div>
+			<span v-if="title" class="application-page-title">{{ title }}</span>
 			<div class="application-navbar-actions">
+				<UiLanguageSelect />
 				<UiSelect
 					v-if="auth.state.config?.is_control_plane && auth.state.selectedWorkerId"
 					class="application-worker-select"
 					:model-value="auth.state.selectedWorkerId"
 					:options="workerOptions"
 					searchable
-					aria-label="Worker"
+					:aria-label="t('Worker')"
 					@update:model-value="switchWorker"
 					><template #suffix><UiIcon name="CloudServerOutlined" /></template
 				></UiSelect>
@@ -86,7 +93,7 @@ function switchWorker(value: unknown): void {
 					href="https://docs.litellm.ai/docs/"
 					target="_blank"
 					rel="noopener noreferrer"
-					>Docs</a
+					><UiLucideIcon name="FileText" :size="15" />{{ t("Docs") }}</a
 				>
 				<ApplicationUserMenu v-if="!publicPage" @logout="navigation.logout" />
 			</div>

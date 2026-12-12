@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { onMounted, onBeforeUnmount } from "vue";
 import UiAlert from "../../../platform/ui/UiAlert.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
@@ -14,12 +15,16 @@ onBeforeUnmount(() => release?.());
 	<UiAlert
 		v-if="store.data.value?.is_detailed_debug === true"
 		type="warning"
-		title="Performance Warning: Detailed Debug Mode Active"
+		:title="t('Performance Warning: Detailed Debug Mode Active')"
 		role="alert"
 		class="application-debug-warning-banner"
 	>
-		<template #icon><UiIcon name="ExclamationCircleOutlined" :size="24" /></template>
-		Detailed debug logging (<code>LITELLM_LOG=DEBUG</code>) is currently enabled. This mode logs extensive diagnostic information and
-		will significantly degrade performance. It should only be used for troubleshooting and disabled in production environments.
+		<template #icon><UiIcon name="ExclamationCircleOutlined" :size="24" /></template> {{ t("Detailed debug logging (")
+		}}<code>LITELLM_LOG=DEBUG</code
+		>{{
+			t(
+				") is currently enabled. This mode logs extensive diagnostic information and will significantly degrade performance. It should only be used for troubleshooting and disabled in production environments.",
+			)
+		}}
 	</UiAlert>
 </template>

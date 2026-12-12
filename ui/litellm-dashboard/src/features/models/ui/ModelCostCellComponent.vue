@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UpstreamModelHint from "./UpstreamModelHintComponent.vue";
@@ -39,13 +40,13 @@ const tiers = computed<CostTierRow[]>(() => {
 	const format = (value: number | null | undefined) => (value == null ? "-" : price.format(value, 4, identity));
 	const metricsAt = (factor: number): CostMetric[] => {
 		const rows: CostMetric[] = [
-			{ key: "input", label: "Input", icon: "ArrowDownToLine", value: format(scale(props.model.input_cost, factor)) },
-			{ key: "output", label: "Output", icon: "ArrowUpFromLine", value: format(scale(props.model.output_cost, factor)) },
+			{ key: "input", label: t("Input"), icon: "ArrowDownToLine", value: format(scale(props.model.input_cost, factor)) },
+			{ key: "output", label: t("Output"), icon: "ArrowUpFromLine", value: format(scale(props.model.output_cost, factor)) },
 		];
 		if (props.model.cache_read_input_cost != null) {
 			rows.push({
 				key: "cache",
-				label: "Cache read",
+				label: t("Cache read"),
 				icon: "Database",
 				value: format(scale(props.model.cache_read_input_cost, factor)),
 			});
@@ -100,7 +101,7 @@ function scale(value: number | null | undefined, factor: number): number | null 
 				v-for="metric in tier.metrics"
 				:key="metric.key"
 				class="model-costs__metric"
-				:title="metric.label + ' cost per 1M tokens'"
+				:title="metric.label + ' ' + t('cost per 1M tokens')"
 			>
 				<UiLucideIcon :name="metric.icon" :size="12" class="model-costs__icon" />
 				<span class="model-costs__value">{{ metric.value }}</span>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref } from "vue";
+import { t } from "@/features/platform/i18n/Locale";
+import { conversationTitle } from "../../logic/ChatHistoryLogic";
+import { computed, nextTick, ref } from "vue";
 import type { ChatConversation } from "../../support/ChatModels";
 import UiButton from "../../../platform/ui/UiButton.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
@@ -12,7 +14,7 @@ const props = defineProps<{ conversation: ChatConversation; active: boolean }>()
 	input = ref<HTMLInputElement>(),
 	confirm = ref<InstanceType<typeof UiPopover>>();
 async function start() {
-	value.value = props.conversation.title;
+	value.value = displayTitle.value;
 	editing.value = true;
 	await nextTick();
 	input.value?.focus();
@@ -20,7 +22,7 @@ async function start() {
 }
 function commit() {
 	if (!editing.value) return;
-	if (value.value.trim() && value.value.trim() !== props.conversation.title) emit("rename", props.conversation.id, value.value.trim());
+	if (value.value.trim() && value.value.trim() !== displayTitle.value) emit("rename", props.conversation.id, value.value.trim());
 	editing.value = false;
 }
 function key(event: KeyboardEvent) {
@@ -32,6 +34,7 @@ function key(event: KeyboardEvent) {
 		editing.value = false;
 	}
 }
+const displayTitle = computed(() => conversationTitle(props.conversation));
 </script>
 <template>
 	<div
@@ -51,22 +54,20 @@ function key(event: KeyboardEvent) {
 			@blur="commit"
 			@click.stop
 		/><template v-else
-			><span :title="conversation.title">{{
-				conversation.title.length > 40 ? conversation.title.slice(0, 40) + "…" : conversation.title
-			}}</span>
+			><span :title="displayTitle">{{ displayTitle.length > 40 ? displayTitle.slice(0, 40) + "…" : displayTitle }}</span>
 			<div class="chat-conversation-row__actions" @click.stop>
-				<UiTooltip title="Rename"
-					><UiButton variant="text" size="small" aria-label="Rename" @click="start"
+				<UiTooltip :title="t('Rename')"
+					><UiButton variant="text" size="small" :aria-label="t('Rename')" @click="start"
 						><UiIcon name="EditOutlined" /></UiButton></UiTooltip
 				><UiPopover ref="confirm" trigger="click" placement="top"
-					><UiTooltip title="Delete"
-						><UiButton variant="text" size="small" aria-label="Delete conversation"
+					><UiTooltip :title="t('Delete')"
+						><UiButton variant="text" size="small" :aria-label="t('Delete conversation')"
 							><UiIcon name="DeleteOutlined" /></UiButton></UiTooltip
 					><template #content
 						><div class="chat-conversation-row__confirm">
-							<strong><UiIcon name="ExclamationCircleFilled" />Delete this conversation?</strong>
+							<strong><UiIcon name="ExclamationCircleFilled" />{{ t("Delete this conversation?") }}</strong>
 							<div>
-								<UiButton size="small" @click="confirm?.hide()">Cancel</UiButton
+								<UiButton size="small" @click="confirm?.hide()">{{ t("Cancel") }}</UiButton
 								><UiButton
 									variant="danger"
 									size="small"
@@ -74,7 +75,7 @@ function key(event: KeyboardEvent) {
 										emit('remove', conversation.id);
 										confirm?.hide();
 									"
-									>Delete</UiButton
+									>{{ t("Delete") }}</UiButton
 								>
 							</div>
 						</div></template

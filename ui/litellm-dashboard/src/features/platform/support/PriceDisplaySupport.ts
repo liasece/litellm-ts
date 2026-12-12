@@ -1,3 +1,15 @@
+import { t, type Message } from "../i18n/Locale";
+
+// A failed source check can remain visible while the user switches languages.
+export class ExchangeRateError extends Error {
+	constructor(
+		readonly reason: Message,
+		readonly values?: Readonly<Record<string, number>>,
+	) {
+		super(reason);
+	}
+}
+
 export const DEFAULT_RATE_SOURCE = "https://api.frankfurter.dev/v1/latest?base=USD";
 
 export interface PriceDisplaySettings {
@@ -18,9 +30,11 @@ export const DEFAULT_PRICE_SETTINGS: PriceDisplaySettings = {
 };
 
 export function validateSource(source: string): string {
+	if (!URL.canParse(source))
+		throw new ExchangeRateError("The exchange rate source must be an HTTPS URL without credentials or a fragment.");
 	const url = new URL(source);
 	if (url.protocol !== "https:" || url.username || url.password || url.hash) {
-		throw new Error("汇率源必须是不含凭据的 HTTPS 地址");
+		throw new ExchangeRateError("The exchange rate source must be an HTTPS URL without credentials or a fragment.");
 	}
 	return url.toString();
 }
@@ -40,25 +54,25 @@ export function parseExchangeRates(data: unknown, source: string, now = Date.now
 			!Number.isFinite(Date.parse(day)) ||
 			Date.parse(day) > now + 86400000
 		) {
-			throw new Error("汇率源返回了无效币种、汇率或日期");
+			throw new ExchangeRateError("The exchange rate source returned an invalid currency, rate or date.");
 		}
 		rates[code.toUpperCase()] = rate;
 		if (!date || day < date) date = day;
 	};
 	if (Array.isArray(data)) {
 		for (const row of data) {
-			if (!row || String(row.base).toUpperCase() !== "USD") throw new Error("汇率基准必须为 USD");
+			if (!row || String(row.base).toUpperCase() !== "USD") throw new ExchangeRateError("The base currency must be USD.");
 			add(row.quote, row.rate, row.date);
 		}
 	} else if (data && typeof data === "object") {
 		const obj = data as Record<string, unknown>;
 		if (String(obj.base).toUpperCase() !== "USD" || !obj.rates || typeof obj.rates !== "object") {
-			throw new Error("汇率基准必须为 USD，并包含 rates");
+			throw new ExchangeRateError("The response must include rates and use USD as the base currency.");
 		}
 		for (const [code, rate] of Object.entries(obj.rates)) add(code, rate, obj.date);
-	} else throw new Error("无法识别汇率响应");
-	if (!date || Object.keys(rates).length < 2 || rates.USD !== 1) throw new Error("汇率数据不完整");
-	if (now - Date.parse(date) > 10 * 86400000) throw new Error("汇率数据已超过 10 天");
+	} else throw new ExchangeRateError("Unrecognized exchange rate response.");
+	if (!date || Object.keys(rates).length < 2 || rates.USD !== 1) throw new ExchangeRateError("Exchange rate data is incomplete.");
+	if (now - Date.parse(date) > 10 * 86400000) throw new ExchangeRateError("Exchange rates are more than 10 days old.");
 	return { rates, date, fetchedAt: now, source };
 }
 
@@ -99,7 +113,7 @@ export function formatPrice(
 			: exchange?.source === settings.source && now - Date.parse(exchange.date) <= 10 * 86400000
 				? exchange.rates[currency]
 				: undefined;
-	if (!rate) return `— (${currency} 汇率不可用)`;
+	if (!rate) return t("— ({currency} rate unavailable)", { currency });
 	const amount = Number(value) * rate;
 	if (!Number.isFinite(amount)) return "-";
 	const symbol = currency === "USD" ? "$" : currency + " ";

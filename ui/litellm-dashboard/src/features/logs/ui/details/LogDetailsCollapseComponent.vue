@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref } from "vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
 const props = withDefaults(defineProps<{ label?: string; defaultOpen?: boolean; bodyClass?: string }>(), {
@@ -24,7 +25,7 @@ function onHeaderClick(event: MouseEvent): void {
 			<button
 				type="button"
 				class="ld-collapse__toggle"
-				:aria-label="label || 'Toggle section'"
+				:aria-label="label || t('Toggle section')"
 				:aria-expanded="expanded"
 				@click="toggle"
 			>

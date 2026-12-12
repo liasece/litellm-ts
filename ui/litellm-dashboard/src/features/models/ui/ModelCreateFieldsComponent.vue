@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
@@ -25,8 +26,8 @@ const selected = computed(() =>
 );
 const modelHelp = computed(() =>
 	provider.value === "Azure"
-		? "Your deployment name will be saved as the public model name, and LiteLLM will use 'azure/deployment-name' internally"
-		: "The model name LiteLLM will send to the LLM API",
+		? t("Your deployment name will be saved as the public model name, and LiteLLM will use 'azure/deployment-name' internally")
+		: t("The model name LiteLLM will send to the LLM API"),
 );
 const resolvedSlug = computed(() => providerCatalogSlug(props.catalog.providerFields, provider.value));
 const subscriptionSlug = computed(() => (isSubscriptionProviderSlug(resolvedSlug.value) ? resolvedSlug.value : ""));
@@ -52,7 +53,9 @@ async function changeProvider(value: unknown) {
 		} catch (error) {
 			if (current === generation) {
 				available.value = [];
-				notification.fromBackend("Failed to load subscription models: " + (error instanceof Error ? error.message : String(error)));
+				notification.fromBackend(
+					t("Failed to load subscription models:") + " " + (error instanceof Error ? error.message : String(error)),
+				);
 			}
 		}
 	else available.value = providerModels(next, props.catalog.costs);
@@ -87,10 +90,10 @@ defineExpose({
 </script>
 <template>
 	<ModelField
-		label="Provider"
+		:label="t('Provider')"
 		:id="prefix + '-provider'"
 		required
-		tooltip="E.g. OpenAI, Azure OpenAI, Anthropic, Bedrock, etc."
+		:tooltip="t('E.g. OpenAI, Azure OpenAI, Anthropic, Bedrock, etc.')"
 		:error="errors.custom_llm_provider"
 		><ModelProviderSelect
 			:id="prefix + '-provider'"
@@ -99,10 +102,10 @@ defineExpose({
 			@update:model-value="changeProvider"
 	/></ModelField>
 	<ModelField
-		label="LiteLLM Model Name(s)"
+		:label="t('LiteLLM Model Name(s)')"
 		class="model-name-field"
 		:id="prefix + '-models'"
-		tooltip="The model name LiteLLM will send to the LLM API"
+		:tooltip="t('The model name LiteLLM will send to the LLM API')"
 		:error="errors.model"
 		><UiInput
 			v-if="textMode"
@@ -116,21 +119,21 @@ defineExpose({
 			:id="prefix + '-models'"
 			:model-value="modelStrings(values.model)"
 			:options="[
-				{ value: 'custom', label: 'Custom Model Name (Enter below)' },
-				...(subscriptionSlug ? [] : [{ value: 'all-wildcard', label: 'All ' + provider + ' Models (Wildcard)' }]),
+				{ value: 'custom', label: t('Custom Model Name (Enter below)') },
+				...(subscriptionSlug ? [] : [{ value: 'all-wildcard', label: t('All') + ' ' + provider + ' ' + t('Models (Wildcard)') }]),
 				...modelOptions(available),
 			]"
 			multiple
 			searchable
 			clearable
 			:loading="loading"
-			placeholder="Select models"
+			:placeholder="t('Select models')"
 			@update:model-value="models"
 		/><UiInput
 			v-if="selected.includes('custom')"
 			:model-value="modelString(values.custom_model_name)"
 			appearance="tremor"
-			:placeholder="provider === 'Azure' ? 'Enter Azure deployment name' : 'Enter custom model name'"
+			:placeholder="provider === 'Azure' ? t('Enter Azure deployment name') : t('Enter custom model name')"
 			class="model-custom-name"
 			@update:model-value="custom"
 		/>
@@ -139,25 +142,19 @@ defineExpose({
 	<p class="model-name-help">{{ modelHelp }}</p>
 	<ModelField
 		v-if="!selected.includes('all-wildcard')"
-		label="Model Mappings"
+		:label="t('Model Mappings')"
 		required
-		tooltip="Map public model names to LiteLLM model names for load balancing"
+		:tooltip="t('Map public model names to LiteLLM model names for load balancing')"
 		:error="errors.model_mappings"
 		><div class="model-mapping-table">
 			<table>
 				<thead>
 					<tr>
 						<th>
-							<span class="model-mapping-heading">
-								Public Model Name
-								<ModelMappingHelp kind="public"
-							/></span>
+							<span class="model-mapping-heading"> {{ t("Public Model Name") }} <ModelMappingHelp kind="public" /></span>
 						</th>
 						<th>
-							<span class="model-mapping-heading">
-								LiteLLM Model Name
-								<ModelMappingHelp kind="litellm"
-							/></span>
+							<span class="model-mapping-heading"> {{ t("LiteLLM Model Name") }} <ModelMappingHelp kind="litellm" /></span>
 						</th>
 					</tr>
 				</thead>
@@ -166,7 +163,7 @@ defineExpose({
 						<td>
 							<UiInput
 								:model-value="item.public_name"
-								:aria-label="'Public Model Name ' + (index + 1)"
+								:aria-label="t('Public Model Name') + ' ' + (index + 1)"
 								appearance="tremor"
 								@update:model-value="mapping(index, $event)"
 							/>
@@ -182,12 +179,12 @@ defineExpose({
 						</td>
 					</tr>
 					<tr v-if="!values.model_mappings?.length">
-						<td colspan="2"><UiEmptyState description="No data" /></td>
+						<td colspan="2"><UiEmptyState :description="t('No data')" /></td>
 					</tr>
 				</tbody>
 			</table></div
 	></ModelField>
-	<ModelField label="Mode" :id="prefix + '-mode'" class="model-mode-field"
+	<ModelField :label="t('Mode')" :id="prefix + '-mode'" class="model-mode-field"
 		><UiSelect
 			:id="prefix + '-mode'"
 			:model-value="modelString(values.mode) || null"
@@ -197,8 +194,8 @@ defineExpose({
 	/></ModelField>
 	<div class="model-mode-help-row">
 		<p class="model-mode-help">
-			<strong>Optional</strong> - LiteLLM endpoint to use when health checking this model
-			<a href="https://docs.litellm.ai/docs/proxy/health#health" target="_blank" rel="noreferrer">Learn more</a>
+			<strong>{{ t("Optional") }}</strong> {{ t("- LiteLLM endpoint to use when health checking this model") }}
+			<a href="https://docs.litellm.ai/docs/proxy/health#health" target="_blank" rel="noreferrer">{{ t("Learn more") }}</a>
 		</p>
 	</div>
 </template>

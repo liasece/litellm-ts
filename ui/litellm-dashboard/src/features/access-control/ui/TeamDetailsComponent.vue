@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import "../styles/AccessStyles.css";
@@ -58,29 +59,29 @@ onMounted(() => void store.refresh());
 onBeforeUnmount(store.dispose);
 </script>
 <template>
-	<UiDrawer open class="access-team-drawer" :title="data?.team_info.team_alias || 'Team'" @close="emit('close')"
+	<UiDrawer open class="access-team-drawer" :title="data?.team_info.team_alias || t('Team')" @close="emit('close')"
 		><template #title
 			><div class="access-drawer-resource-title">
 				<div class="access-drawer-resource-identity">
-					<div>{{ data?.team_info.team_alias || "Team" }}</div>
+					<div>{{ data?.team_info.team_alias || t("Team") }}</div>
 					<div v-if="data" class="access-drawer-resource-subtitle">{{ data.team_info.team_id }}</div>
 				</div>
 				<div v-if="editable" class="access-drawer-resource-actions">
-					<UiButton variant="primary" @click="state.editing = true">Edit</UiButton>
+					<UiButton variant="primary" @click="state.editing = true">{{ t("Edit") }}</UiButton>
 				</div>
 			</div></template
 		><AccessNoticeComponent :error="state.error" :message="state.message" />
-		<p v-if="state.loading && !data">Loading...</p>
-		<p v-else-if="!data">Team not found</p>
+		<p v-if="state.loading && !data">{{ t("Loading...") }}</p>
+		<p v-else-if="!data">{{ t("Team not found") }}</p>
 		<div v-else class="access-team-detail">
 			<header class="access-team-detail-header">
 				<UiButton variant="text" class="access-team-back" @click="emit('close')"
-					><template #icon><AccessHeroIconComponent name="ArrowLeft" :size="16" /></template>Back to Teams</UiButton
+					><template #icon><AccessHeroIconComponent name="ArrowLeft" :size="16" /></template>{{ t("Back to Teams") }}</UiButton
 				>
-				<h2>{{ data.team_info.team_alias || "Team" }}</h2>
+				<h2>{{ data.team_info.team_alias || t("Team") }}</h2>
 				<div class="access-user-detail-id">
 					<span>{{ data.team_info.team_id }}</span
-					><UiButton variant="text" size="small" :class="{ copied }" aria-label="Copy team ID" @click="copy"
+					><UiButton variant="text" size="small" :class="{ copied }" :aria-label="t('Copy team ID')" @click="copy"
 						><UiLucideIcon :name="copied ? 'Check' : 'Copy'" :size="12"
 					/></UiButton>
 				</div>
@@ -115,10 +116,10 @@ onBeforeUnmount(store.dispose);
 			:pending="state.pending"
 			@submit="store.member" /><AccessDeleteDialogComponent
 			:open="Boolean(state.deletingMember)"
-			title="Delete Team Member"
+			:title="t('Delete Team Member')"
 			warning="Removing team members will also delete any keys created by or created for this member."
-			message="Are you sure you want to remove this member from the team? This action cannot be undone."
-			information-title="Team Member Information"
+			:message="t('Are you sure you want to remove this member from the team? This action cannot be undone.')"
+			:information-title="t('Team Member Information')"
 			:information="[
 				{ label: 'User ID', value: state.deletingMember?.user_id, code: true },
 				{ label: 'Email', value: state.deletingMember?.user_email },

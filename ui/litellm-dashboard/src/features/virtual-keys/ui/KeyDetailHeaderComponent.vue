@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -24,18 +25,18 @@ async function copy(label: string, value: string) {
 }
 const columns = computed(() => [
 	[
-		{ label: "User Email", value: props.keyData.user_email || "", icon: "MailOutlined", copy: false },
-		{ label: "User ID", value: props.keyData.user_id || "", icon: "UserOutlined", copy: true },
+		{ label: t("User Email"), value: props.keyData.user_email || "", icon: "MailOutlined", copy: false },
+		{ label: t("User ID"), value: props.keyData.user_id || "", icon: "UserOutlined", copy: true },
 	],
 	[
 		{
-			label: "Created At",
+			label: t("Created At"),
 			value: props.keyData.created_at ? keyTimestamp(props.keyData.created_at) : "",
 			icon: "CalendarOutlined",
 			copy: false,
 		},
 		{
-			label: "Created By",
+			label: t("Created By"),
 			value: props.keyData.user_email || props.keyData.user_id || "",
 			icon: "SafetyCertificateOutlined",
 			copy: true,
@@ -43,14 +44,14 @@ const columns = computed(() => [
 	],
 	[
 		{
-			label: "Last Updated",
+			label: t("Last Updated"),
 			value: props.keyData.updated_at ? keyTimestamp(props.keyData.updated_at) : "",
 			icon: "ClockCircleOutlined",
 			copy: false,
 		},
 		{
-			label: "Last Active",
-			value: props.keyData.last_active ? keyTimestamp(props.keyData.last_active) : "Never",
+			label: t("Last Active"),
+			value: props.keyData.last_active ? keyTimestamp(props.keyData.last_active) : t("Never"),
 			icon: "ThunderboltOutlined",
 			copy: false,
 		},
@@ -68,22 +69,22 @@ onBeforeUnmount(() => {
 		<div class="vk-detail-heading">
 			<div>
 				<h3>
-					{{ keyData.key_alias || "Virtual Key"
+					{{ keyData.key_alias || t("Virtual Key")
 					}}<button
 						type="button"
-						:title="copied === 'alias' ? 'Copied!' : 'Copy Key Alias'"
-						aria-label="Copy Key Alias"
+						:title="copied === 'alias' ? t('Copied!') : t('Copy Key Alias')"
+						:aria-label="t('Copy Key Alias')"
 						@click="copy('alias', keyData.key_alias || 'Virtual Key')"
 					>
 						<UiIcon :name="copied === 'alias' ? 'CheckOutlined' : 'CopyOutlined'" />
 					</button>
 				</h3>
 				<p>
-					Key ID: {{ keyData.token_id || keyData.token
+					{{ t("Key ID:") }} {{ keyData.token_id || keyData.token
 					}}<button
 						type="button"
-						:title="copied === 'id' ? 'Copied!' : 'Copy Key ID'"
-						aria-label="Copy Key ID"
+						:title="copied === 'id' ? t('Copied!') : t('Copy Key ID')"
+						:aria-label="t('Copy Key ID')"
 						@click="copy('id', keyData.token_id || keyData.token)"
 					>
 						<UiIcon :name="copied === 'id' ? 'CheckOutlined' : 'CopyOutlined'" />
@@ -91,14 +92,14 @@ onBeforeUnmount(() => {
 				</p>
 			</div>
 			<div v-if="canModify" class="vk-detail-actions">
-				<UiTooltip :title="premium ? '' : 'This is a LiteLLM Enterprise feature, and requires a valid key to use.'"
+				<UiTooltip :title="premium ? '' : t('This is a LiteLLM Enterprise feature, and requires a valid key to use.')"
 					><span
 						><UiButton :disabled="!premium" @click="emit('regenerate')"
-							><template #icon><UiIcon name="SyncOutlined" /></template>Regenerate Key</UiButton
+							><template #icon><UiIcon name="SyncOutlined" /></template>{{ t("Regenerate Key") }}</UiButton
 						></span
 					></UiTooltip
 				><UiButton danger @click="emit('remove')"
-					><template #icon><UiIcon name="DeleteOutlined" /></template>Delete Key</UiButton
+					><template #icon><UiIcon name="DeleteOutlined" /></template>{{ t("Delete Key") }}</UiButton
 				>
 			</div>
 		</div>
@@ -119,7 +120,9 @@ onBeforeUnmount(() => {
 								</div>
 							</div>
 							<div class="vk-key-fact-value">
-								<UiTag v-if="field.copy && field.value === 'default_user_id'" color="blue">Default Proxy Admin</UiTag>
+								<UiTag v-if="field.copy && field.value === 'default_user_id'" color="blue">{{
+									t("Default Proxy Admin")
+								}}</UiTag>
 								<KeyCopyableValue
 									v-else-if="field.copy && field.value"
 									:value="field.value"

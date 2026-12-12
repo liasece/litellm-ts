@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { PlaygroundChatStore } from "../../stores/PlaygroundChatStore";
 import PlaygroundComposerInputComponent from "./PlaygroundComposerInputComponent.vue";
@@ -16,22 +17,22 @@ const mode = computed(() => config.endpoint);
 /** Phones drop the desktop keyboard hint so the placeholder stays on one line. */
 const compact = useCompactViewport();
 const placeholder = computed(() => {
-	const hint = compact.value ? "" : " (Shift+Enter for new line)";
+	const hint = compact.value ? "" : " " + t("(Shift+Enter for new line)");
 	return ["chat", "responses", "anthropic_messages", "embeddings"].includes(mode.value)
-		? "Type your message..." + hint
+		? t("Type your message...") + hint
 		: mode.value === "speech"
-			? "Enter text to convert to speech..."
+			? t("Enter text to convert to speech...")
 			: mode.value === "transcription"
-				? "Optional: Add context or prompt for transcription..."
-				: "Describe the image you want to generate...";
+				? t("Optional: Add context or prompt for transcription...")
+				: t("Describe the image you want to generate...");
 });
 const disabled = computed(() => state.loading || (mode.value === "transcription" ? !state.audio : !state.input.trim()));
-const suggestions = ["Write me a poem", "Explain quantum computing", "Draft a polite email requesting a meeting"];
-const codePrompts = [
-	"Generate sample sales data CSV and create a chart",
-	"Create a PNG bar chart comparing AI gateway providers including LiteLLM",
-	"Generate a CSV of LLM pricing data and visualize it as a line chart",
-];
+const suggestions = computed(() => [t("Write me a poem"), t("Explain quantum computing"), t("Draft a polite email requesting a meeting")]);
+const codePrompts = computed(() => [
+	t("Generate sample sales data CSV and create a chart"),
+	t("Create a PNG bar chart comparing AI gateway providers including LiteLLM"),
+	t("Generate a CSV of LLM pricing data and visualize it as a line chart"),
+]);
 function files(event: Event) {
 	return Array.from((event.target as HTMLInputElement).files ?? []);
 }
@@ -77,34 +78,36 @@ function key(event: KeyboardEvent) {
 				@drop.prevent="drop"
 			>
 				<UiIcon name="SoundOutlined" />
-				<p>Click or drag audio file to upload</p>
-				<small>Support for MP3, MP4, MPEG, MPGA, M4A, WAV, WEBM formats. Max file size: 25 MB.</small>
+				<p>{{ t("Click or drag audio file to upload") }}</p>
+				<small>{{ t("Support for MP3, MP4, MPEG, MPGA, M4A, WAV, WEBM formats. Max file size: 25 MB.") }}</small>
 			</div>
 			<div v-else class="pg-upload-file pg-upload-file--audio">
 				<div class="pg-upload-file__audio">
 					<UiIcon name="SoundOutlined" /><span>{{ state.audio.name }}</span
 					><small>({{ (state.audio.size / 1024 / 1024).toFixed(2) }} MB)</small>
 				</div>
-				<button type="button" @click="state.audio = null"><UiIcon name="DeleteOutlined" /> Remove</button>
+				<button type="button" @click="state.audio = null"><UiIcon name="DeleteOutlined" /> {{ t("Remove") }}</button>
 			</div>
 		</div>
 		<div v-if="state.singleImage && ['chat', 'responses'].includes(mode)" class="pg-upload-file">
 			<span v-if="state.singleImage.name.toLowerCase().endsWith('.pdf')" class="pg-upload-file__pdf"
 				><UiIcon name="FilePdfOutlined" /></span
-			><img v-else :src="state.singleImageUrl" alt="Upload preview" />
+			><img v-else :src="state.singleImageUrl" :alt="t('Upload preview')" />
 			<div>
 				<strong>{{ state.singleImage.name }}</strong
-				><small>{{ state.singleImage.name.toLowerCase().endsWith(".pdf") ? "PDF" : "Image" }}</small>
+				><small>{{ state.singleImage.name.toLowerCase().endsWith(".pdf") ? "PDF" : t("Image") }}</small>
 			</div>
-			<button type="button" aria-label="Remove attachment" @click="store.singleImage(null)"><UiIcon name="DeleteOutlined" /></button>
+			<button type="button" :aria-label="t('Remove attachment')" @click="store.singleImage(null)">
+				<UiIcon name="DeleteOutlined" />
+			</button>
 		</div>
 		<div v-if="mode === 'responses' && config.codeEnabled" class="pg-code-banner">
 			<div class="pg-between">
 				<span class="pg-inline"
 					><UiSpinner v-if="state.loading" :size="16" /><UiIcon v-else name="CodeOutlined" />{{
-						state.loading ? "Running Python code..." : "Code Interpreter Active"
+						state.loading ? t("Running Python code...") : t("Code Interpreter Active")
 					}}</span
-				><button type="button" @click="config.codeEnabled = false">Disable</button>
+				><button type="button" @click="config.codeEnabled = false">{{ t("Disable") }}</button>
 			</div>
 			<div v-if="!state.loading" class="pg-code-banner__prompts">
 				<button v-for="prompt in codePrompts" :key="prompt" type="button" @click="state.input = prompt">{{ prompt }}</button>
@@ -118,16 +121,16 @@ function key(event: KeyboardEvent) {
 		<div class="pg-composer__row">
 			<div class="pg-composer__input">
 				<div class="pg-composer__tools">
-					<UiTooltip v-if="['chat', 'responses'].includes(mode) && !state.singleImage" title="Attach image or PDF"
-						><button type="button" class="pg-attachment" aria-label="Attach image or PDF" @click="fileInput?.click()">
+					<UiTooltip v-if="['chat', 'responses'].includes(mode) && !state.singleImage" :title="t('Attach image or PDF')"
+						><button type="button" class="pg-attachment" :aria-label="t('Attach image or PDF')" @click="fileInput?.click()">
 							<UiIcon name="PaperClipOutlined" /></button></UiTooltip
 					><UiTooltip
 						v-if="mode === 'responses'"
-						:title="config.codeEnabled ? 'Code Interpreter enabled (click to disable)' : 'Enable Code Interpreter'"
+						:title="config.codeEnabled ? t('Code Interpreter enabled (click to disable)') : t('Enable Code Interpreter')"
 						><button
 							type="button"
 							:class="{ 'is-active': config.codeEnabled }"
-							aria-label="Toggle Code Interpreter"
+							:aria-label="t('Toggle Code Interpreter')"
 							@click="config.codeEnabled = !config.codeEnabled"
 						>
 							<UiIcon name="CodeOutlined" /></button
@@ -139,12 +142,12 @@ function key(event: KeyboardEvent) {
 					:disabled="state.loading"
 					class="pg-composer__textarea"
 					@keydown="key"
-				/><button type="button" class="pg-send" aria-label="Send message" :disabled="disabled" @click="send">
+				/><button type="button" class="pg-send" :aria-label="t('Send message')" :disabled="disabled" @click="send">
 					<UiIcon name="ArrowUpOutlined" />
 				</button>
 			</div>
 			<UiButton v-if="state.loading" appearance="tremor" class="pg-cancel" @click="store.cancel()"
-				><template #icon><UiIcon name="DeleteOutlined" /></template>Cancel</UiButton
+				><template #icon><UiIcon name="DeleteOutlined" /></template>{{ t("Cancel") }}</UiButton
 			>
 		</div>
 	</footer>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import type { QuotaWindow } from "../api/UpstreamQuotaApi";
 import {
 	formatShortResetCountdown,
@@ -24,7 +25,7 @@ function valueText(value: number | null) {
 }
 /** 读屏与悬停仍读到完整语义，界面上不占宽度。 */
 function valueDescription(value: number | null) {
-	return value === null ? "No remaining quota reported" : Math.round(value) + "% remaining";
+	return value === null ? t("No remaining quota reported") : Math.round(value) + "% remaining";
 }
 function valueNow(value: number | null) {
 	const rounded = roundedRemainingPercent(value);
@@ -51,7 +52,7 @@ function resetStyle(window: QuotaWindow) {
 				window.label
 			}}</strong>
 			<small class="usage-quota-window-reset" :style="resetStyle(window)" :title="resetTitle(window.resets_at)"
-				><span class="ui-sr-only">Resets </span>{{ resetLabel(window.resets_at) }}</small
+				><span class="ui-sr-only">{{ t("Resets") }} </span>{{ resetLabel(window.resets_at) }}</small
 			>
 			<div
 				class="usage-quota-window-track"

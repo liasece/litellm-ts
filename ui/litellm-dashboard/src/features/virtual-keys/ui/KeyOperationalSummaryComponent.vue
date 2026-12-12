@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import KeyHeroIcon from "./KeyHeroIconComponent.vue";
 import "./styles/KeyOperationalSummary.css";
 import { computed } from "vue";
@@ -21,7 +22,7 @@ function callbackLogo(name: unknown) {
 }
 function eventLabel(value: unknown) {
 	return (
-		({ success: "Success Only", failure: "Failure Only", success_and_failure: "Success & Failure" } as Record<string, string>)[
+		({ success: t("Success Only"), failure: t("Failure Only"), success_and_failure: t("Success & Failure") } as Record<string, string>)[
 			selectedString(value)
 		] || selectedString(value)
 	);
@@ -30,19 +31,19 @@ function eventLabel(value: unknown) {
 <template>
 	<section class="vk-operational-summary" :class="{ 'vk-operational-summary--card': card }">
 		<header>
-			<h3>{{ mode === "logging" ? "Logging Settings" : "Auto-Rotation" }}</h3>
+			<h3>{{ mode === "logging" ? t("Logging Settings") : t("Auto-Rotation") }}</h3>
 			<p v-if="card">
 				{{
 					mode === "logging"
-						? "Active logging integrations and disabled callbacks for this key"
-						: "Automatic key rotation settings and status for this key"
+						? t("Active logging integrations and disabled callbacks for this key")
+						: t("Automatic key rotation settings and status for this key")
 				}}
 			</p>
 		</header>
 		<template v-if="mode === 'logging'"
 			><section>
 				<h4>
-					<KeyHeroIcon name="CogIcon" />Logging Integrations<KeyBadge small>{{ logging.length }}</KeyBadge>
+					<KeyHeroIcon name="CogIcon" />{{ t("Logging Integrations") }}<KeyBadge small>{{ logging.length }}</KeyBadge>
 				</h4>
 				<div v-if="logging.length" class="vk-summary-integrations">
 					<div v-for="(config, index) in logging" :key="index" class="vk-summary-integration">
@@ -54,7 +55,7 @@ function eventLabel(value: unknown) {
 							/><UiIcon v-else name="SettingOutlined" />
 							<div>
 								<strong>{{ callbackName(config.callback_name) }}</strong
-								><small>{{ Object.keys(recordValue(config.callback_vars)).length }} parameters configured</small>
+								><small>{{ Object.keys(recordValue(config.callback_vars)).length }} {{ t("parameters configured") }}</small>
 							</div>
 						</div>
 						<KeyBadge
@@ -63,11 +64,11 @@ function eventLabel(value: unknown) {
 						>
 					</div>
 				</div>
-				<div v-else class="vk-summary-empty"><KeyHeroIcon name="CogIcon" />No logging integrations configured</div>
+				<div v-else class="vk-summary-empty"><KeyHeroIcon name="CogIcon" />{{ t("No logging integrations configured") }}</div>
 			</section>
 			<section>
 				<h4>
-					<KeyHeroIcon name="BanIcon" />Disabled Callbacks<KeyBadge color="red" small>{{ callbacks.length }}</KeyBadge>
+					<KeyHeroIcon name="BanIcon" />{{ t("Disabled Callbacks") }}<KeyBadge color="red" small>{{ callbacks.length }}</KeyBadge>
 				</h4>
 				<div v-if="callbacks.length" class="vk-summary-integrations">
 					<div v-for="name in callbacks" :key="name" class="vk-summary-integration vk-summary-integration--disabled">
@@ -78,23 +79,24 @@ function eventLabel(value: unknown) {
 							/>
 							<div>
 								<strong>{{ callbackName(name) }}</strong
-								><small>Disabled for this key</small>
+								><small>{{ t("Disabled for this key") }}</small>
 							</div>
 						</div>
-						<KeyBadge color="red">Disabled</KeyBadge>
+						<KeyBadge color="red">{{ t("Disabled") }}</KeyBadge>
 					</div>
 				</div>
-				<div v-else class="vk-summary-empty"><KeyHeroIcon name="BanIcon" />No callbacks disabled</div>
+				<div v-else class="vk-summary-empty"><KeyHeroIcon name="BanIcon" />{{ t("No callbacks disabled") }}</div>
 			</section></template
 		>
 		<template v-else
 			><section>
 				<h4>
-					<KeyHeroIcon name="RefreshIcon" />Auto-Rotation<KeyBadge :color="keyData.auto_rotate ? 'green' : 'gray'" small>{{
-						keyData.auto_rotate ? "Enabled" : "Disabled"
+					<KeyHeroIcon name="RefreshIcon" />{{ t("Auto-Rotation")
+					}}<KeyBadge :color="keyData.auto_rotate ? 'green' : 'gray'" small>{{
+						keyData.auto_rotate ? t("Enabled") : t("Disabled")
 					}}</KeyBadge
 					><span v-if="keyData.auto_rotate && keyData.rotation_interval" class="vk-rotation-interval"
-						>• Every {{ keyData.rotation_interval }}</span
+						>{{ t("• Every") }} {{ keyData.rotation_interval }}</span
 					>
 				</h4>
 			</section>
@@ -102,14 +104,14 @@ function eventLabel(value: unknown) {
 				<div v-if="keyData.last_rotation_at" class="vk-rotation-record">
 					<KeyHeroIcon name="ClockIcon" />
 					<div>
-						<strong>Last Rotation</strong>
+						<strong>{{ t("Last Rotation") }}</strong>
 						<p>{{ keyTimestamp(keyData.last_rotation_at) }}</p>
 					</div>
 				</div>
 				<div v-if="keyData.key_rotation_at || keyData.next_rotation_at" class="vk-rotation-record">
 					<KeyHeroIcon name="ClockIcon" />
 					<div>
-						<strong>Next Scheduled Rotation</strong>
+						<strong>{{ t("Next Scheduled Rotation") }}</strong>
 						<p>{{ keyTimestamp(keyData.next_rotation_at || keyData.key_rotation_at) }}</p>
 					</div>
 				</div>
@@ -117,10 +119,12 @@ function eventLabel(value: unknown) {
 					v-if="keyData.auto_rotate && !keyData.last_rotation_at && !keyData.key_rotation_at && !keyData.next_rotation_at"
 					class="vk-summary-empty"
 				>
-					<KeyHeroIcon name="ClockIcon" />No rotation history available
+					<KeyHeroIcon name="ClockIcon" />{{ t("No rotation history available") }}
 				</div>
 			</section>
-			<div v-else class="vk-summary-empty"><KeyHeroIcon name="RefreshIcon" />Auto-rotation is not enabled for this key</div></template
+			<div v-else class="vk-summary-empty">
+				<KeyHeroIcon name="RefreshIcon" />{{ t("Auto-rotation is not enabled for this key") }}
+			</div></template
 		>
 	</section>
 </template>

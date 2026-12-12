@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
@@ -8,9 +9,9 @@ const props = defineProps<{ metrics: TokenMetricFields }>();
 const tokens = computed(() => usageTokenBreakdown(props.metrics)),
 	number = (value: number) => formatNumberWithCommas(value, 0, false),
 	lines = computed(() => [
-		{ key: "cache", label: "Cache", value: tokens.value.cacheRead, color: "#059669" },
-		{ key: "input", label: "Input", value: tokens.value.input, color: "#2563eb" },
-		{ key: "output", label: "Output", value: tokens.value.output, color: "#0891b2" },
+		{ key: "cache", label: t("Cache"), value: tokens.value.cacheRead, color: "#059669" },
+		{ key: "input", label: t("Input"), value: tokens.value.input, color: "#2563eb" },
+		{ key: "output", label: t("Output"), value: tokens.value.output, color: "#0891b2" },
 	]),
 	summary = computed(
 		() =>
@@ -26,22 +27,24 @@ const tokens = computed(() => usageTokenBreakdown(props.metrics)),
 				<span class="usage-tokens-cell-label">{{ line.label }}</span>
 				<b>{{ number(line.value) }}</b>
 			</span>
-			<span class="usage-tokens-cell-hit" :class="hitTone">{{ tokens.hitRate }}% hit</span>
+			<span class="usage-tokens-cell-hit" :class="hitTone">{{ tokens.hitRate }}{{ t("% hit") }}</span>
 		</div>
 		<template #content>
 			<div class="usage-tokens-tooltip">
-				<p class="usage-tokens-tooltip-head">Token usage</p>
+				<p class="usage-tokens-tooltip-head">{{ t("Token usage") }}</p>
 				<p v-for="line in lines" :key="line.key">
 					<span><i :style="{ backgroundColor: line.color }" aria-hidden="true" />{{ line.label }}</span>
 					<b>{{ number(line.value) }}</b>
 				</p>
 				<p v-if="tokens.cacheWrite > 0">
-					<span>Cache write</span><b>{{ number(tokens.cacheWrite) }}</b>
+					<span>{{ t("Cache write") }}</span
+					><b>{{ number(tokens.cacheWrite) }}</b>
 				</p>
 				<p class="usage-tokens-tooltip-total">
-					<span>Total</span><b>{{ number(tokens.total) }}</b>
+					<span>{{ t("Total") }}</span
+					><b>{{ number(tokens.total) }}</b>
 				</p>
-				<p class="usage-tokens-tooltip-rate">{{ tokens.hitRate }}% cache hit (cache read ÷ all tokens)</p>
+				<p class="usage-tokens-tooltip-rate">{{ tokens.hitRate }}{{ t("% cache hit (cache read ÷ all tokens)") }}</p>
 			</div>
 		</template>
 	</UiTooltip>

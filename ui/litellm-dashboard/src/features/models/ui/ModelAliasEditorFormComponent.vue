@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDragHandle from "../../platform/ui/UiDragHandle.vue";
 import UiEntryCard from "../../platform/ui/UiEntryCard.vue";
@@ -25,7 +26,10 @@ const props = withDefaults(
 		disabled?: boolean;
 		nameLabel?: string;
 	}>(),
-	{ disabled: false, nameLabel: "Alias name" },
+	{
+		disabled: false,
+		nameLabel: undefined,
+	},
 );
 const emit = defineEmits<{ "update:draft": [draft: ModelAliasDraft] }>();
 /**
@@ -33,17 +37,38 @@ const emit = defineEmits<{ "update:draft": [draft: ModelAliasDraft] }>();
  * 其余目标仍是它失败后的同级候选。默认项保持历史行为。
  */
 const allocationOptions: UiSelectOption[] = [
-	{ value: "ordered", label: "Ordered (first target)" },
-	{ value: "balanced", label: "Balanced per session" },
-	{ value: "least-recently-used", label: "Least recently used" },
+	{
+		value: "ordered",
+		get label() {
+			return t("Ordered (first target)");
+		},
+	},
+	{
+		value: "balanced",
+		get label() {
+			return t("Balanced per session");
+		},
+	},
+	{
+		value: "least-recently-used",
+		get label() {
+			return t("Least recently used");
+		},
+	},
 ];
 function setAllocation(value: unknown) {
 	if (isModelGroupAliasAllocation(value)) patch({ allocation: value });
 }
 const allocationDescriptions: Record<ModelGroupAliasAllocation, string> = {
-	ordered: "The first target serves every session; the rest take over only after a failure.",
-	balanced: "New sessions take turns across targets; a session keeps the target it started on.",
-	"least-recently-used": "New sessions go to the target that has served least recently, so load spreads evenly.",
+	get ordered() {
+		return t("The first target serves every session; the rest take over only after a failure.");
+	},
+	get balanced() {
+		return t("New sessions take turns across targets; a session keeps the target it started on.");
+	},
+	get "least-recently-used"() {
+		return t("New sessions go to the target that has served least recently, so load spreads evenly.");
+	},
 };
 function patch(changes: Partial<ModelAliasDraft>) {
 	emit("update:draft", { ...props.draft, ...changes });
@@ -100,15 +125,20 @@ function removeFallbackTarget(index: number) {
 <template>
 	<div class="model-alias-editor">
 		<label class="model-alias-name"
-			>{{ nameLabel }}<UiInput :model-value="draft.name" :disabled="disabled" @update:model-value="patch({ name: text($event) })" />
+			>{{ nameLabel ?? t("Alias name")
+			}}<UiInput :model-value="draft.name" :disabled="disabled" @update:model-value="patch({ name: text($event) })" />
 		</label>
 		<UiSectionCard
-			title="Other names"
-			description="Requests using any of these names behave exactly like the primary name: they share targets, allocation and time windows. Splitting or merging on the alias list only moves a name; it never changes routing."
+			:title="t('Other names')"
+			:description="
+				t(
+					'Requests using any of these names behave exactly like the primary name: they share targets, allocation and time windows. Splitting or merging on the alias list only moves a name; it never changes routing.',
+				)
+			"
 		>
 			<template #actions>
 				<UiButton appearance="tremor" size="small" :disabled="disabled" @click="patch({ names: [...draft.names, ''] })"
-					><template #icon><UiIcon name="PlusOutlined" /></template>Add name</UiButton
+					><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add name") }}</UiButton
 				>
 			</template>
 			<div v-if="draft.names.length" class="model-alias-names">
@@ -116,47 +146,55 @@ function removeFallbackTarget(index: number) {
 					<UiInput
 						:model-value="name"
 						:disabled="disabled"
-						:aria-label="'Additional alias name ' + (index + 1)"
-						placeholder="Another public name"
+						:aria-label="t('Additional alias name') + ' ' + (index + 1)"
+						:placeholder="t('Another public name')"
 						@update:model-value="setName(index, $event)"
 					/>
-					<UiEntryRemove :label="'Remove additional name ' + (index + 1)" :disabled="disabled" @click="removeName(index)" />
+					<UiEntryRemove
+						:label="t('Remove additional name') + ' ' + (index + 1)"
+						:disabled="disabled"
+						@click="removeName(index)"
+					/>
 				</div>
 			</div>
-			<p v-else class="model-alias-empty-note">No other names yet — only the primary name is callable.</p>
+			<p v-else class="model-alias-empty-note">{{ t("No other names yet — only the primary name is callable.") }}</p>
 		</UiSectionCard>
 		<UiSectionCard
-			title="Targets"
-			description="Tried top to bottom. The first target serves normally; the rest take over only when the one above it fails. Drag a target, or use ↑/↓ on its handle, to change that order."
+			:title="t('Targets')"
+			:description="
+				t(
+					'Tried top to bottom. The first target serves normally; the rest take over only when the one above it fails. Drag a target, or use ↑/↓ on its handle, to change that order.',
+				)
+			"
 		>
 			<template #actions>
 				<UiButton appearance="tremor" size="small" :disabled="disabled" @click="patch({ targets: [...draft.targets, ''] })"
-					><template #icon><UiIcon name="PlusOutlined" /></template>Add target</UiButton
+					><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add target") }}</UiButton
 				>
 			</template>
 			<UiSortableList
 				:items="draft.targets"
 				:item-key="(_target, index) => 'alias-target-' + index"
-				:label="(index, total) => 'target ' + (index + 1) + ' of ' + total"
+				:label="(index, total) => t('target') + ' ' + (index + 1) + ' of ' + total"
 				:disabled="disabled"
 				@update:items="patch({ targets: $event })"
 			>
 				<template #item="{ item: target, index, itemProps, itemClass, handleProps }">
 					<UiEntryCard :index="index + 1" :primary="index === 0" :class="itemClass" v-bind="itemProps">
 						<template #handle><UiDragHandle v-bind="handleProps" /></template>
-						<template #title>{{ index === 0 ? "Primary target" : "Fallback target" }}</template>
+						<template #title>{{ index === 0 ? t("Primary target") : t("Fallback target") }}</template>
 						<UiSelect
 							:model-value="target || null"
 							:options="options()"
 							searchable
-							:aria-label="index === 0 ? 'Primary target' : 'Fallback target ' + (index + 1)"
-							placeholder="Select a model or alias"
+							:aria-label="index === 0 ? t('Primary target') : t('Fallback target') + ' ' + (index + 1)"
+							:placeholder="t('Select a model or alias')"
 							:disabled="disabled"
 							@update:model-value="setTarget(index, $event)"
 						/>
 						<template #actions>
 							<UiEntryRemove
-								:label="'Remove target ' + (index + 1)"
+								:label="t('Remove target') + ' ' + (index + 1)"
 								:disabled="disabled || draft.targets.length === 1"
 								@click="removeTarget(index)"
 							/>
@@ -168,16 +206,18 @@ function removeFallbackTarget(index: number) {
 				<UiSwitchRow
 					:model-value="draft.recurse"
 					:disabled="disabled"
-					label="Allow the target's own fallbacks"
-					description="Off keeps these targets as the final answer, so an unavailable model cannot drift to a different provider."
+					:label="t('Allow the target\'s own fallbacks')"
+					:description="
+						t('Off keeps these targets as the final answer, so an unavailable model cannot drift to a different provider.')
+					"
 					@update:model-value="patch({ recurse: $event })"
 				/>
 				<div class="model-alias-allocation">
 					<div class="model-alias-allocation__text">
-						<span class="model-alias-allocation__label">Target allocation</span>
+						<span class="model-alias-allocation__label">{{ t("Target allocation") }}</span>
 						<span class="model-alias-allocation__description">{{
 							draft.targets.length < 2
-								? "Add a second target to spread sessions across them."
+								? t("Add a second target to spread sessions across them.")
 								: allocationDescriptions[draft.allocation]
 						}}</span>
 					</div>
@@ -185,15 +225,19 @@ function removeFallbackTarget(index: number) {
 						:model-value="draft.allocation"
 						:options="allocationOptions"
 						:disabled="disabled || draft.targets.length < 2"
-						aria-label="Target allocation"
+						:aria-label="t('Target allocation')"
 						@update:model-value="setAllocation"
 					/>
 				</div>
 			</template>
 		</UiSectionCard>
 		<UiSectionCard
-			title="Fallback chain"
-			description="Tried only after every target above fails. These go to router_settings.fallbacks under this alias's name, separate from the targets above."
+			:title="t('Fallback chain')"
+			:description="
+				t(
+					'Tried only after every target above fails. These go to router_settings.fallbacks under this alias\'s name, separate from the targets above.',
+				)
+			"
 		>
 			<template #actions>
 				<UiButton
@@ -201,32 +245,32 @@ function removeFallbackTarget(index: number) {
 					size="small"
 					:disabled="disabled"
 					@click="patch({ fallbackTargets: [...draft.fallbackTargets, ''] })"
-					><template #icon><UiIcon name="PlusOutlined" /></template>Add fallback</UiButton
+					><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add fallback") }}</UiButton
 				>
 			</template>
 			<UiSortableList
 				:items="draft.fallbackTargets"
 				:item-key="(_target, index) => 'alias-fallback-' + index"
-				:label="(index, total) => 'fallback ' + (index + 1) + ' of ' + total"
+				:label="(index, total) => t('fallback') + ' ' + (index + 1) + ' of ' + total"
 				:disabled="disabled"
 				@update:items="patch({ fallbackTargets: $event })"
 			>
 				<template #item="{ item: target, index, itemProps, itemClass, handleProps }">
 					<UiEntryCard :index="index + 1" :class="itemClass" v-bind="itemProps">
 						<template #handle><UiDragHandle v-bind="handleProps" /></template>
-						<template #title>Fallback target</template>
+						<template #title>{{ t("Fallback target") }}</template>
 						<UiSelect
 							:model-value="target || null"
 							:options="fallbackOptions()"
 							searchable
-							:aria-label="'Fallback target ' + (index + 1)"
-							placeholder="Select a model or alias"
+							:aria-label="t('Fallback target') + ' ' + (index + 1)"
+							:placeholder="t('Select a model or alias')"
 							:disabled="disabled"
 							@update:model-value="setFallbackTarget(index, $event)"
 						/>
 						<template #actions>
 							<UiEntryRemove
-								:label="'Remove fallback target ' + (index + 1)"
+								:label="t('Remove fallback target') + ' ' + (index + 1)"
 								:disabled="disabled"
 								@click="removeFallbackTarget(index)"
 							/>
@@ -235,21 +279,23 @@ function removeFallbackTarget(index: number) {
 				</template>
 			</UiSortableList>
 			<p v-if="!draft.fallbackTargets.length" class="model-alias-empty-note">
-				No fallback chain — when this alias fails, the request stops here.
+				{{ t("No fallback chain — when this alias fails, the request stops here.") }}
 			</p>
 			<template #footer>
 				<UiSwitchRow
 					:model-value="draft.fallbackRecurse"
 					:disabled="disabled"
-					label="Allow the fallback target's own fallbacks"
-					description="Off keeps these targets as the final answer, so an unavailable model cannot drift to a different provider."
+					:label="t('Allow the fallback target\'s own fallbacks')"
+					:description="
+						t('Off keeps these targets as the final answer, so an unavailable model cannot drift to a different provider.')
+					"
 					@update:model-value="patch({ fallbackRecurse: $event })"
 				/>
 			</template>
 		</UiSectionCard>
 		<UiSectionCard
-			title="Daily time windows"
-			description="Start is included; end is excluded. An earlier end time continues into the next day. Windows cannot overlap."
+			:title="t('Daily time windows')"
+			:description="t('Start is included; end is excluded. An earlier end time continues into the next day. Windows cannot overlap.')"
 		>
 			<template #actions>
 				<UiButton
@@ -257,11 +303,12 @@ function removeFallbackTarget(index: number) {
 					size="small"
 					:disabled="disabled"
 					@click="patch({ schedule: [...draft.schedule, { start: '', end: '', model: '' }] })"
-					><template #icon><UiIcon name="PlusOutlined" /></template>Add time window</UiButton
+					><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add time window") }}</UiButton
 				>
 			</template>
 			<label v-if="draft.schedule.length" class="model-alias-timezone"
-				>Time zone<UiInput
+				>{{ t("Time zone")
+				}}<UiInput
 					:model-value="draft.timezone"
 					:disabled="disabled"
 					placeholder="Asia/Shanghai"
@@ -269,44 +316,53 @@ function removeFallbackTarget(index: number) {
 			/></label>
 			<UiEntryCard v-for="(window, index) in draft.schedule" :key="index" :index="index + 1">
 				<template #title
-					><span>Window {{ index + 1 }}</span
+					><span>{{ t("Window") }} {{ index + 1 }}</span
 					><span v-if="window.start && window.end" class="model-alias-window-range"
 						>{{ window.start }} → {{ window.end }}</span
 					></template
 				>
 				<template #actions>
-					<UiEntryRemove :label="'Remove time window ' + (index + 1)" :disabled="disabled" @click="removeSchedule(index)" />
+					<UiEntryRemove
+						:label="t('Remove time window') + ' ' + (index + 1)"
+						:disabled="disabled"
+						@click="removeSchedule(index)"
+					/>
 				</template>
 				<div class="model-alias-window-fields">
 					<label
-						>Start<UiInput
+						>{{ t("Start")
+						}}<UiInput
 							:model-value="window.start"
 							type="time"
 							:step="60"
-							:aria-label="'Start time ' + (index + 1)"
+							:aria-label="t('Start time') + ' ' + (index + 1)"
 							:disabled="disabled"
 							@update:model-value="setScheduleField(index, 'start', $event)" /></label
 					><label
-						>End<UiInput
+						>{{ t("End")
+						}}<UiInput
 							:model-value="window.end"
 							type="time"
 							:step="60"
-							:aria-label="'End time ' + (index + 1)"
+							:aria-label="t('End time') + ' ' + (index + 1)"
 							:disabled="disabled"
 							@update:model-value="setScheduleField(index, 'end', $event)" /></label
 					><label class="model-alias-window-target"
-						>Target<UiSelect
+						>{{ t("Target")
+						}}<UiSelect
 							:model-value="window.model || null"
 							:options="options()"
 							searchable
-							:aria-label="'Time window target ' + (index + 1)"
-							placeholder="Select a model or alias"
+							:aria-label="t('Time window target') + ' ' + (index + 1)"
+							:placeholder="t('Select a model or alias')"
 							:disabled="disabled"
 							@update:model-value="setScheduleField(index, 'model', $event)"
 					/></label>
 				</div>
 			</UiEntryCard>
-			<p v-if="!draft.schedule.length" class="model-alias-empty-note">No time windows yet — the primary target serves all day.</p>
+			<p v-if="!draft.schedule.length" class="model-alias-empty-note">
+				{{ t("No time windows yet — the primary target serves all day.") }}
+			</p>
 		</UiSectionCard>
 	</div>
 </template>

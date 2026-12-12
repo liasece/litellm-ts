@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import "./DeletedLogsStyles.css";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { createDeletedLogsStore } from "../../stores/DeletedLogsStore";
@@ -11,22 +12,28 @@ const store = createDeletedLogsStore("teams");
 const activeFilters = ref<UiTableActiveFilter[]>([]);
 const createdTime = useTimeRangeFilter<Record<string, unknown>>({
 	key: "created_at",
-	label: "Created",
+	get label() {
+		return t("Created");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (row) => row.created_at,
 });
 const deletedTime = useTimeRangeFilter<Record<string, unknown>>({
 	key: "deleted_at",
-	label: "Deleted At",
+	get label() {
+		return t("Deleted At");
+	},
 	presets: DATE_RANGE_PRESETS,
 	getValue: (row) => row.deleted_at,
 });
 const timeFilters = [createdTime, deletedTime];
 const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() => ({
-	team_alias: [{ key: "team_alias", label: "Team Alias", control: { kind: "text", placeholder: "Filter team alias" } }],
-	team_id: [{ key: "team_id", label: "Team ID", control: { kind: "text", placeholder: "Filter team ID" } }],
-	organization_id: [{ key: "organization_id", label: "Organization", control: { kind: "text", placeholder: "Filter organization ID" } }],
-	deleted_by: [{ key: "deleted_by", label: "Deleted By", control: { kind: "text", placeholder: "Filter deleted by" } }],
+	team_alias: [{ key: "team_alias", label: t("Team Alias"), control: { kind: "text", placeholder: t("Filter team alias") } }],
+	team_id: [{ key: "team_id", label: t("Team ID"), control: { kind: "text", placeholder: t("Filter team ID") } }],
+	organization_id: [
+		{ key: "organization_id", label: t("Organization"), control: { kind: "text", placeholder: t("Filter organization ID") } },
+	],
+	deleted_by: [{ key: "deleted_by", label: t("Deleted By"), control: { kind: "text", placeholder: t("Filter deleted by") } }],
 }));
 const filteredRows = computed(() =>
 	deletedTime.filterRows(createdTime.filterRows(filterRowsByFields(store.rows.value, activeFilters.value, (row, key) => row[key]))),
@@ -50,9 +57,9 @@ onBeforeUnmount(store.dispose);
 <template>
 	<div class="deleted-log-section">
 		<div class="deleted-log-header">
-			<span v-if="store.state.loading || store.state.fetching">Loading...</span
+			<span v-if="store.state.loading || store.state.fetching">{{ t("Loading...") }}</span
 			><span v-else
-				>Showing {{ filteredRows.length }} team{{ filteredRows.length === 1 ? "" : "s"
+				>{{ t("Showing") }} {{ filteredRows.length }} {{ t("team") }}{{ filteredRows.length === 1 ? "" : "s"
 				}}<template v-if="activeFilters.length"> of {{ store.rows.value.length }}</template></span
 			>
 		</div>

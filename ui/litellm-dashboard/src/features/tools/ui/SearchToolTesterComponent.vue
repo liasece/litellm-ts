@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
@@ -39,32 +40,34 @@ function clear() {
 </script>
 <template>
 	<UiCard class="tools-search-tester"
-		><h3>Test Search Tool</h3>
+		><h3>{{ t("Test Search Tool") }}</h3>
 		<div class="tools-search-tester-body">
 			<form class="tools-search-query" @submit.prevent="search">
 				<div :class="{ 'tools-search-query-focused': focused }">
 					<UiIcon name="SearchOutlined" :size="18" /><input
 						v-model="query"
-						placeholder="Enter your search query..."
+						:placeholder="t('Enter your search query...')"
 						:disabled="loading"
 						@focus="focused = true"
 						@blur="focused = false"
 					/>
 				</div>
 				<UiButton variant="primary" :disabled="loading || !query.trim()" :loading="loading" @click="search"
-					><UiIcon name="SearchOutlined" />Search</UiButton
+					><UiIcon name="SearchOutlined" />{{ t("Search") }}</UiButton
 				>
 			</form>
 			<div class="tools-search-result-area">
 				<div v-if="!latest && !loading" class="tools-search-initial">
 					<div><UiIcon name="SearchOutlined" :size="48" /></div>
-					<strong>Test your search tool</strong><span>Enter a query above to see search results</span>
+					<strong>{{ t("Test your search tool") }}</strong
+					><span>{{ t("Enter a query above to see search results") }}</span>
 				</div>
-				<p v-if="loading" class="tools-search-searching">Searching...</p>
+				<p v-if="loading" class="tools-search-searching">{{ t("Searching...") }}</p>
 				<template v-if="latest && !loading"
 					><header class="tools-search-query-summary">
 						<div>
-							<small>SEARCH QUERY</small><strong>{{ latest.query }}</strong>
+							<small>{{ t("SEARCH QUERY") }}</small
+							><strong>{{ latest.query }}</strong>
 						</div>
 						<div>
 							<small>{{ new Date(latest.timestamp).toLocaleString() }}</small>
@@ -78,7 +81,7 @@ function clear() {
 						<article v-for="(result, index) in latest.results" :key="index">
 							<header>
 								<a :href="result.url" target="_blank" rel="noopener noreferrer">{{ result.title }}</a
-								><a :href="result.url" target="_blank" rel="noopener noreferrer" aria-label="Open search result"
+								><a :href="result.url" target="_blank" rel="noopener noreferrer" :aria-label="t('Open search result')"
 									><AccessHeroIconComponent name="ExternalLink"
 								/></a>
 							</header>
@@ -95,18 +98,20 @@ function clear() {
 								variant="link"
 								size="small"
 								@click="expanded['0-' + index] = !expanded['0-' + index]"
-								>{{ expanded["0-" + index] ? "Show less" : "Show more" }}</UiButton
+								>{{ expanded["0-" + index] ? t("Show less") : t("Show more") }}</UiButton
 							>
 						</article>
 					</div>
 					<div v-else class="tools-search-no-results">
 						<div><UiIcon name="SearchOutlined" :size="24" /></div>
-						<strong>No results found</strong><span>Try a different search query</span>
+						<strong>{{ t("No results found") }}</strong
+						><span>{{ t("Try a different search query") }}</span>
 					</div></template
 				>
 				<section v-if="history.length > 1" class="tools-search-history">
 					<header>
-						<strong>Previous Searches</strong><UiButton variant="link" size="small" @click="clear">Clear All</UiButton>
+						<strong>{{ t("Previous Searches") }}</strong
+						><UiButton variant="link" size="small" @click="clear">{{ t("Clear All") }}</UiButton>
 					</header>
 					<button v-for="(entry, index) in history.slice(1, 6)" :key="index" type="button" @click="query = entry.query">
 						<strong>{{ entry.query }}</strong

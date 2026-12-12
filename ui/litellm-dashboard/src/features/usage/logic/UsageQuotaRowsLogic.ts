@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { accountIdentity } from "../../cliproxy/logic/AccountIdentityLogic";
 import { isRemainingExhausted } from "../../platform/logic/QuotaDisplayLogic";
 import { getProviderBrand } from "../../providers/logic/ProviderBrands";
@@ -77,7 +78,7 @@ export function quotaUrgency(windows: readonly QuotaWindow[]): QuotaUrgency | nu
 }
 
 export function builtInAccountKind(kind: string): string {
-	return kind === "subscription" ? "Subscription key" : kind === "pay_as_you_go" ? "Pay-as-you-go key" : "Unrecognized key";
+	return kind === "subscription" ? t("Subscription key") : kind === "pay_as_you_go" ? t("Pay-as-you-go key") : t("Unrecognized key");
 }
 
 /** 订阅账号余额按“剩余 = 上限 - 已用”折算；“次可用”这类单位本身就是剩余次数，不再相减。 */
@@ -147,7 +148,7 @@ export function quotaAccountRows(input: {
 			urgency: quotaUrgency(quota?.data?.windows ?? []),
 			lowestPercent: lowestRemainingPercent(quota?.data?.windows ?? []),
 			balances: (quota?.data?.balances ?? []).map((balance) => subscriptionBalance(balance, input.formatUsd)),
-			error: quota?.status === "error" ? (quota.error ?? "Quota unavailable") : null,
+			error: quota?.status === "error" ? (quota.error ?? t("Quota unavailable")) : null,
 			warning: null,
 			loading: quota?.status === "loading",
 			updated: quota?.data?.fetched_at ?? null,

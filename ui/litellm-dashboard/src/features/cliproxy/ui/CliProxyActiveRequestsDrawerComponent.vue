@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiDrawer from "../../platform/ui/UiDrawer.vue";
@@ -40,26 +41,31 @@ function rowLog(row: Record<string, unknown>): LogEntry {
 }
 </script>
 <template>
-	<UiDrawer :open="open" :aria-label="'Requests in progress on ' + identity" width="clamp(560px, 62vw, 920px)" @close="emit('close')">
+	<UiDrawer
+		:open="open"
+		:aria-label="t('Requests in progress on') + ' ' + identity"
+		width="clamp(560px, 62vw, 920px)"
+		@close="emit('close')"
+	>
 		<template #title>
 			<span class="cp-requests-title">
 				<ProviderIdentityComponent v-if="target" :provider="target.account.provider" />
 				<span class="cp-requests-title__name">{{ identity }}</span>
-				<span class="cp-requests-title__count">{{ rows.length }} in progress</span>
+				<span class="cp-requests-title__count">{{ rows.length }} {{ t("in progress") }}</span>
 			</span>
 		</template>
 		<div class="cp-requests">
 			<p class="cp-secondary cp-xs cp-requests__hint">
-				Requests this account is serving right now. Open a row to inspect the full request in Logs.
+				{{ t("Requests this account is serving right now. Open a row to inspect the full request in Logs.") }}
 			</p>
 			<UiTable v-if="rows.length" :columns="tableColumns" :rows="rows" row-key="request_id" fixed-layout :min-width="minWidth">
 				<template #row="{ row }">
 					<LogsTableRowComponent :log="rowLog(row)" :columns="columns" live @select="emit('select', $event)" />
 				</template>
 			</UiTable>
-			<UiAlert v-else title="No requests in progress" class="cp-alert-with-description"
-				>This account finished everything it was running. New requests show up here within a couple of seconds.</UiAlert
-			>
+			<UiAlert v-else :title="t('No requests in progress')" class="cp-alert-with-description">{{
+				t("This account finished everything it was running. New requests show up here within a couple of seconds.")
+			}}</UiAlert>
 		</div>
 	</UiDrawer>
 </template>

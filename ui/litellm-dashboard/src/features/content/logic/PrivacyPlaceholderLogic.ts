@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 /** 占位符识别与展示文案（与后端 `src/privacy/PlaceholderCodec.ts` 的格式保持一致）。 */
 export const PRIVACY_PLACEHOLDER_PATTERN = /\{\{([A-Z][A-Z0-9_]{1,23})_([a-z2-7]{8})\}\}/g;
 
@@ -14,20 +15,48 @@ export interface PrivacyTextSegment {
 
 /** 类型的中文名 */
 const KIND_LABELS: Readonly<Record<string, string>> = {
-	API_KEY: "服务密钥",
-	SECRET: "机密串",
-	JWT: "JWT 令牌",
-	PEM: "私钥文件",
-	PASSWORD: "口令",
-	BEARER: "访问令牌",
-	EMAIL: "邮箱",
-	PHONE: "手机号",
-	CN_ID: "身份证号",
-	BANK_CARD: "银行卡号",
-	SSN: "社保号",
-	IBAN: "银行账号",
-	USER: "用户名",
-	CUSTOM: "自定义词条",
+	get API_KEY() {
+		return t("Service key");
+	},
+	get SECRET() {
+		return t("Secret");
+	},
+	get JWT() {
+		return t("JWT");
+	},
+	get PEM() {
+		return t("Private key file");
+	},
+	get PASSWORD() {
+		return t("Password");
+	},
+	get BEARER() {
+		return t("Access token");
+	},
+	get EMAIL() {
+		return t("Email address");
+	},
+	get PHONE() {
+		return t("Phone number");
+	},
+	get CN_ID() {
+		return t("National ID");
+	},
+	get BANK_CARD() {
+		return t("Bank card number");
+	},
+	get SSN() {
+		return t("Social Security number");
+	},
+	get IBAN() {
+		return t("Bank account");
+	},
+	get USER() {
+		return t("Username");
+	},
+	get CUSTOM() {
+		return t("Custom entries");
+	},
 };
 
 /**

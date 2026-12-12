@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -7,7 +8,7 @@ const value = defineModel<string>({ default: "" });
 const props = defineProps<{ options: string[]; placeholder: string; inputLabel: string }>();
 const custom = ref(false);
 const options = computed(() => [
-	{ value: "__custom__", label: "自定义取值（手动输入）" },
+	{ value: "__custom__", label: t("Custom value (enter manually)") },
 	...[...new Set([value.value, ...props.options])].filter(Boolean).map((value) => ({ value, label: value })),
 ]);
 </script>
@@ -18,7 +19,7 @@ const options = computed(() => [
 			size="small"
 			class="model-suggestion-back"
 			@click="custom = false"
-			>从已知候选中选择</UiButton
+			>{{ t("Choose from known options") }}</UiButton
 		>
 	</div>
 	<UiSelect

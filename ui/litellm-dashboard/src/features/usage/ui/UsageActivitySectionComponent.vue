@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UsageChart from "./charts/UsageChartComponent.vue";
@@ -55,7 +56,7 @@ const tokenDays = computed(() =>
 
 const charts = computed(() => [
 	{
-		title: "Token Usage",
+		title: t("Token Usage"),
 		kind: "area" as const,
 		data: tokenDays.value,
 		categories: ["input", "output", "cache_read"],
@@ -68,7 +69,7 @@ const charts = computed(() => [
 		format: number,
 	},
 	{
-		title: "Requests per day",
+		title: t("Requests per day"),
 		kind: "bar" as const,
 		data: dailyRows.value,
 		categories: ["metrics.api_requests"],
@@ -76,7 +77,7 @@ const charts = computed(() => [
 		format: (v: number) => (v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1000 ? v / 1000 + "k" : String(v)),
 	},
 	{
-		title: "Success vs Failed Requests",
+		title: t("Success vs Failed Requests"),
 		kind: "area" as const,
 		data: dailyRows.value,
 		categories: ["metrics.successful_requests", "metrics.failed_requests"],
@@ -86,7 +87,8 @@ const charts = computed(() => [
 	...(!props.hidePromptCachingMetrics
 		? [
 				{
-					title: "Prompt Caching Metrics",
+					cacheTotals: true,
+					title: t("Prompt Caching Metrics"),
 					kind: "area" as const,
 					data: dailyRows.value,
 					categories: ["metrics.cache_read_input_tokens", "metrics.cache_creation_input_tokens"],
@@ -102,25 +104,25 @@ const charts = computed(() => [
 	<div class="usage-model-section">
 		<div class="usage-grid-four">
 			<UiCard appearance="tremor"
-				><p>Total Requests</p>
+				><p>{{ t("Total Requests") }}</p>
 				<h2>{{ metrics.total_requests.toLocaleString() }}</h2></UiCard
 			><UiCard appearance="tremor"
-				><p>Total Successful Requests</p>
+				><p>{{ t("Total Successful Requests") }}</p>
 				<h2>{{ metrics.total_successful_requests.toLocaleString() }}</h2></UiCard
 			><UiCard appearance="tremor"
-				><p>Total Tokens</p>
+				><p>{{ t("Total Tokens") }}</p>
 				<h2>{{ number(metrics.total_tokens) }}</h2>
-				<p>{{ tokens.hitRate }}% cache hit rate</p></UiCard
+				<p>{{ tokens.hitRate }}{{ t("% cache hit rate") }}</p></UiCard
 			><UiCard appearance="tremor"
-				><p>Total Spend</p>
+				><p>{{ t("Total Spend") }}</p>
 				<h2>{{ money(metrics.total_spend, 2) }}</h2>
-				<p>{{ money(metrics.total_spend / metrics.total_successful_requests, 3) }} per successful request</p></UiCard
+				<p>{{ money(metrics.total_spend / metrics.total_successful_requests, 3) }} {{ t("per successful request") }}</p></UiCard
 			>
 		</div>
 		<div class="usage-model-key-charts">
 			<template v-if="keys.length">
 				<UiCard v-for="metric in ['spend', 'tokens']" :key="metric" appearance="tremor"
-					><h2>Top Virtual Keys by {{ metric === "spend" ? "Spend" : "Tokens" }}</h2>
+					><h2>{{ t("Top Virtual Keys by") }} {{ metric === "spend" ? t("Spend") : "Tokens" }}</h2>
 					<div class="usage-model-key-bars">
 						<UsageChart
 							:data="metric === 'spend' ? bySpend : byTokens"
@@ -155,9 +157,9 @@ const charts = computed(() => [
 						:dashed="chart.dashed"
 					/>
 				</header>
-				<div v-if="chart.title === 'Prompt Caching Metrics'" class="usage-cache-totals">
-					<p>Cache Read: {{ number(metrics.total_cache_read_input_tokens) }} tokens</p>
-					<p>Cache Creation: {{ number(metrics.total_cache_creation_input_tokens) }} tokens</p>
+				<div v-if="'cacheTotals' in chart" class="usage-cache-totals">
+					<p>{{ t("Cache Read:") }} {{ number(metrics.total_cache_read_input_tokens) }} tokens</p>
+					<p>{{ t("Cache Creation:") }} {{ number(metrics.total_cache_creation_input_tokens) }} tokens</p>
 				</div>
 				<UsageChart
 					:data="chart.data"

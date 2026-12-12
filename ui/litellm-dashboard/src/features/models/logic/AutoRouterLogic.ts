@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { modelRecord, modelString, modelStrings, type ModelDeploymentRequest } from "../support/ModelModels";
 export interface SemanticRoute {
 	id: string;
@@ -8,23 +9,39 @@ export interface SemanticRoute {
 }
 export const complexityDescriptions = {
 	SIMPLE: {
-		label: "Simple",
-		description: "Basic questions, greetings, simple factual queries",
+		get label() {
+			return t("Simple");
+		},
+		get description() {
+			return t("Basic questions, greetings, simple factual queries");
+		},
 		examples: '"Hello!", "What is Python?", "Thanks!"',
 	},
 	MEDIUM: {
-		label: "Medium",
-		description: "Standard queries requiring some reasoning or explanation",
+		get label() {
+			return t("Medium");
+		},
+		get description() {
+			return t("Standard queries requiring some reasoning or explanation");
+		},
 		examples: '"Explain how REST APIs work", "Debug this error"',
 	},
 	COMPLEX: {
-		label: "Complex",
-		description: "Technical, multi-part requests requiring deep knowledge",
+		get label() {
+			return t("Complex");
+		},
+		get description() {
+			return t("Technical, multi-part requests requiring deep knowledge");
+		},
 		examples: '"Design a microservices architecture", "Implement a rate limiter"',
 	},
 	REASONING: {
-		label: "Reasoning",
-		description: "Chain-of-thought, analysis, explicit reasoning requests",
+		get label() {
+			return t("Reasoning");
+		},
+		get description() {
+			return t("Chain-of-thought, analysis, explicit reasoning requests");
+		},
 		examples: '"Think step by step...", "Analyze the pros and cons..."',
 	},
 };
@@ -36,14 +53,14 @@ export function createAutoRouter(
 	routes: SemanticRoute[],
 ): ModelDeploymentRequest {
 	const name = modelString(values.auto_router_name);
-	if (!name) throw new Error("Please enter an Auto Router Name");
+	if (!name) throw new Error(t("Please enter an Auto Router Name"));
 	const info: Record<string, unknown> = {};
 	if (values.team_id) info.team_id = values.team_id;
 	const access = modelStrings(values.model_access_group);
 	if (access.length) info.access_groups = access;
 	if (type === "complexity") {
 		const defaultModel = tiers.MEDIUM || tiers.SIMPLE || tiers.COMPLEX || tiers.REASONING;
-		if (!defaultModel) throw new Error("Please select at least one model for a complexity tier");
+		if (!defaultModel) throw new Error(t("Please select at least one model for a complexity tier"));
 		return {
 			model_name: name,
 			litellm_params: {
@@ -54,10 +71,10 @@ export function createAutoRouter(
 			model_info: info,
 		};
 	}
-	if (!values.auto_router_default_model) throw new Error("Please select a Default Model");
-	if (!routes.length) throw new Error("Please configure at least one route for the auto router");
+	if (!values.auto_router_default_model) throw new Error(t("Please select a Default Model"));
+	if (!routes.length) throw new Error(t("Please configure at least one route for the auto router"));
 	if (routes.some((route) => !route.name || !route.description || !route.utterances.length))
-		throw new Error("Please ensure all routes have a target model, description, and at least one utterance");
+		throw new Error(t("Please ensure all routes have a target model, description, and at least one utterance"));
 	const config = {
 		routes: routes.map(({ name, description, utterances, score_threshold }) => ({ name, utterances, description, score_threshold })),
 	};

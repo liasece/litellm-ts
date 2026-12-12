@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import ProviderLogo from "../../providers/ui/ProviderLogoComponent.vue";
@@ -12,7 +13,7 @@ function time(date: Date) {
 }
 </script>
 <template>
-	<div v-if="warnings.length" class="logs-provider-warnings" aria-label="Provider service warnings">
+	<div v-if="warnings.length" class="logs-provider-warnings" :aria-label="t('Provider service warnings')">
 		<UiAlert
 			v-for="warning in warnings"
 			:key="warning.provider"
@@ -23,20 +24,20 @@ function time(date: Date) {
 					><ProviderLogo
 						:provider="getProviderLogoAndName(warning.provider).displayName"
 						:logo="getProviderLogoAndName(warning.provider).logo"
-					/>{{ warning.displayName }} may be experiencing a service issue</span
+					/>{{ warning.displayName }} {{ t("may be experiencing a service issue") }}</span
 				></template
 			>
 			<div class="logs-provider-warning-description">
-				{{ warning.errorCount }} recent request{{ warning.errorCount === 1 ? "" : "s" }} returned server errors ({{
-					warning.errorCodes.join(", ")
-				}}). Latest at {{ time(warning.latestErrorAt) }}.
+				{{ warning.errorCount }} {{ t("recent request") }}{{ warning.errorCount === 1 ? "" : "s" }}
+				{{ t("returned server errors (") }}{{ warning.errorCodes.join(", ") }}{{ t("). Latest at") }}
+				{{ time(warning.latestErrorAt) }}.
 			</div>
 			<template v-if="warning.statusPageUrl" #action>
 				<a class="logs-provider-warning-link" :href="warning.statusPageUrl" target="_blank" rel="noopener noreferrer"
 					><ProviderLogo
 						:provider="getProviderLogoAndName(warning.provider).displayName"
 						:logo="getProviderLogoAndName(warning.provider).logo"
-					/>View {{ warning.displayName }} status</a
+					/>{{ t("View") }} {{ warning.displayName }} {{ t("status") }}</a
 				>
 			</template></UiAlert
 		>

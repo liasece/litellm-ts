@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import { provideKeyFormIdentity } from "../support/KeyFormIdentity";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
@@ -117,21 +118,21 @@ async function submit() {
 	});
 	if (Object.keys(errors.value).length) {
 		await nextTick();
-		document
-			.querySelector(".vk-create-modal .ui-form-field--error input, .vk-create-modal .ui-form-field--error textarea")
-			?.scrollIntoView({ block: "center" });
+		const field = document.querySelector<HTMLElement>(".vk-create-modal .ui-form-field--error :is(input,textarea,button)");
+		field?.focus({ preventScroll: true });
+		field?.scrollIntoView({ block: "center" });
 		return;
 	}
 	pending.value = true;
 	error.value = "";
-	notificationManager.info("Making API Call");
+	notificationManager.info(t("Making API Call"));
 	try {
 		const payload = buildKeyPayload(draft.value, {
 			userId: auth.state.session?.user_id || "",
 			customKeysDisabled: customDisabled.value,
 		});
 		const response = await virtualKeysApi.createKey(payload);
-		notificationManager.success("Virtual Key Created");
+		notificationManager.success(t("Virtual Key Created"));
 		secret.value = String(response.key || "");
 		draft.value = createKeyDraft();
 		if (optionalOpen.value) {
@@ -141,7 +142,7 @@ async function submit() {
 		emit("created", response);
 		if (!secret.value) open.value = false;
 	} catch (reason: unknown) {
-		error.value = reason instanceof Error ? reason.message : "Error creating key";
+		error.value = reason instanceof Error ? reason.message : t("Error creating key");
 		notificationManager.fromBackend(reason);
 	} finally {
 		pending.value = false;
@@ -162,19 +163,19 @@ provideKeyFormIdentity("key-create");
 		:width="1000"
 		:show-footer="false"
 		scroll-mode="overlay"
-		aria-label="Create New Key"
+		:aria-label="t('Create New Key')"
 		class="vk-create-modal"
 	>
 		<form class="vk-create-form" @submit.prevent="submit">
-			<h2 class="vk-create-title">Create New Key</h2>
+			<h2 class="vk-create-title">{{ t("Create New Key") }}</h2>
 			<UiAlert v-if="error" type="error" class="vk-form-error">{{ error }}</UiAlert>
 			<KeyField
-				label="Enabled"
+				:label="t('Enabled')"
 				horizontal
-				tooltip="When disabled, this key cannot be used for API requests. Re-enable it to restore access."
+				:tooltip="t('When disabled, this key cannot be used for API requests. Re-enable it to restore access.')"
 				tooltip-icon="QuestionCircleOutlined"
-				><UiSwitch :model-value="!draft.blocked" label="Enabled" @update:model-value="draft.blocked = !$event">{{
-					draft.blocked ? "Disabled" : "Enabled"
+				><UiSwitch :model-value="!draft.blocked" :label="t('Enabled')" @update:model-value="draft.blocked = !$event">{{
+					draft.blocked ? t("Disabled") : t("Enabled")
 				}}</UiSwitch></KeyField
 			>
 			<KeyOwnershipFields
@@ -186,50 +187,64 @@ provideKeyFormIdentity("key-create");
 				@create-user="userOpen = true"
 			/>
 			<div v-if="disabled" class="vk-team-required">
-				Please select a team to continue configuring your Virtual Key. If you do not see any teams, please contact your Proxy Admin
-				to either provide you with access to models or to add you to a team.
+				{{
+					t(
+						"Please select a team to continue configuring your Virtual Key. If you do not see any teams, please contact your Proxy Admin to either provide you with access to models or to add you to a team.",
+					)
+				}}
 			</div>
 			<template v-else>
 				<section class="vk-form-section">
-					<h2 class="vk-form-title">Key Details</h2>
+					<h2 class="vk-form-title">{{ t("Key Details") }}</h2>
 					<KeyFormFields v-model="draft" :fields="detailsFields(draft, models, customDisabled)" :errors="errors" horizontal />
 				</section>
 				<section class="vk-form-section">
-					<KeyAccordion v-model:open="optionalOpen" title="Optional Settings" large>
+					<KeyAccordion v-model:open="optionalOpen" :title="t('Optional Settings')" large>
 						<KeyFormFields v-model="draft" :fields="budgets" :errors="errors" horizontal />
 						<div class="vk-create-logging-tooltip">
 							<UiTooltip
 								:title="
 									premium
 										? ''
-										: 'Key-level logging settings is an enterprise feature, get in touch - https://www.litellm.ai/enterprise'
+										: t(
+												'Key-level logging settings is an enterprise feature, get in touch - https://www.litellm.ai/enterprise',
+											)
 								"
 								><div>
-									<KeyAccordion title="Logging Settings" :disabled="!premium"
+									<KeyAccordion :title="t('Logging Settings')" :disabled="!premium"
 										><div class="vk-create-logging-content"><KeyLoggingFields v-model="draft" :catalog="catalog" /></div
 									></KeyAccordion></div
 							></UiTooltip>
 						</div>
-						<KeyAccordion title="Router Settings"><KeyRouterFields v-model="draft" :models="catalog.models" /></KeyAccordion>
-						<KeyAccordion title="Model Aliases"
+						<KeyAccordion :title="t('Router Settings')"
+							><KeyRouterFields v-model="draft" :models="catalog.models"
+						/></KeyAccordion>
+						<KeyAccordion :title="t('Model Aliases')"
 							><p class="vk-alias-intro">
-								Create custom aliases for models that can be used in API calls. This allows you to create shortcuts for
-								specific models.
+								{{
+									t(
+										"Create custom aliases for models that can be used in API calls. This allows you to create shortcuts for specific models.",
+									)
+								}}
 							</p>
 							<KeyAliasesFields v-model="draft" :models="catalog.models"
 						/></KeyAccordion>
-						<KeyAccordion title="Key Lifecycle"><KeyLifecycleFields v-model="draft" creating :errors="errors" /></KeyAccordion>
+						<KeyAccordion :title="t('Key Lifecycle')"
+							><KeyLifecycleFields v-model="draft" creating :errors="errors"
+						/></KeyAccordion>
 					</KeyAccordion>
 				</section>
 			</template>
-			<footer class="vk-form-submit"><UiButton type="submit" :loading="pending" :disabled="disabled">Create Key</UiButton></footer>
+			<footer class="vk-form-submit">
+				<UiButton type="submit" :loading="pending" :disabled="disabled">{{ t("Create Key") }}</UiButton>
+			</footer>
 		</form>
 		<UiDialog
 			:open="Boolean(secret) && open"
 			:width="520"
 			:show-footer="false"
 			scroll-mode="overlay"
-			aria-label="Save your Key"
+			:aria-label="t('Save your Key')"
 			@update:open="open = false"
 			><KeySecretDisplay :value="secret"
 		/></UiDialog>

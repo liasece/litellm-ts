@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive } from "vue";
 import { recordArray } from "../../logic/PrettyMessagesRealtimeLogic";
 import { asRecord } from "../../logic/PrettyMessagesBlocksLogic";
@@ -14,24 +15,26 @@ function toggle(key: string) {
 const date = (value: unknown) => new Date(Number(value) * 1000).toLocaleString();
 </script>
 <template>
-	<LogDetailsCollapseComponent v-if="Array.isArray(data) && data.length" label="Vector Store Requests"
+	<LogDetailsCollapseComponent v-if="Array.isArray(data) && data.length" :label="t('Vector Store Requests')"
 		><div class="ld-vector">
 			<div v-for="(request, index) in recordArray(data)" :key="index" class="ld-vector__request">
 				<div class="ld-vector__summary ld-grid-two">
 					<div>
 						<div class="ld-kv">
-							<strong>Query:</strong><span class="ld-mono">{{ request.query }}</span>
+							<strong>{{ t("Query:") }}</strong
+							><span class="ld-mono">{{ request.query }}</span>
 						</div>
 						<div class="ld-kv">
-							<strong>Vector Store ID:</strong><span class="ld-mono">{{ request.vector_store_id }}</span>
+							<strong>{{ t("Vector Store ID:") }}</strong
+							><span class="ld-mono">{{ request.vector_store_id }}</span>
 						</div>
 						<div class="ld-kv">
-							<strong>Provider:</strong
+							<strong>{{ t("Provider:") }}</strong
 							><span class="ld-inline"
 								><img
 									v-if="getProviderLogoAndName(String(request.custom_llm_provider)).logo"
 									:src="getProviderLogoAndName(String(request.custom_llm_provider)).logo"
-									:alt="getProviderLogoAndName(String(request.custom_llm_provider)).displayName + ' logo'"
+									:alt="getProviderLogoAndName(String(request.custom_llm_provider)).displayName + ' ' + t('logo')"
 									width="20"
 									height="20"
 								/>{{ getProviderLogoAndName(String(request.custom_llm_provider)).displayName }}</span
@@ -40,18 +43,20 @@ const date = (value: unknown) => new Date(Number(value) * 1000).toLocaleString()
 					</div>
 					<div>
 						<div class="ld-kv">
-							<strong>Start Time:</strong><span>{{ date(request.start_time) }}</span>
+							<strong>{{ t("Start Time:") }}</strong
+							><span>{{ date(request.start_time) }}</span>
 						</div>
 						<div class="ld-kv">
-							<strong>End Time:</strong><span>{{ date(request.end_time) }}</span>
+							<strong>{{ t("End Time:") }}</strong
+							><span>{{ date(request.end_time) }}</span>
 						</div>
 						<div class="ld-kv">
-							<strong>Duration:</strong
+							<strong>{{ t("Duration:") }}</strong
 							><span>{{ ((Number(request.end_time) - Number(request.start_time)) * 1000).toFixed(2) }}ms</span>
 						</div>
 					</div>
 				</div>
-				<h4>Search Results</h4>
+				<h4>{{ t("Search Results") }}</h4>
 				<div
 					v-for="(result, i) in recordArray(asRecord(request.vector_store_search_response)?.data)"
 					:key="i"
@@ -65,9 +70,9 @@ const date = (value: unknown) => new Date(Number(value) * 1000).toLocaleString()
 							:style="{ transform: expanded.has(index + '-' + i) ? 'rotate(90deg)' : undefined }"
 						>
 							<path d="M9 5l7 7-7 7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
-						><strong>Result {{ i + 1 }}</strong
+						><strong>{{ t("Result") }} {{ i + 1 }}</strong
 						><span class="ld-secondary"
-							>Score: <span class="ld-mono">{{ Number(result.score).toFixed(4) }}</span></span
+							>{{ t("Score:") }} <span class="ld-mono">{{ Number(result.score).toFixed(4) }}</span></span
 						>
 					</button>
 					<div v-if="expanded.has(index + '-' + i)" class="ld-vector__content">

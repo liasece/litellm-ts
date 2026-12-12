@@ -1,3 +1,4 @@
+import { locale } from "@/features/platform/i18n/Locale";
 import type {
 	DailyActivityResponse,
 	KeyRanking,
@@ -86,13 +87,13 @@ export function keyRankings(data: DailyActivityResponse, entityTags = false): Ke
 export function dateRangeLabel(from?: Date, to?: Date): string {
 	if (!from || !to) return "";
 	return (
-		from.toLocaleDateString("en-US", {
+		from.toLocaleDateString(locale.value, {
 			month: "short",
 			day: "numeric",
 			year: from.getFullYear() !== to.getFullYear() ? "numeric" : undefined,
 		}) +
 		" – " +
-		to.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+		to.toLocaleDateString(locale.value, { month: "short", day: "numeric", year: "numeric" })
 	);
 }
 export function formatKeyLabel(

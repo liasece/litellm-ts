@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 const props = withDefaults(defineProps<{ visible: boolean; size?: "middle" | "large" }>(), { size: "middle" });
 const emit = defineEmits<{ "update:visible": [visible: boolean] }>();
 </script>
@@ -8,8 +9,8 @@ const emit = defineEmits<{ "update:visible": [visible: boolean] }>();
 		type="button"
 		class="identity-password-toggle"
 		:class="{ 'identity-password-toggle--large': size === 'large' }"
-		tabindex="-1"
-		:aria-label="visible ? 'Hide password' : 'Show password'"
+		:aria-pressed="visible"
+		:aria-label="visible ? t('Hide password') : t('Show password')"
 		@mousedown.prevent
 		@click="emit('update:visible', !props.visible)"
 	>

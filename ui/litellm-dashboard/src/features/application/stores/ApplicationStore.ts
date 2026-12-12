@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, inject, reactive, type InjectionKey } from "vue";
 import { applicationApi } from "../api/ApplicationApi";
 import type { ShellOrganization, ShellSettings, ShellTeam, ShellTheme } from "../support/ApplicationModels";
@@ -32,7 +33,7 @@ export function createApplicationStore() {
 		if (proxy.status === "fulfilled") state.proxySettings = proxy.value;
 		state.errors = results
 			.filter((result): result is PromiseRejectedResult => result.status === "rejected")
-			.map((result) => (result.reason instanceof Error ? result.reason.message : "Failed to load dashboard settings"));
+			.map((result) => (result.reason instanceof Error ? result.reason.message : t("Failed to load dashboard settings")));
 		state.loading = false;
 	}
 	function clear(): void {

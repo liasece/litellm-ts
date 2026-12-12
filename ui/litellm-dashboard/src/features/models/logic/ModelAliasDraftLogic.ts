@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { objectAlias } from "./AliasResolutionLogic";
 import { modelFallbackEntry, renameModelFallbacks, updateModelFallbacks } from "./ModelFallbackLogic";
 import { modelRecord, modelString, type DisplayProxyModel, type ProxyModel } from "../support/ModelModels";
@@ -212,7 +213,7 @@ export function mergeAliasDraft(aliases: ModelGroupAliases, draft: ModelAliasDra
  */
 export function aliasDraftError(draft: ModelAliasDraft, aliases: ModelGroupAliases, originalName: string | null = null): string | null {
 	const name = draft.name.trim();
-	if (!name) return "Alias name is required";
+	if (!name) return t("Alias name is required");
 	const names = draft.names.map((extra) => extra.trim()).filter(Boolean);
 	const publicNames = [name, ...names];
 	const seen = new Set<string>();
@@ -235,7 +236,7 @@ export function aliasDraftError(draft: ModelAliasDraft, aliases: ModelGroupAlias
 		}
 	}
 	const values = draft.targets.map((target) => target.trim()).filter(Boolean);
-	if (!values.length) return "At least one target is required";
+	if (!values.length) return t("At least one target is required");
 	if (values.some((target) => publicNames.includes(target))) return "An alias cannot target itself";
 	return null;
 }

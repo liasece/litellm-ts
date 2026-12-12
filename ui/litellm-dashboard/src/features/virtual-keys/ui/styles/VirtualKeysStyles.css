@@ -8,36 +8,30 @@
 	min-width: 0;
 	padding: 16px;
 }
-.vk-toolbar {
+.vk-heading,
+.vk-actions {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
-	margin-bottom: 16px;
-}
-.vk-toolbar-left,
-.vk-toolbar-right {
-	display: inline-flex;
-	align-items: center;
 	gap: 8px;
+	flex-wrap: wrap;
 }
-.vk-toolbar-left > span,
-.vk-toolbar-right > span {
-	color: #374151;
-	font-size: 14px;
-	line-height: 20px;
+.vk-heading {
+	justify-content: space-between;
+	margin-bottom: 4px;
 }
-.vk-page-button {
-	padding: 4px 12px;
-	border: 1px solid #e5e7eb;
-	border-radius: 6px;
-	font-size: 14px;
-	line-height: 20px;
+.vk-heading h1 {
+	font-size: 20px;
+	font-weight: 600;
+	line-height: 28px;
 }
-.vk-page-button:hover:not(:disabled) {
-	background: #f9fafb;
+.vk-actions {
+	margin-left: auto;
 }
-.vk-page-button:disabled {
-	opacity: 0.5;
+.vk-toolbar .ui-pagination {
+	justify-content: flex-start;
+}
+.vk-toolbar .ui-pagination__total {
+	margin-right: auto;
 }
 .vk-fetch-icon {
 	width: 14px;
@@ -172,38 +166,15 @@
 	width: 12px;
 	height: 12px;
 }
-@media (max-width: 1023px) {
-	/* 正文变窄后“Showing…/Fetch/Page x of y/Previous/Next”挤在一行会把页码折成两行，
-	   让工具条整组换行、页码不折行。桌面（≥1024）不变。 */
-	.vk-toolbar {
-		flex-wrap: wrap;
-		gap: 8px;
-	}
-	.vk-toolbar-right {
-		flex-wrap: nowrap;
-	}
-	.vk-toolbar-right > span {
-		white-space: nowrap;
-	}
-}
 @media (min-width: 640px) {
 	/* 宽屏只加大留白，高度不固定：随内容生长，外层主区滚动。 */
 	.vk-page {
-		padding: 32px;
+		padding: 24px;
 	}
 }
 
 .vk-list-error {
 	margin-bottom: 16px;
-}
-.vk-skeleton {
-	display: inline-block;
-	height: 20px;
-	border-radius: 6px;
-	background: rgb(0 0 0 / 6%);
-}
-.vk-skeleton--range {
-	width: 200px;
 }
 .vk-model-tag {
 	display: inline-flex;
@@ -387,49 +358,16 @@
 	.vk-page {
 		padding: 12px;
 	}
-	.vk-toolbar {
-		flex-wrap: wrap;
-		gap: 8px;
-		margin-bottom: 12px;
+	.vk-heading h1 {
+		font-size: 18px;
 	}
-	.vk-toolbar-left,
-	.vk-toolbar-right {
-		flex: 1 1 100%;
-		flex-wrap: wrap;
+	.vk-actions .ui-button--icon-only {
+		min-width: 40px;
 	}
-	.vk-toolbar-left {
+	.vk-toolbar .ui-pagination {
 		justify-content: space-between;
 	}
-	.vk-toolbar-right {
-		justify-content: center;
-		gap: 8px;
-	}
-	/* 手机端分页按 “Previous / Page x of y / Next” 居中，和平台其它列表一致。 */
-	.vk-toolbar-right > span {
-		order: 2;
-		font-size: 13px;
-		white-space: nowrap;
-	}
-	.vk-toolbar-right > .vk-page-button:first-of-type {
-		order: 1;
-	}
-	.vk-toolbar-right > .vk-page-button:last-of-type {
-		order: 3;
-	}
-	.vk-toolbar-left > span,
-	.vk-toolbar-right > span {
-		font-size: 12px;
-		line-height: 18px;
-	}
-	.vk-toolbar .ui-button {
-		min-height: 40px;
-	}
-	.vk-page-button {
-		min-height: 40px;
-		padding-inline: 14px;
-	}
 }
-
 @media (max-width: 640px) {
 	.vk-table-desktop {
 		display: none;

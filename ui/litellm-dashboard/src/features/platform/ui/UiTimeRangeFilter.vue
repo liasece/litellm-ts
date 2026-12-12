@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { localDateTime } from "../logic/DateTimeLogic";
 import {
@@ -37,7 +38,7 @@ const props = withDefaults(
 		title?: string;
 		description?: string;
 	}>(),
-	{ preset: null, title: "Time range", description: "Presets update the draft only; Apply sends one request." },
+	{ preset: null, title: undefined, description: undefined },
 );
 const emit = defineEmits<{ apply: [value: TimeRangeSelection]; dismiss: [] }>();
 
@@ -346,16 +347,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<div class="ui-time-panel" role="group" :aria-label="title">
+	<div class="ui-time-panel" role="group" :aria-label="title ?? t('Time range')">
 		<div class="ui-time-panel__head">
 			<div>
-				<strong>{{ title }}</strong>
-				<p>{{ description }}</p>
+				<strong>{{ title ?? t("Time range") }}</strong>
+				<p>{{ description ?? t("Presets update the draft only; Apply sends one request.") }}</p>
 			</div>
-			<span class="ui-time-panel__local">Local · {{ timeZone }}</span>
+			<span class="ui-time-panel__local">{{ t("Local ·") }} {{ timeZone }}</span>
 		</div>
 
-		<div class="ui-time-presets" role="group" aria-label="Time presets">
+		<div class="ui-time-presets" role="group" :aria-label="t('Time presets')">
 			<button
 				v-for="option in presets"
 				:key="option.label"
@@ -371,22 +372,24 @@ onBeforeUnmount(() => {
 		<div class="ui-time-custom">
 			<div class="ui-time-fields">
 				<div class="ui-time-field" :class="{ 'has-error': validationError && !draft.startUnbounded }">
-					<label for="ui-time-start">Start</label>
+					<label for="ui-time-start">{{ t("Start") }}</label>
 					<div class="ui-time-field__control">
 						<input
 							v-if="!draft.startUnbounded"
 							id="ui-time-start"
 							type="datetime-local"
-							aria-label="Start time"
+							:aria-label="t('Start time')"
 							:value="draft.startTime"
 							@change="onInput('start', $event)"
 						/>
-						<button v-else type="button" class="ui-time-field__unlimited" @click="makeFinite('start')">Unlimited</button>
+						<button v-else type="button" class="ui-time-field__unlimited" @click="makeFinite('start')">
+							{{ t("Unlimited") }}
+						</button>
 						<button
 							type="button"
 							class="ui-time-bound"
 							:class="{ 'is-on': draft.startUnbounded }"
-							:aria-label="draft.startUnbounded ? 'Make start finite' : 'Make start unlimited'"
+							:aria-label="draft.startUnbounded ? t('Make start finite') : t('Make start unlimited')"
 							:aria-pressed="draft.startUnbounded"
 							@click="toggleBound('start')"
 						>
@@ -395,22 +398,24 @@ onBeforeUnmount(() => {
 					</div>
 				</div>
 				<div class="ui-time-field" :class="{ 'has-error': validationError && !draft.endUnbounded }">
-					<label for="ui-time-end">End</label>
+					<label for="ui-time-end">{{ t("End") }}</label>
 					<div class="ui-time-field__control">
 						<input
 							v-if="!draft.endUnbounded"
 							id="ui-time-end"
 							type="datetime-local"
-							aria-label="End time"
+							:aria-label="t('End time')"
 							:value="draft.endTime"
 							@change="onInput('end', $event)"
 						/>
-						<button v-else type="button" class="ui-time-field__unlimited" @click="makeFinite('end')">Unlimited</button>
+						<button v-else type="button" class="ui-time-field__unlimited" @click="makeFinite('end')">
+							{{ t("Unlimited") }}
+						</button>
 						<button
 							type="button"
 							class="ui-time-bound"
 							:class="{ 'is-on': draft.endUnbounded }"
-							:aria-label="draft.endUnbounded ? 'Make end finite' : 'Make end unlimited'"
+							:aria-label="draft.endUnbounded ? t('Make end finite') : t('Make end unlimited')"
 							:aria-pressed="draft.endUnbounded"
 							@click="toggleBound('end')"
 						>
@@ -420,7 +425,7 @@ onBeforeUnmount(() => {
 				</div>
 			</div>
 			<div class="ui-time-duration">
-				<span>Duration</span>
+				<span>{{ t("Duration") }}</span>
 				<b>{{ duration }}</b>
 			</div>
 			<p v-if="validationError" class="ui-time-error" role="alert">{{ validationError }}</p>
@@ -428,8 +433,8 @@ onBeforeUnmount(() => {
 
 		<div class="ui-time-timeline">
 			<div class="ui-time-timeline__head">
-				<span>Timeline</span>
-				<div class="ui-time-scales" role="group" aria-label="Timeline scale">
+				<span>{{ t("Timeline") }}</span>
+				<div class="ui-time-scales" role="group" :aria-label="t('Timeline scale')">
 					<button
 						v-for="option in TIME_RANGE_SCALE_OPTIONS"
 						:key="option.key"
@@ -465,7 +470,7 @@ onBeforeUnmount(() => {
 					type="button"
 					class="ui-time-cap ui-time-cap--start"
 					:class="{ 'is-on': draft.startUnbounded }"
-					aria-label="Set start to unlimited"
+					:aria-label="t('Set start to unlimited')"
 					@click="setUnbounded('start')"
 				>
 					∞
@@ -474,7 +479,7 @@ onBeforeUnmount(() => {
 					type="button"
 					class="ui-time-cap ui-time-cap--end"
 					:class="{ 'is-on': draft.endUnbounded }"
-					aria-label="Set end to unlimited"
+					:aria-label="t('Set end to unlimited')"
 					@click="setUnbounded('end')"
 				>
 					∞
@@ -485,7 +490,7 @@ onBeforeUnmount(() => {
 					:class="{ 'is-open': draft.startUnbounded }"
 					:style="{ left: startX + 'px' }"
 					role="slider"
-					aria-label="Range start"
+					:aria-label="t('Range start')"
 					:aria-valuetext="draft.startUnbounded ? 'Unlimited' : formatDateTimeLabel(draft.startTime)"
 					:aria-valuemin="0"
 					:aria-valuemax="100"
@@ -501,7 +506,7 @@ onBeforeUnmount(() => {
 					:class="{ 'is-open': draft.endUnbounded }"
 					:style="{ left: endX + 'px' }"
 					role="slider"
-					aria-label="Range end"
+					:aria-label="t('Range end')"
 					:aria-valuetext="draft.endUnbounded ? 'Unlimited' : formatDateTimeLabel(draft.endTime)"
 					:aria-valuemin="0"
 					:aria-valuemax="100"
@@ -513,20 +518,20 @@ onBeforeUnmount(() => {
 				</button>
 			</div>
 			<p class="ui-time-hint">
-				Drag handles or the band; drag past either cap to set that side unlimited. Snap {{ snapLabel }}.
-				<span>Keyboard: arrows, Home/End, Shift+Home/Shift+End.</span>
+				{{ t("Drag handles or the band; drag past either cap to set that side unlimited. Snap") }} {{ snapLabel }}.
+				<span>{{ t("Keyboard: arrows, Home/End, Shift+Home/Shift+End.") }}</span>
 			</p>
 		</div>
 
 		<div class="ui-time-footer">
 			<div class="ui-time-summary">
-				<span>Selected</span>
+				<span>{{ t("Selected") }}</span>
 				<b :title="summary">{{ summary }}</b>
 			</div>
 			<div class="ui-time-actions">
-				<button type="button" class="ui-time-button" @click="dismiss">Cancel</button>
+				<button type="button" class="ui-time-button" @click="dismiss">{{ t("Cancel") }}</button>
 				<button type="button" class="ui-time-button ui-time-button--primary" :disabled="!!validationError" @click="apply">
-					Apply
+					{{ t("Apply") }}
 				</button>
 			</div>
 		</div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
@@ -35,20 +36,20 @@ const currencies = computed(() =>
 		.sort(),
 );
 const items = computed(() => [
-	{ label: "Provider", value: props.model.provider },
-	{ label: "LiteLLM Model", value: props.model.litellm_model_name },
+	{ field: "provider", label: t("Provider"), value: props.model.provider },
+	{ field: "model", label: t("LiteLLM Model"), value: props.model.litellm_model_name },
 	{
-		label: "Input / 1M",
+		label: t("Input / 1M"),
 		value: props.model.input_cost != null ? price.format(props.model.input_cost, 4, modelPriceIdentity(props.model)) : null,
 		hint: "input_cost_per_token",
 	},
 	{
-		label: "Output / 1M",
+		label: t("Output / 1M"),
 		value: props.model.output_cost != null ? price.format(props.model.output_cost, 4, modelPriceIdentity(props.model)) : null,
 		hint: "output_cost_per_token",
 	},
-	{ label: "Context Window", value: formatTokenCount(props.model.context_window), hint: "max_input_tokens" },
-	{ label: "Max Output", value: formatTokenCount(props.model.max_output_tokens), hint: "max_output_tokens" },
+	{ label: t("Context Window"), value: formatTokenCount(props.model.context_window), hint: "max_input_tokens" },
+	{ label: t("Max Output"), value: formatTokenCount(props.model.max_output_tokens), hint: "max_output_tokens" },
 ]);
 function currency(value: unknown) {
 	const next = typeof value === "string" ? value : "";
@@ -61,17 +62,17 @@ function currency(value: unknown) {
 		price.save({ ...price.state.settings, modelCurrencies });
 		error.value = "";
 	} catch {
-		error.value = "无法保存显示设置，请检查浏览器存储权限。";
+		error.value = t("Could not save display settings. Check your browser’s storage permissions.");
 	}
 }
 function date(value: string | null | undefined) {
-	return value ? new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "-";
+	return value ? new Date(value).toLocaleDateString(locale.value, { month: "short", day: "numeric", year: "numeric" }) : "-";
 }
 </script>
 <template>
 	<section class="model-overview">
 		<div class="model-overview-grid">
-			<div v-for="item in items" :key="item.label">
+			<div v-for="item in items" :key="item.field ?? item.hint">
 				<p class="model-overview-label">
 					{{ item.label }}
 					<UpstreamModelHint
@@ -85,12 +86,12 @@ function date(value: string | null | undefined) {
 				</p>
 				<UiTooltip :title="String(item.value || '-')"
 					><div class="model-overview-value" :class="{ 'model-unset': !item.value }">
-						<template v-if="item.label === 'Provider' && item.value"
+						<template v-if="item.field === 'provider' && item.value"
 							><ProviderLogo :provider="model.provider" :logo="getProviderLogoAndName(model.provider).logo" /><span>{{
 								item.value
 							}}</span></template
 						><ModelName
-							v-else-if="item.label === 'LiteLLM Model' && item.value"
+							v-else-if="item.field === 'model' && item.value"
 							v-bind="deploymentIconProps(model)"
 							:name="String(item.value)"
 							:size="24"
@@ -101,11 +102,12 @@ function date(value: string | null | undefined) {
 		</div>
 		<div class="model-currency-setting">
 			<label
-				>价格显示币种<UiSelect
+				>{{ t("Display currency")
+				}}<UiSelect
 					:model-value="price.state.settings.modelCurrencies[id] ?? ''"
-					:options="[{ value: '', label: '跟随系统' }, ...modelOptions(currencies)]"
+					:options="[{ value: '', label: t('System default') }, ...modelOptions(currencies)]"
 					searchable
-					aria-label="价格显示币种"
+					:aria-label="t('Display currency')"
 					@update:model-value="currency" /></label
 			><UiAlert v-if="error" type="error" :title="error" />
 		</div>
@@ -118,7 +120,7 @@ function date(value: string | null | undefined) {
 						stroke-width="2"
 						d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
 					/></svg
-				>Created At {{ date(model.model_info.created_at) }}</span
+				>{{ t("Created At") }} {{ date(model.model_info.created_at) }}</span
 			><span
 				><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
 					<path
@@ -127,7 +129,7 @@ function date(value: string | null | undefined) {
 						stroke-width="2"
 						d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
 					/></svg
-				>Created By {{ model.model_info.created_by || "-" }}</span
+				>{{ t("Created By") }} {{ model.model_info.created_by || "-" }}</span
 			>
 		</div>
 	</section>

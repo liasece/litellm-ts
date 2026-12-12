@@ -16,7 +16,7 @@ const REFRESH_INTERVAL = 3600000;
 export interface PriceDisplayState {
 	settings: PriceDisplaySettings;
 	exchange: ExchangeRates | null;
-	error: string | null;
+	loadFailed: boolean;
 	initialized: boolean;
 	loading: boolean;
 }
@@ -58,7 +58,7 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 	const state = reactive<PriceDisplayState>({
 		settings: { ...DEFAULT_PRICE_SETTINGS, modelCurrencies: {} },
 		exchange: null,
-		error: null,
+		loadFailed: false,
 		initialized: false,
 		loading: false,
 	});
@@ -81,7 +81,7 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 					const exchange = await fetchRates(source);
 					if (!disposed && generation === current && source === state.settings.source) {
 						state.exchange = exchange;
-						state.error = null;
+						state.loadFailed = false;
 					}
 					return;
 				} catch (error: unknown) {
@@ -90,7 +90,7 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 			}
 			if (lastError && !disposed && generation === current && source === state.settings.source) {
 				state.exchange = null;
-				state.error = "汇率加载失败，请检查数据源或网络；缺失汇率时不会显示错误金额。";
+				state.loadFailed = true;
 			}
 		})().finally(() => {
 			if (!disposed && generation === current) state.loading = false;
@@ -131,7 +131,7 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 		validateSource(settings.source);
 		const changedSource = state.settings.source !== settings.source;
 		state.settings = { ...settings, modelCurrencies: { ...settings.modelCurrencies } };
-		state.error = null;
+		state.loadFailed = false;
 		storage?.setItem(STORAGE_KEY, JSON.stringify(settings));
 		if (changedSource) {
 			generation++;

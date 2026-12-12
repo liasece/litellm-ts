@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { z } from "zod";
 import { requestJson } from "../../platform/api/HttpApiClient";
@@ -17,7 +18,7 @@ const selected = ref(""),
 	secret = ref(""),
 	error = ref(""),
 	busy = ref(false);
-const options = computed(() => [{ value: "", label: "New account" }, ...keys.value.map((k) => ({ value: k.id, label: k.label }))]);
+const options = computed(() => [{ value: "", label: t("New account") }, ...keys.value.map((k) => ({ value: k.id, label: k.label }))]);
 let request: AbortController | undefined;
 function select(id: string) {
 	selected.value = id;
@@ -36,7 +37,7 @@ async function load() {
 		const result = await requestJson("/subscriptions/" + props.provider + "/keys", { signal: current.signal }, (v) => keyList.parse(v));
 		if (!current.signal.aborted) keys.value = result.data;
 	} catch (e) {
-		if (!current.signal.aborted) error.value = e instanceof Error ? e.message : "Could not load accounts";
+		if (!current.signal.aborted) error.value = e instanceof Error ? e.message : t("Could not load accounts");
 	} finally {
 		if (request === current) busy.value = false;
 	}
@@ -64,7 +65,7 @@ async function save() {
 			emit("changed");
 		}
 	} catch (e) {
-		if (!current.signal.aborted) error.value = e instanceof Error ? e.message : "Could not save account";
+		if (!current.signal.aborted) error.value = e instanceof Error ? e.message : t("Could not save account");
 	} finally {
 		if (request === current) busy.value = false;
 	}
@@ -76,26 +77,26 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-	<UiCard appearance="antd" size="small" title="Subscription API key" class="cp-card cp-card-small cp-mb-16">
+	<UiCard appearance="antd" size="small" :title="t('Subscription API key')" class="cp-card cp-card-small cp-mb-16">
 		<form class="cp-inline cp-wrap cp-gap-8" @submit.prevent="save">
 			<UiSelect
 				:model-value="selected"
 				:options="options"
-				aria-label="Saved subscription account"
+				:aria-label="t('Saved subscription account')"
 				:disabled="busy"
 				@update:model-value="select(String($event ?? ''))"
 			/>
-			<UiInput v-model="label" aria-label="Account name" placeholder="Account name" :disabled="busy" />
+			<UiInput v-model="label" :aria-label="t('Account name')" :placeholder="t('Account name')" :disabled="busy" />
 			<UiInput
 				v-model="secret"
 				type="password"
 				autocomplete="new-password"
-				aria-label="Subscription API key"
-				:placeholder="selected ? 'New API key (optional)' : 'API key'"
+				:aria-label="t('Subscription API key')"
+				:placeholder="selected ? t('New API key (optional)') : t('API key')"
 				:disabled="busy"
 			/>
 			<UiButton variant="primary" :loading="busy" :disabled="!label.trim() || (!selected && !secret.trim())" @click.prevent="save">{{
-				selected ? "Save account" : "Add account"
+				selected ? t("Save account") : t("Add account")
 			}}</UiButton>
 		</form>
 		<UiAlert v-if="error" type="error" :title="error" />

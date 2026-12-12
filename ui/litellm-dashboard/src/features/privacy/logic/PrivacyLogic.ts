@@ -1,3 +1,4 @@
+import { t, locale } from "@/features/platform/i18n/Locale";
 /** 脱敏页的展示派生逻辑（纯函数，便于测试）。 */
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
 import { privacyKindLabel } from "../../content/logic/PrivacyPlaceholderLogic";
@@ -5,14 +6,34 @@ import type { PrivacyBreakdownRow, PrivacyRequestRow, PrivacyRuleRow, PrivacyVal
 
 /** 统计区间选项 */
 export const PRIVACY_RANGE_OPTIONS: ReadonlyArray<{ readonly value: number; readonly label: string }> = [
-	{ value: 7, label: "最近 7 天" },
-	{ value: 30, label: "最近 30 天" },
+	{
+		value: 7,
+		get label() {
+			return t("Last 7 days");
+		},
+	},
+	{
+		value: 30,
+		get label() {
+			return t("Last 30 days");
+		},
+	},
 ];
 
 /** 明细页签 */
 export const PRIVACY_TABS: ReadonlyArray<{ readonly key: string; readonly label: string }> = [
-	{ key: "requests", label: "按请求" },
-	{ key: "values", label: "按值" },
+	{
+		key: "requests",
+		get label() {
+			return t("By request");
+		},
+	},
+	{
+		key: "values",
+		get label() {
+			return t("By value");
+		},
+	},
 ];
 
 /** 每页条数 */
@@ -42,7 +63,9 @@ const CLIENT_LABELS: Readonly<Record<string, string>> = {
 	codex: "Codex",
 	antigravity: "Antigravity",
 	pi: "Pi",
-	other: "其它客户端",
+	get other() {
+		return t("Other clients");
+	},
 };
 
 /** 常见提供方的展示名 */
@@ -71,7 +94,7 @@ export function privacyKindTone(kind: string): string {
  * @param client - 客户端标识
  */
 export function privacyClientLabel(client: string): string {
-	return CLIENT_LABELS[client] ?? (client.length > 0 ? client : "未知客户端");
+	return CLIENT_LABELS[client] ?? (client.length > 0 ? client : t("Unknown client"));
 }
 
 /**
@@ -79,7 +102,7 @@ export function privacyClientLabel(client: string): string {
  * @param provider - 提供方标识
  */
 export function privacyProviderLabel(provider: string): string {
-	return PROVIDER_LABELS[provider] ?? (provider.length > 0 ? provider : "未知提供方");
+	return PROVIDER_LABELS[provider] ?? (provider.length > 0 ? provider : t("Unknown provider"));
 }
 
 /**
@@ -110,9 +133,9 @@ export function privacyShare(value: number, total: number): string {
  */
 export function privacyBreakdownNote(kind: "client" | "provider" | "kind", row: PrivacyBreakdownRow): string {
 	if (kind === "kind") {
-		return privacyCount(row.values ?? 0) + " 个不同的值";
+		return privacyCount(row.values ?? 0) + " " + t("distinct values");
 	}
-	return privacyCount(row.requests ?? 0) + " 个请求";
+	return privacyCount(row.requests ?? 0) + " " + t("requests");
 }
 
 /**
@@ -142,7 +165,7 @@ export function privacyKindsSummary(kinds: Readonly<Record<string, number>>): st
  */
 export function privacyValueHint(row: PrivacyValueRow): string {
 	const hint = row.hint.length > 0 ? row.hint + "…" : "…";
-	return hint + "（" + formatNumberWithCommas(row.length) + " 字符）";
+	return hint + "（" + formatNumberWithCommas(row.length) + " " + t("characters)");
 }
 
 /**
@@ -152,7 +175,7 @@ export function privacyValueHint(row: PrivacyValueRow): string {
 export function privacyTime(iso: string): string {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return iso;
-	return date.toLocaleString("zh-CN", { hour12: false });
+	return date.toLocaleString(locale.value, { hour12: false });
 }
 
 /**
@@ -169,7 +192,7 @@ export function privacyRequestTableRow(row: PrivacyRequestRow): Record<string, u
 		kinds: privacyKindsSummary(row.kinds),
 		occurrences: privacyCount(row.occurrences),
 		values: privacyCount(row.distinctValues),
-		action: row.action === "warn" ? "仅记录" : "已替换",
+		action: row.action === "warn" ? t("Logged only") : t("Redacted"),
 	};
 }
 
@@ -209,43 +232,147 @@ export interface PrivacyFeatureGroup {
 
 /** 单项处置选项：替换为占位符 / 只统计 / 拒绝请求 / 完全关闭 */
 export const PRIVACY_KIND_ACTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
-	{ value: "mask", label: "替换" },
-	{ value: "warn", label: "仅统计" },
-	{ value: "block", label: "拒绝请求" },
-	{ value: "off", label: "关闭" },
+	{
+		value: "mask",
+		get label() {
+			return t("Redact");
+		},
+	},
+	{
+		value: "warn",
+		get label() {
+			return t("Count only");
+		},
+	},
+	{
+		value: "block",
+		get label() {
+			return t("Block request");
+		},
+	},
+	{
+		value: "off",
+		get label() {
+			return t("Off");
+		},
+	},
 ];
 
 /** 全部可开关的过滤特性 */
 export const PRIVACY_FEATURE_GROUPS: readonly PrivacyFeatureGroup[] = [
 	{
-		title: "个人信息",
-		note: "发给上游之前替换成占位符，回到客户端再还原",
+		get title() {
+			return t("Personal information");
+		},
+		get note() {
+			return t("The gateway replaces matches before forwarding requests and restores them in client responses.");
+		},
 		features: [
-			{ kind: "EMAIL", description: "邮箱地址" },
-			{ kind: "PHONE", description: "中国大陆手机号" },
-			{ kind: "CN_ID", description: "身份证号（校验位通过才命中）" },
-			{ kind: "BANK_CARD", description: "银行卡号（Luhn 通过才命中）" },
-			{ kind: "SSN", description: "美国社保号" },
-			{ kind: "IBAN", description: "国际银行账号" },
-			{ kind: "USER", description: "家目录路径里的用户名" },
+			{
+				kind: "EMAIL",
+				get description() {
+					return t("Email address");
+				},
+			},
+			{
+				kind: "PHONE",
+				get description() {
+					return t("Mainland China mobile number");
+				},
+			},
+			{
+				kind: "CN_ID",
+				get description() {
+					return t("Chinese national ID with a valid checksum");
+				},
+			},
+			{
+				kind: "BANK_CARD",
+				get description() {
+					return t("Payment card passing the Luhn check");
+				},
+			},
+			{
+				kind: "SSN",
+				get description() {
+					return t("US Social Security number");
+				},
+			},
+			{
+				kind: "IBAN",
+				get description() {
+					return t("International bank account number");
+				},
+			},
+			{
+				kind: "USER",
+				get description() {
+					return t("Username in a home directory path");
+				},
+			},
 		],
 	},
 	{
-		title: "凭据与密钥",
-		note: "常见供应商密钥格式、赋值式凭据与私钥整段",
+		get title() {
+			return t("Credentials and keys");
+		},
+		get note() {
+			return t("Common provider keys, assigned secrets and complete private keys");
+		},
 		features: [
-			{ kind: "API_KEY", description: "OpenAI / Anthropic / Stripe 等密钥" },
-			{ kind: "SECRET", description: "TOKEN / SECRET / PASSWORD 赋值右侧的字面量" },
-			{ kind: "PASSWORD", description: "URL 里内嵌的口令" },
-			{ kind: "BEARER", description: "Authorization: Bearer 后面的令牌" },
-			{ kind: "JWT", description: "JWT 令牌" },
-			{ kind: "PEM", description: "PEM 私钥整段" },
+			{
+				kind: "API_KEY",
+				get description() {
+					return t("OpenAI, Anthropic, Stripe and similar keys");
+				},
+			},
+			{
+				kind: "SECRET",
+				get description() {
+					return t("Literals assigned to TOKEN, SECRET or PASSWORD");
+				},
+			},
+			{
+				kind: "PASSWORD",
+				get description() {
+					return t("Passwords embedded in URLs");
+				},
+			},
+			{
+				kind: "BEARER",
+				get description() {
+					return t("Bearer tokens in authorization headers");
+				},
+			},
+			{
+				kind: "JWT",
+				get description() {
+					return t("JWT");
+				},
+			},
+			{
+				kind: "PEM",
+				get description() {
+					return t("Complete PEM private keys");
+				},
+			},
 		],
 	},
 	{
-		title: "自定义",
-		note: "管理员维护的词条，命中后按指定类型替换",
-		features: [{ kind: "CUSTOM", description: "管理员维护的敏感词，命中后按自定义类型替换" }],
+		get title() {
+			return t("Custom");
+		},
+		get note() {
+			return t("Administrator-defined terms use their assigned type.");
+		},
+		features: [
+			{
+				kind: "CUSTOM",
+				get description() {
+					return t("Administrator-defined sensitive words use the custom type.");
+				},
+			},
+		],
 	},
 ];
 
@@ -295,16 +422,46 @@ export function privacyBlockedFeatureCount(kinds: Readonly<Record<string, string
 
 /** 全局处置选项 */
 export const PRIVACY_ACTION_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
-	{ value: "mask", label: "替换" },
-	{ value: "warn", label: "仅统计" },
+	{
+		value: "mask",
+		get label() {
+			return t("Redact");
+		},
+	},
+	{
+		value: "warn",
+		get label() {
+			return t("Count only");
+		},
+	},
 ];
 
 /** 统计保留天数选项 */
 export const PRIVACY_RETENTION_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
-	{ value: "7", label: "7 天" },
-	{ value: "30", label: "30 天" },
-	{ value: "90", label: "90 天" },
-	{ value: "365", label: "365 天" },
+	{
+		value: "7",
+		get label() {
+			return t("7 days");
+		},
+	},
+	{
+		value: "30",
+		get label() {
+			return t("30 days");
+		},
+	},
+	{
+		value: "90",
+		get label() {
+			return t("90 days");
+		},
+	},
+	{
+		value: "365",
+		get label() {
+			return t("365 days");
+		},
+	},
 ];
 
 /** 自定义词条与白名单的条数上限（与后端一致） */
@@ -371,8 +528,18 @@ export const PRIVACY_RULE_EXPRESSION_MAX = 200;
 
 /** 规则匹配方式选项 */
 export const PRIVACY_RULE_MODES: ReadonlyArray<{ readonly value: PrivacyRuleMode; readonly label: string }> = [
-	{ value: "prefix", label: "前缀" },
-	{ value: "regex", label: "正则" },
+	{
+		value: "prefix",
+		get label() {
+			return t("Prefix");
+		},
+	},
+	{
+		value: "regex",
+		get label() {
+			return t("Regular expression");
+		},
+	},
 ];
 
 /**

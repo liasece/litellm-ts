@@ -1,26 +1,25 @@
 @import "./ModelListStyles.css";
 
 .models-page {
-	width: 100%;
 	min-width: 0;
-	margin: 0 16px;
 }
 .models-layout {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 	width: 100%;
-	margin-top: 8px;
-	padding: 32px;
+	padding: 24px;
 }
 .models-heading {
 	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
 	justify-content: space-between;
 	align-items: center;
 	margin-bottom: 16px;
 }
 .models-heading h2 {
-	font-size: 18px;
+	font-size: 20px;
 	line-height: 28px;
 	font-weight: 600;
 }
@@ -38,15 +37,15 @@
 	align-items: center;
 	gap: 6px;
 	padding: 6px 12px;
-	border: 1px solid #6366f1;
+	border: 1px solid var(--ui-primary);
 	border-radius: 8px;
-	color: #6366f1;
+	color: var(--ui-primary);
 	font-size: 12px;
 	line-height: 16px;
 	font-weight: 500;
 	white-space: normal;
 }
-/* 六个分区共用一个固定高度的内容区，列表与表格在区内滚动，页头始终可见。 */
+/* 各分区共用一个固定高度的内容区，列表与表格在区内滚动，页头始终可见。 */
 .models-section {
 	margin-top: 8px;
 	width: 100%;
@@ -68,7 +67,7 @@
 	border: 1px solid #e5e7eb;
 	border-radius: 8px;
 	box-shadow: 0 1px 2px rgb(0 0 0/0.05);
-	color: #6366f1;
+	color: var(--ui-primary);
 	background: white;
 }
 .model-title {
@@ -153,7 +152,7 @@
 }
 /* 转换是「删模型 + 建别名」的入口，和铅笔那样的纯编辑图标区分开。 */
 .model-convert-button {
-	color: #6366f1;
+	color: var(--ui-primary);
 }
 .model-provider-logo {
 	display: inline-block;
@@ -254,17 +253,7 @@
 	height: 6px;
 	border-radius: 50%;
 }
-@media (max-width: 1023px) {
-	/* 平板竖屏下 width:100% 叠加左右 16px 外边距会把页面推宽 16px；桌面基线保持不变。 */
-	.models-page {
-		width: auto;
-	}
-}
-
 @media (max-width: 639px) {
-	.models-page {
-		margin: 0;
-	}
 	.models-layout {
 		padding: 16px;
 	}

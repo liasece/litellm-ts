@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { onMounted, ref } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -41,9 +42,9 @@ async function save(reset = false) {
 	try {
 		await themeSettingsApi.save(logo.value, favicon.value);
 		preview();
-		notification.success(reset ? "Theme settings reset to default!" : "Theme settings updated successfully!");
+		notification.success(reset ? t("Theme settings reset to default!") : t("Theme settings updated successfully!"));
 	} catch {
-		notification.fromBackend(reset ? "Failed to reset theme settings" : "Failed to update theme settings");
+		notification.fromBackend(reset ? t("Failed to reset theme settings") : t("Failed to update theme settings"));
 	} finally {
 		pending.value = false;
 	}
@@ -52,35 +53,36 @@ async function save(reset = false) {
 <template>
 	<div class="theme-settings">
 		<header>
-			<h2>UI Theme Customization</h2>
-			<p>Customize your LiteLLM admin dashboard with a custom logo and favicon.</p>
+			<h2>{{ t("UI Theme Customization") }}</h2>
+			<p>{{ t("Customize your LiteLLM admin dashboard with a custom logo and favicon.") }}</p>
 		</header>
 		<UiCard appearance="tremor" class="theme-settings-card">
 			<div class="theme-settings-fields">
 				<label
-					><strong>Custom Logo URL</strong
+					><strong>{{ t("Custom Logo URL") }}</strong
 					><UiInput
 						:model-value="logo"
 						appearance="tremor"
 						placeholder="https://example.com/logo.png"
 						@update:model-value="input('logo', $event)"
-					/><small>Enter a URL for your custom logo or leave empty for default</small></label
+					/><small>{{ t("Enter a URL for your custom logo or leave empty for default") }}</small></label
 				>
 				<label
-					><strong>Custom Favicon URL</strong
+					><strong>{{ t("Custom Favicon URL") }}</strong
 					><UiInput
 						:model-value="favicon"
 						appearance="tremor"
 						placeholder="https://example.com/favicon.ico"
 						@update:model-value="input('favicon', $event)"
-					/><small>Enter a URL for your custom favicon (.ico, .png, or .svg) or leave empty for default</small></label
+					/><small>{{ t("Enter a URL for your custom favicon (.ico, .png, or .svg) or leave empty for default") }}</small></label
 				>
 				<div class="theme-settings-actions">
-					<UiButton appearance="tremor" variant="primary" :loading="pending" :disabled="pending" @click="save()"
-						>Save Changes</UiButton
-					><UiButton appearance="tremor" :loading="pending" :disabled="pending" class="theme-reset" @click="save(true)"
-						>Reset to Default</UiButton
-					>
+					<UiButton appearance="tremor" variant="primary" :loading="pending" :disabled="pending" @click="save()">{{
+						t("Save Changes")
+					}}</UiButton
+					><UiButton appearance="tremor" :loading="pending" :disabled="pending" class="theme-reset" @click="save(true)">{{
+						t("Reset to Default")
+					}}</UiButton>
 				</div>
 			</div>
 		</UiCard>

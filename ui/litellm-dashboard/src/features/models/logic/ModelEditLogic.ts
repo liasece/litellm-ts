@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { modelRecord, modelString, modelStrings, type ProxyModel, type ModelDeploymentRequest } from "../support/ModelModels";
 import {
 	isSubscriptionProviderSlug,
@@ -67,7 +68,7 @@ export function prepareModelUpdate(values: ModelEditDraft, current: ProxyModel):
 	try {
 		extra = modelRecord(values.litellm_extra_params ? JSON.parse(modelString(values.litellm_extra_params)) : {});
 	} catch {
-		throw new Error("Invalid JSON in LiteLLM Params");
+		throw new Error(t("Invalid JSON in LiteLLM Params"));
 	}
 	delete extra.litellm_credential_name;
 	delete extra.api_key;
@@ -103,8 +104,7 @@ export function prepareModelUpdate(values: ModelEditDraft, current: ProxyModel):
 		params.litellm_credential_name = null;
 		if (values.delete_api_key) params.api_key = null;
 		else if (replacement) params.api_key = replacement;
-		else if (current.litellm_params.litellm_credential_name)
-			throw new Error("Enter a new API key before switching to Manual credentials");
+		else if (current.litellm_params.litellm_credential_name) throw new MissingManualCredentialError();
 		else delete params.api_key;
 	}
 	if (values.guardrails) params.guardrails = values.guardrails;
@@ -117,7 +117,7 @@ export function prepareModelUpdate(values: ModelEditDraft, current: ProxyModel):
 	try {
 		info = values.model_info ? modelRecord(JSON.parse(modelString(values.model_info))) : { ...current.model_info };
 	} catch {
-		throw new Error("Invalid JSON in Model Info");
+		throw new Error(t("Invalid JSON in Model Info"));
 	}
 	// 限额字段留空即删除，让上游抓到的值重新生效；填了就以配置为准。
 	for (const key of ["max_input_tokens", "max_output_tokens"] as const) {
@@ -167,89 +167,230 @@ export interface ModelBasicField {
 	hint?: string;
 }
 export const basicModelFields: readonly ModelBasicField[] = [
-	{ key: "model_name", label: "Model Name", kind: "suggestion", source: "model_name" },
-	{ key: "litellm_model_name", label: "LiteLLM Model Name", kind: "suggestion", source: "model" },
+	{
+		key: "model_name",
+		get label() {
+			return t("Model Name");
+		},
+		kind: "suggestion",
+		source: "model_name",
+	},
+	{
+		key: "litellm_model_name",
+		get label() {
+			return t("LiteLLM Model Name");
+		},
+		kind: "suggestion",
+		source: "model",
+	},
 	{
 		key: "override_model_name",
-		label: "Model Override",
+		get label() {
+			return t("Model Override");
+		},
 		kind: "override",
-		tooltip:
-			"Always route requests for this model to the selected target first, then fall back along the chain configured on that target.",
+		get tooltip() {
+			return t(
+				"Always route requests for this model to the selected target first, then fall back along the chain configured on that target.",
+			);
+		},
 	},
 	{
 		key: "force_reasoning_effort",
-		label: "Forced Reasoning Effort",
+		get label() {
+			return t("Forced Reasoning Effort");
+		},
 		kind: "effort",
-		placeholder: "Do not force",
-		tooltip:
-			"When set, replaces the caller's reasoning effort on the final request sent to the model server, whether or not the request sets one. Takes precedence over the default.",
+		get placeholder() {
+			return t("Do not force");
+		},
+		get tooltip() {
+			return t(
+				"When set, replaces the caller's reasoning effort on the final request sent to the model server, whether or not the request sets one. Takes precedence over the default.",
+			);
+		},
 	},
 	{
 		key: "override_reasoning_effort",
-		label: "Default Reasoning Effort",
+		get label() {
+			return t("Default Reasoning Effort");
+		},
 		kind: "effort",
-		placeholder: "Preserve request value",
-		tooltip:
-			"Applies to the final request sent to the model server only when the request does not set a reasoning effort; a caller that chose an effort keeps it.",
+		get placeholder() {
+			return t("Preserve request value");
+		},
+		get tooltip() {
+			return t(
+				"Applies to the final request sent to the model server only when the request does not set a reasoning effort; a caller that chose an effort keeps it.",
+			);
+		},
 	},
 	{
 		key: "disabled_reasoning_effort",
-		label: "Reasoning Effort When Disabled",
+		get label() {
+			return t("Reasoning Effort When Disabled");
+		},
 		kind: "effort",
-		placeholder: "Honor the request to turn thinking off",
-		tooltip:
-			"Used when the request explicitly turns thinking off (effort none/off or thinking disabled) but the model cannot disable it: the off request is rewritten to this effort. Leave empty to forward the off request unchanged.",
+		get placeholder() {
+			return t("Honor the request to turn thinking off");
+		},
+		get tooltip() {
+			return t(
+				"Used when the request explicitly turns thinking off (effort none/off or thinking disabled) but the model cannot disable it: the off request is rewritten to this effort. Leave empty to forward the off request unchanged.",
+			);
+		},
 	},
 	{
 		key: "input_cost",
-		placeholder: "Auto from upstream",
-		label: "Input Cost (per 1M tokens)",
+		get placeholder() {
+			return t("Auto from upstream");
+		},
+		get label() {
+			return t("Input Cost (per 1M tokens)");
+		},
 		editLabel: "Input Cost (USD / 1M tokens)",
 		kind: "number",
 		source: "input_cost_per_token",
 		hint: "input_cost_per_token",
-		tooltip: "Leave empty to use the upstream price; a positive value always wins. 0 is treated as unset.",
+		get tooltip() {
+			return t("Leave empty to use the upstream price; a positive value always wins. 0 is treated as unset.");
+		},
 	},
 	{
 		key: "output_cost",
-		placeholder: "Auto from upstream",
-		label: "Output Cost (per 1M tokens)",
+		get placeholder() {
+			return t("Auto from upstream");
+		},
+		get label() {
+			return t("Output Cost (per 1M tokens)");
+		},
 		editLabel: "Output Cost (USD / 1M tokens)",
 		kind: "number",
 		source: "output_cost_per_token",
 		hint: "output_cost_per_token",
-		tooltip: "Leave empty to use the upstream price; a positive value always wins. 0 is treated as unset.",
+		get tooltip() {
+			return t("Leave empty to use the upstream price; a positive value always wins. 0 is treated as unset.");
+		},
 	},
 	{
 		key: "max_input_tokens",
-		placeholder: "Auto from upstream",
-		label: "Context Window (tokens)",
+		get placeholder() {
+			return t("Auto from upstream");
+		},
+		get label() {
+			return t("Context Window (tokens)");
+		},
 		kind: "number",
 		source: "max_input_tokens",
 		hint: "max_input_tokens",
-		tooltip: "Leave empty to use the context window fetched from the upstream; a configured value always wins.",
+		get tooltip() {
+			return t("Leave empty to use the context window fetched from the upstream; a configured value always wins.");
+		},
 	},
 	{
 		key: "max_output_tokens",
-		placeholder: "Auto from upstream",
-		label: "Max Output Tokens",
+		get placeholder() {
+			return t("Auto from upstream");
+		},
+		get label() {
+			return t("Max Output Tokens");
+		},
 		kind: "number",
 		source: "max_output_tokens",
 		hint: "max_output_tokens",
-		tooltip: "Leave empty to use the output limit fetched from the upstream; requests above it are rejected.",
+		get tooltip() {
+			return t("Leave empty to use the output limit fetched from the upstream; requests above it are rejected.");
+		},
 	},
-	{ key: "api_base", placeholder: "Enter API base", label: "API Base", kind: "text", source: "api_base" },
-	{ key: "custom_llm_provider", label: "Custom LLM Provider", kind: "provider", source: "custom_llm_provider" },
-	{ key: "organization", placeholder: "Enter organization", label: "Organization", kind: "text", source: "organization" },
-	{ key: "tpm", placeholder: "Enter TPM", label: "TPM (Tokens per Minute)", kind: "number", source: "tpm" },
-	{ key: "rpm", placeholder: "Enter RPM", label: "RPM (Requests per Minute)", kind: "number", source: "rpm" },
-	{ key: "max_retries", placeholder: "Enter max retries", label: "Max Retries", kind: "number", source: "max_retries" },
-	{ key: "timeout", placeholder: "Enter timeout", label: "Timeout (seconds)", kind: "number", source: "timeout" },
+	{
+		key: "api_base",
+		get placeholder() {
+			return t("Enter API base");
+		},
+		get label() {
+			return t("API Base");
+		},
+		kind: "text",
+		source: "api_base",
+	},
+	{
+		key: "custom_llm_provider",
+		get label() {
+			return t("Custom LLM Provider");
+		},
+		kind: "provider",
+		source: "custom_llm_provider",
+	},
+	{
+		key: "organization",
+		get placeholder() {
+			return t("Enter organization");
+		},
+		get label() {
+			return t("Organization");
+		},
+		kind: "text",
+		source: "organization",
+	},
+	{
+		key: "tpm",
+		get placeholder() {
+			return t("Enter TPM");
+		},
+		get label() {
+			return t("TPM (Tokens per Minute)");
+		},
+		kind: "number",
+		source: "tpm",
+	},
+	{
+		key: "rpm",
+		get placeholder() {
+			return t("Enter RPM");
+		},
+		get label() {
+			return t("RPM (Requests per Minute)");
+		},
+		kind: "number",
+		source: "rpm",
+	},
+	{
+		key: "max_retries",
+		get placeholder() {
+			return t("Enter max retries");
+		},
+		get label() {
+			return t("Max Retries");
+		},
+		kind: "number",
+		source: "max_retries",
+	},
+	{
+		key: "timeout",
+		get placeholder() {
+			return t("Enter timeout");
+		},
+		get label() {
+			return t("Timeout (seconds)");
+		},
+		kind: "number",
+		source: "timeout",
+	},
 	{
 		key: "stream_timeout",
-		placeholder: "Enter stream timeout",
-		label: "Stream Timeout (seconds)",
+		get placeholder() {
+			return t("Enter stream timeout");
+		},
+		get label() {
+			return t("Stream Timeout (seconds)");
+		},
 		kind: "number",
 		source: "stream_timeout",
 	},
 ];
+
+export class MissingManualCredentialError extends Error {
+	constructor() {
+		super(t("Enter a new API key before switching to Manual credentials"));
+	}
+}

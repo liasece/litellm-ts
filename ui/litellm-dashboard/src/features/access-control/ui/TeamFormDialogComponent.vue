@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref, watch } from "vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
@@ -66,14 +67,14 @@ const aliases = computed({
 	});
 function submit() {
 	errors.value = {};
-	if (!draft.value.team_alias) errors.value.team_alias = "Please input a team name";
-	if (!stringList(draft.value.models).length) errors.value.models = "Please select at least one model";
+	if (!draft.value.team_alias) errors.value.team_alias = t("Please input a team name");
+	if (!stringList(draft.value.models).length) errors.value.models = t("Please select at least one model");
 	if (props.role !== "Admin" && !draft.value.organization_id) errors.value.organization_id = "Please select an organization";
 	for (const field of ["metadata", "secret_manager_settings"]) {
 		try {
 			parseMetadata(draft.value[field], field);
 		} catch {
-			errors.value[field] = "Please enter valid JSON";
+			errors.value[field] = t("Please enter valid JSON");
 		}
 	}
 	if (!Object.keys(errors.value).length) emit("submit", { ...draft.value });
@@ -84,7 +85,7 @@ function submit() {
 		class="access-create-horizontal access-team-create-dialog"
 		scroll-mode="overlay"
 		:open="open"
-		title="Create Team"
+		:title="t('Create Team')"
 		:width="1000"
 		:show-footer="false"
 		@update:open="emit('update:open', $event)"
@@ -92,14 +93,14 @@ function submit() {
 			<AccessFieldComponent
 				v-model="draft.team_alias"
 				name="create-team-name"
-				label="Team Name"
+				:label="t('Team Name')"
 				required
 				horizontal
 				:error="errors.team_alias"
 			/><AccessFieldComponent
 				v-model="draft.organization_id"
 				name="create-team-organization"
-				label="Organization"
+				:label="t('Organization')"
 				type="select"
 				:options="
 					organizations.map((org) => ({
@@ -109,10 +110,10 @@ function submit() {
 				"
 				:disabled="organizations.length === 1"
 				:required="role !== 'Admin'"
-				:placeholder="organizations.length ? 'Search or select an Organization' : 'No organizations available'"
+				:placeholder="organizations.length ? t('Search or select an Organization') : t('No organizations available')"
 				:help="
 					organizations.length === 1
-						? 'You can only create teams within this organization'
+						? t('You can only create teams within this organization')
 						: role !== 'Admin'
 							? 'required'
 							: undefined
@@ -120,16 +121,16 @@ function submit() {
 				:error="errors.organization_id"
 				horizontal
 				><template #label
-					>Organization
+					>{{ t("Organization") }}
 					<UiTooltip
 						><UiIcon name="InfoCircleOutlined" :size="14" class="access-field-tooltip" /><template #content
-							>Organizations can have multiple teams. Learn more about
+							>{{ t("Organizations can have multiple teams. Learn more about") }}
 							<a
 								href="https://docs.litellm.ai/docs/proxy/user_management_heirarchy"
 								target="_blank"
 								rel="noopener noreferrer"
 								@click.stop
-								>user management hierarchy</a
+								>{{ t("user management hierarchy") }}</a
 							></template
 						></UiTooltip
 					></template
@@ -139,11 +140,15 @@ function submit() {
 				class="access-team-org-alert"
 				type="info"
 				:show-icon="false"
-				title="Please select an organization to create a team for. You can only create teams within organizations where you are an admin."
+				:title="
+					t(
+						'Please select an organization to create a team for. You can only create teams within organizations where you are an admin.',
+					)
+				"
 			/><TeamGeneralFieldsComponent v-model="draft" :catalog="catalog" :errors="errors" hide-name />
 			<details class="access-tremor-accordion access-team-additional">
 				<summary>
-					<b>Additional Settings</b
+					<b>{{ t("Additional Settings") }}</b
 					><svg
 						class="access-team-accordion-arrow"
 						width="20"
@@ -163,7 +168,7 @@ function submit() {
 			</details>
 			<details class="access-tremor-accordion">
 				<summary>
-					<b>Resource Permissions</b
+					<b>{{ t("Resource Permissions") }}</b
 					><svg
 						class="access-team-accordion-arrow"
 						width="20"
@@ -180,7 +185,7 @@ function submit() {
 			</details>
 			<details class="access-tremor-accordion" :open="loggingOpen">
 				<summary @click.prevent="loggingOpen = !loggingOpen">
-					<b>Logging Settings</b
+					<b>{{ t("Logging Settings") }}</b
 					><svg
 						class="access-team-accordion-arrow"
 						width="20"
@@ -200,9 +205,13 @@ function submit() {
 						<div class="access-premium-logging-tags">✨ langfuse-logging ✨ datadog-logging</div>
 						<UiAlert type="warning"
 							><p>
-								Setting Key/Team logging settings is a LiteLLM Enterprise feature. Global Logging Settings are available for
-								all free users. Get a trial key
-								<a href="https://www.litellm.ai/#pricing" target="_blank" rel="noopener noreferrer">here</a>.
+								{{
+									t(
+										"Setting Key/Team logging settings is a LiteLLM Enterprise feature. Global Logging Settings are available for all free users. Get a trial key",
+									)
+								}}
+								<a href="https://www.litellm.ai/#pricing" target="_blank" rel="noopener noreferrer">{{ t("here") }}</a
+								>.
 							</p></UiAlert
 						>
 					</div>
@@ -210,7 +219,7 @@ function submit() {
 			</details>
 			<details class="access-tremor-accordion" :open="routerOpen">
 				<summary @click.prevent="routerOpen = !routerOpen">
-					<b>Router Settings</b
+					<b>{{ t("Router Settings") }}</b
 					><svg
 						class="access-team-accordion-arrow"
 						width="20"
@@ -228,7 +237,7 @@ function submit() {
 			</details>
 			<details class="access-tremor-accordion">
 				<summary>
-					<b>Model Aliases</b
+					<b>{{ t("Model Aliases") }}</b
 					><svg
 						class="access-team-accordion-arrow"
 						width="20"
@@ -243,11 +252,13 @@ function submit() {
 					</svg>
 				</summary>
 				<div>
-					<p class="access-muted">Create custom aliases for models that can be used by team members in API calls.</p>
+					<p class="access-muted">{{ t("Create custom aliases for models that can be used by team members in API calls.") }}</p>
 					<ModelAliasesComponent v-model="aliases" :models="catalog.models" />
 				</div>
 			</details>
-			<footer class="access-form-footer"><UiButton type="submit" :loading="pending">Create Team</UiButton></footer>
+			<footer class="access-form-footer">
+				<UiButton type="submit" :loading="pending">{{ t("Create Team") }}</UiButton>
+			</footer>
 		</form></UiDialog
 	>
 </template>

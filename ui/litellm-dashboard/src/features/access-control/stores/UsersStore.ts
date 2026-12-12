@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive, shallowRef } from "vue";
 import { accessApi, type AccessApi } from "../api/AccessApi";
 import type { AccessUser } from "../support/AccessModels";
@@ -65,7 +66,7 @@ export function createUsersStore(organizationIds: string[], api: AccessApi = acc
 			}
 		} catch (reason) {
 			if (current === generation && !(reason instanceof DOMException && reason.name === "AbortError"))
-				state.error = reason instanceof Error ? reason.message : "Failed to load users";
+				state.error = reason instanceof Error ? reason.message : t("Failed to load users");
 		} finally {
 			if (current === generation) state.loading = false;
 		}
@@ -91,9 +92,9 @@ export function createUsersStore(organizationIds: string[], api: AccessApi = acc
 		try {
 			await api.deleteUsers([user.user_id]);
 			rows.value = rows.value.filter((row) => row.user_id !== user.user_id);
-			state.message = "User deleted successfully";
+			state.message = t("User deleted successfully");
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Failed to delete user";
+			state.error = reason instanceof Error ? reason.message : t("Failed to delete user");
 		} finally {
 			state.deleting = null;
 			state.pending = false;

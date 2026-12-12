@@ -1,3 +1,4 @@
+import { type Message, t, locale } from "@/features/platform/i18n/Locale";
 /**
  * 上游模型信息的类型与格式化。
  *
@@ -38,17 +39,17 @@ export interface UpstreamModelInfoEntry {
 }
 
 /** 展示顺序与中文标签；也决定气泡里出现哪些行。 */
-export const UPSTREAM_FIELD_LABELS: ReadonlyArray<readonly [string, string]> = [
-	["max_input_tokens", "上下文窗口"],
-	["max_output_tokens", "最大输出"],
-	["input_cost_per_token", "输入单价"],
-	["output_cost_per_token", "输出单价"],
-	["cache_read_input_token_cost", "缓存读取单价"],
-	["cache_creation_input_token_cost", "缓存写入单价"],
-	["supports_vision", "图片输入"],
-	["supports_function_calling", "工具调用"],
-	["supports_reasoning", "推理"],
-	["supports_response_schema", "结构化输出"],
+export const UPSTREAM_FIELD_LABELS: ReadonlyArray<readonly [string, Message]> = [
+	["max_input_tokens", "Context window"],
+	["max_output_tokens", "Max output"],
+	["input_cost_per_token", "Input price"],
+	["output_cost_per_token", "Output price"],
+	["cache_read_input_token_cost", "Cache read price"],
+	["cache_creation_input_token_cost", "Cache write price"],
+	["supports_vision", "Image input"],
+	["supports_function_calling", "Tool calls"],
+	["supports_reasoning", "Reasoning"],
+	["supports_response_schema", "Structured output"],
 ];
 
 /**
@@ -90,7 +91,7 @@ export function formatCostPerMillion(value: unknown): string {
  */
 export function formatUpstreamField(field: string, value: unknown): string {
 	if (typeof value === "boolean") {
-		return value ? "支持" : "不支持";
+		return value ? t("Supported") : t("Unsupported");
 	}
 	if (field.includes("cost") || field.includes("price")) {
 		return formatCostPerMillion(value);
@@ -105,22 +106,36 @@ export interface UpstreamFieldRow {
 	readonly value: string;
 }
 
-/** 档位名的展示顺序与中文标签；未列出的档位排在后面按名字排序。 */
+/** 档位名的展示顺序与标签；未列出的档位排在后面按名字排序。 */
 const PLAN_LABELS: ReadonlyArray<readonly [string, string]> = [
 	["go", "Go"],
 	["go-plus", "Go Plus"],
 	["go-teams", "Go Teams"],
 ];
 
-/** ISO 星期号 → 中文。 */
+/** 上游的星期号使用 ISO 顺序，周一为 1。 */
 const WEEKDAY_LABELS: Readonly<Record<number, string>> = {
-	1: "周一",
-	2: "周二",
-	3: "周三",
-	4: "周四",
-	5: "周五",
-	6: "周六",
-	7: "周日",
+	get 1() {
+		return t("Mon");
+	},
+	get 2() {
+		return t("Tue");
+	},
+	get 3() {
+		return t("Wed");
+	},
+	get 4() {
+		return t("Thu");
+	},
+	get 5() {
+		return t("Fri");
+	},
+	get 6() {
+		return t("Sat");
+	},
+	get 7() {
+		return t("Sun");
+	},
 };
 
 /**
@@ -142,7 +157,11 @@ export function formatMonthlyUsage(value: unknown): string | undefined {
 		return index === -1 ? PLAN_LABELS.length : index;
 	};
 	entries.sort((left, right) => rank(left[0]) - rank(right[0]) || left[0].localeCompare(right[0]));
-	return entries.map(([plan, amount]) => `$${amount}（${PLAN_LABELS.find(([key]) => key === plan)?.[1] ?? plan}）`).join("、");
+	return entries
+		.map(([plan, amount]) =>
+			t("{value} ({name})", { value: "$" + amount, name: PLAN_LABELS.find(([key]) => key === plan)?.[1] ?? plan }),
+		)
+		.join(locale.value === "zh-CN" ? "、" : ", ");
 }
 
 /**
@@ -152,12 +171,15 @@ export function formatMonthlyUsage(value: unknown): string | undefined {
 function formatDays(days: readonly number[]): string {
 	const sorted = [...new Set(days)].sort((left, right) => left - right);
 	if (sorted.length === 7) {
-		return "每天";
+		return t("Every day");
 	}
 	if (sorted.length > 2 && sorted.every((day, index) => index === 0 || day === (sorted[index - 1] ?? 0) + 1)) {
-		return `${WEEKDAY_LABELS[sorted[0] ?? 0] ?? ""}至${WEEKDAY_LABELS[sorted[sorted.length - 1] ?? 0] ?? ""}`;
+		return t("{first} to {last}", {
+			first: WEEKDAY_LABELS[sorted[0] ?? 0] ?? "",
+			last: WEEKDAY_LABELS[sorted[sorted.length - 1] ?? 0] ?? "",
+		});
 	}
-	return sorted.map((day) => WEEKDAY_LABELS[day] ?? String(day)).join("、");
+	return sorted.map((day) => WEEKDAY_LABELS[day] ?? String(day)).join(locale.value === "zh-CN" ? "、" : ", ");
 }
 
 /**
@@ -192,8 +214,8 @@ export function formatPeakPricing(value: unknown): string | undefined {
 	if (groups.size === 0) {
 		return undefined;
 	}
-	const parts = [...groups.entries()].map(([days, spans]) => `${days} ${spans.join("、")}`);
-	return `×${multiplier} · ${parts.join("；")}（${timezone}）`;
+	const parts = [...groups.entries()].map(([days, spans]) => `${days} ${spans.join(locale.value === "zh-CN" ? "、" : ", ")}`);
+	return t("{time} ({timezone})", { time: `×${multiplier} · ${parts.join(locale.value === "zh-CN" ? "；" : " / ")}`, timezone });
 }
 
 /**
@@ -213,17 +235,29 @@ export function upstreamFieldRows(payload: UpstreamModelInfoPayload, fields?: re
 		if (value === undefined || value === null) {
 			continue;
 		}
-		rows.push({ field: field, label: label, value: formatUpstreamField(field, value) });
+		rows.push({ field: field, label: t(label), value: formatUpstreamField(field, value) });
 	}
 	// 计价规则只进完整视图：单价气泡只看四个单价，混进额度和倍价会让人以为它们在计费字段里。
 	if (allowed === undefined) {
 		const monthly = formatMonthlyUsage(payload.monthly_usage);
 		if (monthly !== undefined) {
-			rows.push({ field: "monthly_usage", label: "月度额度", value: monthly });
+			rows.push({
+				field: "monthly_usage",
+				get label() {
+					return t("Monthly allowance");
+				},
+				value: monthly,
+			});
 		}
 		const peak = formatPeakPricing(payload.peak_pricing);
 		if (peak !== undefined) {
-			rows.push({ field: "peak_pricing", label: "峰时倍价", value: peak });
+			rows.push({
+				field: "peak_pricing",
+				get label() {
+					return t("Peak price multiplier");
+				},
+				value: peak,
+			});
 		}
 	}
 	return rows;
@@ -269,5 +303,5 @@ export function formatFreshness(iso: string): string {
 	const date = new Date(iso);
 	return Number.isNaN(date.getTime())
 		? "—"
-		: date.toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+		: date.toLocaleString(locale.value, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }

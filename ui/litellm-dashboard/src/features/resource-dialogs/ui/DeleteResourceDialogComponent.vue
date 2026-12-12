@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref, watch } from "vue";
 import "./DeleteResourceDialogStyles.css";
 import UiDialog from "../../platform/ui/UiDialog.vue";
@@ -58,7 +59,7 @@ watch(
 			<p>{{ message }}</p>
 			<div v-if="requiredConfirmation" class="resource-delete__confirmation">
 				<p>
-					Type <strong>{{ requiredConfirmation }}</strong> to confirm deletion:
+					{{ t("Type") }} <strong>{{ requiredConfirmation }}</strong> {{ t("to confirm deletion:") }}
 				</p>
 				<UiInput v-model="confirmation" :placeholder="requiredConfirmation" autofocus
 					><template #prefix><UiIcon name="ExclamationCircleOutlined" /></template
@@ -66,14 +67,14 @@ watch(
 			</div>
 		</div>
 		<template #footer
-			><UiButton :disabled="pending" @click="emit('update:open', false)">Cancel</UiButton
+			><UiButton :disabled="pending" @click="emit('update:open', false)">{{ t("Cancel") }}</UiButton
 			><UiButton
 				variant="primary"
 				danger
 				:loading="pending"
 				:disabled="Boolean(requiredConfirmation && confirmation !== requiredConfirmation) || pending"
 				@click="emit('confirm')"
-				>{{ pending ? "Deleting..." : "Delete" }}</UiButton
+				>{{ pending ? "Deleting..." : t("Delete") }}</UiButton
 			></template
 		></UiDialog
 	>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { nextUiIdentity } from "../../platform/ui/UiIdentity";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -19,7 +20,7 @@ const props = withDefaults(
 	{
 		value: undefined,
 		modelValue: undefined,
-		label: "Select Time Range",
+		label: undefined,
 		className: undefined,
 		showTimeRange: true,
 		showQuickSelect: false,
@@ -52,8 +53,8 @@ onBeforeUnmount(() => {
 </script>
 <template>
 	<div class="date-range-picker">
-		<label v-if="label">{{ label }}</label>
-		<div v-if="showQuickSelect" class="date-range-quick" aria-label="Quick time range">
+		<label v-if="label !== ''">{{ label ?? t("Select Time Range") }}</label>
+		<div v-if="showQuickSelect" class="date-range-quick" :aria-label="t('Quick time range')">
 			<button
 				v-for="option in relativeDateOptions.slice(0, 3)"
 				:key="option.shortLabel"
@@ -87,13 +88,13 @@ onBeforeUnmount(() => {
 			<div v-if="state.open" class="date-range-popup">
 				<header class="date-range-sheet-head">
 					<span class="date-range-sheet-grabber" aria-hidden="true" />
-					<strong>Select time range</strong>
-					<button type="button" class="date-range-sheet-close" aria-label="Close time range" @click="state.open = false">
+					<strong>{{ t("Select time range") }}</strong>
+					<button type="button" class="date-range-sheet-close" :aria-label="t('Close time range')" @click="state.open = false">
 						<UiIcon name="CloseOutlined" :size="18" />
 					</button>
 				</header>
 				<div class="date-range-relative">
-					<header>Relative time</header>
+					<header>{{ t("Relative time") }}</header>
 					<div>
 						<button
 							v-for="option in relativeDateOptions"
@@ -108,32 +109,36 @@ onBeforeUnmount(() => {
 					</div>
 				</div>
 				<div class="date-range-custom">
-					<header><UiIcon name="CalendarOutlined" />Start and end dates</header>
+					<header><UiIcon name="CalendarOutlined" />{{ t("Start and end dates") }}</header>
 					<div class="date-range-fields">
 						<div>
-							<label :for="startIdentity">Start date</label
+							<label :for="startIdentity">{{ t("Start date") }}</label
 							><input :id="startIdentity" v-model="state.start" type="date" :class="{ invalid: !validation.isValid }" />
 						</div>
 						<div>
-							<label :for="endIdentity">End date</label
+							<label :for="endIdentity">{{ t("End date") }}</label
 							><input :id="endIdentity" v-model="state.end" type="date" :class="{ invalid: !validation.isValid }" />
 						</div>
 						<div v-if="!validation.isValid && validation.error" class="date-range-error">
 							<UiIcon name="WarningOutlined" /><strong>{{ validation.error }}</strong>
 						</div>
 						<div v-if="state.temp.from && state.temp.to && validation.isValid" class="date-range-selection">
-							<p><strong>From:</strong> {{ displaySelectionDate(state.temp.from) }}</p>
-							<p><strong>To:</strong> {{ displaySelectionDate(state.temp.to) }}</p>
+							<p>
+								<strong>{{ t("From:") }}</strong> {{ displaySelectionDate(state.temp.from) }}
+							</p>
+							<p>
+								<strong>{{ t("To:") }}</strong> {{ displaySelectionDate(state.temp.to) }}
+							</p>
 						</div>
 					</div>
 					<footer>
-						<UiButton appearance="tremor" @click="store.cancel">Cancel</UiButton
+						<UiButton appearance="tremor" @click="store.cancel">{{ t("Cancel") }}</UiButton
 						><UiButton
 							appearance="tremor"
 							variant="primary"
 							:disabled="!state.temp.from || !state.temp.to || !validation.isValid"
 							@click="store.apply"
-							>Apply</UiButton
+							>{{ t("Apply") }}</UiButton
 						>
 					</footer>
 				</div>

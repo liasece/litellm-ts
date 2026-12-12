@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { LogEntry } from "../../../support/LogsModels";
 import { guardrailLifecycle, guardrailPassed } from "../../../logic/LogDetailsGuardrailLogic";
@@ -25,9 +26,9 @@ function exportLog() {
 			<div class="ld-inline" style="gap: 16px">
 				<LogDetailsGuardrailIconComponent name="shield" />
 				<div>
-					<h3>Guardrails &amp; Policy Compliance</h3>
+					<h3>{{ t("Guardrails & Policy Compliance") }}</h3>
 					<div class="ld-inline ld-guardrail__subtitle">
-						<span>{{ entries.length }} guardrail{{ entries.length === 1 ? "" : "s" }} evaluated</span
+						<span>{{ entries.length }} {{ t("guardrail") }}{{ entries.length === 1 ? "" : "s" }} {{ t("evaluated") }}</span
 						><span class="ld-guardrail__separator">|</span
 						><span class="ld-chip" :class="passed === entries.length ? 'ld-chip--green' : 'ld-chip--red'"
 							><svg v-if="passed === entries.length" width="12" height="12" viewBox="0 0 12 12" fill="none">
@@ -38,19 +39,21 @@ function exportLog() {
 									stroke-linecap="round"
 									stroke-linejoin="round"
 								/></svg
-							>{{ passed }} Passed</span
+							>{{ passed }} {{ t("Passed") }}</span
 						>
 					</div>
 				</div>
 			</div>
 			<div class="ld-guardrail__actions">
-				<span>Total: {{ overhead }}ms overhead</span
-				><button type="button" @click="exportLog"><LogDetailsGuardrailIconComponent name="download" />Export Compliance Log</button>
+				<span>{{ t("Total:") }} {{ overhead }}{{ t("ms overhead") }}</span
+				><button type="button" @click="exportLog">
+					<LogDetailsGuardrailIconComponent name="download" />{{ t("Export Compliance Log") }}
+				</button>
 			</div>
 		</div>
 		<div class="ld-guardrail__body">
 			<div class="ld-guardrail__lifecycle">
-				<h4>Request Lifecycle</h4>
+				<h4>{{ t("Request Lifecycle") }}</h4>
 				<div v-for="(item, index) in lifecycle" :key="index" class="ld-lifecycle__item">
 					<div class="ld-lifecycle__line">
 						<LogDetailsGuardrailIconComponent
@@ -71,13 +74,13 @@ function exportLog() {
 							v-if="item.success !== undefined"
 							class="ld-chip"
 							:class="item.success ? 'ld-chip--green' : 'ld-chip--red'"
-							>{{ item.success ? "PASSED" : "FAILED" }}</span
+							>{{ item.success ? t("PASSED") : t("FAILED") }}</span
 						><span class="ld-lifecycle__time">T+{{ item.offsetMs }}ms</span>
 					</div>
 				</div>
 			</div>
 			<div class="ld-guardrail__evaluations">
-				<h4>Evaluation Details</h4>
+				<h4>{{ t("Evaluation Details") }}</h4>
 				<div class="ld-stack">
 					<LogDetailsGuardrailEvaluationComponent
 						v-for="(entry, index) in entries"

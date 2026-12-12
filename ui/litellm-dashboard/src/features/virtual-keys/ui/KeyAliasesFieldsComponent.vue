@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import KeyHeroIcon from "./KeyHeroIconComponent.vue";
 import { ref } from "vue";
 import { useKeyFieldIdentity } from "../support/KeyFormIdentity";
@@ -17,17 +18,17 @@ const editedName = ref("");
 const editedTarget = ref("");
 function add() {
 	if (!alias.value || !target.value) {
-		notificationManager.fromBackend("Please provide both alias name and target model");
+		notificationManager.fromBackend(t("Please provide both alias name and target model"));
 		return;
 	}
 	if (Object.prototype.hasOwnProperty.call(draft.value.aliases, alias.value)) {
-		notificationManager.fromBackend("An alias with this name already exists");
+		notificationManager.fromBackend(t("An alias with this name already exists"));
 		return;
 	}
 	draft.value.aliases = { ...draft.value.aliases, [alias.value]: target.value };
 	alias.value = "";
 	target.value = "";
-	notificationManager.success("Alias added successfully");
+	notificationManager.success(t("Alias added successfully"));
 }
 function edit(name: string, model: string) {
 	editing.value = name;
@@ -36,11 +37,11 @@ function edit(name: string, model: string) {
 }
 function save() {
 	if (!editing.value || !editedName.value || !editedTarget.value) {
-		notificationManager.fromBackend("Please provide both alias name and target model");
+		notificationManager.fromBackend(t("Please provide both alias name and target model"));
 		return;
 	}
 	if (editedName.value !== editing.value && Object.prototype.hasOwnProperty.call(draft.value.aliases, editedName.value)) {
-		notificationManager.fromBackend("An alias with this name already exists");
+		notificationManager.fromBackend(t("An alias with this name already exists"));
 		return;
 	}
 	const updated = Object.fromEntries(
@@ -50,22 +51,22 @@ function save() {
 	);
 	draft.value.aliases = updated;
 	editing.value = null;
-	notificationManager.success("Alias updated successfully");
+	notificationManager.success(t("Alias updated successfully"));
 }
 function remove(name: string) {
 	const updated = { ...draft.value.aliases };
 	delete updated[name];
 	draft.value.aliases = updated;
-	notificationManager.success("Alias deleted successfully");
+	notificationManager.success(t("Alias deleted successfully"));
 }
 </script>
 <template>
 	<div class="vk-alias-manager">
 		<div class="vk-alias-new">
-			<p class="vk-alias-section-title">Add New Alias</p>
+			<p class="vk-alias-section-title">{{ t("Add New Alias") }}</p>
 			<div class="vk-alias-inputs">
 				<div>
-					<label :for="fieldIdentity('new-alias-name')">Alias Name</label
+					<label :for="fieldIdentity('new-alias-name')">{{ t("Alias Name") }}</label
 					><input
 						:id="fieldIdentity('new-alias-name')"
 						v-model="alias"
@@ -75,32 +76,32 @@ function remove(name: string) {
 					/>
 				</div>
 				<div>
-					<label>Target Model</label
+					<label>{{ t("Target Model") }}</label
 					><UiSelect
 						:model-value="target || null"
 						:options="selectOptions(models)"
 						searchable
 						placeholder=""
-						aria-label="Target Model"
+						:aria-label="t('Target Model')"
 						@update:model-value="target = selectedString($event)"
 					/>
 				</div>
 				<div class="vk-alias-add-cell">
 					<button type="button" class="vk-alias-add" :disabled="!alias || !target" @click="add">
-						<KeyHeroIcon name="PlusCircleIcon" />Add Alias
+						<KeyHeroIcon name="PlusCircleIcon" />{{ t("Add Alias") }}
 					</button>
 				</div>
 			</div>
 		</div>
-		<p class="vk-alias-section-title">Manage Existing Aliases</p>
+		<p class="vk-alias-section-title">{{ t("Manage Existing Aliases") }}</p>
 		<div class="vk-alias-table-border">
 			<div class="vk-alias-table-scroll">
 				<table class="vk-alias-table">
 					<thead>
 						<tr>
-							<th>Alias Name</th>
-							<th>Target Model</th>
-							<th>Actions</th>
+							<th>{{ t("Alias Name") }}</th>
+							<th>{{ t("Target Model") }}</th>
+							<th>{{ t("Actions") }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -110,7 +111,7 @@ function remove(name: string) {
 									<input
 										v-model="editedName"
 										type="text"
-										aria-label="Edit alias name"
+										:aria-label="t('Edit alias name')"
 										class="vk-alias-name-input vk-alias-name-input--editing"
 									/>
 								</td>
@@ -119,14 +120,14 @@ function remove(name: string) {
 										:model-value="editedTarget"
 										:options="selectOptions(models)"
 										searchable
-										aria-label="Edit target model"
+										:aria-label="t('Edit target model')"
 										@update:model-value="editedTarget = selectedString($event)"
 									/>
 								</td>
 								<td>
 									<div class="vk-alias-row-actions">
-										<button type="button" class="vk-alias-edit" @click="save">Save</button
-										><button type="button" class="vk-alias-cancel" @click="editing = null">Cancel</button>
+										<button type="button" class="vk-alias-edit" @click="save">{{ t("Save") }}</button
+										><button type="button" class="vk-alias-cancel" @click="editing = null">{{ t("Cancel") }}</button>
 									</div>
 								</td>
 							</template>
@@ -142,14 +143,14 @@ function remove(name: string) {
 										<button
 											type="button"
 											class="vk-alias-edit"
-											aria-label="Edit alias"
+											:aria-label="t('Edit alias')"
 											@click="edit(String(name), model)"
 										>
 											<KeyHeroIcon name="PencilIcon" /></button
 										><button
 											type="button"
 											class="vk-alias-delete"
-											aria-label="Delete alias"
+											:aria-label="t('Delete alias')"
 											@click="remove(String(name))"
 										>
 											<KeyHeroIcon name="TrashIcon" />
@@ -159,7 +160,7 @@ function remove(name: string) {
 							</template>
 						</tr>
 						<tr v-if="!Object.keys(draft.aliases).length">
-							<td colspan="3" class="vk-alias-empty">No aliases added yet. Add a new alias above.</td>
+							<td colspan="3" class="vk-alias-empty">{{ t("No aliases added yet. Add a new alias above.") }}</td>
 						</tr>
 					</tbody>
 				</table>

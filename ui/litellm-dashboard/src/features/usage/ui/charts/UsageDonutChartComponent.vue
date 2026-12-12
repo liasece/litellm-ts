@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import VChart from "vue-echarts";
 import { use, type ComposeOption } from "echarts/core";
@@ -142,7 +143,7 @@ const tooltipPosition = computed(() => {
 				</div>
 			</div>
 		</template>
-		<div v-else class="usage-donut-empty">No data</div>
+		<div v-else class="usage-donut-empty">{{ t("No data") }}</div>
 	</div>
 </template>
 <style>

@@ -5,14 +5,14 @@ import type { ApplicationUsageData, ApplicationLicenseInfo } from "../support/Ap
 export function createApplicationUsageIndicatorStore(authorized: () => boolean, api = applicationUsageApi) {
 	const data = ref<ApplicationUsageData | null>(null),
 		license = ref<ApplicationLicenseInfo | null>(null),
-		state = reactive({ minimized: true, loading: false, error: "" });
+		state = reactive({ minimized: true, loading: false, loadFailed: false });
 	let disposed = false,
 		generation = 0;
 	async function load() {
 		if (!authorized()) return;
 		const current = ++generation;
 		state.loading = true;
-		state.error = "";
+		state.loadFailed = false;
 		try {
 			const [usage, info] = await Promise.all([api.remaining(), api.license().catch(() => null)]);
 			if (!disposed && current === generation) {
@@ -20,7 +20,7 @@ export function createApplicationUsageIndicatorStore(authorized: () => boolean, 
 				license.value = info;
 			}
 		} catch {
-			if (!disposed && current === generation) state.error = "Failed to load usage data";
+			if (!disposed && current === generation) state.loadFailed = true;
 		} finally {
 			if (!disposed && current === generation) state.loading = false;
 		}

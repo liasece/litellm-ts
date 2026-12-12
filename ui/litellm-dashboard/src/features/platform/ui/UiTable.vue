@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import UiEmptyState from "./UiEmptyState.vue";
 import UiActiveFilters from "./UiActiveFilters.vue";
 import UiCheckbox from "./UiCheckbox.vue";
 import UiHeaderFilterButton from "./UiHeaderFilterButton.vue";
@@ -72,7 +74,7 @@ const props = withDefaults(
 		appearance: "antd",
 		selectedKeys: () => [],
 		activeFilters: () => [],
-		emptyText: "No data",
+		emptyText: undefined,
 		rowClickable: false,
 		fixedLayout: false,
 		resizable: false,
@@ -122,7 +124,9 @@ const scrollStyle = computed(() =>
 const internalSort = ref<UiTableSort>({ key: "", order: null });
 const effectiveSort = computed<UiTableSort>(() => (props.sortBy ? { key: props.sortBy, order: props.sortOrder } : internalSort.value));
 const visibleRows = computed(() => (props.manualSort ? props.rows : sortTableRows(props.rows, props.columns, effectiveSort.value)));
-const emptyDescription = computed(() => (props.activeFilters.length ? "No records match the current filters" : props.emptyText));
+const emptyDescription = computed(() =>
+	props.activeFilters.length ? t("No records match the current filters") : (props.emptyText ?? t("No data")),
+);
 const tableBody = ref<HTMLTableSectionElement>();
 const virtualStart = ref(0);
 const virtualEnd = ref(0);
@@ -340,6 +344,11 @@ function selectAll(checked: boolean) {
 			: props.selectedKeys.filter((key) => !rowKeys.value.includes(key)),
 	);
 }
+function activateRow(event: KeyboardEvent, row: UiTableRow, index: number) {
+	if (!props.rowClickable) return;
+	event.preventDefault();
+	emit("rowClick", row, index);
+}
 function clickRow(event: MouseEvent, row: UiTableRow, index: number): void {
 	if (isTableRowInteractiveTarget(event)) return;
 	emit("rowClick", row, index);
@@ -416,12 +425,12 @@ function resetWidth(column: UiTableColumn) {
 		/>
 		<div v-if="mobileCards && (mobileSortable.length || mobileFilterable.length)" class="ui-table__mobile-bar">
 			<label v-if="mobileSortable.length" class="ui-table__mobile-sort">
-				<span class="ui-table__mobile-sort-label">Sort</span>
+				<span class="ui-table__mobile-sort-label">{{ t("Sort") }}</span>
 				<select class="ui-table__mobile-sort-select" :value="mobileSortValue" @change="mobileSort">
-					<option value="" disabled>Choose a column…</option>
+					<option value="" disabled>{{ t("Choose a column…") }}</option>
 					<template v-for="column in mobileSortable" :key="column.key">
-						<option :value="column.key + ':asc'">{{ column.label }} (A→Z)</option>
-						<option :value="column.key + ':desc'">{{ column.label }} (Z→A)</option>
+						<option :value="column.key + ':asc'">{{ column.label }} {{ t("(A→Z)") }}</option>
+						<option :value="column.key + ':desc'">{{ column.label }} {{ t("(Z→A)") }}</option>
 					</template>
 				</select>
 			</label>
@@ -459,7 +468,7 @@ function resetWidth(column: UiTableColumn) {
 									v-if="selection === 'multiple'"
 									:model-value="allSelected"
 									:indeterminate="someSelected && !allSelected"
-									label="Select all rows"
+									:label="t('Select all rows')"
 									@update:model-value="selectAll"
 								/>
 							</th>
@@ -521,7 +530,9 @@ function resetWidth(column: UiTableColumn) {
 					<tbody ref="tableBody">
 						<tr v-if="loading" class="ui-table__state">
 							<td :colspan="colspan">
-								<slot name="loading">{{ loadingText ?? "Loading..." }}</slot>
+								<div class="ui-table__status" role="status" :style="{ width: frameWidth ? frameWidth + 'px' : undefined }">
+									<slot name="loading">{{ loadingText ?? t("Loading...") }}</slot>
+								</div>
 							</td>
 						</tr>
 						<template v-else>
@@ -546,15 +557,18 @@ function resetWidth(column: UiTableColumn) {
 										'ui-table__row--selected': selectedKeys.includes(keyForRow(row, renderedIndex(index))),
 										'ui-table__row--clickable': rowClickable,
 									}"
+									:tabindex="rowClickable ? 0 : undefined"
+									@keydown.enter.self="rowClickable && emit('rowClick', row, renderedIndex(index))"
+									@keydown.space.self="activateRow($event, row, renderedIndex(index))"
 									@click="clickRow($event, row, renderedIndex(index))"
 								>
-									<td v-if="selection" class="ui-table__selection" data-label="Select" @click.stop>
+									<td v-if="selection" class="ui-table__selection" :data-label="t('Select')" @click.stop>
 										<UiCheckbox
 											:model-value="selectedKeys.includes(keyForRow(row, renderedIndex(index)))"
 											:label="
 												selectionLabel
 													? selectionLabel(row, renderedIndex(index))
-													: 'Select row ' + (renderedIndex(index) + 1)
+													: t('Select row') + ' ' + (renderedIndex(index) + 1)
 											"
 											@update:model-value="selectRow(keyForRow(row, renderedIndex(index)), $event)"
 										/>
@@ -588,7 +602,9 @@ function resetWidth(column: UiTableColumn) {
 						</template>
 						<tr v-if="!loading && !visibleRows.length" class="ui-table__state">
 							<td :colspan="colspan">
-								<slot name="empty">{{ emptyDescription }}</slot>
+								<div class="ui-table__status" role="status" :style="{ width: frameWidth ? frameWidth + 'px' : undefined }">
+									<slot name="empty"><UiEmptyState compact :description="emptyDescription" /></slot>
+								</div>
 							</td>
 						</tr>
 					</tbody>

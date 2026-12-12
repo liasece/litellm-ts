@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
@@ -9,9 +10,13 @@ defineOptions({ name: "PrivacyBreakdownComponent" });
 const props = defineProps<{ dimension: "client" | "provider" | "kind"; rows: readonly PrivacyBreakdownRow[]; emptyText: string }>();
 const total = computed(() => props.rows.reduce((sum, row) => sum + row.occurrences, 0));
 const columns = computed<readonly UiTableColumn[]>(() => [
-	{ key: "name", label: props.dimension === "client" ? "客户端" : props.dimension === "provider" ? "提供方" : "类型", width: "38%" },
-	{ key: "occurrences", label: "处数", width: "20%", align: "right" },
-	{ key: "detail", label: "明细", width: "42%", align: "right" },
+	{
+		key: "name",
+		label: props.dimension === "client" ? t("Client") : props.dimension === "provider" ? t("Provider") : t("Type"),
+		width: "38%",
+	},
+	{ key: "occurrences", label: t("Occurrences"), width: "20%", align: "right" },
+	{ key: "detail", label: t("Details"), width: "42%", align: "right" },
 ]);
 const tableRows = computed<readonly UiTableRow[]>(() =>
 	props.rows.map((row) => ({

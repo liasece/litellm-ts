@@ -7,7 +7,7 @@
 }
 .ui-card--tremor {
 	padding: 24px;
-	border-radius: 8px;
+	border-radius: 12px;
 	box-shadow:
 		0 0 0 0 #fff,
 		0 0 0 1px var(--ui-tremor-border),
@@ -15,7 +15,7 @@
 }
 .ui-card--antd {
 	border: 1px solid var(--ui-border-subtle);
-	border-radius: 8px;
+	border-radius: 12px;
 	font-family: var(--ui-font-antd);
 	font-size: 14px;
 	line-height: 22px;
@@ -31,9 +31,9 @@
 	margin-bottom: 16px;
 }
 .ui-card__title {
-	font-size: 16.4px;
-	font-weight: 500;
-	line-height: 26.4px;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 24px;
 	color: #374151;
 }
 .ui-card--antd .ui-card__header {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
@@ -37,13 +38,13 @@ function remove(index: number) {
 <template>
 	<div class="model-accordion model-advanced" :class="{ 'model-accordion--open': open }">
 		<button type="button" class="model-accordion-header" :aria-expanded="open" @click="open = !open">
-			<strong>Advanced Settings</strong
+			<strong>{{ t("Advanced Settings") }}</strong
 			><svg viewBox="0 0 24 24" fill="currentColor">
 				<path d="M11.9999 10.8284L7.0502 15.7782L5.63599 14.364L11.9999 8L18.3639 14.364L16.9497 15.7782L11.9999 10.8284Z" />
 			</svg>
 		</button>
 		<div v-if="open" class="model-accordion-body">
-			<ModelField label="Custom Pricing" :id="prefix + '-pricing'" class="model-field--mb16 model-switch-field"
+			<ModelField :label="t('Custom Pricing')" :id="prefix + '-pricing'" class="model-field--mb16 model-switch-field"
 				><UiSwitch
 					:id="prefix + '-pricing'"
 					v-model="customPricing"
@@ -51,13 +52,13 @@ function remove(index: number) {
 					@update:model-value="values.custom_pricing = $event"
 			/></ModelField>
 			<div v-if="customPricing" class="model-indented-fields">
-				<ModelField label="Pricing Model" :id="prefix + '-pricing-mode'" class="model-field--mb16"
+				<ModelField :label="t('Pricing Model')" :id="prefix + '-pricing-mode'" class="model-field--mb16"
 					><UiSelect
 						:id="prefix + '-pricing-mode'"
 						v-model="pricingModel"
 						:options="[
-							{ value: 'per_token', label: 'Per Million Tokens' },
-							{ value: 'per_second', label: 'Per Second' },
+							{ value: 'per_token', label: t('Per Million Tokens') },
+							{ value: 'per_second', label: t('Per Second') },
 						]"
 						@update:model-value="values.pricing_model = $event" /></ModelField
 				><template v-if="pricingModel === 'per_token'"
@@ -78,7 +79,7 @@ function remove(index: number) {
 							@update:model-value="values[field.key] = $event" /></ModelField></template
 				><ModelField
 					v-else
-					label="Cost Per Second (USD)"
+					:label="t('Cost Per Second (USD)')"
 					:id="prefix + '-seconds'"
 					:error="errors.input_cost_per_second"
 					class="model-field--mb16"
@@ -90,43 +91,52 @@ function remove(index: number) {
 				/></ModelField>
 			</div>
 			<ModelField
-				label="Cache Control Injection Points"
+				:label="t('Cache Control Injection Points')"
 				:id="prefix + '-cache'"
-				tooltip="Tell litellm where to inject cache control checkpoints. You can specify either by role (to apply to all messages of that role) or by specific message index."
+				:tooltip="
+					t(
+						'Tell litellm where to inject cache control checkpoints. You can specify either by role (to apply to all messages of that role) or by specific message index.',
+					)
+				"
 				class="model-field--mb16"
 				><UiSwitch :id="prefix + '-cache'" :model-value="cacheControl" @update:model-value="toggleCache"
 			/></ModelField>
 			<div v-if="cacheControl" class="model-indented-fields">
 				<p class="model-text model-cache-explanation">
-					Providers like Anthropic, Bedrock API require users to specify where to inject cache control checkpoints, litellm can
-					automatically add them for you as a cost saving feature.
+					{{
+						t(
+							"Providers like Anthropic, Bedrock API require users to specify where to inject cache control checkpoints, litellm can automatically add them for you as a cost saving feature.",
+						)
+					}}
 				</p>
 				<div v-for="(item, index) in points" :key="index" class="model-cache-point">
-					<ModelField label="Type"
-						><UiSelect model-value="message" :options="[{ value: 'message', label: 'Message' }]" disabled /></ModelField
-					><ModelField label="Role" tooltip="LiteLLM will mark all messages of this role as cacheable"
+					<ModelField :label="t('Type')"
+						><UiSelect model-value="message" :options="[{ value: 'message', label: t('Message') }]" disabled /></ModelField
+					><ModelField :label="t('Role')" :tooltip="t('LiteLLM will mark all messages of this role as cacheable')"
 						><UiSelect
 							:model-value="modelString(item.role) || null"
 							:options="[
-								{ value: 'user', label: 'User' },
-								{ value: 'system', label: 'System' },
-								{ value: 'assistant', label: 'Assistant' },
+								{ value: 'user', label: t('User') },
+								{ value: 'system', label: t('System') },
+								{ value: 'assistant', label: t('Assistant') },
 							]"
 							clearable
-							placeholder="Select a role"
+							:placeholder="t('Select a role')"
 							@update:model-value="point(index, 'role', $event)" /></ModelField
-					><ModelField label="Index" tooltip="(Optional) If set litellm will mark the message at this index as cacheable"
+					><ModelField
+						:label="t('Index')"
+						:tooltip="t('(Optional) If set litellm will mark the message at this index as cacheable')"
 						><UiInputNumber
 							:model-value="typeof item.index === 'number' ? item.index : null"
 							appearance="tremor"
-							placeholder="Optional"
+							:placeholder="t('Optional')"
 							:step="1"
 							@update:model-value="point(index, 'index', $event)" /></ModelField
 					><button
 						v-if="points.length > 1"
 						type="button"
 						class="model-icon-button model-error"
-						:aria-label="'Remove injection point ' + (index + 1)"
+						:aria-label="t('Remove injection point') + ' ' + (index + 1)"
 						@click="remove(index)"
 					>
 						<UiIcon name="MinusCircleOutlined" :size="18" />
@@ -136,13 +146,13 @@ function remove(index: number) {
 					block
 					class="model-dashed-button"
 					@click="values.cache_control_injection_points = [...points, { location: 'message' }]"
-					><template #icon><UiIcon name="PlusOutlined" /></template>Add Injection Point</UiButton
+					><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add Injection Point") }}</UiButton
 				>
 			</div>
 			<ModelField
-				label="LiteLLM Params"
+				:label="t('LiteLLM Params')"
 				:id="prefix + '-extra'"
-				tooltip="Optional litellm params used for making a litellm.completion() call."
+				:tooltip="t('Optional litellm params used for making a litellm.completion() call.')"
 				:error="errors.litellm_extra_params"
 				class="model-field--mb16"
 				><UiInput
@@ -154,13 +164,13 @@ function remove(index: number) {
 					@update:model-value="values.litellm_extra_params = $event"
 				/>
 				<p class="model-field__help">
-					Pass JSON of litellm supported params
+					{{ t("Pass JSON of litellm supported params") }}
 					<a href="https://docs.litellm.ai/docs/completion/input" target="_blank" rel="noreferrer">litellm.completion() call</a>
 				</p></ModelField
 			><ModelField
-				label="Model Info"
+				:label="t('Model Info')"
 				:id="prefix + '-info'"
-				tooltip="Optional model info params. Returned when calling '/model/info' endpoint."
+				:tooltip="t('Optional model info params. Returned when calling \'/model/info\' endpoint.')"
 				:error="errors.model_info_params"
 				class="model-field--mb0"
 				><UiInput

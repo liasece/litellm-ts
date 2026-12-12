@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import ModelLogo from "./ModelLogoComponent.vue";
 import type { ModelFamily } from "../../../../../../src/shared/ModelFamily";
@@ -15,7 +16,7 @@ const label = computed(() => props.family ?? "Unknown brand");
 	<span class="model-family-label">
 		<ModelLogo :model="family ?? ''" :family="family" :size="16" />
 		<span class="model-family-label__name">{{ label }}</span>
-		<span class="model-family-label__count" :aria-label="count + ' models'">{{ count }}</span>
+		<span class="model-family-label__count" :aria-label="count + ' ' + t('models')">{{ count }}</span>
 	</span>
 </template>
 <style scoped>

@@ -1,5 +1,5 @@
 .admin-settings-page {
-	width: 100%;
+	width: auto;
 	min-width: 0;
 	margin-top: 8px;
 	padding: 16px;
@@ -177,7 +177,6 @@
 	width: 61%;
 }
 @media (max-width: 767px) {
-	/* 手机断点不再叠水平外边距（桌面断点的 width:100% + margin:8px 是既有的 16px 溢出源，保持原样）。 */
 	.admin-settings-page {
 		margin-top: 0;
 		padding: 12px 16px 24px;
@@ -209,14 +208,23 @@
 
 @media (min-width: 640px) {
 	.admin-settings-page {
-		margin: 8px;
-		padding: 32px;
+		margin: 0;
+		padding: 24px;
 	}
 }
 
-/* 同上：.admin-settings-page 是 width:100% + 8px 外边距，1023px 及以下会撑出主区。 */
-@media (max-width: 1023px) {
-	.admin-settings-page {
-		width: auto;
-	}
+.admin-price-display details {
+	color: var(--ui-text-secondary);
+	font-size: 13px;
+	margin-top: 8px;
+}
+.admin-price-display summary {
+	color: var(--ui-primary);
+	cursor: pointer;
+	width: fit-content;
+}
+.admin-price-display code {
+	display: block;
+	overflow-wrap: anywhere;
+	margin-top: 6px;
 }

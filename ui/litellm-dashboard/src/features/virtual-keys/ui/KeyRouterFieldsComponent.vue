@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import "./styles/KeyRouterForms.css";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { requestJson } from "../../platform/api/HttpApiClient";
@@ -125,17 +126,17 @@ onBeforeUnmount(() => controller.abort());
 			v-model="tab"
 			appearance="tremor"
 			:items="[
-				{ key: 'loadbalancing', label: 'Loadbalancing' },
-				{ key: 'fallbacks', label: 'Fallbacks' },
+				{ key: 'loadbalancing', label: t('Loadbalancing') },
+				{ key: 'fallbacks', label: t('Fallbacks') },
 			]"
 		/>
 		<div class="vk-router-pane">
 			<div v-if="tab === 'loadbalancing'" class="vk-router-loadbalancing">
 				<section>
-					<h3>Routing Settings</h3>
-					<p>Configure how requests are routed to deployments</p>
+					<h3>{{ t("Routing Settings") }}</h3>
+					<p>{{ t("Configure how requests are routed to deployments") }}</p>
 					<label v-if="strategies.length" class="vk-router-field"
-						><span>{{ metadata.routing_strategy?.ui_field_name || "Routing Strategy" }}</span
+						><span>{{ metadata.routing_strategy?.ui_field_name || t("Routing Strategy") }}</span
 						><small>{{ metadata.routing_strategy?.field_description }}</small
 						><UiSelect
 							:model-value="selectedString(draft.router_settings.routing_strategy) || null"
@@ -146,7 +147,7 @@ onBeforeUnmount(() => controller.abort());
 					/></label>
 					<div class="vk-router-tag-filter">
 						<div>
-							<label>{{ metadata.enable_tag_filtering?.ui_field_name || "Enable Tag Filtering" }}</label>
+							<label>{{ metadata.enable_tag_filtering?.ui_field_name || t("Enable Tag Filtering") }}</label>
 							<p>
 								{{ metadata.enable_tag_filtering?.field_description }}
 								<a
@@ -154,28 +155,32 @@ onBeforeUnmount(() => controller.abort());
 									:href="selectedString(metadata.enable_tag_filtering.link)"
 									target="_blank"
 									rel="noopener noreferrer"
-									>Learn more</a
+									>{{ t("Learn more") }}</a
 								>
 							</p>
 						</div>
 						<UiSwitch
 							:model-value="draft.router_settings.enable_tag_filtering === true"
-							label="Enable Tag Filtering"
+							:label="t('Enable Tag Filtering')"
 							@update:model-value="update('enable_tag_filtering', $event)"
 						/>
 					</div>
 				</section>
 				<hr />
 				<section v-if="draft.router_settings.routing_strategy === 'latency-based-routing'">
-					<h3>Latency-Based Configuration</h3>
-					<p>Configure latency-based routing parameters</p>
+					<h3>{{ t("Latency-Based Configuration") }}</h3>
+					<p>{{ t("Configure latency-based routing parameters") }}</p>
 					<div class="vk-router-reliability">
 						<label v-for="name in ['ttl', 'lowest_latency_buffer']" :key="name" class="vk-router-field"
 							><span>{{ name }}</span
 							><small>{{
 								name === "ttl"
-									? "Sliding window to look back over when calculating the average latency of a deployment. Default - 1 hour (in seconds)."
-									: "Shuffle between deployments within this % of the lowest latency. Default - 0 (i.e. always pick lowest latency)."
+									? t(
+											"Sliding window to look back over when calculating the average latency of a deployment. Default - 1 hour (in seconds).",
+										)
+									: t(
+											"Shuffle between deployments within this % of the lowest latency. Default - 0 (i.e. always pick lowest latency).",
+										)
 							}}</small
 							><UiInput
 								:model-value="
@@ -188,8 +193,8 @@ onBeforeUnmount(() => controller.abort());
 					</div>
 				</section>
 				<section>
-					<h3>Reliability &amp; Retries</h3>
-					<p>Configure retry logic and failure handling</p>
+					<h3>{{ t("Reliability & Retries") }}</h3>
+					<p>{{ t("Configure retry logic and failure handling") }}</p>
 					<div class="vk-router-reliability">
 						<label v-for="name in reliability" :key="name" class="vk-router-field"
 							><span>{{ metadata[name]?.ui_field_name || name }}</span
@@ -217,28 +222,32 @@ onBeforeUnmount(() => controller.abort());
 						<span
 							v-if="groups.length > 1"
 							role="button"
-							aria-label="Remove fallback group"
+							:aria-label="t('Remove fallback group')"
 							tabindex="0"
 							@click.stop="removeGroup(group.id)"
 							@keydown.enter.stop="removeGroup(group.id)"
 							>×</span
 						></button
-					><button v-if="groups.length < 5" type="button" aria-label="Add fallback group" @click="addGroup">+</button>
+					><button v-if="groups.length < 5" type="button" :aria-label="t('Add fallback group')" @click="addGroup">+</button>
 				</div>
 				<div v-if="currentGroup" class="vk-fallback-group">
 					<label class="vk-fallback-primary"
-						>Primary Model <span>*</span
+						>{{ t("Primary Model") }} <span>*</span
 						><UiSelect
 							:model-value="currentGroup.primary || null"
 							:options="selectOptions(models)"
 							searchable
-							placeholder="Select primary model"
+							:placeholder="t('Select primary model')"
 							@update:model-value="primary"
 					/></label>
-					<p v-if="!currentGroup.primary" class="vk-fallback-warning">Please select a primary model to configure fallbacks</p>
-					<div class="vk-fallback-sequence">↓ Fallback Sequence</div>
+					<p v-if="!currentGroup.primary" class="vk-fallback-warning">
+						{{ t("Please select a primary model to configure fallbacks") }}
+					</p>
+					<div class="vk-fallback-sequence">{{ t("↓ Fallback Sequence") }}</div>
 					<section :class="{ 'vk-fallback-disabled': !currentGroup.primary }">
-						<h4>Fallback Chain <span>*</span><small>(Max 10 fallbacks at a time)</small></h4>
+						<h4>
+							{{ t("Fallback Chain") }} <span>*</span><small>{{ t("(Max 10 fallbacks at a time)") }}</small>
+						</h4>
 						<div class="vk-fallback-chain">
 							<UiSelect
 								:model-value="currentGroup.models"
@@ -247,26 +256,31 @@ onBeforeUnmount(() => controller.abort());
 								multiple
 								searchable
 								:placeholder="
-									currentGroup.models.length < 10 ? 'Select fallback models to add...' : 'Maximum 10 fallbacks reached'
+									currentGroup.models.length < 10
+										? t('Select fallback models to add...')
+										: t('Maximum 10 fallbacks reached')
 								"
 								@update:model-value="fallbacks"
 							/>
 							<p>
 								{{
 									currentGroup.models.length < 10
-										? "Search and select multiple models. Selected models appear below in order; drag a row, or use ↑/↓ on its handle, to change it. (" +
+										? t(
+												"Search and select multiple models. Selected models appear below in order; drag a row, or use ↑/↓ on its handle, to change it. (",
+											) +
 											currentGroup.models.length +
 											"/10 used)"
-										: "Maximum 10 fallbacks reached. Remove some to add more."
+										: t("Maximum 10 fallbacks reached. Remove some to add more.")
 								}}
 							</p>
 							<div v-if="!currentGroup.models.length" class="vk-fallback-empty">
-								<span>No fallback models selected</span><small>Add models from the dropdown above</small>
+								<span>{{ t("No fallback models selected") }}</span
+								><small>{{ t("Add models from the dropdown above") }}</small>
 							</div>
 							<UiSortableList
 								:items="currentGroup.models"
 								:item-key="(model) => model"
-								:label="(index, total) => 'fallback ' + (index + 1) + ' of ' + total"
+								:label="(index, total) => t('fallback') + ' ' + (index + 1) + ' of ' + total"
 								@update:items="fallbacks($event)"
 							>
 								<template #item="{ item: model, index, itemProps, itemClass, handleProps }">
@@ -275,7 +289,7 @@ onBeforeUnmount(() => controller.abort());
 										<ModelName :model="model" :size="16" variant="strong" />
 										<template #actions>
 											<UiEntryRemove
-												:label="'Remove fallback ' + model"
+												:label="t('Remove fallback') + ' ' + model"
 												@click="fallbacks(currentGroup.models.filter((_, position) => position !== index))"
 											/>
 										</template>

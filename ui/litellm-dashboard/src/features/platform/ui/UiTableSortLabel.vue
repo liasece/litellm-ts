@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../i18n/Locale";
 import { computed } from "vue";
 
 const props = withDefaults(
@@ -22,12 +23,13 @@ const next = computed<"asc" | "desc" | false>(() => {
 	if (!props.allowClear) return alternate;
 	return props.state === props.initial ? alternate : false;
 });
-const description = computed(() => {
-	const direction = (value: "asc" | "desc") => (value === "asc" ? "ascending" : "descending");
-	if (!props.state) return props.label + ", not sorted. Activate to sort " + direction(props.initial) + ".";
-	const following = next.value ? "sort " + direction(next.value) : props.allowClear ? "remove sorting" : "keep sorting";
-	return props.label + ", sorted " + direction(props.state) + ". Activate to " + following + ".";
-});
+const description = computed(() =>
+	t("{label}, {state}. {action}", {
+		label: props.label,
+		state: props.state ? (props.state === "asc" ? t("ascending") : t("descending")) : t("Not sorted"),
+		action: next.value ? (next.value === "asc" ? t("Sort ascending") : t("Sort descending")) : t("Clear sorting"),
+	}),
+);
 function change(): void {
 	if (!props.disabled) emit("change", next.value);
 }

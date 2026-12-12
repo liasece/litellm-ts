@@ -1,4 +1,21 @@
+import { t } from "@/features/platform/i18n/Locale";
 export const preferenceOptions = [
-	{ key: "disableShowNewBadge", label: "Hide New Feature Indicators", aria: "Toggle hide new feature indicators" },
-	{ key: "disableUsageIndicator", label: "Hide Usage Indicator", aria: "Toggle hide usage indicator" },
+	{
+		key: "disableShowNewBadge",
+		get label() {
+			return t("Hide New Feature Indicators");
+		},
+		get aria() {
+			return t("Toggle hide new feature indicators");
+		},
+	},
+	{
+		key: "disableUsageIndicator",
+		get label() {
+			return t("Hide Usage Indicator");
+		},
+		get aria() {
+			return t("Toggle hide usage indicator");
+		},
+	},
 ] as const;

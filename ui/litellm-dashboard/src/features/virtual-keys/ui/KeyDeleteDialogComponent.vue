@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import notificationManager from "../../notifications/logic/NotificationManager";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
@@ -29,35 +30,37 @@ async function remove() {
 	error.value = "";
 	try {
 		await virtualKeysApi.deleteKey(props.keyData.token);
-		notificationManager.success("Key deleted successfully");
+		notificationManager.success(t("Key deleted successfully"));
 		emit("deleted", props.keyData.token);
 		open.value = false;
 	} catch (reason: unknown) {
-		error.value = reason instanceof Error ? reason.message : "Failed to delete key";
+		error.value = reason instanceof Error ? reason.message : t("Failed to delete key");
 		notificationManager.fromBackend(reason);
 	} finally {
 		pending.value = false;
 	}
 }
+const details = computed(
+	() =>
+		[
+			["Key Alias", props.keyData.key_alias || "-"],
+			["Key ID", props.keyData.token_id || props.keyData.token || "-"],
+			["Team ID", props.keyData.team_id || "-"],
+			["Spend", formatMoney(props.keyData.spend || 0, 4)],
+		] as const,
+);
 </script>
 <template>
-	<UiDialog v-model:open="open" title="Delete Key" class="vk-delete-modal" scroll-mode="overlay">
+	<UiDialog v-model:open="open" :title="t('Delete Key')" class="vk-delete-modal" scroll-mode="overlay">
 		<div class="vk-delete-body">
-			<UiAlert type="warning"
-				>This action is irreversible and will immediately revoke access for any applications using this key.</UiAlert
-			>
+			<UiAlert type="warning">{{
+				t("This action is irreversible and will immediately revoke access for any applications using this key.")
+			}}</UiAlert>
 			<UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-			<UiCard appearance="antd" title="Key Information" class="vk-delete-information"
+			<UiCard appearance="antd" :title="t('Key Information')" class="vk-delete-information"
 				><dl>
-					<template
-						v-for="[label, value] in [
-							['Key Alias', keyData.key_alias || '-'],
-							['Key ID', keyData.token_id || keyData.token || '-'],
-							['Team ID', keyData.team_id || '-'],
-							['Spend', formatMoney(keyData.spend || 0, 4)],
-						]"
-						:key="label"
-						><dt>{{ label }}</dt>
+					<template v-for="[label, value] in details" :key="label"
+						><dt>{{ t(label) }}</dt>
 						<dd>
 							<code v-if="label === 'Key ID' || label === 'Team ID'">{{ value }}</code
 							><template v-else>{{ value }}</template>
@@ -65,10 +68,10 @@ async function remove() {
 					>
 				</dl></UiCard
 			>
-			<p>Are you sure you want to delete this Virtual Key?</p>
+			<p>{{ t("Are you sure you want to delete this Virtual Key?") }}</p>
 			<div v-if="keyData.key_alias" class="vk-delete-confirm">
 				<p>
-					Type <strong>{{ keyData.key_alias }}</strong> to confirm deletion:
+					{{ t("Type") }} <strong>{{ keyData.key_alias }}</strong> {{ t("to confirm deletion:") }}
 				</p>
 				<UiInput
 					:model-value="confirm"
@@ -80,14 +83,14 @@ async function remove() {
 			</div>
 		</div>
 		<template #footer
-			><UiButton :disabled="pending" @click="open = false">Cancel</UiButton
+			><UiButton :disabled="pending" @click="open = false">{{ t("Cancel") }}</UiButton
 			><UiButton
 				variant="primary"
 				danger
 				:disabled="Boolean(keyData.key_alias && confirm !== keyData.key_alias) || pending"
 				:loading="pending"
 				@click="remove"
-				>{{ pending ? "Deleting..." : "Delete" }}</UiButton
+				>{{ pending ? "Deleting..." : t("Delete") }}</UiButton
 			></template
 		>
 	</UiDialog>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -30,18 +31,18 @@ const aliases = computed(() => Object.fromEntries(app.state.teams.filter((t) => 
 const types = computed(() => [
 	{
 		value: "daily" as const,
-		title: "Day-by-day breakdown by " + props.entityType,
-		description: "Daily metrics for each " + props.entityType,
+		title: t("Day-by-day breakdown by") + " " + props.entityType,
+		description: t("Daily metrics for each") + " " + props.entityType,
 	},
 	{
 		value: "daily_with_keys" as const,
-		title: "Day-by-day breakdown by " + props.entityType + " and key",
-		description: "Daily metrics for each " + props.entityType + ", split by API key",
+		title: t("Day-by-day breakdown by") + " " + props.entityType + " and key",
+		description: t("Daily metrics for each") + " " + props.entityType + t(", split by API key"),
 	},
 	{
 		value: "daily_with_models" as const,
-		title: "Day-by-day by " + props.entityType + " and model",
-		description: "Daily metrics split by model",
+		title: t("Day-by-day by") + " " + props.entityType + " and model",
+		description: t("Daily metrics split by model"),
 	},
 ]);
 function close() {
@@ -73,7 +74,7 @@ function save() {
 		notifications.success(label.value + " usage data exported successfully as " + format.value.toUpperCase());
 		close();
 	} catch {
-		notifications.fromBackend("Failed to export data");
+		notifications.fromBackend(t("Failed to export data"));
 	} finally {
 		exporting.value = false;
 	}
@@ -83,7 +84,7 @@ function save() {
 	<UiDialog
 		:open="open"
 		scroll-mode="overlay"
-		:title="customTitle || 'Export ' + label + ' Usage'"
+		:title="customTitle || t('Export') + ' ' + label + ' ' + t('Usage')"
 		:width="480"
 		:show-footer="false"
 		class="usage-export-dialog"
@@ -92,11 +93,11 @@ function save() {
 			<p class="usage-export-summary">
 				{{ dateRange.from?.toLocaleDateString() }} - {{ dateRange.to?.toLocaleDateString()
 				}}<template v-if="selectedFilters.length">
-					· {{ selectedFilters.length }} filter{{ selectedFilters.length > 1 ? "s" : "" }}</template
+					· {{ selectedFilters.length }} {{ t("filter") }}{{ selectedFilters.length > 1 ? "s" : "" }}</template
 				>
 			</p>
 			<fieldset>
-				<legend>Export type</legend>
+				<legend>{{ t("Export type") }}</legend>
 				<label v-for="type in types" :key="type.value"
 					><span class="usage-export-radio"
 						><input v-model="scope" type="radio" name="usage-export-scope" :value="type.value" /></span
@@ -107,20 +108,20 @@ function save() {
 				>
 			</fieldset>
 			<div>
-				<label class="usage-export-label">Format</label
+				<label class="usage-export-label">{{ t("Format") }}</label
 				><UiSelect
 					:model-value="format"
 					:options="[
 						{ value: 'csv', label: 'CSV (Excel, Google Sheets)' },
-						{ value: 'json', label: 'JSON (includes metadata)' },
+						{ value: 'json', label: t('JSON (includes metadata)') },
 					]"
 					@update:model-value="setFormat"
 				/>
 			</div>
 			<footer>
-				<UiButton :disabled="exporting" @click="close">Cancel</UiButton
+				<UiButton :disabled="exporting" @click="close">{{ t("Cancel") }}</UiButton
 				><UiButton variant="primary" :loading="exporting" :disabled="exporting" @click="save">{{
-					exporting ? "Exporting..." : "Export " + format.toUpperCase()
+					exporting ? "Exporting..." : t("Export") + " " + format.toUpperCase()
 				}}</UiButton>
 			</footer>
 		</div></UiDialog

@@ -18,7 +18,6 @@ const activeKey = computed(() => props.modelValue || props.items.find((item) => 
 const list = ref<HTMLElement>();
 let resizeObserver: ResizeObserver | undefined;
 function revealActiveTab() {
-	if (props.appearance !== "antd") return;
 	const navigation = list.value;
 	const tab = navigation?.querySelector<HTMLElement>('[aria-selected="true"]');
 	if (!navigation || !tab) return;
@@ -41,10 +40,15 @@ function activate(item: UiTabItem) {
 }
 function keydown(event: KeyboardEvent, index: number) {
 	const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-	if (!direction) return;
+	const edge = event.key === "Home" || event.key === "End";
+	if (!direction && !edge) return;
 	event.preventDefault();
 	for (let offset = 1; offset <= props.items.length; offset++) {
-		const next = (index + direction * offset + props.items.length) % props.items.length;
+		const next = edge
+			? event.key === "Home"
+				? offset - 1
+				: props.items.length - offset
+			: (index + direction * offset + props.items.length) % props.items.length;
 		const item = props.items[next];
 		if (item && !item.disabled) {
 			activate(item);

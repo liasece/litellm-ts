@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import AccessFieldComponent from "./AccessFieldComponent.vue";
 import AccessModelOverflowComponent from "./AccessModelOverflowComponent.vue";
 import { organizationFields, budgetDurationOptions } from "../support/TeamFields";
@@ -21,11 +22,11 @@ defineProps<{ catalog: AccessCatalog; editing?: boolean; errors?: Record<string,
 				field.placeholder ||
 				(!editing
 					? field.type === 'number'
-						? 'Enter a numerical value'
+						? t('Enter a numerical value')
 						: field.name === 'organization_alias'
 							? 'Type...'
 							: field.name === 'models'
-								? 'Select Models'
+								? t('Select Models')
 								: undefined
 					: undefined)
 			"
@@ -33,8 +34,8 @@ defineProps<{ catalog: AccessCatalog; editing?: boolean; errors?: Record<string,
 			:options="
 				field.name === 'models'
 					? [
-							{ value: 'all-proxy-models', label: 'All Proxy Models' },
-							{ value: 'no-default-models', label: 'No Default Models' },
+							{ value: 'all-proxy-models', label: t('All Proxy Models') },
+							{ value: 'no-default-models', label: t('No Default Models') },
 							...catalog.models,
 						]
 					: budgetDurationOptions
@@ -48,7 +49,7 @@ defineProps<{ catalog: AccessCatalog; editing?: boolean; errors?: Record<string,
 		><AccessFieldComponent
 			v-model="draft.metadata"
 			name="organization-metadata"
-			label="Metadata"
+			:label="t('Metadata')"
 			type="textarea"
 			:horizontal="!editing"
 			:error="errors?.metadata"

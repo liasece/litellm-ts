@@ -6,7 +6,7 @@
 	min-height: 32px;
 	padding: 4px 11px;
 	border: 1px solid var(--ui-border);
-	border-radius: 6px;
+	border-radius: var(--ui-radius);
 	background: white;
 	font-family: var(--ui-font-antd);
 	font-size: 14px;

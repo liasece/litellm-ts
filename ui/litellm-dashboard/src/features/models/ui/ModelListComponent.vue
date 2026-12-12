@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import UiPagination from "../../platform/ui/UiPagination.vue";
+import { dashboardHref } from "../../application/logic/NavigationLogic";
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiActiveFilters from "../../platform/ui/UiActiveFilters.vue";
@@ -65,56 +68,119 @@ interface ModelColumn {
 const columns: readonly ModelColumn[] = [
 	// 下限按每列最长的真实内容与单行表头定：Costs 要放下三个价格芯片，
 	// 而 Fallback / Override 常常只有「-」，按内容最长的列反而留下大块空白。
-	{ key: "model_info.id", label: "Model ID", minWidth: 118 },
-	{ key: "model_name", label: "Model Information", minWidth: 230, sortable: true },
-	{ key: "fallback", label: "Fallback", minWidth: 152 },
-	{ key: "override", label: "Model Override", minWidth: 126 },
+	{
+		key: "model_info.id",
+		get label() {
+			return t("Model ID");
+		},
+		minWidth: 118,
+	},
+	{
+		key: "model_name",
+		get label() {
+			return t("Model Information");
+		},
+		minWidth: 230,
+		sortable: true,
+	},
+	{
+		key: "fallback",
+		get label() {
+			return t("Fallback");
+		},
+		minWidth: 152,
+	},
+	{
+		key: "override",
+		get label() {
+			return t("Model Override");
+		},
+		minWidth: 126,
+	},
 	{
 		key: "credentials",
-		label: "Credentials",
+		get label() {
+			return t("Credentials");
+		},
 		minWidth: 134,
-		tooltip:
-			"Reusable: A saved credential is attached to this model. Subscription: the provider account is managed on the Subscriptions page. Manual: Credentials are configured directly on the model.",
+		get tooltip() {
+			return t(
+				"Reusable: A saved credential is attached to this model. Subscription: the provider account is managed on the Subscriptions page. Manual: Credentials are configured directly on the model.",
+			);
+		},
 	},
-	{ key: "health", label: "Health Status", minWidth: 116 },
+	{
+		key: "health",
+		get label() {
+			return t("Health Status");
+		},
+		minWidth: 116,
+	},
 	{
 		key: "cooldown",
-		label: "Cooldown",
+		get label() {
+			return t("Cooldown");
+		},
 		minWidth: 128,
-		tooltip:
-			"Active fallback cooldown after a failed request. The remaining time counts down until the deployment can be routed to again.",
+		get tooltip() {
+			return t(
+				"Active fallback cooldown after a failed request. The remaining time counts down until the deployment can be routed to again.",
+			);
+		},
 	},
 	{
 		key: "input_cost",
-		label: "Costs",
+		get label() {
+			return t("Costs");
+		},
 		// 峰谷模型每格两排：档位标签 + 三个价格芯片；下限按最长内容（含标签）定。
 		minWidth: 330,
 		sortable: true,
-		tooltip:
-			"Cost per 1M tokens: input, output and cache read. Models with peak pricing show the off-peak and peak rows. The database icon appears when a price came from the upstream model info.",
+		get tooltip() {
+			return t(
+				"Cost per 1M tokens: input, output and cache read. Models with peak pricing show the off-peak and peak rows. The database icon appears when a price came from the upstream model info.",
+			);
+		},
 	},
 	{
 		key: "limits",
-		label: "Limits",
+		get label() {
+			return t("Limits");
+		},
 		minWidth: 126,
-		tooltip: "Context window and max output tokens. Hover the database icon to see the values the upstream reported.",
+		get tooltip() {
+			return t("Context window and max output tokens. Hover the database icon to see the values the upstream reported.");
+		},
 	},
 	// 表头保持单行：「Model Access Group」单行要 181px，短名 + 筛选图标实测 140px。
-	{ key: "access_groups", label: "Access Group", minWidth: 142 },
-	{ key: "actions", label: "Actions", minWidth: 88, sticky: "right" },
+	{
+		key: "access_groups",
+		get label() {
+			return t("Access Group");
+		},
+		minWidth: 142,
+	},
+	{
+		key: "actions",
+		get label() {
+			return t("Actions");
+		},
+		minWidth: 88,
+		sticky: "right",
+	},
 ];
 const groups = computed(() => [...new Set(props.store.state.rows.map((model) => model.model_name))].sort());
 const accessGroups = computed(() => [...new Set(props.store.state.rows.flatMap((model) => model.model_info.access_groups ?? []))].sort());
 const modelColumnFilters = computed<readonly UiTableFilterField[]>(() => [
-	{ key: "search", label: "Model Name", control: { kind: "text", placeholder: "Search model names…" } },
+	{ key: "search", label: t("Model Name"), control: { kind: "text", placeholder: t("Search model names…") } },
 	{
 		key: "group",
-		label: "Public Model Name",
+		label: t("Public Model Name"),
 		control: {
 			kind: "select",
 			searchable: true,
 			options: [
-				{ value: "wildcard", label: "Wildcard Models (*)" },
+				{ value: "wildcard", label: t("Wildcard Models (*)") },
 				...groups.value.map((group) => ({ value: group, label: group })),
 			],
 		},
@@ -123,7 +189,7 @@ const modelColumnFilters = computed<readonly UiTableFilterField[]>(() => [
 const accessGroupFilters = computed<readonly UiTableFilterField[]>(() => [
 	{
 		key: "accessGroup",
-		label: "Access Group",
+		label: t("Access Group"),
 		control: {
 			kind: "select",
 			searchable: true,
@@ -134,10 +200,30 @@ const accessGroupFilters = computed<readonly UiTableFilterField[]>(() => [
 /** 手机端没有表头：筛选与排序入口移到工具条，数据与列定义保持同一来源。 */
 const mobileFilterFields = computed<readonly UiTableFilterField[]>(() => [...modelColumnFilters.value, ...accessGroupFilters.value]);
 const mobileSortOptions = computed(() => [
-	{ value: "model_name:asc", label: "Model Name \u2191" },
-	{ value: "model_name:desc", label: "Model Name \u2193" },
-	{ value: "costs:asc", label: "Costs \u2191" },
-	{ value: "costs:desc", label: "Costs \u2193" },
+	{
+		value: "model_name:asc",
+		get label() {
+			return t("Model Name ↑");
+		},
+	},
+	{
+		value: "model_name:desc",
+		get label() {
+			return t("Model Name ↓");
+		},
+	},
+	{
+		value: "costs:asc",
+		get label() {
+			return t("Costs ↑");
+		},
+	},
+	{
+		value: "costs:desc",
+		get label() {
+			return t("Costs ↓");
+		},
+	},
 ]);
 const mobileSortValue = computed(() =>
 	props.store.state.sortBy ? (props.store.state.sortBy === "costs" ? "costs" : "model_name") + ":" + props.store.state.sortOrder : "",
@@ -184,7 +270,7 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	if (props.store.state.search)
 		entries.push({
 			key: "search",
-			label: "Model Name",
+			label: t("Model Name"),
 			value: props.store.state.search,
 			text: props.store.state.search,
 			match: "fuzzy",
@@ -193,16 +279,16 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	if (props.store.state.group !== "all")
 		entries.push({
 			key: "group",
-			label: "Public Model Name",
+			label: t("Public Model Name"),
 			value: props.store.state.group,
-			text: props.store.state.group === "wildcard" ? "Wildcard Models (*)" : props.store.state.group,
+			text: props.store.state.group === "wildcard" ? t("Wildcard Models (*)") : props.store.state.group,
 			match: "exact",
 			...(props.store.state.group === "wildcard" ? {} : { iconModel: props.store.state.group }),
 		});
 	if (props.store.state.accessGroup)
 		entries.push({
 			key: "accessGroup",
-			label: "Access Group",
+			label: t("Access Group"),
 			value: props.store.state.accessGroup,
 			text: props.store.state.accessGroup,
 			match: "exact",
@@ -222,12 +308,12 @@ function removeModelFilter(key: string): void {
 	if (key === "accessGroup") props.store.setAccessGroup("");
 }
 const teamOptions = computed(() => [
-	{ value: "personal", label: "Personal" },
+	{ value: "personal", label: t("Personal") },
 	...props.catalog.teams.map((team) => ({ value: team.team_id, label: team.team_alias || team.team_id })),
 ]);
 const teamName = computed(() =>
 	props.store.state.team === "personal"
-		? "Personal"
+		? t("Personal")
 		: props.catalog.teams.find((team) => team.team_id === props.store.state.team)?.team_alias || props.store.state.team,
 );
 function changeSort(next: UiTableSort): void {
@@ -262,13 +348,13 @@ async function all() {
 		<div class="model-scope">
 			<div class="model-scope__row">
 				<div class="model-scope__choice">
-					<label>Current Team:</label>
+					<label>{{ t("Current Team:") }}</label>
 					<div class="model-team-select">
 						<UiSelect
 							:model-value="store.state.team"
 							:options="teamOptions"
 							size="large"
-							aria-label="Current Team"
+							:aria-label="t('Current Team')"
 							@update:model-value="store.team(modelString($event))"
 						>
 							<template #selected="{ option }"
@@ -287,16 +373,16 @@ async function all() {
 					</div>
 				</div>
 				<div class="model-scope__choice">
-					<label>View:</label>
+					<label>{{ t("View:") }}</label>
 					<div class="model-view-select">
 						<UiSelect
 							:model-value="store.state.viewMode"
 							:options="[
-								{ value: 'current_team', label: 'Current Team Models' },
-								{ value: 'all', label: 'All Available Models' },
+								{ value: 'current_team', label: t('Current Team Models') },
+								{ value: 'all', label: t('All Available Models') },
 							]"
 							size="large"
-							aria-label="View"
+							:aria-label="t('View')"
 							@update:model-value="store.setView(modelString($event))"
 						>
 							<template #selected="{ option }"
@@ -312,34 +398,40 @@ async function all() {
 			<p v-if="store.state.viewMode === 'current_team'" class="model-scope__hint">
 				<UiIcon name="InfoCircleOutlined" :size="12" />
 				<span
-					>To access these models: Create a Virtual Key<template v-if="store.state.team !== 'personal'">
-						and select Team as "{{ teamName }}"</template
-					>
-					on the <a href="/public?login=success&page=api-keys">Virtual Keys page</a></span
+					>{{ t("To use these models,") }}
+					<a :href="dashboardHref('api-keys', subscriptionsBase)">{{ t("create a virtual key") }}</a
+					><template v-if="store.state.team !== 'personal'">
+						{{ t("and choose “{team}” as the team", { team: teamName }) }}</template
+					></span
 				>
 			</p>
 		</div>
 		<div class="model-toolbar">
 			<div class="model-toolbar__row">
 				<div class="model-inline">
-					<UiButton :loading="health.state.allLoading" @click="all">Run All Checks</UiButton
-					><UiButton aria-label="Model settings" title="Model Settings" @click="emit('settings')"
+					<UiButton :loading="health.state.allLoading" @click="all">{{ t("Run All Checks") }}</UiButton
+					><UiButton :aria-label="t('Model settings')" :title="t('Model Settings')" @click="emit('settings')"
 						><template #icon><UiIcon name="SettingOutlined" /></template
 					></UiButton>
 				</div>
 			</div>
 			<div class="model-mobile-controls">
-				<button type="button" class="model-mobile-refresh" aria-label="Refresh models" @click="emit('refresh')">
+				<button type="button" class="model-mobile-refresh" :aria-label="t('Refresh models')" @click="emit('refresh')">
 					<UiHeroIcon name="RefreshIcon" :size="14" />
 				</button>
-				<UiHeaderFilterButton label="Models" :fields="mobileFilterFields" :active="activeFilters" @change="applyModelFilters" />
+				<UiHeaderFilterButton
+					:label="t('Models')"
+					:fields="mobileFilterFields"
+					:active="activeFilters"
+					@change="applyModelFilters"
+				/>
 				<UiSelect
 					class="model-mobile-sort"
 					size="large"
 					:model-value="mobileSortValue || null"
 					:options="mobileSortOptions"
-					placeholder="Sort models"
-					aria-label="Sort models"
+					:placeholder="t('Sort models')"
+					:aria-label="t('Sort models')"
 					@update:model-value="changeMobileSort"
 				/>
 			</div>
@@ -350,29 +442,15 @@ async function all() {
 				@remove="removeModelFilter"
 				@clear="store.clearFilters"
 			/>
-			<div class="model-pagination">
-				<span>{{
-					store.state.total > 0
-						? "Showing " +
-							((store.state.page - 1) * store.state.size + 1) +
-							" - " +
-							Math.min(store.state.page * store.state.size, store.state.total) +
-							" of " +
-							store.state.total +
-							" results"
-						: "Showing 0 results"
-				}}</span>
-				<div>
-					<button :disabled="store.state.page === 1 || store.state.loading" @click="store.page(store.state.page - 1)">
-						Previous</button
-					><button
-						:disabled="store.state.page >= Math.max(1, Math.ceil(store.state.total / store.state.size)) || store.state.loading"
-						@click="store.page(store.state.page + 1)"
-					>
-						Next
-					</button>
-				</div>
-			</div>
+			<UiPagination
+				compact
+				show-total
+				:loading="store.state.loading"
+				:model-value="store.state.page"
+				:page-size="store.state.size"
+				:total="store.state.total"
+				@change="store.page($event)"
+			/>
 		</div>
 		<UiTable
 			class="model-desktop-table"
@@ -380,7 +458,7 @@ async function all() {
 			:rows="tableRows"
 			:row-key="modelRowKey"
 			:loading="store.state.loading"
-			loading-text="🚅 Loading models..."
+			:loading-text="t('🚅 Loading models...')"
 			fixed-layout
 			resizable
 			manual-sort
@@ -388,7 +466,7 @@ async function all() {
 			:sort-by="store.state.sortBy ? sortKey : undefined"
 			:sort-order="store.state.sortOrder"
 			:active-filters="activeFilters"
-			:empty-text="store.state.error || 'No models available'"
+			:empty-text="store.state.error || t('No models available')"
 			@sort="changeSort"
 			@column-resize="store.setColumnWidth"
 			@filter-change="applyModelFilters"
@@ -423,7 +501,7 @@ async function all() {
 										:truncate="true"
 									/><button
 										class="model-icon-button"
-										aria-label="Copy model name"
+										:aria-label="t('Copy model name')"
 										@click.stop="copy(modelDisplayName(model))"
 									>
 										<UiIcon name="CopyOutlined" :size="12" />
@@ -454,7 +532,7 @@ async function all() {
 							><button
 								v-if="admin"
 								class="model-icon-button"
-								:aria-label="'Edit fallbacks for ' + model.model_name"
+								:aria-label="t('Edit fallbacks for') + ' ' + model.model_name"
 								@click.stop="emit('fallback', model)"
 							>
 								<UiIcon name="EditOutlined" :size="12" />
@@ -473,14 +551,14 @@ async function all() {
 							><button
 								v-if="admin"
 								class="model-icon-button"
-								:aria-label="'Edit override for ' + model.model_name"
+								:aria-label="t('Edit override for') + ' ' + model.model_name"
 								@click.stop="emit('override', model)"
 							>
 								<UiIcon name="EditOutlined" :size="12" /></button
-							><UiTooltip v-if="convertible(model)" title="Convert this model into an alias with the same target"
+							><UiTooltip v-if="convertible(model)" :title="t('Convert this model into an alias with the same target')"
 								><button
 									class="model-icon-button model-convert-button"
-									:aria-label="'Convert ' + model.model_name + ' to an alias'"
+									:aria-label="t('Convert') + ' ' + model.model_name + ' ' + t('to an alias')"
 									@click.stop="emit('convert', model)"
 								>
 									<UiIcon name="SwapOutlined" :size="12" /></button
@@ -510,7 +588,7 @@ async function all() {
 					</td>
 					<td class="model-limits-cell">
 						<p>
-							Ctx: {{ formatTokenCount(model.context_window) }}
+							{{ t("Ctx:") }} {{ formatTokenCount(model.context_window) }}
 							<UpstreamModelHint
 								:model="model.model_name"
 								:record="model.upstream_model_info"
@@ -519,7 +597,7 @@ async function all() {
 							/>
 						</p>
 						<p>
-							Out: {{ formatTokenCount(model.max_output_tokens) }}
+							{{ t("Out:") }} {{ formatTokenCount(model.max_output_tokens) }}
 							<UpstreamModelHint
 								:model="model.model_name"
 								:record="model.upstream_model_info"
@@ -554,13 +632,13 @@ async function all() {
 						<UiTooltip
 							:title="
 								model.model_info.db_model === false
-									? 'Config model cannot be deleted on the dashboard. Please delete it from the config file.'
-									: 'Delete model'
+									? t('Config model cannot be deleted on the dashboard. Please delete it from the config file.')
+									: t('Delete model')
 							"
 							><button
 								class="model-icon-button model-delete-button"
 								:disabled="model.model_info.db_model === false || (!admin && model.model_info.created_by !== userId)"
-								:aria-label="'Delete ' + model.model_name"
+								:aria-label="t('Delete') + ' ' + model.model_name"
 								@click.stop="emit('delete', model)"
 							>
 								<UiHeroIcon name="TrashIcon" :size="20" /></button
@@ -570,8 +648,8 @@ async function all() {
 			</template>
 		</UiTable>
 		<div class="model-mobile-only">
-			<div v-if="store.state.loading" class="model-cards-state">🚅 Loading models...</div>
-			<div v-else-if="!rows.length" class="model-cards-state">{{ store.state.error || "No models available" }}</div>
+			<div v-if="store.state.loading" class="model-cards-state">{{ t("🚅 Loading models...") }}</div>
+			<div v-else-if="!rows.length" class="model-cards-state">{{ store.state.error || t("No models available") }}</div>
 			<ModelListCards
 				v-else
 				:groups="familyGroups"

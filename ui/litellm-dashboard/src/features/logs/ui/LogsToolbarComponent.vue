@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
@@ -24,24 +25,24 @@ function inputValue(event: Event): string {
 		<div class="logs-toolbar-row">
 			<div class="logs-toolbar-options">
 				<div class="logs-live-switch">
-					<span>Live Tail</span
-					><UiSwitch label="Live Tail" :model-value="liveTailEnabled" @update:model-value="emit('live-enabled', $event)" />
+					<span>{{ t("Live Tail") }}</span
+					><UiSwitch :label="t('Live Tail')" :model-value="liveTailEnabled" @update:model-value="emit('live-enabled', $event)" />
 					<!-- 指示灯：绿色=通知通道在线，琥珀色=断线重连中（这段时间靠空闲轮询兜底刷新） -->
 					<span
 						v-if="liveTailEnabled"
 						class="logs-live-dot"
 						:class="liveTailConnected ? 'logs-live-dot-online' : 'logs-live-dot-offline'"
 						role="img"
-						:aria-label="liveTailConnected ? 'Live tail connected' : 'Live tail reconnecting'"
+						:aria-label="liveTailConnected ? t('Live tail connected') : t('Live tail reconnecting')"
 						:title="
 							liveTailConnected
-								? 'Live tail connected: new requests stream in as they finish'
-								: 'Live tail reconnecting: the list keeps refreshing on the idle interval'
+								? t('Live tail connected: new requests stream in as they finish')
+								: t('Live tail reconnecting: the list keeps refreshing on the idle interval')
 						"
 					/>
 					<select
 						v-if="liveTailEnabled"
-						aria-label="Live Tail refresh interval"
+						:aria-label="t('Live Tail refresh interval')"
 						class="logs-native-select logs-live-interval"
 						:value="liveTailIntervalMs"
 						@change="emit('live-interval', Number(inputValue($event)))"
@@ -51,9 +52,9 @@ function inputValue(event: Event): string {
 						>
 					</select>
 				</div>
-				<UiButton title="Fetch data" :disabled="fetching" @click="emit('refresh')"
+				<UiButton :aria-label="t('Refresh')" :title="t('Fetch data')" :disabled="fetching" @click="emit('refresh')"
 					><template #icon><UiIcon name="SyncOutlined" :class="{ 'logs-spinning': fetching }" /></template
-					>{{ fetching ? "Fetching" : "Fetch" }}</UiButton
+					>{{ fetching ? t("Fetching") : t("Fetch") }}</UiButton
 				>
 			</div>
 		</div>

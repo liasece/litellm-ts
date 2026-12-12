@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import ModelAddForm from "./ModelAddFormComponent.vue";
@@ -14,8 +15,8 @@ const tab = ref("model");
 		appearance="tremor"
 		class="model-add-tabs"
 		:items="[
-			{ key: 'model', label: 'Add Model' },
-			{ key: 'router', label: 'Add Auto Router' },
+			{ key: 'model', label: t('Add Model') },
+			{ key: 'router', label: t('Add Auto Router') },
 		]"
 		><ModelAddForm
 			v-if="tab === 'model'"

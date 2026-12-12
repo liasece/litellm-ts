@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import UiLucideIcon from "./UiLucideIcon.vue";
 import "./SortableStyles.css";
 
@@ -18,7 +19,7 @@ withDefaults(
 		type="button"
 		class="ui-drag-handle"
 		:aria-label="label"
-		:title="disabled ? 'Reordering is unavailable while saving' : 'Drag to reorder, or press ↑/↓'"
+		:title="disabled ? t('Reordering is unavailable while saving') : t('Drag to reorder, or press ↑/↓')"
 		:disabled="disabled"
 		:draggable="!disabled"
 		:data-sortable-group="group"

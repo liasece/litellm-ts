@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive } from "vue";
 import { createRefreshScheduler } from "../../platform/logic/RefreshSchedulerLogic";
 import { modelsApi, type ModelsApi } from "../api/ModelsApi";
@@ -68,7 +69,7 @@ export function createModelsStore(api: ModelsApi = modelsApi) {
 				!(error instanceof DOMException && error.name === "AbortError") &&
 				(!options.background || state.rows.length === 0)
 			)
-				state.error = error instanceof Error ? error.message : "Failed to fetch models";
+				state.error = error instanceof Error ? error.message : t("Failed to fetch models");
 		} finally {
 			if (!disposed && current === generation && !options.background) state.loading = false;
 		}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref } from "vue";
 import UiTag from "../../platform/ui/UiTag.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
@@ -15,13 +16,13 @@ function label(model: string) {
 			v-if="models.length > 3"
 			type="button"
 			class="access-icon-action"
-			:aria-label="expanded ? 'Collapse models' : 'Expand models'"
+			:aria-label="expanded ? t('Collapse models') : t('Expand models')"
 			@click="expanded = !expanded"
 		>
 			<UiLucideIcon :name="expanded ? 'ChevronDown' : 'ChevronRight'" :size="16" />
 		</button>
 		<div class="access-tags">
-			<UiTag v-if="!models.length" appearance="tremor" size="xs" color="red">All Proxy Models</UiTag
+			<UiTag v-if="!models.length" appearance="tremor" size="xs" color="red">{{ t("All Proxy Models") }}</UiTag
 			><UiTag
 				v-for="(model, index) in expanded ? models : models.slice(0, 3)"
 				:key="model + index"
@@ -30,7 +31,7 @@ function label(model: string) {
 				:color="model === 'all-proxy-models' ? 'red' : 'blue'"
 				><ModelName class="access-model-item" :model="model" :name="label(model)" :size="12" :truncate="true" /></UiTag
 			><button v-if="models.length > 3 && !expanded" type="button" class="access-more-models" @click="expanded = true">
-				+{{ models.length - 3 }} more model{{ models.length - 3 === 1 ? "" : "s" }}
+				+{{ models.length - 3 }} {{ t("more model") }}{{ models.length - 3 === 1 ? "" : "s" }}
 			</button>
 		</div>
 	</div>

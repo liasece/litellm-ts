@@ -5,7 +5,8 @@
  * 尤其不能把模型级月度额度说成账号级额度，也不能把 UTC 时段当成本地时间。
  */
 
-import { describe, expect, it } from "vitest";
+import { setLocale } from "../../platform/i18n/Locale";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { formatMonthlyUsage, formatPeakPricing, upstreamFieldRows, type UpstreamModelInfoPayload } from "./UpstreamModelInfoModels";
 
 /**
@@ -26,6 +27,19 @@ function payload(patch: Partial<UpstreamModelInfoPayload>): UpstreamModelInfoPay
 		...patch,
 	};
 }
+
+beforeEach(() => setLocale("zh-CN"));
+afterEach(() => setLocale("en-US"));
+
+it("切换语言时保留上游时区、倍率、原始档位名和金额", () => {
+	const pricing = { multiplier: 2, timezone: "UTC", windows: [{ days: [1, 2, 3, 4, 5], start: "01:00", end: "04:00" }] };
+	const chinese = formatPeakPricing(pricing);
+	setLocale("en-US");
+	expect(formatPeakPricing(pricing)).toMatch(/^×2 · [A-Za-z]+ to [A-Za-z]+ 01:00-04:00 \(UTC\)$/);
+	expect(formatMonthlyUsage({ "go-max": 300 })).toBe("$300 (go-max)");
+	setLocale("zh-CN");
+	expect(formatPeakPricing(pricing)).toBe(chinese);
+});
 
 describe("档位月度额度", () => {
 	it("按 Go、Go Plus 的顺序展示", () => {

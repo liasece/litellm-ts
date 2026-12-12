@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -40,38 +41,39 @@ const quotaRefreshing = computed(() => state.accounts.some((account) => state.qu
 		<UiCard appearance="antd" size="small" class="cp-card cp-card-small"
 			><div class="cp-status-grid">
 				<div class="cp-status-cell">
-					<span class="cp-secondary cp-xs cp-block">State</span
+					<span class="cp-secondary cp-xs cp-block">{{ t("State") }}</span
 					><UiTag :color="stateColor" class="cp-mt-4">{{ state.status?.state ?? "unknown" }}</UiTag>
 				</div>
 				<div class="cp-status-cell">
-					<span class="cp-secondary cp-xs cp-block">Health</span
+					<span class="cp-secondary cp-xs cp-block">{{ t("Health") }}</span
 					><UiTag :color="state.status?.health === 'healthy' ? 'green' : 'red'" class="cp-mt-4">{{
 						state.status?.health ?? "unknown"
 					}}</UiTag>
 				</div>
 				<div class="cp-status-cell">
-					<span class="cp-secondary cp-xs cp-block">Engine</span><strong class="cp-block cp-mt-4 cp-ellipsis">In-process</strong>
+					<span class="cp-secondary cp-xs cp-block">{{ t("Engine") }}</span
+					><strong class="cp-block cp-mt-4 cp-ellipsis">{{ t("In-process") }}</strong>
 				</div>
 				<div class="cp-status-cell">
-					<span class="cp-secondary cp-xs cp-block">Accounts</span
+					<span class="cp-secondary cp-xs cp-block">{{ t("Accounts") }}</span
 					><strong class="cp-block cp-mt-4 cp-ellipsis">{{ state.accounts.length }}</strong>
 				</div>
 			</div></UiCard
 		>
 		<div class="cp-between cp-wrap cp-gap-12 cp-quota-toolbar">
 			<div>
-				<strong>Subscription quota</strong
-				><span class="cp-secondary cp-xs cp-block"
-					>Current plan and remaining usage for every managed CLI subscription account.</span
-				>
+				<strong>{{ t("Subscription quota") }}</strong
+				><span class="cp-secondary cp-xs cp-block">{{
+					t("Current plan and remaining usage for every managed CLI subscription account.")
+				}}</span>
 			</div>
-			<UiButton size="small" :loading="quotaRefreshing" :disabled="state.accounts.length === 0" @click="store.refreshAllQuotas"
-				>Refresh all</UiButton
-			>
+			<UiButton size="small" :loading="quotaRefreshing" :disabled="state.accounts.length === 0" @click="store.refreshAllQuotas">{{
+				t("Refresh all")
+			}}</UiButton>
 		</div>
-		<UiAlert v-if="state.accounts.length === 0" title="No OAuth accounts" class="cp-alert-with-description"
-			>Add an account in the OAuth accounts tab before querying subscription quota.</UiAlert
-		>
+		<UiAlert v-if="state.accounts.length === 0" :title="t('No OAuth accounts')" class="cp-alert-with-description">{{
+			t("Add an account in the OAuth accounts tab before querying subscription quota.")
+		}}</UiAlert>
 		<div v-else class="cp-quota-grid">
 			<CliProxyQuotaCard
 				v-for="account in state.accounts"

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { isNoDataRow } from "./UsageEmptyDaysLogic";
 import { usageBarSize, usageSlotCenters } from "./UsagePlotSlotLogic";
 import { equidistantStartTicks, preserveEndTicks, usageAxisScale, usageCategoryMetricSize } from "./UsageAxisScaleLogic";
@@ -217,7 +218,7 @@ export function usageMergedGeometry(input: UsageMergedGeometryInput): UsageMerge
 
 	const panelLabels: UsagePanelLabel[] = [
 		{ text: "TOKENS", x: left, y: top - PANEL_LABEL_LIFT, anchor: "start" },
-		{ text: "SPEND (USD)", x: left, y: bandsTop - PANEL_LABEL_LIFT, anchor: "start" },
+		{ text: t("SPEND (USD)"), x: left, y: bandsTop - PANEL_LABEL_LIFT, anchor: "start" },
 	];
 
 	return {

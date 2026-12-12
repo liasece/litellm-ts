@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive } from "vue";
 import { virtualKeysApi, type VirtualKeysApi } from "../api/VirtualKeysApi";
 import { loadKeyCatalog } from "../data/KeyCatalogData";
@@ -50,7 +51,7 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 			state.total = response.total_count;
 		} catch (error: unknown) {
 			if (current === generation && !(error instanceof DOMException && error.name === "AbortError"))
-				state.error = error instanceof Error ? error.message : "Failed to load keys";
+				state.error = error instanceof Error ? error.message : t("Failed to load keys");
 		} finally {
 			if (current === generation) {
 				state.loading = false;
@@ -110,7 +111,7 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 			await api.updateKey({ token: key.token, blocked: !enabled });
 			await refresh();
 		} catch (error: unknown) {
-			state.error = error instanceof Error ? error.message : "Failed to update key";
+			state.error = error instanceof Error ? error.message : t("Failed to update key");
 		} finally {
 			state.pendingToken = "";
 		}

@@ -1,3 +1,4 @@
+import { t, messageMatches } from "../../platform/i18n/Locale";
 import { navigationGroups, pageAccessAlias, pagePaths, pathPages } from "../data/NavigationData";
 import type { NavigationAccess, NavigationGroup } from "../support/NavigationModels";
 
@@ -58,4 +59,26 @@ export function visibleNavigation(access: NavigationAccess): NavigationGroup[] {
 			}),
 		}))
 		.filter((group) => group.items.length > 0);
+}
+
+/** Apply search only after access checks. URLs and permission aliases always use the original page id. */
+export function filterNavigation(groups: NavigationGroup[], search: string): NavigationGroup[] {
+	const query = search.trim().toLowerCase();
+	if (!query) return groups;
+	return groups
+		.map((group) => ({
+			...group,
+			items: group.items.filter(
+				(item) => item.page.includes(query) || messageMatches(item.label, query) || messageMatches(group.label, query),
+			),
+		}))
+		.filter((group) => group.items.length);
+}
+
+export function pageTitle(page: string): string {
+	const item = navigationGroups.flatMap((group) => group.items).find((item) => item.page === page);
+	if (item) return t(item.label);
+	if (page === "login") return t("Sign in");
+	if (page === "chat") return t("Playground");
+	return t("Dashboard");
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-withDefaults(defineProps<{ description?: string; compact?: boolean }>(), { description: "No data" });
+import { t } from "@/features/platform/i18n/Locale";
+withDefaults(defineProps<{ description?: string; compact?: boolean }>(), { description: undefined });
 </script>
 
 <template>
@@ -18,7 +19,7 @@ withDefaults(defineProps<{ description?: string; compact?: boolean }>(), { descr
 				</g>
 			</g>
 		</svg>
-		<p>{{ description }}</p>
+		<p>{{ description ?? t("No data") }}</p>
 		<slot />
 	</div>
 </template>

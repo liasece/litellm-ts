@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiDrawer from "../../platform/ui/UiDrawer.vue";
@@ -72,7 +73,7 @@ async function load() {
 			})
 			.catch(() => undefined);
 	} catch (error) {
-		if (!disposed && current === generation) notification.fromBackend(error instanceof Error ? error.message : "Model not found");
+		if (!disposed && current === generation) notification.fromBackend(error instanceof Error ? error.message : t("Model not found"));
 	} finally {
 		if (!disposed && current === generation) loading.value = false;
 	}
@@ -107,11 +108,11 @@ async function remove() {
 	pending.value = true;
 	try {
 		await modelsApi.deleteModel(props.modelId);
-		notification.success("Model deleted successfully");
+		notification.success(t("Model deleted successfully"));
 		emit("updated", null);
 		emit("close");
 	} catch {
-		notification.fromBackend("Failed to delete model");
+		notification.fromBackend(t("Failed to delete model"));
 	} finally {
 		pending.value = false;
 		deleteOpen.value = false;
@@ -121,7 +122,7 @@ async function reuse() {
 	if (!model.value || !credential.value || usingCredential.value) return;
 	const name = credentialName.value.trim();
 	if (!name) {
-		credentialError.value = "Enter a credential name";
+		credentialError.value = t("Enter a credential name");
 		return;
 	}
 	pending.value = true;
@@ -132,13 +133,13 @@ async function reuse() {
 			attach_to_model: true,
 			credential_info: { custom_llm_provider: model.value.litellm_params.custom_llm_provider },
 		});
-		notification.info("Storing credential..");
+		notification.info(t("Storing credential.."));
 		const result = await modelsApi.listModels({ page: 1, size: 50, modelId: props.modelId });
 		if (result.data[0]) updated(normalizeModelDetails(result.data[0]));
-		notification.success("Stored credential successfully");
+		notification.success(t("Stored credential successfully"));
 		reuseOpen.value = false;
 	} catch (error) {
-		notification.fromBackend(error instanceof Error ? error.message : "Failed to store credential");
+		notification.fromBackend(error instanceof Error ? error.message : t("Failed to store credential"));
 	} finally {
 		pending.value = false;
 	}
@@ -152,7 +153,7 @@ onBeforeUnmount(() => {
 <template>
 	<UiDrawer
 		:open="true"
-		:title="model ? 'Model: ' + modelDisplayName(model) : 'Model'"
+		:title="model ? t('Model:') + ' ' + modelDisplayName(model) : t('Model')"
 		width="clamp(50vw, 1200px, 80vw)"
 		class="model-details-drawer"
 		@update:open="!$event && emit('close')"
@@ -161,28 +162,33 @@ onBeforeUnmount(() => {
 				><span class="model-drawer-title"
 					><span class="model-drawer-title-line"
 						><ModelName v-if="model" v-bind="deploymentIconProps(model)" :size="24">{{
-							"Model: " + modelDisplayName(model)
+							t("Model:") + " " + modelDisplayName(model)
 						}}</ModelName
-						><span v-else>Model</span></span
+						><span v-else>{{ t("Model") }}</span></span
 					><small>{{ modelId }}</small></span
 				><span v-if="canEdit" class="model-drawer-actions"
-					><UiButton variant="primary" @click="editOpen = true">Edit</UiButton></span
+					><UiButton variant="primary" @click="editOpen = true">{{ t("Edit") }}</UiButton></span
 				></span
 			>
 		</template>
-		<div v-if="loading" class="model-text">Loading...</div>
-		<div v-else-if="!model" class="model-text">Model not found</div>
+		<div v-if="loading" class="model-text">{{ t("Loading...") }}</div>
+		<div v-else-if="!model" class="model-text">{{ t("Model not found") }}</div>
 		<div v-else class="model-details-content">
 			<header class="model-details-heading">
 				<div>
 					<h3 class="model-title model-title--with-icon">
 						<ModelName v-bind="deploymentIconProps(model)" :size="20"
-							>Public Model Name: {{ modelDisplayName(model) }}</ModelName
+							>{{ t("Public Model Name:") }} {{ modelDisplayName(model) }}</ModelName
 						>
 					</h3>
 					<div class="model-inline model-details-id">
 						<span>{{ modelId }}</span
-						><UiButton variant="text" size="small" aria-label="Copy model ID" :class="{ 'model-copied': copied }" @click="copy"
+						><UiButton
+							variant="text"
+							size="small"
+							:aria-label="t('Copy model ID')"
+							:class="{ 'model-copied': copied }"
+							@click="copy"
 							><template #icon><UiLucideIcon :name="copied ? 'Check' : 'Copy'" :size="12" /></template
 						></UiButton>
 					</div>
@@ -196,14 +202,14 @@ onBeforeUnmount(() => {
 							reuseOpen = true;
 							credentialError = '';
 						"
-						><template #icon><UiHeroIcon name="KeyIcon" /></template>Re-use Credentials</UiButton
+						><template #icon><UiHeroIcon name="KeyIcon" /></template>{{ t("Re-use Credentials") }}</UiButton
 					><UiButton
 						appearance="tremor"
 						data-testid="delete-model-button"
 						class="model-detail-delete"
 						:disabled="!canEdit"
 						@click="deleteOpen = true"
-						><template #icon><UiHeroIcon name="TrashIcon" /></template>Delete Model</UiButton
+						><template #icon><UiHeroIcon name="TrashIcon" /></template>{{ t("Delete Model") }}</UiButton
 					>
 				</div>
 			</header>
@@ -211,19 +217,19 @@ onBeforeUnmount(() => {
 				v-model="tab"
 				appearance="tremor"
 				:items="[
-					{ key: 'overview', label: 'Overview' },
-					{ key: 'raw', label: 'Raw JSON' },
+					{ key: 'overview', label: t('Overview') },
+					{ key: 'raw', label: t('Raw JSON') },
 				]"
 				><template v-if="tab === 'overview'"
 					><ModelOverview :model="model" /><UiCard :padding="12" class="model-settings-card"
 						><div class="model-inline model-between model-settings-heading">
-							<h3 class="model-title">Model Settings</h3>
+							<h3 class="model-title">{{ t("Model Settings") }}</h3>
 							<UiButton
 								v-if="model.litellm_params.auto_router_config != null && canEdit"
 								appearance="tremor"
 								variant="primary"
 								@click="autoOpen = true"
-								>Edit Auto Router</UiButton
+								>{{ t("Edit Auto Router") }}</UiButton
 							>
 						</div>
 						<ModelSettingsGrid
@@ -234,7 +240,7 @@ onBeforeUnmount(() => {
 							:editing="false" /></UiCard></template
 				><UiCard v-else :padding="12"
 					><details class="model-complete-json">
-						<summary>Expand complete model JSON</summary>
+						<summary>{{ t("Expand complete model JSON") }}</summary>
 						<pre>{{ JSON.stringify(raw ?? model, null, 2) }}</pre>
 					</details></UiCard
 				></UiTabs
@@ -256,10 +262,10 @@ onBeforeUnmount(() => {
 			/>
 			<ModelResourceDelete
 				v-model:open="deleteOpen"
-				title="Delete Model"
-				alert-message="This action cannot be undone."
-				message="Are you sure you want to delete this model?"
-				information-title="Model Information"
+				:title="t('Delete Model')"
+				:alert-message="t('This action cannot be undone.')"
+				:message="t('Are you sure you want to delete this model?')"
+				:information-title="t('Model Information')"
 				:information="[
 					{
 						label: 'Model Name',
@@ -281,34 +287,34 @@ onBeforeUnmount(() => {
 			/>
 			<UiDialog
 				v-model:open="reuseOpen"
-				:title="usingCredential ? 'Using Existing Credential' : 'Reuse Credentials'"
+				:title="usingCredential ? t('Using Existing Credential') : t('Reuse Credentials')"
 				:width="usingCredential ? 520 : 600"
 				scroll-mode="overlay"
 				:show-footer="usingCredential"
 				><p v-if="usingCredential">{{ model.litellm_params.litellm_credential_name }}</p>
 				<form v-else class="model-reuse-credential" @submit.prevent="reuse">
-					<ModelField label="New Credential Name" vertical required :error="credentialError"
+					<ModelField :label="t('New Credential Name')" vertical required :error="credentialError"
 						><UiInput v-model="credentialName" autocomplete="off"
 					/></ModelField>
-					<p>A new credential with this name will be created and bound to the model.</p>
+					<p>{{ t("A new credential with this name will be created and bound to the model.") }}</p>
 					<dl>
-						<dt>Credential Name</dt>
-						<dd>{{ credential?.credential_name ?? "Not available" }}</dd>
-						<dt>Provider</dt>
-						<dd>{{ credential?.credential_info.custom_llm_provider ?? "Not set" }}</dd>
-						<dt>Configured Fields</dt>
+						<dt>{{ t("Credential Name") }}</dt>
+						<dd>{{ credential?.credential_name ?? t("Not available") }}</dd>
+						<dt>{{ t("Provider") }}</dt>
+						<dd>{{ credential?.credential_info.custom_llm_provider ?? t("Not set") }}</dd>
+						<dt>{{ t("Configured Fields") }}</dt>
 						<dd>
 							<ul v-if="Object.keys(credential?.credential_values ?? {}).length">
 								<li v-for="key in Object.keys(credential?.credential_values ?? {})" :key="key">{{ key }}</li>
 							</ul>
-							<span v-else>None</span>
+							<span v-else>{{ t("None") }}</span>
 						</dd>
 					</dl>
 					<div class="model-form-footer">
-						<a href="https://github.com/BerriAI/litellm/issues" target="_blank" rel="noreferrer">Need Help?</a>
+						<a href="https://github.com/BerriAI/litellm/issues" target="_blank" rel="noreferrer">{{ t("Need Help?") }}</a>
 						<div>
-							<UiButton @click="reuseOpen = false">Cancel</UiButton
-							><UiButton type="submit" :disabled="!credential" :loading="pending">Reuse Credentials</UiButton>
+							<UiButton @click="reuseOpen = false">{{ t("Cancel") }}</UiButton
+							><UiButton type="submit" :disabled="!credential" :loading="pending">{{ t("Reuse Credentials") }}</UiButton>
 						</div>
 					</div>
 				</form></UiDialog

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, watch } from "vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
@@ -77,7 +78,7 @@ defineExpose({ fields });
 		/>
 		<label v-else-if="field.field_type === 'upload'" class="model-upload"
 			><UiButton @click="($refs['upload-' + field.key] as HTMLInputElement[])?.[0]?.click()"
-				><template #icon><UiIcon name="UploadOutlined" /></template>Click to Upload</UiButton
+				><template #icon><UiIcon name="UploadOutlined" /></template>{{ t("Click to Upload") }}</UiButton
 			><input :id="idPrefix + '-' + field.key" :ref="'upload-' + field.key" type="file" accept=".json" hidden @change="upload"
 		/></label>
 		<UiInput
@@ -93,12 +94,14 @@ defineExpose({ fields });
 		/>
 		<template v-if="field.key === 'vertex_credentials'"
 			><p class="model-field__help">
-				Give the json dict from your GCP Service Account .json file
-				<a href="https://docs.litellm.ai/docs/providers/vertex#authentication" target="_blank" rel="noreferrer">Learn more</a>
+				{{ t("Give the json dict from your GCP Service Account .json file") }}
+				<a href="https://docs.litellm.ai/docs/providers/vertex#authentication" target="_blank" rel="noreferrer">{{
+					t("Learn more")
+				}}</a>
 			</p></template
 		>
 		<template v-if="field.key === 'base_model'"
-			><p class="model-field__help">Base model name, used for model cost tracking.</p></template
+			><p class="model-field__help">{{ t("Base model name, used for model cost tracking.") }}</p></template
 		>
 	</ModelField>
 </template>

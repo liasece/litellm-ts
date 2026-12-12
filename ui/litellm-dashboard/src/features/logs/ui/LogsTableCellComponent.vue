@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import UiPopover from "../../platform/ui/UiPopover.vue";
@@ -62,9 +63,9 @@ const snapshot = computed(() => priceSnapshot(props.log));
 const priceRows = computed(() => (snapshot.value === undefined ? [] : priceSnapshotRows(snapshot.value)));
 const backfill = computed(() => priceBackfill(props.log));
 const costFields = computed(() => [
-	{ label: "缓存输入", value: costs.value.cacheInputCost, icon: "Database" },
-	{ label: "输入", value: costs.value.inputCost, icon: "ArrowDownToLine" },
-	{ label: "输出", value: costs.value.outputCost, icon: "ArrowUpFromLine" },
+	{ label: t("Cached input"), value: costs.value.cacheInputCost, icon: "Database" },
+	{ label: t("Input"), value: costs.value.inputCost, icon: "ArrowDownToLine" },
+	{ label: t("Output"), value: costs.value.outputCost, icon: "ArrowUpFromLine" },
 ]);
 </script>
 <template>
@@ -95,12 +96,12 @@ const costFields = computed(() => [
 				<span class="logs-cost-value logs-mono">{{ money(log.spend || null, 6, priceIdentity) }}</span>
 				<template #content>
 					<div class="logs-cost-popover-title">
-						<span><UiLucideIcon name="CircleDollarSign" :size="16" style="color: #059669" />费用明细</span
+						<span><UiLucideIcon name="CircleDollarSign" :size="16" style="color: #059669" />{{ t("Cost breakdown") }}</span
 						><span class="logs-mono" style="font-size: 12px; font-weight: 600; color: #475569">{{
 							money(log.spend || null, 6, priceIdentity)
 						}}</span>
 					</div>
-					<div class="logs-cost-popover" aria-label="Cost breakdown">
+					<div class="logs-cost-popover" :aria-label="t('Cost breakdown')">
 						<div v-for="field in costFields" :key="field.label" class="logs-cost-field">
 							<div class="logs-field-label" style="display: flex; align-items: center; gap: 4px">
 								<UiLucideIcon :name="field.icon" :size="14" />{{ field.label }}
@@ -109,7 +110,7 @@ const costFields = computed(() => [
 						</div>
 						<div v-if="priceRows.length > 0" class="logs-cost-prices">
 							<div class="logs-cost-prices__header">
-								<span>本次单价</span>
+								<span>{{ t("Unit price this time") }}</span>
 								<LogsPriceTierBadge :peak="snapshot?.peak" />
 							</div>
 							<dl class="logs-cost-prices__rows">
@@ -122,7 +123,7 @@ const costFields = computed(() => [
 												snapshot?.peak && snapshot.peak.multiplier > 1 && row.perMillion !== row.appliedPerMillion
 											"
 											class="logs-cost-prices__base"
-											>基础价 {{ row.perMillion }} ×{{ snapshot.peak.multiplier }}</span
+											>{{ t("Base price") }} {{ row.perMillion }} ×{{ snapshot.peak.multiplier }}</span
 										>
 									</dd>
 								</div>
@@ -134,7 +135,8 @@ const costFields = computed(() => [
 			<LogsPriceHint :snapshot="snapshot" :model="log.model ?? undefined" :backfill="backfill" />
 		</div>
 		<span v-if="(log.mcp_tool_call_count || 0) > 0 && (log.mcp_tool_call_spend || 0) > 0" class="logs-cost-extra"
-			>incl. {{ money(log.mcp_tool_call_spend || null, 6, priceIdentity) }} from {{ log.mcp_tool_call_count }} MCP</span
+			>{{ t("incl.") }} {{ money(log.mcp_tool_call_spend || null, 6, priceIdentity) }} {{ t("from") }}
+			{{ log.mcp_tool_call_count }} MCP</span
 		>
 	</div>
 	<template v-else-if="column === 'request_duration_ms'">
@@ -149,7 +151,7 @@ const costFields = computed(() => [
 			:max-value="30"
 			:display="(log.request_duration_ms / 1000).toFixed(2)"
 			:tooltip="log.request_duration_ms + 'ms'"
-			:label="'Duration ' + (log.request_duration_ms / 1000).toFixed(2) + ' seconds'"
+			:label="t('Duration') + ' ' + (log.request_duration_ms / 1000).toFixed(2) + ' ' + t('seconds')"
 			test-id="duration-progress"
 		/><span v-else>-</span>
 	</template>
@@ -160,7 +162,7 @@ const costFields = computed(() => [
 			:max-value="10"
 			:display="(ttft / 1000).toFixed(2)"
 			:tooltip="ttft + 'ms'"
-			:label="'TTFT ' + (ttft / 1000).toFixed(2) + ' seconds'"
+			:label="'TTFT ' + (ttft / 1000).toFixed(2) + ' ' + t('seconds')"
 			test-id="ttft-progress"
 		/><span v-else>-</span></template
 	>
@@ -181,7 +183,7 @@ const costFields = computed(() => [
 	>
 	<div v-else-if="column === 'model'" class="logs-model">
 		<ProviderLogoComponent v-if="model.toolLogo" :provider="model.displayName" :logo="model.toolLogo" />
-		<UiTag v-if="model.builtin" color="purple" style="margin: 0; flex-shrink: 0">Built-in · {{ model.builtin }}</UiTag>
+		<UiTag v-if="model.builtin" color="purple" style="margin: 0; flex-shrink: 0">{{ t("Built-in ·") }} {{ model.builtin }}</UiTag>
 		<UiPopover placement="bottomLeft" popup-class="logs-model-popover-shell">
 			<div class="logs-model-trigger">
 				<ModelName
@@ -197,12 +199,12 @@ const costFields = computed(() => [
 			</div>
 			<template #content>
 				<div class="logs-model-popover-title">
-					<span><UiLucideIcon name="GitBranch" :size="16" style="color: #2563eb" />模型路由信息</span>
+					<span><UiLucideIcon name="GitBranch" :size="16" style="color: #2563eb" />{{ t("Routing information") }}</span>
 				</div>
-				<div class="logs-model-popover" aria-label="Model information">
+				<div class="logs-model-popover" :aria-label="t('Model information')">
 					<div class="logs-model-summary">
 						<div>
-							<div class="logs-field-label">Provider</div>
+							<div class="logs-field-label">{{ t("Provider") }}</div>
 							<div class="logs-field-value logs-field-value--icon">
 								<ProviderLogoComponent
 									v-if="model.provider"
@@ -214,7 +216,7 @@ const costFields = computed(() => [
 							</div>
 						</div>
 						<div>
-							<div class="logs-field-label">Model</div>
+							<div class="logs-field-label">{{ t("Model") }}</div>
 							<div class="logs-field-value logs-field-value--icon">
 								<ModelName
 									:model="model.executed"
@@ -227,7 +229,7 @@ const costFields = computed(() => [
 						</div>
 					</div>
 					<div class="logs-upstream-facts">
-						<div class="logs-field-label">上游模型信息</div>
+						<div class="logs-field-label">{{ t("Upstream model information") }}</div>
 						<UpstreamModelFacts :model="model.executed" compact />
 					</div>
 					<div v-if="route.length" class="logs-route-lines">
@@ -238,8 +240,8 @@ const costFields = computed(() => [
 									><span v-if="i" style="margin: 0 8px; color: #94a3b8">→</span>
 									<ModelName
 										:model="name"
-										:family="line.label === 'Executed' ? model.family : undefined"
-										:provider="line.label === 'Executed' ? model.provider : undefined"
+										:family="line.kind === 'executed' ? model.family : undefined"
+										:provider="line.kind === 'executed' ? model.provider : undefined"
 										:size="16"
 								/></template>
 							</div>
@@ -251,20 +253,22 @@ const costFields = computed(() => [
 	</div>
 	<LogsFeatureCellComponent v-else-if="column === 'features'" :log="log" />
 	<template v-else-if="column === 'total_tokens'">
-		<UiTooltip v-if="pendingTokens" :content="'请求进行中，暂无 token 数据'"
+		<UiTooltip v-if="pendingTokens" :content="t('The request is still in progress; no token data yet')"
 			><span class="logs-tokens logs-mono" data-testid="tokens-pending">-</span></UiTooltip
 		>
 		<UiTooltip v-else :content="tokenTooltip"
 			><span
 				class="logs-tokens logs-mono"
-				:aria-label="'Cache read ' + tokens.cacheRead + ', input ' + tokens.input + ', output ' + tokens.output"
+				:aria-label="
+					t('Cache read') + ' ' + tokens.cacheRead + t(', input') + ' ' + tokens.input + t(', output') + ' ' + tokens.output
+				"
 				data-testid="tokens-three-column"
 			>
 				<LogsMetricComponent
 					:value="tokens.cacheRead"
 					:max-value="TOKEN_USAGE_SCALE.cacheRead"
 					color="green"
-					:label="'Cache read ' + tokens.cacheRead + ' tokens'"
+					:label="t('Cache read') + ' ' + tokens.cacheRead + ' tokens'"
 					test-id="cache-tokens-progress"
 					><UiLucideIcon name="Database" :size="12" />{{ tokens.cacheRead.toLocaleString("en-US") }}</LogsMetricComponent
 				>
@@ -272,7 +276,7 @@ const costFields = computed(() => [
 					:value="tokens.input"
 					:max-value="TOKEN_USAGE_SCALE.input"
 					color="green"
-					:label="'Input ' + tokens.input + ' tokens'"
+					:label="t('Input') + ' ' + tokens.input + ' tokens'"
 					test-id="input-tokens-progress"
 					><UiLucideIcon name="ArrowDownToLine" :size="12" />{{ tokens.input.toLocaleString("en-US") }}</LogsMetricComponent
 				>
@@ -280,7 +284,7 @@ const costFields = computed(() => [
 					:value="tokens.output"
 					:max-value="TOKEN_USAGE_SCALE.output"
 					color="green"
-					:label="'Output ' + tokens.output + ' tokens'"
+					:label="t('Output') + ' ' + tokens.output + ' tokens'"
 					test-id="output-tokens-progress"
 					><UiLucideIcon name="ArrowUpFromLine" :size="12" />{{ tokens.output.toLocaleString("en-US") }}</LogsMetricComponent
 				>
@@ -292,16 +296,21 @@ const costFields = computed(() => [
 			v-if="tps"
 			class="logs-tokens logs-tps logs-mono"
 			:aria-label="
-				'Input TPS ' + tps.input.value.toFixed(1) + ', output TPS ' + (tps.output ? tps.output.value.toFixed(1) : 'unavailable')
+				t('Input TPS') +
+				' ' +
+				tps.input.value.toFixed(1) +
+				t(', output TPS') +
+				' ' +
+				(tps.output ? tps.output.value.toFixed(1) : 'unavailable')
 			"
 		>
 			<LogsMetricComponent
 				:value="tps.input.value"
 				:max-value="TPS_USAGE_SCALE.input"
 				color="blue"
-				:label="'Input TPS ' + tps.input.value.toFixed(1)"
+				:label="t('Input TPS') + ' ' + tps.input.value.toFixed(1)"
 				:display="tps.input.value.toFixed(1)"
-				:tooltip="'Input ' + tps.input.tokens + ' tokens / ' + tps.input.seconds.toFixed(2) + 's'"
+				:tooltip="t('Input') + ' ' + tps.input.tokens + ' ' + t('tokens /') + ' ' + tps.input.seconds.toFixed(2) + 's'"
 				test-id="input-tps-progress"
 				><UiLucideIcon name="ArrowDownToLine" :size="12" />{{ tps.input.value.toFixed(1) }}</LogsMetricComponent
 			>
@@ -310,9 +319,9 @@ const costFields = computed(() => [
 				:value="tps.output.value"
 				:max-value="TPS_USAGE_SCALE.output"
 				color="blue"
-				:label="'Output TPS ' + tps.output.value.toFixed(1)"
+				:label="t('Output TPS') + ' ' + tps.output.value.toFixed(1)"
 				:display="tps.output.value.toFixed(1)"
-				:tooltip="'Output ' + tps.output.tokens + ' tokens / ' + tps.output.seconds.toFixed(2) + 's'"
+				:tooltip="t('Output') + ' ' + tps.output.tokens + ' ' + t('tokens /') + ' ' + tps.output.seconds.toFixed(2) + 's'"
 				test-id="output-tps-progress"
 				><UiLucideIcon name="ArrowUpFromLine" :size="12" />{{ tps.output.value.toFixed(1) }}</LogsMetricComponent
 			>

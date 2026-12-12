@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import { copyText } from "../../../content/logic/ClipboardLogic";
 import type { PlaygroundHistoryStore } from "../../stores/PlaygroundHistoryStore";
@@ -36,16 +37,20 @@ async function copy() {
 	<div class="pg-session">
 		<div class="pg-between pg-session__heading">
 			<span
-				>Session Management
+				>{{ t("Session Management") }}
 				<UiTooltip
-					title="Choose between LiteLLM API session management (using previous_response_id) or UI-based session management (using chat history)"
+					:title="
+						t(
+							'Choose between LiteLLM API session management (using previous_response_id) or UI-based session management (using chat history)',
+						)
+					"
 					><UiIcon name="InfoCircleOutlined" :size="12" /></UiTooltip></span
 			><UiSwitch
 				:model-value="history.state.useApiSession"
 				size="small"
-				label="Use API session management"
+				:label="t('Use API session management')"
 				@update:model-value="history.toggleSession"
-				>{{ history.state.useApiSession ? "API" : "UI" }}</UiSwitch
+				>{{ history.state.useApiSession ? "API" : t("UI") }}</UiSwitch
 			>
 		</div>
 		<div class="pg-session__status" :class="{ 'pg-session__status--active': history.state.responseId }">
@@ -53,24 +58,26 @@ async function copy() {
 				<span class="pg-inline"
 					><UiIcon name="InfoCircleOutlined" :size="12" />{{
 						history.state.responseId
-							? (history.state.useApiSession ? "Response ID" : "UI Session") +
+							? (history.state.useApiSession ? t("Response ID") : t("UI Session")) +
 								": " +
 								history.state.responseId.slice(0, 10) +
 								"..."
 							: history.state.useApiSession
-								? "API Session: Ready"
-								: "UI Session: Ready"
+								? t("API Session: Ready")
+								: t("UI Session: Ready")
 					}}</span
 				>
 				<UiTooltip
 					v-if="history.state.responseId"
 					popup-class="pg-session-copy-popup"
-					title="Copy response ID to continue session:"
+					:title="t('Copy response ID to continue session:')"
 				>
-					<button type="button" aria-label="Copy response ID" @click="copy"><UiIcon name="CopyOutlined" :size="12" /></button>
+					<button type="button" :aria-label="t('Copy response ID')" @click="copy">
+						<UiIcon name="CopyOutlined" :size="12" />
+					</button>
 					<template #content
 						><div class="pg-session-copy-tooltip">
-							<div>Copy response ID to continue session:</div>
+							<div>{{ t("Copy response ID to continue session:") }}</div>
 							<pre>{{ sessionExample }}</pre>
 						</div></template
 					>
@@ -80,11 +87,11 @@ async function copy() {
 				{{
 					history.state.responseId
 						? history.state.useApiSession
-							? "LiteLLM API session active - context maintained server-side"
-							: "UI session active - context maintained client-side"
+							? t("LiteLLM API session active - context maintained server-side")
+							: t("UI session active - context maintained client-side")
 						: history.state.useApiSession
-							? "LiteLLM will manage session using previous_response_id"
-							: "UI will manage session using chat history"
+							? t("LiteLLM will manage session using previous_response_id")
+							: t("UI will manage session using chat history")
 				}}
 			</div>
 		</div>

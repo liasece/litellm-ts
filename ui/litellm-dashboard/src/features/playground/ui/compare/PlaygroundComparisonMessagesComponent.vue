@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { PlaygroundMessage } from "../../support/PlaygroundModels";
 import PlaygroundMessageComponent from "../chat/PlaygroundMessageComponent.vue";
@@ -23,7 +24,7 @@ const blocks = computed(() => {
 		<div v-for="(block, index) in blocks" :key="block.user?.id || block.assistant?.id" class="pg-compare-messages__block">
 			<template v-if="block.user"
 				><div class="pg-compare-messages__heading">
-					<span class="is-user"><UiLucideIcon name="UserRound" :size="16" /></span><strong>You</strong>
+					<span class="is-user"><UiLucideIcon name="UserRound" :size="16" /></span><strong>{{ t("You") }}</strong>
 				</div>
 				<PlaygroundMessageComponent :message="block.user" endpoint="chat" :last="false"
 			/></template>
@@ -43,7 +44,7 @@ const blocks = computed(() => {
 			/></template>
 			<div v-else class="pg-inline pg-muted">
 				<UiSpinner v-if="loading && index === blocks.length - 1" :size="18" />{{
-					loading && index === blocks.length - 1 ? "Generating response..." : "Waiting for a response..."
+					loading && index === blocks.length - 1 ? t("Generating response...") : t("Waiting for a response...")
 				}}
 			</div>
 		</div>

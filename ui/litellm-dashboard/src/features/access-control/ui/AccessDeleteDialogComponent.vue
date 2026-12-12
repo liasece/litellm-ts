@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { ref, watch } from "vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -29,11 +30,7 @@ watch(
 <template>
 	<UiDialog scroll-mode="overlay" :open="open" :title="title" :width="520" @update:open="emit('update:open', $event)"
 		><UiAlert v-if="warning" type="warning" :title="warning" />
-		<section
-			v-if="information.length"
-			class="access-delete-information"
-			:class="{ 'access-delete-group': title === 'Delete Access Group' }"
-		>
+		<section v-if="information.length" class="access-delete-information">
 			<strong>{{ informationTitle }}</strong>
 			<dl>
 				<div v-for="item in information" :key="item.label" class="access-delete-row">
@@ -48,19 +45,19 @@ watch(
 		<p class="access-delete-message">{{ message }}</p>
 		<div v-if="confirmation" class="access-delete-confirmation">
 			<p>
-				Type <strong>{{ confirmation }}</strong> to confirm deletion:
+				{{ t("Type") }} <strong>{{ confirmation }}</strong> {{ t("to confirm deletion:") }}
 			</p>
 			<UiInput v-model="value" :placeholder="confirmation" />
 		</div>
 		<template #footer
-			><UiButton :disabled="pending" @click="emit('update:open', false)">Cancel</UiButton
+			><UiButton :disabled="pending" @click="emit('update:open', false)">{{ t("Cancel") }}</UiButton
 			><UiButton
 				variant="primary"
 				class="access-delete-submit"
 				:loading="pending"
 				:disabled="Boolean(confirmation && value !== confirmation)"
 				@click="emit('confirm')"
-				>{{ pending ? "Deleting..." : "Delete" }}</UiButton
+				>{{ pending ? "Deleting..." : t("Delete") }}</UiButton
 			></template
 		></UiDialog
 	>

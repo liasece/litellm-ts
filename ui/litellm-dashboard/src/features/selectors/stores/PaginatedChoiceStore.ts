@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive } from "vue";
 import { fetchChoicePage, type ChoiceKind, type PaginatedChoice } from "../api/PaginatedChoiceApi";
 export function createPaginatedChoiceStore(kind: ChoiceKind, pageSize = 50, fetchPage = fetchChoicePage) {
@@ -36,7 +37,7 @@ export function createPaginatedChoiceStore(kind: ChoiceKind, pageSize = 50, fetc
 			state.pages = result.pages;
 		} catch (error: unknown) {
 			if (!disposed && current === generation && !(error instanceof DOMException && error.name === "AbortError"))
-				state.error = error instanceof Error ? error.message : "Failed to load options";
+				state.error = error instanceof Error ? error.message : t("Failed to load options");
 		} finally {
 			if (!disposed && current === generation) {
 				state.loading = false;

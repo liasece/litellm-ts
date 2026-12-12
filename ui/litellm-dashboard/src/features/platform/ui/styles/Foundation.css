@@ -4,10 +4,6 @@
 	box-sizing: border-box;
 	border-width: 0;
 	border-style: solid;
-	transition-duration: 1ms !important;
-	transition-delay: 0s !important;
-	animation-duration: 1ms !important;
-	animation-iteration-count: 1 !important;
 }
 
 html {
@@ -35,7 +31,7 @@ body {
 body {
 	min-width: 320px;
 	margin: 0;
-	color: rgb(var(--foreground-rgb));
+	color: var(--ui-text);
 	background: linear-gradient(to bottom, transparent, rgb(var(--background-end-rgb))) rgb(var(--background-start-rgb));
 	line-height: inherit;
 }
@@ -97,7 +93,7 @@ textarea {
 }
 input::placeholder,
 textarea::placeholder {
-	color: #9ca3af;
+	color: var(--ui-text-muted);
 	opacity: 1;
 }
 input::-ms-reveal,
@@ -210,7 +206,7 @@ video {
 	color: var(--ui-primary);
 }
 .ui-link:hover {
-	color: #69b1ff;
+	color: var(--ui-primary-hover);
 }
 .ui-text-secondary {
 	color: var(--ui-text-secondary);
@@ -234,4 +230,23 @@ video {
 	clip: rect(0, 0, 0, 0);
 	white-space: nowrap;
 	border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+	.animate-spin,
+	.animate-spin *,
+	.ant-spin-dot,
+	.ant-spin-dot-item,
+	.ui-spinner,
+	.ui-spinner * {
+		animation: none !important;
+	}
 }

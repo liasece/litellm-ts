@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { pageTitle } from "../../application/logic/NavigationLogic";
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import UiAccessDenied from "../../platform/ui/UiAccessDenied.vue";
@@ -68,16 +70,13 @@ const addAllowed = computed(
 /** 同一个组件承载多个页面，分区来自 URL 解析出的页面 id；切页面不会重建组件，数据与筛选都还在。 */
 const page = inject(currentPageKey, null);
 const section = computed(() => modelManagementSection(page?.value ?? "models"));
-const titles: Readonly<Record<ReturnType<typeof modelManagementSection>, string>> = {
-	models: "",
-	credentials: "LLM Credentials",
-	retries: "Model Retry Settings",
-	aliases: "Model Group Alias",
-	prices: "Price Data Reload",
-};
-const title = computed(() => (section.value === "models" ? (admin.value ? "All Models" : "Your Models") : titles[section.value]));
+const title = computed(() => (section.value === "models" && !admin.value ? t("Your Models") : pageTitle(page?.value ?? "models")));
 const subtitle = computed(() =>
-	section.value === "models" ? (admin.value ? "Add and manage models for the proxy" : "Add models for teams you are an admin for.") : "",
+	section.value === "models"
+		? admin.value
+			? t("Add and manage models for the proxy")
+			: t("Add models for teams you are an admin for.")
+		: "",
 );
 /** 管理页只对管理员开放；Admin Viewer 与 All Models 一致地显示无权访问，而不是给出空白页面。 */
 const denied = computed(() => role.value === "Admin Viewer" || (section.value !== "models" && !admin.value));
@@ -152,7 +151,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-	<UiAccessDenied v-if="denied" message="Ask your proxy admin for access to view all models" />
+	<UiAccessDenied v-if="denied" :message="t('Ask your proxy admin for access to view all models')" />
 	<div v-else class="models-page">
 		<div class="models-layout">
 			<header class="models-heading">
@@ -162,18 +161,18 @@ onBeforeUnmount(() => {
 				</div>
 				<div class="model-inline model-heading-actions">
 					<template v-if="section === 'models'">
-						<span v-if="lastRefreshed" class="models-last-refreshed">Last Refreshed: {{ lastRefreshed }}</span>
-						<button class="models-refresh" aria-label="Refresh models" @click="refresh">
+						<span v-if="lastRefreshed" class="models-last-refreshed">{{ t("Last Refreshed:") }} {{ lastRefreshed }}</span>
+						<button class="models-refresh" :aria-label="t('Refresh models')" @click="refresh">
 							<UiHeroIcon name="RefreshIcon" :size="12" /></button
 						><UiButton v-if="addAllowed" appearance="tremor" size="small" variant="primary" @click="addOpen = true"
-							><template #icon><UiIcon name="PlusOutlined" /></template>Add Model</UiButton
+							><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add Model") }}</UiButton
 						>
 					</template>
 					<a v-if="admin" :href="subscriptionsHref" class="models-request-provider"
-						><UiIcon name="CrownOutlined" :size="12" />Subscription accounts</a
+						><UiIcon name="CrownOutlined" :size="12" />{{ t("Subscription accounts") }}</a
 					>
 					<a href="https://models.litellm.ai/?request=true" target="_blank" rel="noreferrer" class="models-request-provider"
-						><UiIcon name="PlusCircleOutlined" :size="12" />Request Provider</a
+						><UiIcon name="PlusCircleOutlined" :size="12" />{{ t("Request Provider") }}</a
 					>
 				</div>
 			</header>
@@ -203,7 +202,7 @@ onBeforeUnmount(() => {
 			<!-- 表单自带「Add Model」提交按钮；弹窗默认页脚的 OK 没有绑定任何动作，点了不会提交也不会关闭，所以整条页脚关掉。 -->
 			<UiDialog
 				:open="addOpen"
-				title="Add Model"
+				:title="t('Add Model')"
 				width="900"
 				scroll-mode="overlay"
 				:show-footer="false"

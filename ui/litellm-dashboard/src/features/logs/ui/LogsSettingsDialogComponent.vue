@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiFormField from "../../platform/ui/UiFormField.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -11,8 +12,8 @@ import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import { LOGS_OPTIONAL_COLUMNS, type LogsOptionalColumnId } from "../support/LogsModels";
 import type { LogsSettingsStore } from "../stores/LogsSettingsStore";
-const retentionHelp =
-	"Set the maximum retention period for spend logs (e.g., '7d' for 7 days, '30d' for 30 days). Leave empty for no limit.";
+const retentionHelp = () =>
+	t("Set the maximum retention period for spend logs (e.g., '7d' for 7 days, '30d' for 30 days). Leave empty for no limit.");
 const props = defineProps<{ store: LogsSettingsStore }>();
 function description(name: string, fallback: string) {
 	return props.store.state.fields.find((field) => field.field_name === name)?.field_description || fallback;
@@ -25,7 +26,7 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 	<UiDialog
 		:open="store.state.open"
 		@update:open="store.setOpen"
-		title="Spend Logs Settings"
+		:title="t('Spend Logs Settings')"
 		class="logs-settings-dialog"
 		scroll-mode="overlay"
 		@ok="store.save"
@@ -36,12 +37,12 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 			<UiFormField horizontal>
 				<template #label
 					><span class="logs-settings-label"
-						><span>Store Prompts in Spend Logs</span
+						><span>{{ t("Store Prompts in Spend Logs") }}</span
 						><UiTooltip
 							:content="
 								description(
 									'store_prompts_in_spend_logs',
-									'When enabled, prompts will be stored in spend logs for tracking and analysis purposes.',
+									t('When enabled, prompts will be stored in spend logs for tracking and analysis purposes.'),
 								)
 							"
 							><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
@@ -50,19 +51,21 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 					<UiSwitch
 						:model-value="store.state.storePrompts"
 						@update:model-value="store.setPrompts"
-						label="Store Prompts in Spend Logs"
+						:label="t('Store Prompts in Spend Logs')"
 					/>
 				</div>
 			</UiFormField>
 			<UiFormField horizontal>
 				<template #label
 					><span class="logs-settings-label"
-						><span>Store Upstream Logs in Spend Logs</span
+						><span>{{ t("Store Upstream Logs in Spend Logs") }}</span
 						><UiTooltip
 							:content="
 								description(
 									'store_upstream_logs_in_spend_logs',
-									'When enabled, the transformed request sent to the provider and the provider response will be stored in spend logs.',
+									t(
+										'When enabled, the transformed request sent to the provider and the provider response will be stored in spend logs.',
+									),
 								)
 							"
 							><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
@@ -71,28 +74,32 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 					<UiSwitch
 						:model-value="store.state.storeUpstream"
 						@update:model-value="store.setUpstream"
-						label="Store Upstream Logs in Spend Logs"
+						:label="t('Store Upstream Logs in Spend Logs')"
 					/>
 				</div>
 			</UiFormField>
 			<UiFormField horizontal>
 				<template #label
 					><span class="logs-settings-label"
-						><span>Maximum Spend Logs Retention Period (Optional)</span
-						><UiTooltip :content="description('maximum_spend_logs_retention_period', retentionHelp)"
+						><span>{{ t("Maximum Spend Logs Retention Period (Optional)") }}</span
+						><UiTooltip :content="description('maximum_spend_logs_retention_period', retentionHelp())"
 							><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
 				></template>
 				<UiInput :model-value="store.state.retention" @update:model-value="store.setRetention" placeholder="e.g., 7d, 30d"
 					><template #prefix><UiIcon name="ClockCircleOutlined" /></template
 				></UiInput>
 			</UiFormField>
-			<div class="logs-extra-columns-title">Additional columns</div>
-			<UiFormField label="Show extra columns" horizontal>
+			<div class="logs-extra-columns-title">{{ t("Additional columns") }}</div>
+			<UiFormField :label="t('Show extra columns')" horizontal>
 				<template #label
 					><span class="logs-settings-label"
-						><span>Show extra columns</span
+						><span>{{ t("Show extra columns") }}</span
 						><UiTooltip
-							content="These columns are hidden by default to keep the request log table compact. Changes apply immediately and are stored in this browser only."
+							:content="
+								t(
+									'These columns are hidden by default to keep the request log table compact. Changes apply immediately and are stored in this browser only.',
+								)
+							"
 							><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
 				></template>
 				<div class="logs-extra-columns">
@@ -107,9 +114,9 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 			</UiFormField>
 		</template>
 		<template #footer
-			><UiButton :disabled="store.state.loading || store.state.saving" @click="store.setOpen(false)">Cancel</UiButton
+			><UiButton :disabled="store.state.loading || store.state.saving" @click="store.setOpen(false)">{{ t("Cancel") }}</UiButton
 			><UiButton variant="primary" :loading="store.state.saving" :disabled="store.state.loading" @click="store.save">{{
-				store.state.saving ? "Saving..." : "Save Settings"
+				store.state.saving ? "Saving..." : t("Save Settings")
 			}}</UiButton></template
 		>
 	</UiDialog>

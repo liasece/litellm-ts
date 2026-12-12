@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive } from "vue";
 import type { RequestTool } from "../../support/PrettyMessagesModels";
 import { safeJsonStringify } from "../../logic/PrettyMessagesBlocksLogic";
@@ -13,7 +14,7 @@ function toggle(index: number) {
 }
 </script>
 <template>
-	<PrettyCollapsibleComponent v-if="tools.length" :label="'TOOLS (' + tools.length + ')'" lazy class="pretty-tools"
+	<PrettyCollapsibleComponent v-if="tools.length" :label="t('TOOLS (') + tools.length + ')'" lazy class="pretty-tools"
 		><div v-for="(tool, index) in tools" :key="tool.name + '-' + index" class="pretty-tools__card">
 			<button type="button" class="pretty-tools__toggle" :aria-expanded="expanded.has(index)" @click="toggle(index)">
 				<UiIcon :name="expanded.has(index) ? 'DownOutlined' : 'RightOutlined'" /><strong>{{ index + 1 }}. {{ tool.name }}</strong
@@ -22,11 +23,11 @@ function toggle(index: number) {
 			<div v-if="expanded.has(index)" class="pretty-tools__definition">
 				<div v-if="tool.description" class="pretty-tools__description">{{ tool.description }}</div>
 				<div v-if="tool.parameters !== undefined" class="pretty-tools__json">
-					<span>Parameters</span>
+					<span>{{ t("Parameters") }}</span>
 					<pre>{{ safeJsonStringify(tool.parameters, true) }}</pre>
 				</div>
 				<div v-if="tool.extra" class="pretty-tools__json">
-					<span>Other fields</span>
+					<span>{{ t("Other fields") }}</span>
 					<pre>{{ safeJsonStringify(tool.extra, true) }}</pre>
 				</div>
 			</div>

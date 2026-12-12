@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { LogUpstreamAccount } from "../../support/LogsModels";
 import { upstreamAccountBrand, upstreamAccountSettingsHref } from "../../logic/LogUpstreamAccountLogic";
@@ -16,14 +17,14 @@ const identity = computed(() =>
 	<span class="ld-upstream-account" :title="identity">
 		<ProviderLogo :provider="brand.displayName" :logo="brand.logo" />
 		<span class="ld-upstream-account__label">{{ account.label }}</span>
-		<UiTag v-if="account.deleted" color="red">Deleted</UiTag>
-		<UiTag v-else-if="account.trashed" color="orange">Trashed</UiTag>
+		<UiTag v-if="account.deleted" color="red">{{ t("Deleted") }}</UiTag>
+		<UiTag v-else-if="account.trashed" color="orange">{{ t("Trashed") }}</UiTag>
 		<a
 			v-if="href"
 			class="ld-upstream-account__link"
 			:href="href"
-			:title="'Open ' + brand.displayName + ' subscription accounts'"
-			aria-label="Open subscription accounts"
+			:title="t('Open') + ' ' + brand.displayName + ' ' + t('subscription accounts')"
+			:aria-label="t('Open subscription accounts')"
 		>
 			<UiIcon name="LinkOutlined" :size="12" />
 		</a>

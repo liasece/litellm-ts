@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 /**
  * 上游模型信息提示：只有「这里显示的值真的来自上游」时才出现的小图标，hover 展示上游字段。
  *
@@ -101,16 +102,18 @@ function onHover(): void {
 					<span v-if="primary" class="upstream-hint__source">{{ primary.source }}</span>
 				</header>
 				<p v-if="note" class="upstream-hint__note">{{ note }}</p>
-				<p v-if="loading" class="upstream-hint__muted">正在读取上游信息…</p>
+				<p v-if="loading" class="upstream-hint__muted">{{ t("Loading upstream information…") }}</p>
 				<template v-else-if="primary">
 					<p v-if="primary.status !== 'ok'" class="upstream-hint__error">
 						{{
 							primary.status === "unsupported"
-								? "该上游没有模型信息接口。"
-								: `最近一次拉取失败：${primary.error ?? "未知错误"}`
+								? t("This provider has no model information endpoint.")
+								: `最近一次拉取失败：${primary.error ?? t("Unknown error")}`
 						}}
 					</p>
-					<p v-else-if="rows.length === 0" class="upstream-hint__muted">上游未返回可用的模型字段。</p>
+					<p v-else-if="rows.length === 0" class="upstream-hint__muted">
+						{{ t("The upstream returned no usable model fields.") }}
+					</p>
 					<dl v-else class="upstream-hint__rows">
 						<div
 							v-for="row in rows"
@@ -121,22 +124,28 @@ function onHover(): void {
 							<dt>{{ row.label }}</dt>
 							<dd>
 								{{ row.value }}
-								<span v-if="primary.filled_fields.includes(row.field)" class="upstream-hint__badge">来自上游</span>
+								<span v-if="primary.filled_fields.includes(row.field)" class="upstream-hint__badge">{{
+									t("From upstream")
+								}}</span>
 							</dd>
 						</div>
 					</dl>
 					<footer class="upstream-hint__footer">
 						<span
-							>上游模型 <code>{{ primary.upstream_model }}</code></span
+							>{{ t("Upstream model") }} <code>{{ primary.upstream_model }}</code></span
 						>
 						<span>
-							抓取于 {{ formatFreshness(primary.fetched_at) }}
-							<span v-if="primary.stale" class="upstream-hint__stale">（已过期，刷新中）</span>
+							{{ t("Fetched at") }} {{ formatFreshness(primary.fetched_at) }}
+							<span v-if="primary.stale" class="upstream-hint__stale">{{ t("(outdated, refreshing)") }}</span>
 						</span>
 					</footer>
 				</template>
 				<p v-else class="upstream-hint__muted">
-					还没有这个模型的上游记录。代理会每 4 小时自动向上游拉取一次；上游没有该模型或接口不支持时会保持为空。
+					{{
+						t(
+							"No upstream record yet. LiteLLM checks every four hours. This stays empty if the provider lacks this model or endpoint.",
+						)
+					}}
 				</p>
 			</div>
 		</template>

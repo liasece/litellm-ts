@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
@@ -26,13 +27,13 @@ const reason = computed(() => healthFailureReason(props.status));
 				{{ status?.loading ? "checking" : status?.status || "none" }}
 			</UiTag>
 			<template v-if="reason" #content
-				><p class="model-health-tooltip__title">Health check failed</p>
+				><p class="model-health-tooltip__title">{{ t("Health check failed") }}</p>
 				<pre class="model-health-tooltip__reason">{{ reason }}</pre>
 			</template>
 		</UiTooltip>
 		<button
 			class="model-icon-button model-health-refresh"
-			aria-label="Refresh health status"
+			:aria-label="t('Refresh health status')"
 			:disabled="status?.loading"
 			@click.stop="$emit('check')"
 		>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, onUnmounted, provide, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { authenticationStoreKey, createAuthenticationStore } from "../../identity/stores/AuthenticationStore";
@@ -6,7 +7,7 @@ import { buildLoginUrlWithReturn, consumeReturnUrl, normalizeUrlForCompare, stor
 import { createPriceDisplayStore, priceDisplayStoreKey } from "../../platform/stores/PriceDisplayStore";
 import { getServerRootPath } from "../../platform/api/HttpApiClient";
 import { applicationStoreKey, createApplicationStore } from "../stores/ApplicationStore";
-import { dashboardPageFromUrl } from "../logic/NavigationLogic";
+import { dashboardPageFromUrl, pageTitle } from "../logic/NavigationLogic";
 import { currentPageKey } from "../logic/PageContext";
 import { isRegisteredPage, pageComponent } from "../data/PageRegistry";
 import ApplicationBrandLogo from "./ApplicationBrandLogo.vue";
@@ -36,6 +37,14 @@ const page = computed(() => {
 });
 const legacyRoot = computed(() => route.path.replace(/\/+$/, "") === uiBase.value);
 provide(currentPageKey, page);
+watch(
+	[locale, page],
+	() => {
+		document.documentElement.lang = locale.value;
+		document.title = pageTitle(page.value) + " · LiteLLM";
+	},
+	{ immediate: true },
+);
 const standalone = computed(() => ["login", "chat"].includes(page.value));
 const publicPage = computed(() => ["login"].includes(page.value));
 const view = computed(() => (!auth.state.loading && (publicPage.value || auth.isAuthorized.value) ? pageComponent(page.value) : null));
@@ -82,7 +91,7 @@ onUnmounted(() => {
 <template>
 	<div v-if="auth.state.loading" class="application-loading-screen" role="status">
 		<div class="application-loading-title"><ApplicationBrandLogo class="application-loading-logo" /></div>
-		<span>Loading...</span>
+		<span>{{ t("Loading...") }}</span>
 	</div>
 	<component :is="view" v-else-if="standalone && view" />
 	<ApplicationShell v-else-if="view" :page="page" :ui-base="uiBase" :show-debug-banner="!legacyRoot"

@@ -1,12 +1,14 @@
+import type { Message } from "../../platform/i18n/Locale";
+
 export interface NavigationItem {
 	page: string;
-	label: string;
+	label: Message;
 	icon: string;
 	roles?: readonly string[];
 	badge?: string;
 }
 export interface NavigationGroup {
-	label: string;
+	label: Message;
 	collapsible?: boolean;
 	roles?: readonly string[];
 	items: readonly NavigationItem[];

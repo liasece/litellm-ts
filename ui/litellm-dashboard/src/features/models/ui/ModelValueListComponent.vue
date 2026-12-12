@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 defineProps<{ value: unknown; emptyLabel: string; color: string }>();
 </script>
 <template>
-	<span v-if="!Array.isArray(value)">{{ value ? String(value) : "Not Set" }}</span>
+	<span v-if="!Array.isArray(value)">{{ value ? String(value) : t("Not Set") }}</span>
 	<span v-else-if="!value.length">{{ emptyLabel }}</span>
 	<div v-else class="model-value-list">
 		<span

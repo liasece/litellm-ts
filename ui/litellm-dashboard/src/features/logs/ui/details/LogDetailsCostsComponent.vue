@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { LogEntry } from "../../support/LogsModels";
 import { costView } from "../../logic/LogDetailsMetricsLogic";
@@ -40,10 +41,12 @@ const percent = (value: number | undefined) => (value === undefined ? "-" : (val
 	<div v-if="view.visible || showPrices" class="ld-costs">
 		<div v-if="showPrices && snapshot" class="ld-costs__prices">
 			<div class="ld-costs__prices-title">
-				计费单价（{{ backfill ? "事后补记" : "请求时冻结" }}）
+				{{ t("Billing unit price (") }}{{ backfill ? t("Backfilled") : t("Frozen at request time") }}）
 				<LogsPriceTierBadge :peak="snapshot.peak" />
-				<span v-if="upstreamPriced" class="ld-costs__prices-badge">含上游价</span>
-				<span v-if="backfill" class="ld-costs__prices-badge is-backfill" :title="backfill.reason ?? backfill.at">补记</span>
+				<span v-if="upstreamPriced" class="ld-costs__prices-badge">{{ t("Includes upstream price") }}</span>
+				<span v-if="backfill" class="ld-costs__prices-badge is-backfill" :title="backfill.reason ?? backfill.at">{{
+					t("Backfilled")
+				}}</span>
 			</div>
 			<div class="ld-costs__prices-rows">
 				<span v-for="row in priceRows" :key="row.field" class="ld-costs__prices-item" :class="{ 'is-upstream': row.fromUpstream }">
@@ -60,40 +63,44 @@ const percent = (value: number | undefined) => (value === undefined ? "-" : (val
 				</span>
 			</div>
 			<div v-if="snapshot.upstream" class="ld-costs__prices-source">
-				上游 {{ snapshot.upstream.upstreamModel }} · {{ snapshot.upstream.source }} · 抓取于
+				{{ t("Upstream") }} {{ snapshot.upstream.upstreamModel }} · {{ snapshot.upstream.source }} {{ t("· fetched at") }}
 				{{ formatFreshness(snapshot.upstream.fetchedAt) }}
 			</div>
 		</div>
 		<div v-if="view.visible" class="ld-costs__group">
 			<div v-if="cacheCost !== undefined" class="ld-costs__row">
-				<span>Cache Input Cost:</span><span>{{ format(cacheCost) }}</span>
+				<span>{{ t("Cache Input Cost:") }}</span
+				><span>{{ format(cacheCost) }}</span>
 			</div>
 			<div class="ld-costs__row">
-				<span>Input Cost:</span
+				<span>{{ t("Input Cost:") }}</span
 				><span
 					>{{ format(view.input)
 					}}<span v-if="log.prompt_tokens !== undefined" class="ld-costs__muted">
-						({{ log.prompt_tokens?.toLocaleString() }} prompt tokens)</span
+						({{ log.prompt_tokens?.toLocaleString() }} {{ t("prompt tokens)") }}</span
 					></span
 				>
 			</div>
 			<div class="ld-costs__row">
-				<span>Output Cost:</span
+				<span>{{ t("Output Cost:") }}</span
 				><span
 					>{{ format(view.output)
 					}}<span v-if="log.completion_tokens !== undefined" class="ld-costs__muted">
-						({{ log.completion_tokens?.toLocaleString() }} completion tokens)</span
+						({{ log.completion_tokens?.toLocaleString() }} {{ t("completion tokens)") }}</span
 					></span
 				>
 			</div>
 			<div v-if="(view.number('tool_usage_cost') ?? 0) > 0" class="ld-costs__row">
-				<span>Tool Usage Cost:</span><span>{{ format(view.number("tool_usage_cost")) }}</span>
+				<span>{{ t("Tool Usage Cost:") }}</span
+				><span>{{ format(view.number("tool_usage_cost")) }}</span>
 			</div>
 			<div v-if="(log.mcp_tool_call_count || 0) > 0 && (log.mcp_tool_call_spend || 0) > 0" class="ld-costs__row">
-				<span>MCP Tool Calls (incl.):</span
+				<span>{{ t("MCP Tool Calls (incl.):") }}</span
 				><span
 					>{{ format(log.mcp_tool_call_spend ?? undefined)
-					}}<span class="ld-costs__muted"> (from {{ log.mcp_tool_call_count }} MCP calls, included in total)</span></span
+					}}<span class="ld-costs__muted">
+						{{ t("(from") }} {{ log.mcp_tool_call_count }} {{ t("MCP calls, included in total)") }}</span
+					></span
 				>
 			</div>
 			<div v-for="[key, value] in view.additional" :key="key" class="ld-costs__row">
@@ -102,28 +109,32 @@ const percent = (value: number | undefined) => (value === undefined ? "-" : (val
 		</div>
 		<div v-if="view.visible && !view.isCached" class="ld-costs__original">
 			<div class="ld-costs__row">
-				<span>Original LLM Cost:</span><span>{{ format(view.original) }}</span>
+				<span>{{ t("Original LLM Cost:") }}</span
+				><span>{{ format(view.original) }}</span>
 			</div>
 		</div>
 		<div v-if="view.discount || view.margin" class="ld-costs__adjustments">
 			<div v-if="view.number('discount_percent')" class="ld-costs__row">
-				<span>Discount ({{ percent(view.number("discount_percent")) }}):</span
+				<span>{{ t("Discount (") }}{{ percent(view.number("discount_percent")) }}):</span
 				><span>-{{ format(view.number("discount_amount")) }}</span>
 			</div>
 			<div v-if="view.number('discount_amount') !== undefined && view.number('discount_percent') === undefined" class="ld-costs__row">
-				<span>Discount Amount:</span><span>-{{ format(view.number("discount_amount")) }}</span>
+				<span>{{ t("Discount Amount:") }}</span
+				><span>-{{ format(view.number("discount_amount")) }}</span>
 			</div>
 			<div v-if="view.number('margin_percent')" class="ld-costs__row">
-				<span>Margin ({{ percent(view.number("margin_percent")) }}):</span
+				<span>{{ t("Margin (") }}{{ percent(view.number("margin_percent")) }}):</span
 				><span>+{{ format((view.number("margin_total_amount") || 0) - (view.number("margin_fixed_amount") || 0)) }}</span>
 			</div>
 			<div v-if="view.number('margin_fixed_amount')" class="ld-costs__row">
-				<span>Margin:</span><span>+{{ format(view.number("margin_fixed_amount")) }}</span>
+				<span>{{ t("Margin:") }}</span
+				><span>+{{ format(view.number("margin_fixed_amount")) }}</span>
 			</div>
 		</div>
 		<div class="ld-costs__final">
 			<div class="ld-costs__row">
-				<span>Final Calculated Cost:</span><span>{{ format(view.total) }}{{ view.isCached ? " (Cached)" : "" }}</span>
+				<span>{{ t("Final Calculated Cost:") }}</span
+				><span>{{ format(view.total) }}{{ view.isCached ? " " + t("(Cached)") : "" }}</span>
 			</div>
 		</div>
 	</div>

@@ -7,7 +7,7 @@
 	min-width: 0;
 	padding: 4px 11px;
 	border: 1px solid var(--ui-border);
-	border-radius: 6px;
+	border-radius: var(--ui-radius);
 	background: white;
 	font-family: var(--ui-font-antd);
 	font-size: 14px;
@@ -228,7 +228,7 @@
 	max-width: 200px;
 	padding: 4px 6px 4px 8px;
 	gap: 0;
-	border-radius: 6px;
+	border-radius: var(--ui-radius);
 	background: #f3f4f6;
 	color: #374151;
 	font-size: 12px;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
@@ -29,7 +30,7 @@ function logo(value: UiValue) {
 		:model-value="modelValue"
 		:options="options"
 		searchable
-		placeholder="Select a provider"
+		:placeholder="t('Select a provider')"
 		:disabled="disabled"
 		:clearable="clearable"
 		@update:model-value="$emit('update:modelValue', $event)"

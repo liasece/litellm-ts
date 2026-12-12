@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import type { PlaygroundAuth } from "../../support/PlaygroundModels";
 import { createPlaygroundRealtimeStore } from "../../stores/PlaygroundRealtimeStore";
@@ -28,9 +29,9 @@ onBeforeUnmount(store.dispose);
 	<div class="pg-realtime">
 		<header>
 			<div class="pg-inline">
-				<UiIcon name="SoundOutlined" /><strong>Realtime Voice Chat</strong
+				<UiIcon name="SoundOutlined" /><strong>{{ t("Realtime Voice Chat") }}</strong
 				><i class="pg-realtime__dot" :class="{ 'is-connected': state.connected }"></i
-				><small>{{ state.connected ? "Connected" : state.connecting ? "Connecting..." : "Disconnected" }}</small>
+				><small>{{ state.connected ? t("Connected") : state.connecting ? "Connecting..." : t("Disconnected") }}</small>
 			</div>
 			<div class="pg-inline">
 				<UiSelect
@@ -40,20 +41,25 @@ onBeforeUnmount(store.dispose);
 					:disabled="state.connected"
 					style="width: 220px"
 					@update:model-value="state.voice = String($event || 'alloy')"
-				/><UiButton v-if="!state.connected" variant="primary" size="small" :loading="state.connecting" @click="store.connect"
-					>Connect</UiButton
+				/><UiButton v-if="!state.connected" variant="primary" size="small" :loading="state.connecting" @click="store.connect">{{
+					t("Connect")
+				}}</UiButton
 				><UiButton v-else variant="danger" size="small" @click="store.disconnect"
-					><template #icon><UiIcon name="CloseCircleOutlined" /></template>Disconnect</UiButton
+					><template #icon><UiIcon name="CloseCircleOutlined" /></template>{{ t("Disconnect") }}</UiButton
 				>
 			</div>
 		</header>
 		<div class="pg-realtime__messages">
 			<div v-if="!state.messages.length && !state.connected" class="pg-realtime__empty">
 				<UiIcon name="SoundOutlined" />
-				<p>Realtime Voice Playground</p>
+				<p>{{ t("Realtime Voice Playground") }}</p>
 				<span
-					>Click <b>Connect</b> to start a realtime session. You can speak using your microphone or type messages. The AI will
-					respond with voice and text.</span
+					>{{ t("Click") }} <b>{{ t("Connect") }}</b>
+					{{
+						t(
+							"to start a realtime session. You can speak using your microphone or type messages. The AI will respond with voice and text.",
+						)
+					}}</span
 				>
 			</div>
 			<div
@@ -64,7 +70,7 @@ onBeforeUnmount(store.dispose);
 			>
 				<div v-if="message.role === 'status'">{{ message.content }}</div>
 				<div v-else>
-					<strong>{{ message.role === "user" ? "You" : "AI" }}</strong
+					<strong>{{ message.role === "user" ? t("You") : "AI" }}</strong
 					><span>{{ message.content }}</span>
 				</div>
 			</div>
@@ -76,26 +82,26 @@ onBeforeUnmount(store.dispose);
 					:variant="state.recording ? 'danger' : 'default'"
 					size="large"
 					class="pg-realtime__mic"
-					:title="state.recording ? 'Stop recording' : 'Start recording'"
+					:title="state.recording ? t('Stop recording') : t('Start recording')"
 					@click="state.recording ? store.stopRecording() : store.startRecording()"
 					><UiIcon :name="state.recording ? 'AudioMutedOutlined' : 'AudioOutlined'" /></UiButton
 				><UiInput
 					v-model="state.input"
 					size="large"
-					placeholder="Type a message or use the mic..."
+					:placeholder="t('Type a message or use the mic...')"
 					class="pg-grow"
 					@keydown.enter="store.sendText"
 				/><UiButton
 					variant="primary"
 					size="large"
 					:disabled="!state.input.trim()"
-					aria-label="Send realtime message"
+					:aria-label="t('Send realtime message')"
 					@click="store.sendText"
 					><UiIcon name="SendOutlined"
 				/></UiButton>
 			</div>
 			<div v-if="state.recording" class="pg-realtime__listening">
-				<i></i>Listening — speak into your microphone. Server VAD will detect when you stop.
+				<i></i>{{ t("Listening — speak into your microphone. Server VAD will detect when you stop.") }}
 			</div>
 		</footer>
 	</div>

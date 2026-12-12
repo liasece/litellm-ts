@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 import { reactive, shallowRef } from "vue";
 import { accessApi, type AccessApi } from "../api/AccessApi";
 import type { AccessRecord, AccessTeam } from "../support/AccessModels";
@@ -54,7 +55,7 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 			}
 		} catch (reason) {
 			if (current === generation && !(reason instanceof DOMException && reason.name === "AbortError"))
-				state.error = reason instanceof Error ? reason.message : "Failed to load teams";
+				state.error = reason instanceof Error ? reason.message : t("Failed to load teams");
 		} finally {
 			if (current === generation) state.loading = false;
 		}
@@ -93,7 +94,7 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 			await onChanged();
 			return true;
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Request failed";
+			state.error = reason instanceof Error ? reason.message : t("Request failed");
 			return false;
 		} finally {
 			state.pending = false;
@@ -107,13 +108,13 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 		try {
 			if (await run(() => api.createTeam(buildTeamCreatePayload(value)), "Team created")) state.createOpen = false;
 		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : "Error creating the team";
+			state.error = reason instanceof Error ? reason.message : t("Error creating the team");
 		}
 	}
 	async function remove() {
 		const team = state.deleting;
 		if (team) {
-			await run(() => api.deleteTeam(team.team_id), "Team deleted successfully");
+			await run(() => api.deleteTeam(team.team_id), t("Team deleted successfully"));
 			state.deleting = null;
 		}
 	}

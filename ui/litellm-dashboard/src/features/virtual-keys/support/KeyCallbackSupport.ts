@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 const UI_LOGOS_FOLDER = "/ui/assets/logos/";
 
 interface CallbackConfig {
@@ -21,7 +22,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			arize_api_key: "password",
 			arize_space_id: "password",
 		},
-		description: "Arize Logging Integration",
+		get description() {
+			return t("Arize Logging Integration");
+		},
 	},
 	{
 		id: "braintrust",
@@ -32,18 +35,24 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			braintrust_api_key: "password",
 			braintrust_project_name: "text",
 		},
-		description: "Braintrust Logging Integration",
+		get description() {
+			return t("Braintrust Logging Integration");
+		},
 	},
 	{
 		id: "custom_callback_api",
-		displayName: "Custom Callback API",
+		get displayName() {
+			return t("Custom Callback API");
+		},
 		logo: `${asset_logos_folder}custom.svg`,
 		supports_key_team_logging: true,
 		dynamic_params: {
 			custom_callback_api_url: "text",
 			custom_callback_api_headers: "text",
 		},
-		description: "Custom Callback API Logging Integration",
+		get description() {
+			return t("Custom Callback API Logging Integration");
+		},
 	},
 	{
 		id: "datadog",
@@ -54,7 +63,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			dd_api_key: "password",
 			dd_site: "text",
 		},
-		description: "Datadog Logging Integration",
+		get description() {
+			return t("Datadog Logging Integration");
+		},
 	},
 	{
 		id: "lago",
@@ -65,7 +76,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			lago_api_url: "text",
 			lago_api_key: "password",
 		},
-		description: "Lago Billing Logging Integration",
+		get description() {
+			return t("Lago Billing Logging Integration");
+		},
 	},
 	{
 		id: "langfuse",
@@ -77,7 +90,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			langfuse_secret_key: "password",
 			langfuse_host: "text",
 		},
-		description: "Langfuse v2 Logging Integration",
+		get description() {
+			return t("Langfuse v2 Logging Integration");
+		},
 	},
 	{
 		id: "langfuse_otel",
@@ -89,7 +104,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			langfuse_secret_key: "password",
 			langfuse_host: "text",
 		},
-		description: "Langfuse v3 OTEL Logging Integration",
+		get description() {
+			return t("Langfuse v3 OTEL Logging Integration");
+		},
 	},
 	{
 		id: "langsmith",
@@ -102,7 +119,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			langsmith_base_url: "text",
 			langsmith_sampling_rate: "number",
 		},
-		description: "Langsmith Logging Integration",
+		get description() {
+			return t("Langsmith Logging Integration");
+		},
 	},
 	{
 		id: "openmeter",
@@ -113,7 +132,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			openmeter_api_key: "password",
 			openmeter_base_url: "text",
 		},
-		description: "OpenMeter Logging Integration",
+		get description() {
+			return t("OpenMeter Logging Integration");
+		},
 	},
 	{
 		id: "otel",
@@ -124,7 +145,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			otel_endpoint: "text",
 			otel_headers: "text",
 		},
-		description: "OpenTelemetry Logging Integration",
+		get description() {
+			return t("OpenTelemetry Logging Integration");
+		},
 	},
 	{
 		id: "s3",
@@ -137,7 +160,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			aws_secret_access_key: "password",
 			aws_region: "text",
 		},
-		description: "S3 Bucket (AWS) Logging Integration",
+		get description() {
+			return t("S3 Bucket (AWS) Logging Integration");
+		},
 	},
 	{
 		id: "SQS",
@@ -150,7 +175,9 @@ export const CALLBACK_CONFIGS: CallbackConfig[] = [
 			aws_secret_access_key: "password",
 			aws_region: "text",
 		},
-		description: "SQS Queue (AWS) Logging Integration",
+		get description() {
+			return t("SQS Queue (AWS) Logging Integration");
+		},
 	},
 ];
 

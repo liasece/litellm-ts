@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref, watch } from "vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import UiAlert from "../../platform/ui/UiAlert.vue";
@@ -53,22 +54,22 @@ function deleted(token: string) {
 			@updated="emit('updated', $event)"
 			@deleted="deleted"
 			@close="close"
-		/><UiAlert v-else type="error">Key not found</UiAlert>
+		/><UiAlert v-else type="error">{{ t("Key not found") }}</UiAlert>
 	</section>
 	<UiDrawer
 		v-else
 		v-model:open="open"
-		:title="'Virtual Key: ' + (keyData?.key_alias || 'Virtual Key')"
+		:title="t('Virtual Key:') + ' ' + (keyData?.key_alias || t('Virtual Key'))"
 		class="vk-detail-drawer"
 		@close="emit('close')"
 	>
 		<template #title
 			><div class="vk-drawer-heading">
 				<div>
-					<h2>Virtual Key: {{ keyData?.key_alias || "Virtual Key" }}</h2>
+					<h2>{{ t("Virtual Key:") }} {{ keyData?.key_alias || t("Virtual Key") }}</h2>
 					<p>{{ keyData?.token_id || keyData?.token }}</p>
 				</div>
-				<UiButton v-if="canModify" appearance="tremor" variant="primary" @click="details?.edit()">Edit</UiButton>
+				<UiButton v-if="canModify" appearance="tremor" variant="primary" @click="details?.edit()">{{ t("Edit") }}</UiButton>
 			</div></template
 		>
 		<KeyDetailContent
@@ -78,6 +79,6 @@ function deleted(token: string) {
 			:catalog="catalog"
 			@updated="emit('updated', $event)"
 			@deleted="deleted"
-		/><UiAlert v-else-if="open" type="error">Key not found</UiAlert>
+		/><UiAlert v-else-if="open" type="error">{{ t("Key not found") }}</UiAlert>
 	</UiDrawer>
 </template>

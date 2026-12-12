@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
@@ -36,7 +37,12 @@ const providers = SUBSCRIPTION_PROVIDER_SLUGS.map((slug) => {
 	const identity = getProviderLogoAndName(slug);
 	return {
 		value: slug,
-		label: identity.displayName,
+		get label() {
+			const name = identity.displayName;
+			return name.endsWith(" Subscription")
+				? t("{provider} Subscription", { provider: name.slice(0, -" Subscription".length) })
+				: name;
+		},
 		logo: identity.logo,
 		source: SUBSCRIPTION_PROVIDER_ACCOUNT_SOURCES[slug] ?? "",
 	};
@@ -152,13 +158,14 @@ onBeforeUnmount(store.dispose);
 	<div v-else class="cliproxy-page subscriptions-page">
 		<div class="cp-page-heading">
 			<div class="cp-between cp-wrap cp-gap-12">
-				<h2>Subscriptions</h2>
-				<a :href="getServerRootPath().replace(/\/+$/, '') + '/ui/subscriptions/runtime'">Manage runtime</a>
+				<h2>{{ t("Subscriptions") }}</h2>
+				<a :href="getServerRootPath().replace(/\/+$/, '') + '/ui/subscriptions/runtime'">{{ t("Manage runtime") }}</a>
 			</div>
-			<span class="cp-secondary"
-				>First-party subscription accounts for Codex, Claude, Kimi, Antigravity, xAI, CommandCode and OpenCode Go. Model deployments
-				use these accounts; API keys and base URLs stay out of the model configuration.</span
-			>
+			<span class="cp-secondary">{{
+				t(
+					"First-party subscription accounts for Codex, Claude, Kimi, Antigravity, xAI, CommandCode and OpenCode Go. Model deployments use these accounts; API keys and base URLs stay out of the model configuration.",
+				)
+			}}</span>
 		</div>
 		<UiAlert v-if="state.status?.last_error" class="cp-mb-16" type="warning" :title="state.status.last_error" />
 		<div class="subscription-provider-list">
@@ -176,7 +183,7 @@ onBeforeUnmount(store.dispose);
 						class="subscription-provider-toggle"
 						:aria-expanded="isExpanded(provider.value)"
 						:aria-controls="bodyId(provider.value)"
-						:aria-label="(isExpanded(provider.value) ? 'Collapse ' : 'Expand ') + provider.label"
+						:aria-label="(isExpanded(provider.value) ? t('Collapse') + ' ' : t('Expand') + ' ') + provider.label"
 						@click="toggleProvider(provider.value)"
 					>
 						<UiIcon :name="isExpanded(provider.value) ? 'DownOutlined' : 'RightOutlined'" :size="14" />
@@ -197,15 +204,18 @@ onBeforeUnmount(store.dispose);
 						</div>
 					</div>
 					<div class="subscription-provider-actions">
-						<UiButton size="small" :aria-label="'Add ' + provider.label + ' account'" @click="openAdd(provider)"
-							>Add account</UiButton
+						<UiButton
+							size="small"
+							:aria-label="t('Add') + ' ' + provider.label + ' ' + t('account')"
+							@click="openAdd(provider)"
+							>{{ t("Add account") }}</UiButton
 						>
 						<UiButton
 							v-if="activeAccountsFor(provider.source).length"
 							size="small"
 							:loading="quotaRefreshing(provider.source)"
 							@click="refreshQuota(provider.source)"
-							>Refresh quota</UiButton
+							>{{ t("Refresh quota") }}</UiButton
 						>
 					</div>
 				</div>
@@ -224,7 +234,7 @@ onBeforeUnmount(store.dispose);
 							<template #icon
 								><UiIcon :name="showsAccounts(provider.value) ? 'DownOutlined' : 'RightOutlined'" :size="12"
 							/></template>
-							Accounts ({{ accountsFor(provider.source).length }})
+							{{ t("Accounts (") }}{{ accountsFor(provider.source).length }})
 						</UiButton>
 						<div
 							v-if="showsAccounts(provider.value)"
@@ -243,10 +253,10 @@ onBeforeUnmount(store.dispose);
 					<div v-if="activeAccountsFor(provider.source).length" class="subscription-provider-quota">
 						<div class="cp-quota-toolbar">
 							<div>
-								<strong>Quota</strong>
-								<span class="cp-secondary cp-xs cp-block subscription-provider-quota-description"
-									>Plan and remaining usage for this subscription's managed accounts.</span
-								>
+								<strong>{{ t("Quota") }}</strong>
+								<span class="cp-secondary cp-xs cp-block subscription-provider-quota-description">{{
+									t("Plan and remaining usage for this subscription's managed accounts.")
+								}}</span>
 							</div>
 						</div>
 						<div class="cp-quota-grid">
@@ -266,7 +276,7 @@ onBeforeUnmount(store.dispose);
 		</div>
 		<UiDrawer
 			:open="addTarget !== null"
-			:title="addTarget ? 'Add ' + addTarget.label + ' account' : ''"
+			:title="addTarget ? t('Add') + ' ' + addTarget.label + ' ' + t('account') : ''"
 			width="clamp(420px, 42vw, 640px)"
 			@close="closeAdd"
 		>

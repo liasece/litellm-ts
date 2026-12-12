@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 const props = defineProps<{ title: string; description: string; disabled?: boolean }>();
@@ -56,7 +57,7 @@ onBeforeUnmount(close);
 			</div>
 			<p>{{ description }}</p>
 			<div class="cp-confirm-actions">
-				<UiButton size="small" @click="close">Cancel</UiButton
+				<UiButton size="small" @click="close">{{ t("Cancel") }}</UiButton
 				><UiButton
 					size="small"
 					variant="primary"
@@ -64,7 +65,7 @@ onBeforeUnmount(close);
 						close();
 						emit('confirm');
 					"
-					>OK</UiButton
+					>{{ t("OK") }}</UiButton
 				>
 			</div>
 		</div>

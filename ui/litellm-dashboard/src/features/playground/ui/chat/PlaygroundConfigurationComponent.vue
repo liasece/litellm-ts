@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { PlaygroundChatStore } from "../../stores/PlaygroundChatStore";
 import type { EndpointType } from "../../support/PlaygroundModels";
@@ -20,12 +21,15 @@ const settings = props.store.settings,
 	config = settings.state,
 	catalog = props.store.catalog,
 	history = props.store.history;
-const models = computed(() => [{ value: "custom", label: "Enter custom model" }, ...modelOptions(catalog.state.models, config.endpoint)]);
+const models = computed(() => [
+	{ value: "custom", label: t("Enter custom model") },
+	...modelOptions(catalog.state.models, config.endpoint),
+]);
 /** Phone layout collapses the panel; the toggle row keeps the current target visible. */
 const expanded = ref(false);
 const summary = computed(() => {
 	const endpoint = endpointOptions.find((option) => option.value === config.endpoint);
-	return [config.selectedModel || "Select a model", endpoint?.label].filter(Boolean).join(" · ");
+	return [config.selectedModel || t("Select a model"), endpoint?.label].filter(Boolean).join(" · ");
 });
 const isChatModel = computed(() => {
 	const model = catalog.state.models.find((model) => model.model_group === config.selectedModel);
@@ -55,20 +59,20 @@ function source(value: UiValue | UiValue[] | null) {
 <template>
 	<aside class="pg-configuration">
 		<button type="button" class="pg-configuration__toggle" :aria-expanded="expanded" @click="expanded = !expanded">
-			<span class="pg-configuration__toggle-title"><UiIcon name="SettingOutlined" /> Configurations</span
+			<span class="pg-configuration__toggle-title"><UiIcon name="SettingOutlined" /> {{ t("Configurations") }}</span
 			><span class="pg-configuration__toggle-summary">{{ summary }}</span
 			><UiIcon class="pg-configuration__toggle-chevron" :name="expanded ? 'UpOutlined' : 'DownOutlined'" />
 		</button>
-		<h2>Configurations</h2>
+		<h2>{{ t("Configurations") }}</h2>
 		<div class="pg-configuration__fields" :class="{ 'is-expanded': expanded }">
 			<div>
-				<label class="pg-field-label"><UiIcon name="KeyOutlined" /> Virtual Key Source</label
+				<label class="pg-field-label"><UiIcon name="KeyOutlined" /> {{ t("Virtual Key Source") }}</label
 				><UiSelect
 					:model-value="config.apiKeySource"
-					aria-label="Virtual Key Source"
+					:aria-label="t('Virtual Key Source')"
 					:options="[
-						{ value: 'session', label: 'Current UI Session' },
-						{ value: 'custom', label: 'Virtual Key' },
+						{ value: 'session', label: t('Current UI Session') },
+						{ value: 'custom', label: t('Virtual Key') },
 					]"
 					:disabled="disabledPersonalKeyCreation"
 					@update:model-value="source"
@@ -77,43 +81,44 @@ function source(value: UiValue | UiValue[] | null) {
 					v-model="config.apiKey"
 					appearance="tremor"
 					type="password"
-					placeholder="Enter custom Virtual Key"
+					:placeholder="t('Enter custom Virtual Key')"
 					class="pg-mt-8"
 					><template #prefix><UiIcon name="KeyOutlined" /></template
 				></UiInput>
 			</div>
 			<div>
 				<div class="pg-between pg-mb-8">
-					<label class="pg-field-label pg-field-label--inline"><UiIcon name="SettingOutlined" /> Custom Proxy Base URL</label
+					<label class="pg-field-label pg-field-label--inline"
+						><UiIcon name="SettingOutlined" /> {{ t("Custom Proxy Base URL") }}</label
 					><UiButton
 						v-if="catalog.state.settings.LITELLM_UI_API_DOC_BASE_URL && !config.customBaseUrl"
 						variant="link"
 						size="small"
 						@click="config.customBaseUrl = String(catalog.state.settings.LITELLM_UI_API_DOC_BASE_URL)"
-						><template #icon><UiIcon name="LinkOutlined" /></template>Fill</UiButton
+						><template #icon><UiIcon name="LinkOutlined" /></template>{{ t("Fill") }}</UiButton
 					><UiButton v-if="config.customBaseUrl" variant="link" size="small" @click="config.customBaseUrl = ''"
-						><template #icon><UiIcon name="ClearOutlined" /></template>Clear</UiButton
+						><template #icon><UiIcon name="ClearOutlined" /></template>{{ t("Clear") }}</UiButton
 					>
 				</div>
 				<UiInput
 					v-model="config.customBaseUrl"
 					appearance="tremor"
-					placeholder="Optional: Enter custom proxy URL (e.g., http://localhost:5000)"
+					:placeholder="t('Optional: Enter custom proxy URL (e.g., http://localhost:5000)')"
 					><template #prefix><UiIcon name="ApiOutlined" /></template
 				></UiInput>
-				<p v-if="config.customBaseUrl" class="pg-hint">API calls will be sent to: {{ config.customBaseUrl }}</p>
+				<p v-if="config.customBaseUrl" class="pg-hint">{{ t("API calls will be sent to:") }} {{ config.customBaseUrl }}</p>
 			</div>
 			<div>
-				<label class="pg-field-label"><UiIcon name="ApiOutlined" /> Endpoint Type</label
+				<label class="pg-field-label"><UiIcon name="ApiOutlined" /> {{ t("Endpoint Type") }}</label
 				><UiSelect
 					:model-value="config.endpoint"
-					aria-label="Endpoint Type"
+					:aria-label="t('Endpoint Type')"
 					:options="endpointOptions"
 					searchable
 					@update:model-value="endpoint"
 				/>
 				<div v-if="config.endpoint === 'speech'" class="pg-mt-16">
-					<label class="pg-field-label"><UiIcon name="SoundOutlined" /> Voice</label
+					<label class="pg-field-label"><UiIcon name="SoundOutlined" /> {{ t("Voice") }}</label
 					><UiSelect
 						:model-value="config.voice"
 						:options="voiceOptions"
@@ -124,26 +129,26 @@ function source(value: UiValue | UiValue[] | null) {
 			</div>
 			<div>
 				<div class="pg-between pg-mb-8">
-					<label class="pg-field-label pg-field-label--inline"><UiIcon name="RobotOutlined" /> Select Model</label
+					<label class="pg-field-label pg-field-label--inline"><UiIcon name="RobotOutlined" /> {{ t("Select Model") }}</label
 					><UiPopover v-if="isChatModel" trigger="click" placement="right"
 						><UiButton
 							variant="text"
 							size="small"
-							aria-label="Model Settings"
+							:aria-label="t('Model Settings')"
 							data-testid="model-settings-button"
 							class="pg-config-gear"
 							><UiIcon name="SettingOutlined" /></UiButton
 						><template #content
-							><strong class="pg-popover-title">Model Settings</strong
+							><strong class="pg-popover-title">{{ t("Model Settings") }}</strong
 							><PlaygroundAdvancedParametersComponent :settings="settings" /></template></UiPopover
-					><UiTooltip v-else title="Advanced parameters are only supported for chat models currently"
+					><UiTooltip v-else :title="t('Advanced parameters are only supported for chat models currently')"
 						><UiButton variant="text" size="small" disabled><UiIcon name="SettingOutlined" /></UiButton
 					></UiTooltip>
 				</div>
 				<UiSelect
 					:model-value="config.selectedModel || null"
-					aria-label="Select Model"
-					placeholder="Select a Model"
+					:aria-label="t('Select Model')"
+					:placeholder="t('Select a Model')"
 					:options="models"
 					searchable
 					@update:model-value="settings.selectModel(String($event || ''))"
@@ -151,33 +156,33 @@ function source(value: UiValue | UiValue[] | null) {
 					v-if="config.customModel"
 					:model-value="config.customModelName"
 					appearance="tremor"
-					placeholder="Enter custom model name"
+					:placeholder="t('Enter custom model name')"
 					class="pg-mt-8"
 					@update:model-value="settings.customModel(String($event || ''))"
 				/>
 			</div>
 			<div class="pg-config-tags">
-				<label class="pg-field-label"><UiIcon name="TagsOutlined" /> Tags</label
+				<label class="pg-field-label"><UiIcon name="TagsOutlined" /> {{ t("Tags") }}</label
 				><UiSelect
 					:model-value="config.tags"
 					max-tag-count="responsive"
-					aria-label="Tags"
+					:aria-label="t('Tags')"
 					:options="[]"
 					multiple
 					searchable
 					creatable
 					clearable
 					:token-separators="[',']"
-					placeholder="Select or create tags"
+					:placeholder="t('Select or create tags')"
 					@update:model-value="config.tags = array($event)"
 				/>
 			</div>
 			<div v-if="config.endpoint === 'responses'" class="pg-code-tool">
 				<div class="pg-between">
 					<span class="pg-inline"
-						><UiIcon name="CodeOutlined" /><strong>Code Interpreter</strong
+						><UiIcon name="CodeOutlined" /><strong>{{ t("Code Interpreter") }}</strong
 						><UiTooltip
-							content="Run Python code to generate files, charts, and analyze data. Container is created automatically."
+							:content="t('Run Python code to generate files, charts, and analyze data. Container is created automatically.')"
 							><UiIcon name="InfoCircleOutlined" /></UiTooltip></span
 					><UiSwitch
 						:model-value="config.codeEnabled && openAiModel"
@@ -188,12 +193,12 @@ function source(value: UiValue | UiValue[] | null) {
 				</div>
 				<div v-if="!openAiModel" class="pg-code-tool__unavailable">
 					<UiIcon name="ExclamationCircleOutlined" /><span
-						>Code Interpreter is currently only supported for OpenAI models.
+						>{{ t("Code Interpreter is currently only supported for OpenAI models.") }}
 						<a
 							href="https://github.com/BerriAI/litellm/issues/new?template=feature_request.yml"
 							target="_blank"
 							rel="noopener noreferrer"
-							>Request support for other providers</a
+							>{{ t("Request support for other providers") }}</a
 						></span
 					>
 				</div>

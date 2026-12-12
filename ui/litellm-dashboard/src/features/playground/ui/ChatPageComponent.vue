@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import UiLanguageSelect from "../../platform/ui/UiLanguageSelect.vue";
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
@@ -37,7 +39,7 @@ const route = useRoute(),
 const greeting = computed(() => {
 		const session = auth.state.session,
 			name = session?.user_email?.split("@")[0] ?? session?.user_id ?? "";
-		return chatGreeting() + (name ? ", " + name : "");
+		return name ? t("{greeting}, {name}", { greeting: t(chatGreeting()), name }) : t(chatGreeting());
 	}),
 	blank = computed(() => (store.comparison.value ? !state.exchanges.length : !store.history.active.value?.messages.length)),
 	dashboard = computed(() => {
@@ -98,31 +100,32 @@ defineExpose({ store });
 		<aside class="chat-sidebar" :class="{ 'is-collapsed': collapsed, 'is-mobile-open': mobileOpen }">
 			<header>
 				<div v-if="!collapsed"><img :src="logo" alt="LiteLLM" /><strong>LiteLLM</strong></div>
-				<UiTooltip :title="collapsed ? 'Expand sidebar' : 'Collapse sidebar'" placement="right"
+				<UiTooltip :title="collapsed ? t('Expand sidebar') : t('Collapse sidebar')" placement="right"
 					><button
 						type="button"
 						class="chat-sidebar__collapse"
-						:aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+						:aria-label="collapsed ? t('Expand sidebar') : t('Collapse sidebar')"
 						@click="collapsed = !collapsed"
 					>
 						<UiIcon :name="collapsed ? 'MenuUnfoldOutlined' : 'MenuFoldOutlined'" /></button
 				></UiTooltip>
-				<button type="button" class="chat-sidebar__close" aria-label="Close conversations" @click="mobileOpen = false">
+				<button type="button" class="chat-sidebar__close" :aria-label="t('Close conversations')" @click="mobileOpen = false">
 					<UiIcon name="CloseOutlined" />
 				</button>
 			</header>
 			<nav>
-				<UiTooltip :title="collapsed ? 'New chat' : undefined" placement="right"
+				<UiTooltip :title="collapsed ? t('New chat') : undefined" placement="right"
 					><button type="button" @click="newChat">
-						<span class="chat-sidebar__nav-icon"><UiIcon name="EditOutlined" /></span><span v-if="!collapsed">New chat</span>
+						<span class="chat-sidebar__nav-icon"><UiIcon name="EditOutlined" /></span
+						><span v-if="!collapsed">{{ t("New chat") }}</span>
 					</button></UiTooltip
 				>
 			</nav>
 			<hr />
 			<nav>
-				<UiTooltip :title="collapsed ? 'Back to Developer Console UI' : undefined" placement="right"
+				<UiTooltip :title="collapsed ? t('Back to Developer Console UI') : undefined" placement="right"
 					><a :href="dashboard"
-						><UiIcon name="ArrowLeftOutlined" /><span v-if="!collapsed">Back to Developer Console UI</span></a
+						><UiIcon name="ArrowLeftOutlined" /><span v-if="!collapsed">{{ t("Back to Developer Console UI") }}</span></a
 					></UiTooltip
 				>
 			</nav>
@@ -140,25 +143,23 @@ defineExpose({ store });
 				<button
 					type="button"
 					class="chat-mobile-menu"
-					aria-label="Open conversations"
+					:aria-label="t('Open conversations')"
 					:aria-expanded="mobileOpen"
 					@click="mobileOpen = true"
 				>
 					<UiIcon name="MenuUnfoldOutlined" />
 				</button>
-				<ChatModelSelectorComponent :store="store" /><UiTooltip title="Settings"
-					><button type="button" aria-label="Settings"><UiIcon name="SettingOutlined" /></button
-				></UiTooltip>
+				<ChatModelSelectorComponent :store="store" /><UiLanguageSelect />
 			</header>
 			<div v-if="store.history.state.storageUnavailable && !bannerDismissed" class="chat-storage-banner">
-				<span>Chat history won't be saved in this browser session.</span
-				><button type="button" aria-label="Dismiss storage warning" @click="bannerDismissed = true">×</button>
+				<span>{{ t("Chat history won't be saved in this browser session.") }}</span
+				><button type="button" :aria-label="t('Dismiss storage warning')" @click="bannerDismissed = true">×</button>
 			</div>
 			<div class="chat-page__content">
 				<div v-if="blank" class="chat-blank">
-					<h1>{{ store.comparison.value ? "Compare " + state.selected.length + " models" : greeting }}</h1>
-					<p v-if="store.comparison.value">Send a message to see responses side-by-side</p>
-					<p v-else>Chat with 100+ LLMs — authenticate once, use them here.</p>
+					<h1>{{ store.comparison.value ? t("Compare") + " " + state.selected.length + " " + t("models") : greeting }}</h1>
+					<p v-if="store.comparison.value">{{ t("Send a message to see responses side-by-side") }}</p>
+					<p v-else>{{ t("Chat with 100+ LLMs — authenticate once, use them here.") }}</p>
 					<div><ChatComposerComponent :store="store" :in-conversation="false" /></div>
 					<div v-if="!store.comparison.value" class="chat-blank__suggestions">
 						<button
@@ -192,7 +193,13 @@ defineExpose({ store });
 							/></template>
 						</div>
 					</div>
-					<button v-if="showScroll" type="button" class="chat-conversation__bottom" aria-label="Scroll to bottom" @click="bottom">
+					<button
+						v-if="showScroll"
+						type="button"
+						class="chat-conversation__bottom"
+						:aria-label="t('Scroll to bottom')"
+						@click="bottom"
+					>
 						<UiIcon name="DownOutlined" />
 					</button>
 					<div class="chat-conversation__composer"><ChatComposerComponent :store="store" in-conversation /></div>

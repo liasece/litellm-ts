@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, normalizeStyle, ref, useAttrs, watch } from "vue";
 import type { UiAppearance, UiControlSize } from "./UiTypes";
 
@@ -181,7 +182,7 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
 		<span v-if="appearance === 'tremor'" class="ui-input-number__tremor-handlers"
 			><button
 				type="button"
-				aria-label="Decrease Value"
+				:aria-label="t('Decrease Value')"
 				tabindex="-1"
 				:disabled="downDisabled"
 				@mousedown.prevent
@@ -192,7 +193,7 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
 				</svg></button
 			><button
 				type="button"
-				aria-label="Increase Value"
+				:aria-label="t('Increase Value')"
 				tabindex="-1"
 				:disabled="upDisabled"
 				@mousedown.prevent
@@ -206,7 +207,7 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
 			><button
 				type="button"
 				class="ui-input-number__handler ui-input-number__handler--up"
-				aria-label="Increase Value"
+				:aria-label="t('Increase Value')"
 				tabindex="-1"
 				:disabled="upDisabled"
 				@mousedown.prevent
@@ -220,7 +221,7 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
 			><button
 				type="button"
 				class="ui-input-number__handler ui-input-number__handler--down"
-				aria-label="Decrease Value"
+				:aria-label="t('Decrease Value')"
 				tabindex="-1"
 				:disabled="downDisabled"
 				@mousedown.prevent

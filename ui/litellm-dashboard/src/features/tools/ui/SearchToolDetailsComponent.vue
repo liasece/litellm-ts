@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { onBeforeUnmount, ref } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -43,7 +44,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 	<section class="tools-search-details">
 		<header>
 			<UiButton appearance="tremor" variant="link" @click="$emit('back')"
-				><template #icon><AccessHeroIconComponent name="ArrowLeft" /></template>Back to All Search Tools</UiButton
+				><template #icon><AccessHeroIconComponent name="ArrowLeft" /></template>{{ t("Back to All Search Tools") }}</UiButton
 			>
 			<div>
 				<h3>{{ tool.search_tool_name }}</h3>
@@ -51,7 +52,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 					size="small"
 					variant="text"
 					:class="{ 'tools-copy-done': copied.name }"
-					aria-label="Copy search tool name"
+					:aria-label="t('Copy search tool name')"
 					@click="copy(tool.search_tool_name, 'name')"
 					><template #icon><UiLucideIcon :name="copied.name ? 'Check' : 'Copy'" :size="12" /></template
 				></UiButton>
@@ -63,7 +64,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 					size="small"
 					variant="text"
 					:class="{ 'tools-copy-done': copied.id }"
-					aria-label="Copy search tool ID"
+					:aria-label="t('Copy search tool ID')"
 					@click="copy(tool.search_tool_id, 'id')"
 					><template #icon><UiLucideIcon :name="copied.id ? 'Check' : 'Copy'" :size="12" /></template
 				></UiButton>
@@ -71,20 +72,20 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 		</header>
 		<div class="tools-search-cards">
 			<UiCard
-				><p>Provider</p>
+				><p>{{ t("Provider") }}</p>
 				<h3 class="tools-provider-cell">
 					<ProviderLogo :provider="providerName()" :logo="providerLogo()" />{{ providerName() }}
 				</h3></UiCard
 			><UiCard
-				><p>API Key</p>
-				<p>{{ tool.litellm_params.api_key ? "****" : "Not set" }}</p></UiCard
+				><p>{{ t("API Key") }}</p>
+				<p>{{ tool.litellm_params.api_key ? "****" : t("Not set") }}</p></UiCard
 			><UiCard
-				><p>Created At</p>
-				<p>{{ tool.created_at ? new Date(tool.created_at).toLocaleString() : "Unknown" }}</p></UiCard
+				><p>{{ t("Created At") }}</p>
+				<p>{{ tool.created_at ? new Date(tool.created_at).toLocaleString() : t("Unknown") }}</p></UiCard
 			>
 		</div>
 		<UiCard v-if="tool.search_tool_info?.description" class="tools-search-description-card"
-			><p>Description</p>
+			><p>{{ t("Description") }}</p>
 			<p>{{ tool.search_tool_info.description }}</p></UiCard
 		><SearchToolTesterComponent :name="tool.search_tool_name" @error="$emit('error', $event)" @notice="$emit('notice', $event)" />
 	</section>

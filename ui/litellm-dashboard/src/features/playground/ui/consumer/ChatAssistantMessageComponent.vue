@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { copyText } from "../../../content/logic/ClipboardLogic";
 import type { ChatMessage } from "../../support/ChatModels";
@@ -28,20 +29,22 @@ onBeforeUnmount(() => {
 <template>
 	<div v-if="last && streaming && !message.content" class="chat-typing"><i></i><i></i><i></i></div>
 	<article v-else class="chat-assistant-message">
-		<div v-if="last && streaming && !message.reasoningContent" class="chat-thinking"><span>Thinking...</span></div>
+		<div v-if="last && streaming && !message.reasoningContent" class="chat-thinking">
+			<span>{{ t("Thinking...") }}</span>
+		</div>
 		<div v-else-if="message.reasoningContent" class="pg-message__reasoning">
 			<button type="button" class="chat-reasoning-toggle" @click="reasoning = !reasoning">
-				<UiIcon name="BulbOutlined" />{{ reasoning ? "Hide reasoning" : "Show reasoning"
+				<UiIcon name="BulbOutlined" />{{ reasoning ? t("Hide reasoning") : t("Show reasoning")
 				}}<UiIcon :name="reasoning ? 'DownOutlined' : 'RightOutlined'" />
 			</button>
 			<div v-if="reasoning" class="pg-message__reasoning-text">{{ message.reasoningContent }}</div>
 		</div>
 		<div class="chat-assistant-message__content">
-			<MarkdownContent :source="text" /><i v-if="stopped" class="chat-assistant-message__stopped"> [stopped]</i>
+			<MarkdownContent :source="text" /><i v-if="stopped" class="chat-assistant-message__stopped"> {{ t("[stopped]") }}</i>
 		</div>
 		<div class="chat-assistant-message__copy">
-			<UiTooltip :title="copied ? 'Copied!' : 'Copy'"
-				><button type="button" :aria-label="copied ? 'Copied!' : 'Copy'" :class="{ 'is-copied': copied }" @click="copy">
+			<UiTooltip :title="copied ? t('Copied!') : t('Copy')"
+				><button type="button" :aria-label="copied ? t('Copied!') : t('Copy')" :class="{ 'is-copied': copied }" @click="copy">
 					<UiIcon :name="copied ? 'CheckOutlined' : 'CopyOutlined'" /></button
 			></UiTooltip>
 		</div>

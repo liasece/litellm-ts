@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import UiPagination from "@/features/platform/ui/UiPagination.vue";
+import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, shallowRef } from "vue";
 import AccessNoticeComponent from "./AccessNoticeComponent.vue";
 import AccessDeleteDialogComponent from "./AccessDeleteDialogComponent.vue";
@@ -46,23 +48,23 @@ function page(value: number) {
 	void store.refresh();
 }
 const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() => ({
-	user_id: [{ key: "user_id", label: "User ID", control: { kind: "text", placeholder: "Filter by user ID" } }],
-	user_email: [{ key: "email", label: "Email", control: { kind: "text", placeholder: "Filter by email" } }],
+	user_id: [{ key: "user_id", label: t("User ID"), control: { kind: "text", placeholder: t("Filter by user ID") } }],
+	user_email: [{ key: "email", label: t("Email"), control: { kind: "text", placeholder: t("Filter by email") } }],
 	user_role: [
 		{
 			key: "user_role",
-			label: "Global Proxy Role",
+			label: t("Global Proxy Role"),
 			control: {
 				kind: "select",
 				options: Object.entries(catalog.value.roles).map(([value, role]) => ({ value, label: role.ui_label })),
 			},
 		},
 	],
-	sso_user_id: [{ key: "sso_user_id", label: "SSO ID", control: { kind: "text", placeholder: "Filter by SSO ID" } }],
+	sso_user_id: [{ key: "sso_user_id", label: "SSO ID", control: { kind: "text", placeholder: t("Filter by SSO ID") } }],
 	teams: [
 		{
 			key: "team",
-			label: "Team",
+			label: t("Team"),
 			control: {
 				kind: "select",
 				searchable: true,
@@ -74,12 +76,13 @@ const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() 
 const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const filters = state.filters;
 	const entries: UiTableActiveFilter[] = [];
-	if (filters.email) entries.push({ key: "email", label: "Email", value: filters.email, text: filters.email, match: "fuzzy" });
-	if (filters.user_id) entries.push({ key: "user_id", label: "User ID", value: filters.user_id, text: filters.user_id, match: "exact" });
+	if (filters.email) entries.push({ key: "email", label: t("Email"), value: filters.email, text: filters.email, match: "fuzzy" });
+	if (filters.user_id)
+		entries.push({ key: "user_id", label: t("User ID"), value: filters.user_id, text: filters.user_id, match: "exact" });
 	if (filters.user_role)
 		entries.push({
 			key: "user_role",
-			label: "Global Proxy Role",
+			label: t("Global Proxy Role"),
 			value: filters.user_role,
 			text: catalog.value.roles[filters.user_role]?.ui_label || filters.user_role,
 			match: "exact",
@@ -88,7 +91,7 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 		entries.push({ key: "sso_user_id", label: "SSO ID", value: filters.sso_user_id, text: filters.sso_user_id, match: "exact" });
 	if (filters.team) {
 		const team = catalog.value.teams.find((item) => item.team_id === filters.team);
-		entries.push({ key: "team", label: "Team", value: filters.team, text: team?.team_alias || filters.team, match: "exact" });
+		entries.push({ key: "team", label: t("Team"), value: filters.team, text: team?.team_alias || filters.team, match: "exact" });
 	}
 	return entries;
 });
@@ -113,7 +116,7 @@ onMounted(() => {
 			catalog.value = value;
 		})
 		.catch((reason) => {
-			state.error = reason instanceof Error ? reason.message : "Failed to load user settings";
+			state.error = reason instanceof Error ? reason.message : t("Failed to load user settings");
 		});
 });
 onBeforeUnmount(store.dispose);
@@ -123,25 +126,22 @@ onBeforeUnmount(store.dispose);
 		<AccessNoticeComponent :error="state.error" :message="state.message" />
 		<header class="access-user-toolbar">
 			<div>
-				<h2>Users</h2>
-				<span class="access-muted">Manage users and their organization and team access</span>
+				<h2>{{ t("Users") }}</h2>
+				<span class="access-muted">{{ t("Manage users and their organization and team access") }}</span>
 			</div>
 		</header>
 		<section class="access-user-list">
 			<div class="access-user-list-controls">
-				<div class="access-user-pagination">
-					<span v-if="!state.loading"
-						>Showing {{ rows.length ? (state.page - 1) * 25 + 1 : 0 }} - {{ Math.min(state.page * 25, state.total) }} of
-						{{ state.total }} results</span
-					>
-					<div>
-						<span>Page {{ state.page }} of {{ state.totalPages }}</span
-						><button type="button" :disabled="state.loading || state.page <= 1" @click="page(state.page - 1)">Previous</button
-						><button type="button" :disabled="state.loading || state.page >= state.totalPages" @click="page(state.page + 1)">
-							Next
-						</button>
-					</div>
-				</div>
+				<UiPagination
+					compact
+					show-total
+					:loading="state.loading"
+					:model-value="state.page"
+					:page-count="state.totalPages"
+					:page-size="25"
+					:total="state.total"
+					@change="page($event)"
+				/>
 			</div>
 			<UsersTableComponent
 				:rows="rows"
@@ -174,9 +174,9 @@ onBeforeUnmount(store.dispose);
 		/>
 		<AccessDeleteDialogComponent
 			:open="Boolean(state.deleting)"
-			title="Delete User?"
-			message="Are you sure you want to delete this user? This action cannot be undone."
-			information-title="User Information"
+			:title="t('Delete User?')"
+			:message="t('Are you sure you want to delete this user? This action cannot be undone.')"
+			:information-title="t('User Information')"
 			:information="[
 				{ label: 'Email', value: state.deleting?.user_email },
 				{ label: 'User ID', value: state.deleting?.user_id, code: true },

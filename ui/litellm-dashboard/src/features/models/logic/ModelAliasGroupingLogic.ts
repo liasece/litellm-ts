@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 /**
  * 多名字 alias 的纯数据操作：拆分、合并与等价判断。
  *
@@ -456,7 +457,7 @@ export function splitAliasName(aliases: ModelGroupAliases, name: string): ModelG
 		throw new Error(`Alias name "${name}" does not exist.`);
 	}
 	if (source.key === name) {
-		throw new Error("Only an additional name can be split.");
+		throw new Error(t("Only an additional name can be split."));
 	}
 	const remaining = source.publicNames.filter((candidate) => candidate !== name);
 	const sourceValue = {
@@ -491,7 +492,7 @@ export function promoteAliasName(aliases: ModelGroupAliases, name: string): Mode
 		throw new Error(`Alias name "${name}" does not exist.`);
 	}
 	if (source.key === name) {
-		throw new Error("Only an additional name can be promoted.");
+		throw new Error(t("Only an additional name can be promoted."));
 	}
 	const names = source.publicNames.filter((candidate) => candidate !== name);
 	const value = withAliasNames(withoutNames(source.value), names);
@@ -579,14 +580,14 @@ export function mergeAliasName(
 		throw new Error(`Target alias "${targetKey}" does not exist.`);
 	}
 	if (source.key === targetKey) {
-		throw new Error("An alias cannot be merged into itself.");
+		throw new Error(t("An alias cannot be merged into itself."));
 	}
 	const equivalent = aliasValuesEquivalent(source.value, target);
 	const forward = !equivalent && isSafeRedirectMerge(aliases, name, targetKey, options.routerSettings, options.modelOverrides);
 	const reverse =
 		!equivalent && !forward && isSafeReverseRedirectMerge(aliases, source, targetKey, options.routerSettings, options.modelOverrides);
 	if (!equivalent && !forward && !reverse) {
-		throw new Error("Only aliases with identical routing configuration or a safe direct link in either direction can be merged.");
+		throw new Error(t("Only aliases with identical routing configuration or a safe direct link in either direction can be merged."));
 	}
 	if (reverse) {
 		// 目标原来的值是「指向当前记录」，直接挂名字会形成自指。反向合并把目标的值换成
@@ -651,7 +652,7 @@ export function transferAliasName(
 		throw new Error(`Target alias "${targetKey}" does not exist.`);
 	}
 	if (source.key === targetKey) {
-		throw new Error("An alias cannot be transferred into itself.");
+		throw new Error(t("An alias cannot be transferred into itself."));
 	}
 	return moveAliasNames(aliases, source, targetKey, namesToMove(source, name, options.carryAllNames));
 }
