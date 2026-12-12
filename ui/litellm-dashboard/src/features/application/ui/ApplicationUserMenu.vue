@@ -63,7 +63,10 @@ onUnmounted(() => {
 			:aria-expanded="open"
 			@click="open = !open"
 		>
-			<UiIcon name="UserOutlined" :size="14" /><span>{{ t("User") }}</span
+			<span class="application-avatar" aria-hidden="true">{{
+				(session?.user_email || session?.user_id || t("User")).slice(0, 1).toUpperCase()
+			}}</span
+			><span>{{ auth.userRole.value ? t(auth.userRole.value) : t("User") }}</span
 			><UiIcon name="DownOutlined" :size="14" />
 		</button>
 		<div v-if="open" class="application-user-popup" role="group" :aria-label="t('User account')">

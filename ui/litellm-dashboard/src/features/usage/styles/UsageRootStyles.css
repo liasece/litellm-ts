@@ -1,17 +1,20 @@
 .usage-page {
 	width: 100%;
 	min-width: 0;
+	min-height: 100%;
 	position: relative;
-	padding: 12px;
+	padding: var(--ui-page-padding);
+	background: var(--ui-canvas);
 }
 
 .usage-page h2,
 .usage-entity h2 {
-	font-size: 16.4px;
-	line-height: 26.4px;
-	font-weight: 500;
-	color: #111827;
+	font-size: 17px;
+	line-height: 26px;
+	font-weight: 650;
+	color: var(--ui-text);
 	margin: 0;
+	letter-spacing: -0.01em;
 }
 
 .usage-page p {
@@ -30,11 +33,11 @@
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 12px;
-	border: 1px solid #e2e8f0;
-	border-radius: 12px;
-	background: #fff;
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: var(--ui-panel-radius);
+	background: var(--ui-surface);
 	padding: 12px;
-	box-shadow: 0 1px 2px 0 #0000000d;
+	box-shadow: var(--ui-card-shadow);
 }
 
 .usage-view-select {
@@ -129,6 +132,60 @@
 
 .usage-toolbar-date {
 	margin-left: auto;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.usage-toolbar-date-label {
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 600;
+	color: var(--ui-text-secondary);
+	white-space: nowrap;
+}
+.usage-toolbar-date-count {
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--ui-text-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+/* 常用区间直接铺在工具条上，读者不必先打开日期弹层再回想有哪些快捷档。 */
+.usage-range-presets {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 2px;
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: var(--ui-radius);
+	background: var(--ui-surface-subtle);
+}
+.usage-range-presets button {
+	min-height: 26px;
+	padding: 0 9px;
+	border: 1px solid transparent;
+	border-radius: calc(var(--ui-radius) - 2px);
+	background: transparent;
+	color: var(--ui-text-secondary);
+	font-family: inherit;
+	font-size: 12.4px;
+	line-height: 18px;
+	white-space: nowrap;
+}
+.usage-range-presets button:hover {
+	color: var(--ui-primary);
+}
+.usage-range-presets button.is-active {
+	border-color: var(--ui-border);
+	background: var(--ui-surface);
+	color: var(--ui-primary);
+	font-weight: 600;
+	box-shadow: var(--ui-input-shadow);
+}
+.usage-empty-range {
+	margin-top: 12px;
 }
 
 .usage-heading {
@@ -229,9 +286,6 @@
 }
 
 @media (min-width: 640px) {
-	.usage-page {
-		padding: 20px;
-	}
 	.usage-view-label {
 		display: block;
 	}

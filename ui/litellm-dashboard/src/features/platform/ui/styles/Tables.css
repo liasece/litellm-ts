@@ -5,33 +5,19 @@
 	max-width: 100%;
 	font-size: 13px;
 	line-height: 19px;
-	color: var(--ui-text-secondary);
+	color: var(--ui-text-antd);
+	font-variant-numeric: tabular-nums;
 }
 .ui-table-frame {
 	position: relative;
 	border: 1px solid var(--ui-border-subtle);
 	background: var(--ui-surface);
 	box-shadow: var(--ui-card-shadow);
-	border-radius: 9px;
+	border-radius: var(--ui-panel-radius);
 	overflow: hidden;
 }
-/* 手机端横向滚动提示：右侧渐隐，滚动到末端后消失。 */
-@media (max-width: 767px) {
-	.ui-table-frame--scrollable::after {
-		content: "";
-		position: absolute;
-		inset-block: 1px;
-		inset-inline-end: 1px;
-		width: 28px;
-		pointer-events: none;
-		background: linear-gradient(to right, rgb(255 255 255 / 0%), rgb(255 255 255 / 92%));
-		transition: opacity 120ms ease-out;
-	}
-	.ui-table-frame--scrollable.ui-table-frame--at-end::after {
-		opacity: 0;
-	}
-}
 .ui-table-scroll {
+	container-type: inline-size;
 	overflow-x: auto;
 	overscroll-behavior-inline: contain;
 	-webkit-overflow-scrolling: touch;
@@ -50,8 +36,8 @@
 .ui-table th {
 	position: relative;
 	height: 38px;
-	padding: 6px 16px;
-	background: var(--ui-surface-subtle);
+	padding: 6px 12px;
+	background: var(--ui-table-head);
 	border-bottom: 1px solid var(--ui-border-subtle);
 	color: var(--ui-text-antd);
 	font-weight: 600;
@@ -60,8 +46,8 @@
 }
 .ui-table td {
 	height: 33px;
-	padding: 2px 16px;
-	border-top: 1px solid #e5e7eb;
+	padding: 2px 12px;
+	border-top: 1px solid var(--ui-border-subtle);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -88,7 +74,7 @@
 	color: var(--ui-primary);
 }
 .ui-table__row:hover td {
-	background: var(--ui-surface-subtle);
+	background: var(--ui-table-hover);
 }
 .ui-table__row--clickable:focus-visible {
 	outline-offset: -2px;
@@ -99,8 +85,11 @@
 .ui-table__row--clickable {
 	cursor: pointer;
 }
+.ui-table__row--selected td:first-child {
+	box-shadow: inset 3px 0 var(--ui-primary);
+}
 .ui-table__row--selected td {
-	background: #eff6ff;
+	background: var(--ui-selection);
 }
 .ui-table__row--selected:hover td {
 	background: #dbeafe;
@@ -114,22 +103,44 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
+/* The identifier stays visible while comparing metrics. Narrow tables need the full viewport for values. */
+@container (min-width: 700px) {
+	.ui-table .ui-table__cell--sticky-left {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		background: var(--ui-surface);
+		box-shadow: 5px 0 9px -5px rgb(26 45 82 / 18%);
+	}
+	.ui-table th.ui-table__cell--sticky-left {
+		background: var(--ui-table-head);
+		z-index: 2;
+	}
+	.ui-table__row:hover td.ui-table__cell--sticky-left {
+		background: var(--ui-table-hover);
+	}
+	.ui-table__row--selected td.ui-table__cell--sticky-left,
+	.ui-table__row--clickable:focus-visible td.ui-table__cell--sticky-left {
+		background: var(--ui-selection);
+	}
+}
 .ui-table th.ui-table__cell--sticky-right,
 .ui-table td.ui-table__cell--sticky-right {
 	position: sticky;
 	right: 0;
 	z-index: 1;
-	background: #fff;
-	box-shadow: -4px 0 8px -6px rgb(0 0 0 / 10%);
+	background: var(--ui-surface);
+	box-shadow: -5px 0 9px -5px rgb(26 45 82 / 18%);
 }
 .ui-table th.ui-table__cell--sticky-right {
+	background: var(--ui-table-head);
 	z-index: 2;
 }
 .ui-table__row:hover td.ui-table__cell--sticky-right {
-	background: var(--ui-surface-subtle);
+	background: var(--ui-table-hover);
 }
 .ui-table__row--selected td.ui-table__cell--sticky-right {
-	background: #eff6ff;
+	background: var(--ui-selection);
 }
 .ui-table__selection {
 	width: 36px;
@@ -162,7 +173,7 @@
 	position: sticky;
 	top: 0;
 	z-index: 1;
-	background: #fff;
+	background: var(--ui-table-head);
 }
 .ui-table--sticky th.ui-table__cell--sticky-right {
 	z-index: 2;
@@ -277,6 +288,9 @@
 
 /* 手机端卡片排版：每行折叠成“标签 / 值”，避免横向拖拽才能看到整行内容。 */
 @media (max-width: 640px) {
+	.ui-table-wrapper--mobile-cards .ui-column-scroll {
+		display: none;
+	}
 	.ui-table-wrapper--mobile-cards .ui-table-frame {
 		border: 0;
 		background: transparent;
@@ -310,13 +324,6 @@
 		padding: 0;
 		overflow: visible;
 		white-space: normal;
-	}
-	/* A table can span several screens. Keep feedback centered on the portion the reader can see. */
-	.ui-table__status {
-		position: sticky;
-		left: 0;
-		padding: 8px 14px;
-		overflow-wrap: anywhere;
 	}
 	.ui-table__state td {
 		display: block;

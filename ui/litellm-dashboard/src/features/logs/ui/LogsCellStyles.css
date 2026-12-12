@@ -24,8 +24,8 @@
 	overflow: hidden;
 	border-radius: 4px;
 	padding: 0 8px;
-	font-size: 14px;
-	line-height: 20px;
+	font-size: 13px;
+	line-height: 18px;
 }
 .logs-metric-gradient {
 	pointer-events: none;
@@ -52,8 +52,8 @@
 	width: 100%;
 	white-space: nowrap;
 	text-align: left;
-	font-size: 14px;
-	line-height: 20px;
+	font-size: 13px;
+	line-height: 18px;
 }
 .logs-tps {
 	grid-template-columns: repeat(2, minmax(0, 1fr));

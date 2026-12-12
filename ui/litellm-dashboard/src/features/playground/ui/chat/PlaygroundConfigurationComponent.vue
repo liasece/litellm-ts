@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import type { PlaygroundChatStore } from "../../stores/PlaygroundChatStore";
 import type { EndpointType } from "../../support/PlaygroundModels";
 import { endpointOptions, voiceOptions, modelOptions } from "../../data/PlaygroundEndpointData";
@@ -27,6 +27,14 @@ const models = computed(() => [
 ]);
 /** Phone layout collapses the panel; the toggle row keeps the current target visible. */
 const expanded = ref(false);
+const modelField = ref<InstanceType<typeof UiSelect>>();
+defineExpose({
+	async chooseModel() {
+		expanded.value = true;
+		await nextTick();
+		modelField.value?.openOptions();
+	},
+});
 const summary = computed(() => {
 	const endpoint = endpointOptions.find((option) => option.value === config.endpoint);
 	return [config.selectedModel || t("Select a model"), endpoint?.label].filter(Boolean).join(" · ");
@@ -146,6 +154,7 @@ function source(value: UiValue | UiValue[] | null) {
 					></UiTooltip>
 				</div>
 				<UiSelect
+					ref="modelField"
 					:model-value="config.selectedModel || null"
 					:aria-label="t('Select Model')"
 					:placeholder="t('Select a Model')"

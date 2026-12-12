@@ -18,7 +18,12 @@ defineEmits<{ select: [log: LogEntry]; key: [hash: string]; session: [group: Ses
 		:class="{ 'ui-table__row--selected': selected }"
 		@click="$emit('select', log)"
 	>
-		<td v-for="column in columns" :key="column.id" :style="{ width: column.minWidth + 'px' }">
+		<td
+			v-for="column in columns"
+			:key="column.id"
+			:class="{ 'ui-table__cell--sticky-left': column.id === 'startTime' && columns[0]?.id === column.id }"
+			:style="{ width: column.minWidth + 'px' }"
+		>
 			<LogsTableCellComponent
 				:log="log"
 				:column="column.id"

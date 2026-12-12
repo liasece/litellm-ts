@@ -1,9 +1,15 @@
 .identity-login-background {
 	min-height: 100vh;
+	min-height: 100dvh;
+	padding: 24px 12px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: var(--ui-surface-subtle);
+	background-color: var(--ui-canvas);
+	background-image: radial-gradient(circle at 50% 45%, #fff, transparent 68%), radial-gradient(#d4ddec 0.8px, transparent 0.9px);
+	background-size:
+		100% 100%,
+		20px 20px;
 	color: var(--ui-text-antd);
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
 	font-size: 14px;
@@ -24,8 +30,8 @@
 	border-radius: 16px;
 	border: 1px solid var(--ui-border-subtle);
 	box-shadow:
-		0 4px 6px -1px rgb(0 0 0 / 0.1),
-		0 2px 4px -2px rgb(0 0 0 / 0.1);
+		0 12px 42px rgb(35 60 104 / 9%),
+		0 2px 5px rgb(35 60 104 / 4%);
 }
 .identity-login-stack {
 	display: flex;
@@ -388,8 +394,8 @@
 	border-radius: 8px;
 	background: #fff;
 	box-shadow:
-		0 4px 6px -1px rgb(0 0 0 / 0.1),
-		0 2px 4px -2px rgb(0 0 0 / 0.1);
+		0 12px 42px rgb(35 60 104 / 9%),
+		0 2px 5px rgb(35 60 104 / 4%);
 	text-align: center;
 }
 .identity-oauth-card h1 {
@@ -559,8 +565,14 @@
 	margin-bottom: 6px;
 }
 .identity-login-heading img {
-	max-width: 52%;
-	height: 32px;
+	max-width: 50%;
+	height: 36px;
+	margin-left: -12px;
+}
+.identity-title p {
+	margin-top: 4px;
+	font-size: 13px;
+	color: var(--ui-text-muted);
 }
 .identity-login-card h1 {
 	font: 650 24px/1.3 var(--ui-font-sans);

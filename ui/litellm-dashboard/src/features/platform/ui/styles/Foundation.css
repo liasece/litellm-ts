@@ -145,11 +145,11 @@ video {
 
 /* 手机端表单控件和主按钮的可点高度，避免 32px 控件在触屏上难以命中。 */
 @media (max-width: 767px) {
-	.ui-input,
-	.ui-select,
+	.ui-input-wrapper:not(.ui-input-wrapper--small),
+	.ui-select:not(.ui-select--small),
 	.ui-input-number,
 	.ui-textarea,
-	input.ui-input,
+	input.ui-input:not(.ui-input-wrapper > input),
 	select.ui-select,
 	.ui-button--middle,
 	.ui-button--large {
@@ -158,10 +158,9 @@ video {
 	.ui-button--small {
 		min-height: 32px;
 	}
-	/* 选择器内层输入撑到 32px，避免外框 40px 而内层仍是 22px 的命中区。 */
-	.ui-select__input,
-	.ui-select input.ui-input {
-		min-height: 32px;
+	.ui-input-wrapper > input.ui-input,
+	.ui-select .ui-select__input {
+		font-size: 16px;
 	}
 }
 
@@ -238,7 +237,7 @@ video {
 	*::after {
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
-		transition-duration: 0.01ms !important;
+		transition-duration: 0s !important;
 		scroll-behavior: auto !important;
 	}
 	.animate-spin,

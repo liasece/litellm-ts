@@ -34,7 +34,7 @@ const tabs = [
 	flex: 1;
 	width: 100%;
 	min-height: 0;
-	background: #fff;
+	padding: 10px var(--ui-page-padding) var(--ui-page-padding);
 }
 .pg-page > .ui-tabs {
 	flex-shrink: 0;

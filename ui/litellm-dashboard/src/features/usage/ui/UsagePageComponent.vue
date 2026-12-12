@@ -3,6 +3,7 @@ import { pageTitle } from "../../application/logic/NavigationLogic";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
+import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -14,6 +15,8 @@ import { isAdminRole, isUsageAdminRole } from "../../identity/logic/UserRoleLogi
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
 import AdvancedDatePicker from "../../date-range/ui/AdvancedDatePickerComponent.vue";
 import type { DateRangeValue } from "../../date-range/support/DateRangeModels";
+import { relativeDateOptions, type RelativeDateOption } from "../../date-range/support/DateRangeModels";
+import { adjustDateRange, matchingDateOption, relativeDateRange } from "../../date-range/logic/DateRangeLogic";
 import type { DailyActivityResponse, EntityOption, UsageDetailView, UsageQuery, UsageView } from "../support/UsageModels";
 import { createUsageOverviewStore } from "../stores/UsageOverviewStore";
 import { createUsageCatalogStore } from "../stores/UsageCatalogStore";
@@ -46,7 +49,12 @@ const admin = computed(() => isAdminRole(auth.userRole.value));
 // 账号视图与后端 isUsageAdmin 同口径；session.user_role 才是原始角色，
 // userRole 已经格式化成 "Admin"/"Admin Viewer"，会丢掉 proxy_admin 的区分。
 const accountAdmin = computed(() => isUsageAdminRole(auth.state.session?.user_role ?? ""));
-const date = ref<DateRangeValue>({ from: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000), to: new Date() });
+/** 默认区间与「最近 7 天」预设完全一致，避免标题写 7 天而实际覆盖 8 个自然日。 */
+function defaultDateRange(): DateRangeValue {
+	const option = relativeDateOptions.find((item) => item.shortLabel === "7d");
+	return option ? relativeDateRange(option) : { from: new Date(), to: new Date() };
+}
+const date = ref<DateRangeValue>(defaultDateRange());
 const view = ref<UsageView>("global"),
 	selectedUser = ref<string | null>(admin.value ? null : (auth.state.session?.user_id ?? null));
 const modelMode = ref<"groups" | "individual">("groups"),
@@ -175,6 +183,37 @@ const models = computed(() => summaryModelRankings(overview.state.summary)),
 const metadata = computed(() => overview.state.summary?.metadata ?? emptyUsageMetadata());
 /** 所选范围里的每一天；缺数据的日子也要在图上占位，所以先补齐再交给图表。 */
 const dayRange = computed(() => (date.value.from && date.value.to ? usageDayRange(date.value.from, date.value.to) : ([] as string[])));
+/** 用量工作台常用的几档区间；日期选择器仍负责任意自定义区间。 */
+const rangePresets = relativeDateOptions;
+const activePreset = computed(() => matchingDateOption(date.value, new Date()));
+const rangeDayCount = computed(() => dayRange.value.length);
+function applyPreset(option: RelativeDateOption): void {
+	changeDate(relativeDateRange(option));
+}
+function widenToThirtyDays(): void {
+	const option = relativeDateOptions.find((item) => item.shortLabel === "30d");
+	if (option) applyPreset(option);
+}
+/** 请求失败时不能只留一张全零的指标卡，读者会把它当成“这段时间没有用量”。 */
+const usageError = computed(() => overview.state.error ?? overview.state.fullError);
+const hasNoUsage = computed(
+	() =>
+		Boolean(overview.state.summary) &&
+		!overview.state.loading &&
+		!usageError.value &&
+		(metadata.value.total_api_requests ?? 0) === 0 &&
+		(metadata.value.total_spend ?? 0) === 0,
+);
+async function retry(): Promise<void> {
+	const range = query.value;
+	if (!range || overview.state.loading) return;
+	if (!overview.state.error && overview.state.fullError) {
+		await openExport();
+		return;
+	}
+	await overview.loadSummary(range);
+	await loadActiveDetail();
+}
 /** 汇总或分模型明细还没回来时，Cost 页的两张堆叠图先显示骨架而不是“没有用量”。 */
 const costSeriesLoading = computed(() => overview.state.loading || Boolean(overview.state.detailLoading.models));
 function detailHasMore(active: UsageDetailView): boolean {
@@ -210,8 +249,11 @@ function changeUser(value: unknown) {
 	selectedUser.value = typeof value === "string" ? value : null;
 }
 function changeDate(value: DateRangeValue) {
+	// 日期选择器会先发原值、再发一次对齐到当天的值。去重也避免重复点击当前预设后一直停留在加载状态。
+	const normalized = adjustDateRange(value);
+	if (normalized.from?.getTime() === date.value.from?.getTime() && normalized.to?.getTime() === date.value.to?.getTime()) return;
 	dateChanging.value = true;
-	date.value = value;
+	date.value = normalized;
 }
 function icon(value: unknown) {
 	return viewOptions.value.find((v) => v.value === value)?.icon || "GlobalOutlined";
@@ -245,6 +287,13 @@ function icon(value: unknown) {
 					>{{ t("Export Data") }}</UiButton
 				>
 			</header>
+			<UiAlert v-if="usageError && section !== 'quota'" type="error">
+				<template #title>{{ t("Failed to load usage data") }}</template>
+				{{ usageError }}
+				<template #action
+					><UiButton size="small" :loading="overview.state.loading" @click="retry">{{ t("Retry") }}</UiButton></template
+				>
+			</UiAlert>
 			<template v-if="section === 'quota'">
 				<UiAccessDenied v-if="!admin" :message="t('Ask your proxy admin for access to upstream account quota')" />
 				<UsageUpstreamQuota v-else :enabled="true" />
@@ -297,10 +346,32 @@ function icon(value: unknown) {
 								><div v-if="lists.usersFetchingMore" class="usage-user-loading"><UiSpinner :size="14" /></div></template
 						></UiSelect>
 						<div class="usage-toolbar-date">
-							<AdvancedDatePicker :value="date" show-quick-select @value-change="changeDate" />
+							<span class="usage-toolbar-date-label">{{ t("Date range") }}</span>
+							<div class="usage-range-presets" role="group" :aria-label="t('Quick time range')">
+								<button
+									v-for="option in rangePresets"
+									:key="option.shortLabel"
+									type="button"
+									:class="{ 'is-active': activePreset === option.shortLabel }"
+									:aria-pressed="activePreset === option.shortLabel"
+									@click="applyPreset(option)"
+								>
+									{{ option.label }}
+								</button>
+							</div>
+							<AdvancedDatePicker :value="date" @value-change="changeDate" />
+							<span class="usage-toolbar-date-count">{{ t("{count} days", { count: rangeDayCount }) }}</span>
 						</div>
 					</div>
 					<div v-if="view === 'global'">
+						<UiAlert v-if="hasNoUsage" type="info" class="usage-empty-range">
+							{{ t("No usage was recorded in the selected range.") }}
+							<template #action
+								><UiButton v-if="rangeDayCount < 30" size="small" @click="widenToThirtyDays">{{
+									t("Show last 30 days")
+								}}</UiButton></template
+							>
+						</UiAlert>
 						<div class="usage-global-panels">
 							<div v-show="section === 'cost'" class="usage-global-cost">
 								<UsageMetrics

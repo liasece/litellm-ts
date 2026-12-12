@@ -2,7 +2,7 @@
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiPagination from "@/features/platform/ui/UiPagination.vue";
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import UiActiveFilters from "../../platform/ui/UiActiveFilters.vue";
@@ -11,8 +11,10 @@ import UiAccessDenied from "../../platform/ui/UiAccessDenied.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiHeaderFilterButton from "../../platform/ui/UiHeaderFilterButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
+import UiInput from "../../platform/ui/UiInput.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import { canModifyVirtualKey } from "../logic/KeyPermissionLogic";
+import { keySearchDraft, keySearchFilters, safeKeySearch } from "../logic/KeySearchLogic";
 import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
 import type { KeyFilters } from "../support/VirtualKeyModels";
 import { createVirtualKeysStore } from "../stores/VirtualKeysStore";
@@ -31,6 +33,49 @@ const { state } = store;
 const createOpen = ref(false);
 const detailOpen = ref(false);
 const selected = ref<VirtualKey | null>(null);
+const searchDraft = ref(keySearchDraft(state.filters));
+const searchFailed = ref(false);
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+let revision = 0;
+function cancelSearch() {
+	clearTimeout(searchTimer);
+	searchFailed.value = false;
+	return ++revision;
+}
+async function commitSearch(event?: KeyboardEvent) {
+	if (event?.isComposing) return;
+	const current = cancelSearch();
+	try {
+		const term = await safeKeySearch(searchDraft.value);
+		if (current !== revision) return;
+		const next = keySearchFilters(state.filters, term);
+		searchDraft.value = keySearchDraft(next);
+		if (next.alias !== state.filters.alias || next.hash !== state.filters.hash) void store.filter(next);
+	} catch {
+		if (current === revision) {
+			searchDraft.value = keySearchDraft(state.filters);
+			searchFailed.value = true;
+		}
+	}
+}
+function updateSearch(value: string | number | null) {
+	cancelSearch();
+	searchDraft.value = String(value ?? "");
+	if (!searchDraft.value.trim()) void commitSearch();
+	else searchTimer = setTimeout(commitSearch, 300);
+}
+function resetFilters() {
+	cancelSearch();
+	searchDraft.value = "";
+	void store.resetFilters();
+}
+watch(
+	() => keySearchDraft(state.filters),
+	(value) => {
+		cancelSearch();
+		searchDraft.value = value;
+	},
+);
 const prefill = computed(
 	() => new URLSearchParams(Object.entries(route.query).flatMap(([key, value]) => (typeof value === "string" ? [[key, value]] : []))),
 );
@@ -105,10 +150,21 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	if (filters.user) entries.push({ key: "user", label: t("User ID"), value: filters.user, text: filters.user, match: "exact" });
 	return entries;
 });
-function applyKeyFilters(entries: readonly UiTableActiveFilter[]): void {
+async function applyKeyFilters(entries: readonly UiTableActiveFilter[]) {
+	const current = cancelSearch();
 	const next = { ...state.filters };
-	for (const entry of entries) next[entry.key as keyof KeyFilters] = entry.value;
-	void store.filter(next);
+	try {
+		for (const entry of entries) {
+			if ((entry.key === "alias" || entry.key === "hash") && /^sk-/i.test(entry.value.trim())) {
+				next.hash = await safeKeySearch(entry.value);
+				if (entry.key === "alias") next.alias = "";
+			} else next[entry.key as keyof KeyFilters] = entry.value;
+		}
+	} catch {
+		if (current === revision) searchFailed.value = true;
+		return;
+	}
+	if (current === revision) void store.filter(next);
 }
 function removeKeyFilter(key: string): void {
 	void store.filter({ ...state.filters, [key]: "" });
@@ -169,6 +225,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
 	window.removeEventListener("storage", storage);
+	cancelSearch();
 	store.dispose();
 });
 </script>
@@ -189,8 +246,27 @@ onBeforeUnmount(() => {
 				>
 			</div>
 		</header>
-		<UiAlert v-if="state.error" type="error" class="vk-list-error">{{ state.error }}</UiAlert>
+		<UiAlert v-if="state.error" type="error" class="vk-list-error">
+			{{ state.error }}
+			<template #action
+				><UiButton size="small" :loading="state.refreshing" @click="store.refresh">{{ t("Retry") }}</UiButton></template
+			>
+		</UiAlert>
+		<UiAlert v-if="searchFailed" type="error">{{ t("Use an alias or a key ID. This browser cannot hash keys locally.") }}</UiAlert>
 		<div class="vk-toolbar">
+			<UiInput
+				class="vk-search"
+				type="search"
+				autocomplete="off"
+				:spellcheck="false"
+				clearable
+				:model-value="searchDraft"
+				:placeholder="t('Search key alias or key ID')"
+				:aria-label="t('Search keys')"
+				@update:model-value="updateSearch"
+				@keydown.enter="commitSearch"
+				><template #prefix><UiIcon name="SearchOutlined" :size="14" /></template
+			></UiInput>
 			<UiPagination
 				compact
 				show-total
@@ -203,7 +279,15 @@ onBeforeUnmount(() => {
 		</div>
 		<div class="vk-mobile-only">
 			<div class="vk-mobile-controls">
-				<UiHeaderFilterButton :label="t('Keys')" :fields="mobileFilterFields" :active="activeFilters" @change="applyKeyFilters" />
+				<div class="vk-mobile-filter">
+					<span class="vk-mobile-filter-label">{{ t("Filters") }}</span>
+					<UiHeaderFilterButton
+						:label="t('Keys')"
+						:fields="mobileFilterFields"
+						:active="activeFilters"
+						@change="applyKeyFilters"
+					/>
+				</div>
 				<UiSelect
 					class="vk-mobile-sort"
 					size="large"
@@ -214,16 +298,20 @@ onBeforeUnmount(() => {
 					@update:model-value="changeSort"
 				/>
 			</div>
-			<UiActiveFilters v-if="activeFilters.length" :filters="activeFilters" @remove="removeKeyFilter" @clear="store.resetFilters" />
+			<UiActiveFilters v-if="activeFilters.length" :filters="activeFilters" @remove="removeKeyFilter" @clear="resetFilters" />
 			<VirtualKeysCards
 				:rows="state.rows"
 				:catalog="state.catalog"
 				:loading="state.loading"
 				:empty-text="activeFilters.length ? t('No keys match the current filters') : t('No keys found')"
+				:has-filters="activeFilters.length > 0 || Boolean(state.timeRange)"
+				:can-create="auth.state.session?.can_create_key === true"
 				:pending-token="state.pendingToken"
 				:can-modify="canModify"
 				@select="select"
 				@toggle-enabled="store.toggleEnabled"
+				@clear-filters="resetFilters"
+				@create="createOpen = true"
 			/>
 		</div>
 		<VirtualKeysTable
@@ -235,15 +323,17 @@ onBeforeUnmount(() => {
 			:sort-order="state.sortOrder"
 			:pending-token="state.pendingToken"
 			:can-modify="canModify"
+			:can-create="auth.state.session?.can_create_key === true"
 			:filter-fields="filterFields"
 			:active-filters="activeFilters"
 			@select="select"
 			@sort="store.sort"
 			@filter-change="applyKeyFilters"
 			@remove-filter="removeKeyFilter"
-			@clear-filters="store.resetFilters"
+			@clear-filters="resetFilters"
 			@time-range="applyKeyTimeRange"
 			@toggle-enabled="store.toggleEnabled"
+			@create="createOpen = true"
 		/>
 		<KeyCreateDialog v-model:open="createOpen" :catalog="state.catalog" :rows="state.rows" :prefill="prefill" @created="created" />
 		<KeyDetailDrawer

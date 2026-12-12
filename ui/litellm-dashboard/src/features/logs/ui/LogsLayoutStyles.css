@@ -1,41 +1,49 @@
 .logs-page {
-	box-sizing: border-box;
 	width: 100%;
-	max-width: 100vw;
-	overflow-x: hidden;
-	padding: 16px;
+	min-width: 0;
+	min-height: 100%;
+	padding: var(--ui-page-padding);
+	background: var(--ui-canvas);
+}
+.logs-page .ui-tabs__extra {
+	align-self: center;
+	min-width: 0;
 }
 .logs-heading {
 	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: 12px;
-	margin-bottom: 16px;
-}
-/* 标题与计数共享左侧区域；窄到 320px 时让计数换到标题下一行，设置按钮仍留在右上角。 */
-.logs-heading-title {
-	display: flex;
-	flex: 1 1 auto;
-	min-width: 0;
-	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 12px;
+	gap: 10px;
+	padding: 0 0 6px 12px;
 }
+.logs-heading > .ui-popover-anchor,
 .logs-heading > .ui-button {
 	flex: none;
 }
-.logs-heading h1 {
-	margin: 0;
-	font-size: 20px;
-	line-height: 28px;
-	font-weight: 600;
-	color: #000;
+.logs-lookup {
+	flex: 1 1 auto;
+	width: clamp(150px, 18vw, 300px);
 }
-/*
- * 进行中请求计数：数字用更大的字重和等宽数字，标签用同色系小字，读者先看到数量再读到含义。
- * 有在途请求时整枚变成琥珀色，与列表里 In Progress 状态标签同一套颜色；
- * 为 0 时保持中性灰，避免一个「工作中」的强调色在空闲时也抢注意力。
- */
+@media (min-width: 768px) and (max-width: 1000px) {
+	.logs-page .ui-tabs__list {
+		flex-wrap: wrap;
+	}
+	.logs-page .ui-tabs__extra {
+		flex-basis: 100%;
+	}
+	.logs-heading {
+		padding: 6px 0;
+	}
+}
+@media (max-width: 767px) {
+	.logs-heading {
+		padding-left: 0;
+		gap: 6px;
+	}
+	.logs-heading .logs-in-progress {
+		padding: 3px 6px;
+		gap: 4px;
+	}
+}
 .logs-in-progress {
 	display: inline-flex;
 	flex: none;
@@ -110,15 +118,16 @@
 	box-sizing: border-box;
 	width: 100%;
 	max-width: 100%;
-	background: white;
-	border-radius: 8px;
-	box-shadow:
-		0 1px 3px 0 #0000001a,
-		0 1px 2px -1px #0000001a;
+	background: var(--ui-surface);
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: var(--ui-panel-radius);
+	overflow: clip;
+	box-shadow: var(--ui-card-shadow);
+	overflow: hidden;
 }
 .logs-controls {
-	padding: 16px;
-	border-bottom: 1px solid #e5e7eb;
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--ui-border-subtle);
 	box-sizing: border-box;
 	width: 100%;
 	max-width: 100%;
@@ -146,6 +155,7 @@
 	max-width: 100%;
 	flex-wrap: wrap;
 	align-items: center;
+	justify-content: space-between;
 	gap: 12px;
 }
 .logs-live-interval:focus {
@@ -156,9 +166,51 @@
 .logs-toolbar-options {
 	display: flex;
 	min-width: 0;
+	flex: 1 1 auto;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
+}
+/* 时间窗是日志排查的第一层范围；放在工具栏里始终可见，不必先找表头的筛选图标。 */
+.logs-toolbar-options > .ui-button {
+	max-width: 236px;
+}
+.logs-time-button__label {
+	display: block;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* Failures only 是 Status 筛选的快捷开关：按下态用主色，和普通次级按钮区分。 */
+.logs-quick-filter {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	height: 32px;
+	padding: 0 10px;
+	border: 1px solid var(--ui-border);
+	border-radius: var(--ui-radius);
+	background: var(--ui-surface);
+	color: var(--ui-text-secondary);
+	font-size: 13px;
+	line-height: 20px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+.logs-quick-filter:hover {
+	border-color: var(--ui-primary);
+	color: var(--ui-primary);
+}
+.logs-quick-filter:focus-visible {
+	outline: 2px solid var(--ui-primary);
+	outline-offset: 2px;
+}
+.logs-quick-filter--active {
+	border-color: var(--ui-primary);
+	background: var(--ui-selection);
+	color: var(--ui-primary);
 }
 .logs-live-switch {
 	display: flex;
@@ -167,9 +219,9 @@
 	gap: 8px;
 }
 .logs-live-switch > span {
-	color: #111827;
+	color: var(--ui-text);
 	font-weight: 500;
-	font-size: 14px;
+	font-size: 13px;
 	line-height: 20px;
 }
 /* Live Tail 指示灯：颜色表示实时通道状态，文案只放在 title 与 aria-label 里，不占版面。 */
@@ -198,23 +250,24 @@
 .logs-native-select {
 	appearance: none;
 	font: inherit;
-	font-size: 14px;
+	height: 32px;
+	font-size: 13px;
 	line-height: 20px;
-	padding: 4px 32px 4px 12px;
-	color: #000;
-	border: 1px solid #e5e7eb;
-	border-radius: 6px;
-	background-color: white;
+	padding: 0 30px 0 10px;
+	color: var(--ui-text);
+	border: 1px solid var(--ui-border);
+	border-radius: var(--ui-radius);
+	background-color: var(--ui-surface);
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
 	background-position: right 8px center;
 	background-repeat: no-repeat;
 	background-size: 24px 24px;
 }
 .logs-live-interval {
-	min-width: 80px;
-	padding-top: 8px;
-	padding-bottom: 8px;
-	border-color: #d1d5db;
+	min-width: 72px;
+}
+.logs-live-interval:hover {
+	border-color: var(--ui-primary);
 }
 .logs-spinning {
 	animation: logs-spin 1s linear infinite;
@@ -224,14 +277,54 @@
 		transform: rotate(360deg);
 	}
 }
-@media (min-width: 640px) {
-	.logs-page {
-		padding: 24px;
-	}
-	.logs-controls {
-		padding-left: 24px;
-		padding-right: 24px;
-	}
+/* 错误条与空态共用工作台边框：白色面板上的失败信息要和列表同层，而不是浮在画布上。 */
+.logs-error {
+	margin-bottom: 16px;
+}
+/* 时间面板自带边框和阴影，外壳只负责定位，避免双层面板。 */
+.logs-card .ui-table-frame {
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+}
+.logs-card .ui-active-filters {
+	padding: 10px 16px;
+	border-bottom: 1px solid var(--ui-border-subtle);
+}
+.logs-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 24px 16px;
+	color: var(--ui-text-muted);
+}
+.logs-empty > .ui-lucide-icon {
+	color: var(--ui-text-disabled);
+}
+.logs-empty--error > .ui-lucide-icon {
+	color: var(--ui-danger);
+}
+.logs-empty__title {
+	margin: 0;
+	color: var(--ui-text-secondary);
+	font-size: 14px;
+	line-height: 22px;
+	font-weight: 600;
+}
+.logs-empty__hint {
+	margin: 0;
+	max-width: 46ch;
+	color: var(--ui-text-muted);
+	font-size: 13px;
+	line-height: 20px;
+}
+.logs-empty__actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+	margin-top: 4px;
 }
 @media (min-width: 1280px) {
 	.logs-controls-row {
@@ -247,28 +340,34 @@
 		padding: 12px;
 	}
 	.logs-toolbar-row {
-		gap: 10px;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
 	}
 	.logs-toolbar-options {
-		display: flex;
-		width: 100%;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px 8px;
+		display: contents;
 	}
 	.logs-toolbar-options > .ui-button {
-		margin-left: auto;
-		width: 40px;
-		padding: 0;
-	}
-	.logs-toolbar-options > .ui-button .ui-button__label {
-		display: none;
-	}
-	.logs-toolbar-options > .logs-live-switch {
+		justify-self: start;
+		max-width: 100%;
 		min-height: 40px;
 	}
-
+	.logs-quick-filter {
+		justify-self: end;
+		min-height: 40px;
+	}
+	.logs-live-switch {
+		min-height: 40px;
+		gap: 6px;
+		flex-wrap: wrap;
+	}
+	.logs-toolbar-row > .ui-button {
+		justify-self: end;
+		min-width: 40px;
+	}
+	.logs-controls-row {
+		gap: 8px;
+	}
 	.logs-native-select {
 		min-height: 40px;
 	}

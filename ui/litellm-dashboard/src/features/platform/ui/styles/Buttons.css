@@ -2,16 +2,16 @@
 	display: inline-flex;
 	justify-content: center;
 	align-items: center;
-	gap: 8px;
+	gap: 6px;
 	height: 32px;
-	padding: 0 15px;
+	padding: 0 12px;
 	border: 1px solid var(--ui-border);
 	border-radius: var(--ui-radius);
 	background: var(--ui-surface);
 	color: var(--ui-text-antd);
-	box-shadow: 0 2px 0 rgb(0 0 0 / 2%);
+	box-shadow: var(--ui-input-shadow);
 	font-family: var(--ui-font-antd);
-	font-size: 14px;
+	font-size: 13px;
 	line-height: 21px;
 	white-space: nowrap;
 	text-align: center;
@@ -76,7 +76,9 @@
 	background: var(--ui-primary);
 	border-color: var(--ui-primary);
 	color: white;
-	box-shadow: 0 2px 0 rgb(5 145 255 / 10%);
+	box-shadow:
+		inset 0 1px rgb(255 255 255 / 15%),
+		0 1px 2px rgb(23 58 134 / 14%);
 }
 .ui-button--primary:not(:disabled):hover {
 	background: var(--ui-primary-hover);
@@ -99,7 +101,7 @@
 }
 .ui-button--text:not(:disabled):hover {
 	color: var(--ui-text-antd);
-	background: rgb(0 0 0 / 4%);
+	background: var(--ui-surface-muted);
 	border-color: transparent;
 }
 .ui-button--link:not(:disabled):hover {
@@ -134,7 +136,7 @@
 }
 .ui-button:disabled {
 	color: var(--ui-text-disabled);
-	background: rgb(0 0 0 / 4%);
+	background: var(--ui-surface-muted);
 	border-color: var(--ui-border);
 	box-shadow: none;
 }

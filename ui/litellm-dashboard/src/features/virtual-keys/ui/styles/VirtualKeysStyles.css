@@ -4,9 +4,11 @@
 .vk-page {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: 12px;
 	min-width: 0;
-	padding: 16px;
+	min-height: 100%;
+	padding: var(--ui-page-padding);
+	background: var(--ui-canvas);
 }
 .vk-heading,
 .vk-actions {
@@ -20,15 +22,32 @@
 	margin-bottom: 4px;
 }
 .vk-heading h1 {
-	font-size: 20px;
-	font-weight: 600;
-	line-height: 28px;
+	font-size: 19px;
+	font-weight: 650;
+	line-height: 26px;
+	color: var(--ui-text);
+	letter-spacing: -0.01em;
 }
 .vk-actions {
 	margin-left: auto;
 }
+.vk-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	padding: 8px 10px;
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: var(--ui-panel-radius);
+	background: var(--ui-surface);
+}
+.vk-search {
+	flex: 1 1 220px;
+	max-width: 340px;
+}
 .vk-toolbar .ui-pagination {
 	justify-content: flex-start;
+	margin-left: auto;
 }
 .vk-toolbar .ui-pagination__total {
 	margin-right: auto;
@@ -64,14 +83,14 @@
 }
 .vk-key-id {
 	padding: 2px 8px;
-	border-radius: 8px;
-	background: #eff6ff;
-	color: #3b82f6;
+	border-radius: var(--ui-radius);
+	background: var(--ui-selection);
+	color: var(--ui-primary);
 	text-align: left;
 	font-weight: 400;
 }
 .vk-key-id:hover {
-	background: #dbeafe;
+	background: var(--ui-surface-muted);
 }
 .vk-user-cell {
 	display: block;
@@ -133,7 +152,7 @@
 .vk-models-cell {
 	display: flex;
 	align-items: flex-start;
-	padding-block: 8px;
+	padding-block: 4px;
 }
 .vk-models-list {
 	display: flex;
@@ -153,26 +172,42 @@
 	font-weight: 400;
 	color: #6b7280;
 }
-.vk-models-more.ui-tag {
-	cursor: pointer;
+.vk-models-list {
+	min-width: 0;
+}
+.vk-models-list--compact {
+	flex-wrap: nowrap;
+	align-items: center;
+}
+.vk-models-list .ui-tag,
+.vk-models-list .vk-model-label {
+	min-width: 0;
+	max-width: 100%;
+}
+.vk-models-more {
+	flex: none;
+	padding: 2px 5px;
+	border-radius: 5px;
+	font-size: 12px;
+	background: var(--ui-surface-muted);
+	color: var(--ui-primary);
+}
+.vk-table-viewport .ui-table td {
+	height: 40px;
+}
+.vk-table-viewport .ui-table td:first-child {
+	font-weight: 600;
 }
 .vk-models-toggle {
 	display: inline-flex;
 	flex: none;
 	padding: 6px;
-	color: #6366f1;
+	color: var(--ui-primary);
 }
 .vk-models-toggle svg {
 	width: 12px;
 	height: 12px;
 }
-@media (min-width: 640px) {
-	/* 宽屏只加大留白，高度不固定：随内容生长，外层主区滚动。 */
-	.vk-page {
-		padding: 24px;
-	}
-}
-
 .vk-list-error {
 	margin-bottom: 16px;
 }
@@ -191,27 +226,37 @@
 	align-items: center;
 	gap: 8px;
 }
+.vk-mobile-filter {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 40px;
+	padding: 0 0 0 12px;
+	border: 1px solid var(--ui-border);
+	border-radius: var(--ui-radius);
+	background: var(--ui-surface);
+}
+.vk-mobile-filter-label {
+	font-size: 13px;
+	line-height: 18px;
+	font-weight: 500;
+	color: var(--ui-text-secondary);
+}
 .vk-mobile-controls > .ui-header-filter {
 	width: auto;
 	min-width: 40px;
 	height: 40px;
 	margin-inline: 0;
-	padding-inline: 12px;
+	padding-inline: 8px;
 	gap: 6px;
-	border: 1px solid #e5e7eb;
-	border-radius: 8px;
-	background: #fff;
-	color: #374151;
+	border: 0;
+	border-radius: var(--ui-radius);
+	background: none;
+	color: var(--ui-text-secondary);
 }
 .vk-mobile-controls > .ui-header-filter svg {
 	width: 15px;
 	height: 15px;
-}
-.vk-mobile-controls > .ui-header-filter::after {
-	content: "Filter";
-	font-size: 13px;
-	line-height: 18px;
-	font-weight: 500;
 }
 .vk-mobile-controls > .ui-header-filter--active {
 	border-color: var(--ui-primary);
@@ -235,13 +280,13 @@
 	flex-direction: column;
 	gap: 8px;
 	padding: 12px;
-	border: 1px solid #e5e7eb;
-	border-radius: 10px;
-	background: #fff;
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: var(--ui-panel-radius);
+	background: var(--ui-surface);
 	cursor: pointer;
 }
 .vk-card:active {
-	background: #f9fafb;
+	background: var(--ui-surface-subtle);
 }
 .vk-card__head {
 	display: flex;
@@ -258,7 +303,7 @@
 	gap: 4px;
 }
 .vk-card__alias {
-	color: #111827;
+	color: var(--ui-text);
 	font-size: 14px;
 	line-height: 20px;
 	font-weight: 600;
@@ -266,7 +311,7 @@
 }
 .vk-card__id {
 	overflow: hidden;
-	color: #6b7280;
+	color: var(--ui-text-muted);
 	font-family: var(--ui-font-mono);
 	font-size: 12px;
 	line-height: 16px;
@@ -300,12 +345,12 @@
 	line-height: 18px;
 }
 .vk-card__fact dt {
-	color: #6b7280;
+	color: var(--ui-text-muted);
 }
 .vk-card__fact dd {
 	min-width: 0;
 	margin: 0;
-	color: #111827;
+	color: var(--ui-text);
 	overflow-wrap: anywhere;
 }
 .vk-card__fact dd.vk-card__ellipsis {
@@ -317,7 +362,7 @@
 	font-variant-numeric: tabular-nums;
 }
 .vk-card__budget {
-	color: #6b7280;
+	color: var(--ui-text-muted);
 }
 .vk-card__foot {
 	display: flex;
@@ -325,10 +370,10 @@
 	align-items: center;
 	gap: 4px 10px;
 	padding-top: 8px;
-	border-top: 1px solid #f3f4f6;
+	border-top: 1px solid var(--ui-border-subtle);
 }
 .vk-card__meta {
-	color: #6b7280;
+	color: var(--ui-text-muted);
 	font-size: 12px;
 	line-height: 16px;
 }
@@ -339,25 +384,36 @@
 	min-height: 32px;
 	margin-left: auto;
 	padding: 0 8px;
-	border: 1px solid #e5e7eb;
-	border-radius: 8px;
-	color: #374151;
-	background: #fff;
+	border: 1px solid var(--ui-border);
+	border-radius: var(--ui-radius);
+	color: var(--ui-text-secondary);
+	background: var(--ui-surface);
 	font-size: 12px;
 	line-height: 16px;
 }
 .vk-cards-state {
 	padding: 24px 12px;
-	color: #6b7280;
-	font-size: 12px;
-	line-height: 18px;
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: var(--ui-panel-radius);
+	background: var(--ui-surface);
+	color: var(--ui-text-secondary);
+	font-size: 13px;
+	line-height: 19px;
 	text-align: center;
+}
+.vk-cards-state p {
+	margin: 0;
+}
+/* 空结果恢复：桌面表格空态与手机卡片共用同一组动作，位置与主操作保持一致。 */
+.vk-empty-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+	margin-top: 10px;
 }
 
 @media (max-width: 767px) {
-	.vk-page {
-		padding: 12px;
-	}
 	.vk-heading h1 {
 		font-size: 18px;
 	}

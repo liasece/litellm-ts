@@ -6,8 +6,8 @@ import { computeFloatingPanelPosition } from "./UiFloatingPanelLogic";
 import type { UiTableActiveFilter, UiTableFilterField } from "./UiTableFilterModels";
 
 const props = withDefaults(
-	defineProps<{ label: string; fields: readonly UiTableFilterField[]; active?: readonly UiTableActiveFilter[] }>(),
-	{ active: () => [] },
+	defineProps<{ buttonText?: string; label: string; fields: readonly UiTableFilterField[]; active?: readonly UiTableActiveFilter[] }>(),
+	{ active: () => [], buttonText: undefined },
 );
 const emit = defineEmits<{ change: [entries: UiTableActiveFilter[]] }>();
 
@@ -35,7 +35,10 @@ async function show(): Promise<void> {
 	open.value = true;
 	session.value += 1;
 	await nextTick();
+	if (!open.value) return;
 	measure();
+	if (panel.value && !panel.value.contains(document.activeElement))
+		panel.value.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])")?.focus({ preventScroll: true });
 	window.requestAnimationFrame(measure);
 	document.addEventListener("pointerdown", outside, true);
 	document.addEventListener("keydown", escape, true);
@@ -95,16 +98,21 @@ onBeforeUnmount(() => hide());
 	<button
 		ref="button"
 		type="button"
-		class="ui-header-filter"
-		:class="{ 'ui-header-filter--active': activeCount > 0 }"
+		:class="
+			$slots.trigger
+				? 'ui-button ui-button--default ui-button--middle'
+				: { 'ui-header-filter': true, 'ui-header-filter--active': activeCount > 0 }
+		"
 		:aria-label="label + ' ' + t('filters')"
 		:aria-expanded="open"
 		aria-haspopup="dialog"
 		@click.stop="toggle"
 	>
-		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-			<path stroke-linecap="round" stroke-linejoin="round" d="M4 5h16l-6.5 7.5V19l-3 1.5v-8L4 5z" />
-		</svg>
+		<slot name="trigger"
+			><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+				<path stroke-linecap="round" stroke-linejoin="round" d="M4 5h16l-6.5 7.5V19l-3 1.5v-8L4 5z" /></svg
+		></slot>
+		<span v-if="buttonText" class="ui-header-filter__text">{{ buttonText }}</span>
 		<span v-if="activeCount > 1" class="ui-header-filter__count" aria-hidden="true">{{ activeCount }}</span>
 	</button>
 	<Teleport :to="target">

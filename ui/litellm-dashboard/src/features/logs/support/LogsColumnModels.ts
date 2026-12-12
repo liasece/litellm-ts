@@ -21,14 +21,6 @@ const columns: readonly LogsColumn[] = [
 		sort: "startTime",
 	},
 	{
-		id: "call_type",
-		get label() {
-			return t("Type");
-		},
-		minWidth: 105,
-		optional: "call_type",
-	},
-	{
 		id: "status",
 		get label() {
 			return t("Status");
@@ -37,20 +29,18 @@ const columns: readonly LogsColumn[] = [
 		fixedWidth: 112,
 	},
 	{
-		id: "session_id",
+		id: "model",
 		get label() {
-			return t("Session ID");
+			return t("Model");
 		},
-		minWidth: 112,
-		fixedWidth: 112,
+		minWidth: 204,
 	},
 	{
-		id: "request_id",
+		id: "key_name",
 		get label() {
-			return t("Request ID");
+			return t("Key Name");
 		},
-		minWidth: 120,
-		fixedWidth: 120,
+		minWidth: 138,
 	},
 	{
 		id: "spend",
@@ -73,7 +63,40 @@ const columns: readonly LogsColumn[] = [
 		get label() {
 			return t("TTFT (s)");
 		},
-		minWidth: 84,
+		minWidth: 108,
+	},
+	{
+		id: "features",
+		get label() {
+			return t("Feature");
+		},
+		minWidth: 102,
+	},
+	{ id: "total_tokens", label: "Tokens", minWidth: 225, sort: "total_tokens" },
+	{ id: "tps", label: "TPS", minWidth: 155 },
+	{
+		id: "session_id",
+		get label() {
+			return t("Session ID");
+		},
+		minWidth: 112,
+		fixedWidth: 112,
+	},
+	{
+		id: "request_id",
+		get label() {
+			return t("Request ID");
+		},
+		minWidth: 120,
+		fixedWidth: 120,
+	},
+	{
+		id: "call_type",
+		get label() {
+			return t("Type");
+		},
+		minWidth: 105,
+		optional: "call_type",
 	},
 	{
 		id: "team_name",
@@ -91,31 +114,6 @@ const columns: readonly LogsColumn[] = [
 		minWidth: 105,
 		optional: "key_hash",
 	},
-	{
-		id: "key_name",
-		get label() {
-			return t("Key Name");
-		},
-		minWidth: 80,
-	},
-	{
-		id: "model",
-		get label() {
-			return t("Model");
-		},
-		minWidth: 174,
-	},
-	// 本请求被哪些路由能力处理过；常驻列，不做可选项：它是排查路由问题的第一列。
-	// 102px 是下限：给订阅徽标（44px）与另外一两个普通徽标留一行空间；宽屏时弹性列会等比放大。
-	{
-		id: "features",
-		get label() {
-			return t("Feature");
-		},
-		minWidth: 102,
-	},
-	{ id: "total_tokens", label: "Tokens", minWidth: 225, sort: "total_tokens" },
-	{ id: "tps", label: "TPS", minWidth: 155 },
 	{ id: "user", label: "Internal User", minWidth: 105, optional: "user" },
 	{
 		id: "end_user",
@@ -134,8 +132,11 @@ const columns: readonly LogsColumn[] = [
 		optional: "request_tags",
 	},
 ];
-export function logsColumns(visible: readonly LogsOptionalColumnId[] = []): LogsColumn[] {
-	return columns.filter((column) => !column.optional || visible.includes(column.optional));
+export function logsColumns(visible: readonly LogsOptionalColumnId[] = [], compact = false): LogsColumn[] {
+	const shown = columns.filter((column) => !column.optional || visible.includes(column.optional));
+	if (!compact) return shown;
+	// 手机首屏优先辨认结果和模型，完整时间仍在右侧和详情里。
+	return [...shown.filter((c) => c.id === "status" || c.id === "model"), ...shown.filter((c) => c.id !== "status" && c.id !== "model")];
 }
 /**
  * 在途请求列表（账号卡片的侧边窗口）的列集。

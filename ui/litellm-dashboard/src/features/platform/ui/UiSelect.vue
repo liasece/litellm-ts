@@ -223,7 +223,14 @@ onBeforeUnmount(() => {
 	window.removeEventListener("resize", positionPopup);
 	window.removeEventListener("scroll", positionPopup, true);
 });
-defineExpose({ focus: () => input.value?.focus() });
+defineExpose({
+	focus: () => input.value?.focus(),
+	openOptions() {
+		if (props.disabled) return;
+		input.value?.focus();
+		show();
+	},
+});
 </script>
 
 <template>

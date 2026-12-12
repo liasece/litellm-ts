@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
+import UiButton from "../../platform/ui/UiButton.vue";
+import UiEmptyState from "../../platform/ui/UiEmptyState.vue";
+import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
@@ -25,12 +28,21 @@ const props = withDefaults(
 		sortOrder: "asc" | "desc";
 		pendingToken?: string;
 		canModify?: (key: VirtualKey) => boolean;
+		canCreate?: boolean;
 		filterFields?: Partial<Record<string, readonly UiTableFilterField[]>>;
 		activeFilters?: readonly UiTableActiveFilter[];
 		/** 密钥列表由 /key/list 分页；时间条件必须随查询下推。 */
 		serverFiltered?: boolean;
 	}>(),
-	{ scope: "global", pendingToken: "", canModify: () => false, filterFields: () => ({}), activeFilters: () => [], serverFiltered: true },
+	{
+		scope: "global",
+		pendingToken: "",
+		canModify: () => false,
+		canCreate: false,
+		filterFields: () => ({}),
+		activeFilters: () => [],
+		serverFiltered: true,
+	},
 );
 const emit = defineEmits<{
 	select: [key: VirtualKey];
@@ -39,6 +51,7 @@ const emit = defineEmits<{
 	filterChange: [entries: readonly UiTableActiveFilter[]];
 	removeFilter: [key: string];
 	clearFilters: [];
+	create: [];
 	timeRange: [payload: { key: string; after: string; before: string } | null];
 }>();
 const formatMoney = useMoneyFormatter();
@@ -96,6 +109,7 @@ const tableColumns = computed<readonly UiTableColumn[]>(() =>
 		key: column.key,
 		label: column.label,
 		width: column.width,
+		sticky: column.key === "key_alias" ? ("left" as const) : undefined,
 		sortable: column.sortable,
 		tooltip: column.tooltip,
 		filters: props.filterFields[column.key],
@@ -149,7 +163,6 @@ function removeFilter(key: string): void {
 }
 function clearFilters(): void {
 	timeFilters.forEach((filter) => filter.clear());
-	emit("timeRange", null);
 	emit("clearFilters");
 }
 </script>
@@ -284,14 +297,25 @@ function clearFilters(): void {
 					<td
 						v-for="column in columns"
 						:key="column.key"
-						:class="{ 'vk-models-many': column.key === 'models' && keyRow(row).models.length > 3 }"
+						:class="{
+							'ui-table__cell--sticky-left': column.key === 'key_alias',
+							'vk-models-many': column.key === 'models' && keyRow(row).models.length > 1,
+						}"
 					>
 						<UiTooltip v-if="column.key === 'token'" :title="keyRow(row).token"
 							><button type="button" class="vk-key-id" @click.stop="emit('select', keyRow(row))">
 								{{ keyRow(row).token || "-" }}
 							</button></UiTooltip
 						>
-						<span v-else-if="column.key === 'key_alias'" class="vk-mono vk-truncate">{{ keyRow(row).key_alias ?? "-" }}</span>
+						<button
+							v-else-if="column.key === 'key_alias'"
+							type="button"
+							class="vk-mono vk-truncate ui-link"
+							:title="keyRow(row).key_alias || keyRow(row).token"
+							@click.stop="emit('select', keyRow(row))"
+						>
+							{{ keyRow(row).key_alias || keyRow(row).token || "—" }}
+						</button>
 						<UiSwitch
 							v-else-if="column.key === 'enabled'"
 							:model-value="keyRow(row).blocked !== true"
@@ -301,7 +325,7 @@ function clearFilters(): void {
 							@update:model-value="emit('toggleEnabled', keyRow(row), $event)"
 							>{{ keyRow(row).blocked === true ? t("Disabled") : t("Enabled") }}</UiSwitch
 						>
-						<span v-else-if="column.key === 'key_name'" class="vk-mono">{{ keyRow(row).key_name }}</span>
+						<span v-else-if="column.key === 'key_name'" class="vk-mono">{{ keyRow(row).key_name || "—" }}</span>
 						<template v-else-if="column.key === 'team_alias'">{{ teamName(keyRow(row)) }}</template>
 						<template v-else-if="column.key === 'organization_alias'">{{
 							scope === "team" ? keyRow(row).organization_id || keyRow(row).org_id || "-" : organizationName(keyRow(row))
@@ -348,6 +372,16 @@ function clearFilters(): void {
 						</div>
 					</td>
 				</tr>
+			</template>
+			<template #empty>
+				<UiEmptyState :description="emptyText">
+					<div class="vk-empty-actions">
+						<UiButton v-if="allFilters.length" @click="clearFilters">{{ t("Clear filters") }}</UiButton>
+						<UiButton v-else-if="canCreate" variant="primary" @click="emit('create')"
+							><template #icon><UiLucideIcon name="Plus" :size="14" /></template>{{ t("Create key") }}</UiButton
+						>
+					</div>
+				</UiEmptyState>
 			</template>
 		</UiTable>
 	</div>

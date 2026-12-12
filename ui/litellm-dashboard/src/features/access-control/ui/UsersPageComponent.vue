@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import UiInput from "../../platform/ui/UiInput.vue";
+import UiButton from "../../platform/ui/UiButton.vue";
+import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiPagination from "@/features/platform/ui/UiPagination.vue";
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onBeforeUnmount, onMounted, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
 import AccessNoticeComponent from "./AccessNoticeComponent.vue";
 import AccessDeleteDialogComponent from "./AccessDeleteDialogComponent.vue";
 import UsersTableComponent from "./UsersTableComponent.vue";
@@ -39,6 +42,25 @@ const organizationIds =
 		: [];
 const store = createUsersStore(organizationIds),
 	{ state, rows } = store;
+const emailDraft = ref(state.filters.email);
+watch(
+	() => state.filters.email,
+	(email) => {
+		emailDraft.value = email;
+	},
+);
+function updateEmail(value: string | number | null) {
+	emailDraft.value = String(value ?? "");
+	if (!emailDraft.value && state.filters.email) searchEmail();
+}
+function searchEmail() {
+	emailDraft.value = emailDraft.value.trim();
+	void store.filter({ email: emailDraft.value });
+}
+function clearFilters() {
+	emailDraft.value = "";
+	store.reset();
+}
 function open(user: AccessUser, edit = false) {
 	state.detailId = user.user_id;
 	state.editDetail = edit;
@@ -126,12 +148,24 @@ onBeforeUnmount(store.dispose);
 		<AccessNoticeComponent :error="state.error" :message="state.message" />
 		<header class="access-user-toolbar">
 			<div>
-				<h2>{{ t("Users") }}</h2>
+				<h2>{{ t("Internal Users") }}</h2>
 				<span class="access-muted">{{ t("Manage users and their organization and team access") }}</span>
 			</div>
 		</header>
 		<section class="access-user-list">
 			<div class="access-user-list-controls">
+				<form class="access-user-search" role="search" @submit.prevent="searchEmail">
+					<UiInput
+						:model-value="emailDraft"
+						:aria-label="t('Filter by email')"
+						:placeholder="t('Filter by email')"
+						clearable
+						@update:model-value="updateEmail"
+					>
+						<template #prefix><UiLucideIcon name="Search" :size="15" /></template>
+					</UiInput>
+					<UiButton type="submit" :loading="state.loading">{{ t("Search") }}</UiButton>
+				</form>
 				<UiPagination
 					compact
 					show-total
@@ -158,7 +192,7 @@ onBeforeUnmount(store.dispose);
 				@filter-change="applyUserFilters"
 				@remove-filter="removeUserFilter"
 				@time-range="applyUserTimeRange"
-				@clear-filters="store.reset"
+				@clear-filters="clearFilters"
 			/>
 		</section>
 		<UserDetailsComponent

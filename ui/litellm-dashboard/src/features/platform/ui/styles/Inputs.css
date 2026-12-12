@@ -9,7 +9,7 @@
 	border-radius: var(--ui-radius);
 	background: white;
 	font-family: var(--ui-font-antd);
-	font-size: 14px;
+	font-size: 13px;
 	line-height: 22px;
 	color: var(--ui-text-antd);
 }
@@ -33,7 +33,7 @@
 	box-shadow: none;
 }
 .ui-input::placeholder {
-	color: var(--ui-text-disabled);
+	color: var(--ui-text-muted);
 }
 .ui-input-wrapper--small {
 	min-height: 24px;
@@ -60,7 +60,7 @@
 }
 .ui-input-wrapper--tremor:focus-within {
 	border-color: var(--ui-tremor-brand-subtle);
-	box-shadow: 0 0 0 2px var(--ui-tremor-brand-muted);
+	box-shadow: var(--ui-focus-ring);
 }
 .ui-input-wrapper--tremor .ui-input::placeholder {
 	color: #6b7280;

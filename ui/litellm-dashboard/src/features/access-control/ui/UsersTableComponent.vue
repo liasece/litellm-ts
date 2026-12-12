@@ -217,7 +217,6 @@ function removeFilter(key: string): void {
 function clearFilters(): void {
 	createdTime.clear();
 	updatedTime.clear();
-	if (props.serverFiltered) emit("timeRange", null);
 	emit("clearFilters");
 }
 </script>

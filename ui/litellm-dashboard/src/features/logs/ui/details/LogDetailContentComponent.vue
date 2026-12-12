@@ -2,7 +2,14 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { LogEntry } from "../../support/LogsModels";
-import { guardrailEntries, guardrailLabel, hasMessages, hasResponse, maskedEntityCount } from "../../logic/LogDetailsDisplayLogic";
+import {
+	copyDetail,
+	guardrailEntries,
+	guardrailLabel,
+	hasMessages,
+	hasResponse,
+	maskedEntityCount,
+} from "../../logic/LogDetailsDisplayLogic";
 import { logStatusView } from "../../logic/LogsPresentationLogic";
 import { sessionGroupRef } from "../../logic/LogsIdentityLogic";
 import { appliedFeatures } from "../../logic/LogsAppliedFeaturesLogic";
@@ -15,6 +22,7 @@ import { getProviderLogoAndName, modelSupplier } from "../../../providers/logic/
 import UiAlert from "../../../platform/ui/UiAlert.vue";
 import UiTag from "../../../platform/ui/UiTag.vue";
 import UiSpinner from "../../../platform/ui/UiSpinner.vue";
+import UiButton from "../../../platform/ui/UiButton.vue";
 import LogDetailsConfigInfoComponent from "./LogDetailsConfigInfoComponent.vue";
 import LogDetailsCollapseComponent from "./LogDetailsCollapseComponent.vue";
 import LogDetailsPrivacyComponent from "./LogDetailsPrivacyComponent.vue";
@@ -62,6 +70,14 @@ const missing = computed(
 function jump() {
 	document.getElementById("guardrail-section")?.scrollIntoView({ behavior: "smooth" });
 }
+/** 错误码与错误信息一起复制，便于与上游日志、工单或另一条请求逐项对照。 */
+async function copyError(): Promise<void> {
+	const info = error.value;
+	if (!info) return;
+	const code = info.error_code === null || info.error_code === undefined ? "" : String(info.error_code);
+	const message = info.error_message === null || info.error_message === undefined ? "" : String(info.error_message);
+	await copyDetail([code, message].filter(Boolean).join("\n"), t("Copied!"));
+}
 </script>
 <template>
 	<div class="ld-content">
@@ -71,7 +87,10 @@ function jump() {
 			</div>
 			<div v-if="error.error_message">
 				<strong>{{ t("Message:") }}</strong> {{ error.error_message }}
-			</div></UiAlert
+			</div>
+			<template #action>
+				<UiButton size="small" @click="copyError">{{ t("Copy error") }}</UiButton>
+			</template></UiAlert
 		>
 		<LogDetailsUpstreamErrorsComponent v-if="upstreamErrors.length" :errors="upstreamErrors" />
 		<section v-if="Object.keys(tags).length" class="ld-tags ld-surface">

@@ -1,11 +1,15 @@
 .application-shell {
-	--sidebar-width: 244px;
+	--sidebar-width: 220px;
+	background: var(--ui-canvas);
 	display: flex;
 	height: 100vh;
 	height: 100dvh;
 	min-height: 0;
 	flex-direction: column;
 	overflow: hidden;
+}
+.application-shell--collapsed {
+	--sidebar-width: 58px;
 }
 .application-skip {
 	position: fixed;
@@ -37,16 +41,31 @@
 	min-width: 0;
 }
 .application-navbar-inner {
-	height: 56px;
-	padding-inline: 14px 20px;
+	height: 54px;
+	padding-inline-end: var(--ui-page-padding);
 }
 .application-navbar-brand-group {
-	gap: 10px;
+	gap: 6px;
 	flex: none;
+	width: var(--sidebar-width);
+	height: 100%;
+	padding: 0 11px 0 6px;
+	border-right: 1px solid var(--ui-border-subtle);
+	justify-content: space-between;
 }
 .application-navbar-brand-image-box {
-	max-width: 154px;
-	height: 32px;
+	max-width: 148px;
+	height: 36px;
+}
+.application-navbar-brand {
+	order: -1;
+}
+.application-shell--collapsed .application-navbar-brand {
+	display: none;
+}
+.application-shell--collapsed .application-navbar-brand-group {
+	padding: 0;
+	justify-content: center;
 }
 .application-navbar-brand img {
 	max-width: 100%;
@@ -60,15 +79,44 @@
 	gap: 8px;
 	justify-content: flex-end;
 }
+.application-location,
+.application-page-group {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	color: var(--ui-text-muted);
+	font: 500 13px/20px var(--ui-font-sans);
+}
+.application-location {
+	margin-inline: var(--ui-page-padding) 8px;
+	min-width: 0;
+}
+.application-page-group {
+	text-transform: capitalize;
+	flex-shrink: 0;
+}
 .application-page-title {
-	margin: 0 12px 0 20px;
-	padding-left: 20px;
-	border-left: 1px solid var(--ui-border);
 	color: var(--ui-text);
-	font: 600 15px/22px var(--ui-font-sans);
+	font-weight: 600;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	overflow: hidden;
+}
+.application-favorite {
+	display: grid;
+	place-items: center;
+	border-radius: 6px;
+	flex: none;
+	color: var(--ui-text-muted);
+	width: 28px;
+	height: 28px;
+}
+.application-favorite[aria-pressed="true"] {
+	color: var(--ui-primary);
+}
+.application-favorite:hover {
+	background: var(--ui-selection);
+	color: var(--ui-primary-active);
 }
 .application-desktop-menu-button,
 .application-mobile-menu-button,
@@ -121,10 +169,7 @@
 	min-height: 0;
 	overflow: hidden;
 	border-right: 1px solid var(--ui-border-subtle);
-	background: var(--ui-surface-subtle);
-}
-.application-sidebar--collapsed {
-	width: 62px;
+	background: var(--ui-surface);
 }
 .application-sidebar-content {
 	display: flex;
@@ -138,15 +183,15 @@
 	align-items: center;
 	gap: 7px;
 	color: var(--ui-text-muted);
-	background: white;
-	border: 1px solid var(--ui-border);
-	box-shadow: var(--ui-input-shadow);
-	margin: 14px 12px 5px;
+	background: var(--ui-surface-subtle);
+	border: 1px solid var(--ui-border-subtle);
+	margin: 14px 12px 6px;
 	padding: 0 9px;
 	min-height: 34px;
 	border-radius: 8px;
 }
 .application-page-search:focus-within {
+	background: var(--ui-surface);
 	border-color: var(--ui-primary);
 	box-shadow: var(--ui-focus-ring);
 }
@@ -155,6 +200,8 @@
 	flex: 1;
 	outline: none;
 	font-size: 13px;
+	background: transparent;
+	color: var(--ui-text);
 }
 .application-page-search input::placeholder {
 	color: var(--ui-text-muted);
@@ -188,7 +235,7 @@
 	scrollbar-color: #c9d3e1 transparent;
 }
 .application-navigation-group {
-	margin-top: 12px;
+	margin-top: 8px;
 }
 .application-navigation-heading {
 	padding: 4px 10px;
@@ -207,7 +254,7 @@
 	align-items: center;
 	justify-content: space-between;
 	width: 100%;
-	min-height: 32px;
+	min-height: 28px;
 	border-radius: 7px;
 	text-align: left;
 }
@@ -216,17 +263,17 @@
 	align-items: center;
 	gap: 10px;
 	min-height: 34px;
-	padding: 6px 10px;
-	margin: 2px 0;
+	padding: 6px 11px;
+	margin: 1px 0;
 	border-radius: 7px;
-	color: #39475d;
+	color: var(--ui-text-antd);
 	font: 500 13px/19px var(--ui-font-sans);
 }
 .application-navigation-label {
 	overflow-wrap: anywhere;
 }
 .application-navigation-item svg {
-	color: #65748a;
+	color: var(--ui-text-muted);
 }
 .application-navigation-item:hover,
 .application-navigation-heading--collapsible:hover {
@@ -236,15 +283,20 @@
 .application-navigation-item--selected,
 .application-navigation-item--selected:hover,
 .application-navigation-item--selected svg {
-	color: var(--ui-primary-active);
+	color: var(--ui-primary);
 	font-weight: 600;
 }
 .application-navigation-item--selected,
 .application-navigation-item--selected:hover {
 	background: var(--ui-selection);
+	box-shadow: inset 3px 0 var(--ui-primary);
 }
-.application-navigation-items--nested .application-navigation-item {
-	padding-left: 20px;
+.application-navigation-item:focus-visible {
+	outline-offset: -2px;
+}
+.application-navigation-heading[aria-expanded="false"]:has(.application-navigation-arrow--selected) {
+	background: var(--ui-selection);
+	color: var(--ui-primary);
 }
 .application-sidebar-menu--collapsed .application-navigation-item {
 	justify-content: center;
@@ -269,27 +321,15 @@
 }
 .application-user-popup {
 	position: absolute;
-	top: 40px;
+	top: 42px;
 	right: 0;
 	width: 330px;
 	z-index: 1050;
-	padding: 4px;
-	color: rgba(0, 0, 0, 0.88);
-	background: white;
-	border-radius: 8px;
-	box-shadow:
-		0 6px 16px 0 rgba(0, 0, 0, 0.08),
-		0 3px 6px -4px rgba(0, 0, 0, 0.12),
-		0 9px 28px 8px rgba(0, 0, 0, 0.05);
-	font:
-		14px/22px -apple-system,
-		BlinkMacSystemFont,
-		"Segoe UI",
-		Roboto,
-		"Helvetica Neue",
-		Arial,
-		"Noto Sans",
-		sans-serif;
+	padding: 5px;
+	border-radius: var(--ui-panel-radius);
+	color: var(--ui-text);
+	background: var(--ui-surface);
+	font: 13px/20px var(--ui-font-sans);
 }
 .application-user-information {
 	display: flex;
@@ -399,8 +439,18 @@
 	box-shadow: var(--ui-overlay-shadow);
 }
 .application-user-menu > button {
-	border: 1px solid var(--ui-border-subtle);
 	color: var(--ui-text-antd);
+}
+.application-avatar {
+	display: grid;
+	place-items: center;
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	background: var(--ui-selection);
+	color: var(--ui-primary);
+	font-size: 13px;
+	font-weight: 600;
 }
 .application-user-row {
 	overflow-wrap: anywhere;
@@ -427,11 +477,11 @@
 	flex-shrink: 0;
 }
 @media (max-width: 1023px) {
-	.application-shell {
-		--sidebar-width: 212px;
+	.application-shell:not(.application-shell--collapsed) {
+		--sidebar-width: 196px;
 	}
 	.application-navbar-inner {
-		padding-inline: 8px;
+		padding-inline-end: 8px;
 	}
 	.application-navbar-actions {
 		gap: 2px;
@@ -441,13 +491,33 @@
 		max-width: 140px;
 	}
 }
+@media (max-width: 1023px) {
+	.application-page-group {
+		display: none;
+	}
+}
 @media (max-width: 767px) {
 	.application-navbar-inner {
 		height: 54px;
 	}
 	.application-navbar-brand-group {
-		flex: 0 1 auto;
-		gap: 4px;
+		width: auto;
+		border: 0;
+		padding-inline: 4px 0;
+	}
+	.application-navbar-brand {
+		display: none;
+	}
+	.application-location {
+		gap: 0;
+		margin-inline: 2px 4px;
+	}
+	.application-favorite {
+		width: 34px;
+		height: 40px;
+	}
+	.application-page-title {
+		font-size: 14px;
 	}
 	.application-navbar-brand-image-box {
 		max-width: 95px;
@@ -462,11 +532,11 @@
 	.application-user-menu > button {
 		min-height: 40px;
 		min-width: 40px;
+		padding: 0;
 	}
 	.application-desktop-menu-button,
 	.application-docs-link,
-	.application-page-title,
-	.application-user-menu > button span,
+	.application-user-menu > button span:not(.application-avatar),
 	.application-user-menu > button > svg:last-child {
 		display: none;
 	}
@@ -476,6 +546,7 @@
 		width: min(290px, 88vw);
 		z-index: 30;
 		visibility: hidden;
+		transition-property: none;
 		box-shadow: var(--ui-overlay-shadow);
 	}
 	.application-sidebar--mobile-open {
@@ -510,5 +581,22 @@
 	}
 	.application-navbar-actions {
 		flex-shrink: 0;
+	}
+}
+
+@media (max-width: 480px) {
+	.application-navbar .ui-language-select select {
+		width: 40px;
+		padding: 0;
+		color: transparent;
+	}
+	.application-navbar .ui-language-select option {
+		color: var(--ui-text);
+	}
+	.application-navbar .ui-language-select svg:first-child {
+		left: 12px;
+	}
+	.application-navbar .ui-language-select svg:last-child {
+		display: none;
 	}
 }

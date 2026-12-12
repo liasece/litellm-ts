@@ -34,6 +34,8 @@ const props = withDefaults(
 		/** 开区间起点不传，详情接口会省略 start_date；空串是 store 的内部缓存维度。 */
 		startTime?: string;
 		upstreamLogsEnabled?: boolean;
+		/** 当前请求在本次筛选结果中的序号；由列表页按页码换算。 */
+		position?: { index: number; total: number } | null;
 		/**
 		 * 在当前筛选结果里切换上一条 / 下一条。
 		 *
@@ -42,7 +44,14 @@ const props = withDefaults(
 		 */
 		navigate?: (offset: number) => Promise<LogEntry | null> | LogEntry | null;
 	}>(),
-	{ sessionGroup: null, teamId: undefined, startTime: undefined, upstreamLogsEnabled: undefined, navigate: undefined },
+	{
+		sessionGroup: null,
+		teamId: undefined,
+		startTime: undefined,
+		upstreamLogsEnabled: undefined,
+		navigate: undefined,
+		position: null,
+	},
 );
 const emit = defineEmits<{ close: []; select: [log: LogEntry]; refresh: []; "open-settings": [] }>();
 const money = useMoneyFormatter(),
@@ -349,6 +358,7 @@ onBeforeUnmount(() => {
 				<LogDetailsHeaderComponent
 					:log="details.enriched.value ?? current"
 					:in-progress="details.inProgress.value"
+					:position="props.position"
 					@close="emit('close')"
 					@previous="step(-1)"
 					@next="step(1)"
@@ -357,6 +367,12 @@ onBeforeUnmount(() => {
 					>{{ t("Only a single request is shown for now.") }}{{ sessionError
 					}}<template #action
 						><UiButton size="small" :loading="sessionLoading" @click="refreshSession">{{ t("Retry") }}</UiButton></template
+					></UiAlert
+				>
+				<UiAlert v-if="details.state.error" type="error" :title="t('Failed to load log details')" class="ld-detail-error"
+					>{{ details.state.error
+					}}<template #action
+						><UiButton size="small" :loading="details.state.refreshing" @click="refresh">{{ t("Retry") }}</UiButton></template
 					></UiAlert
 				>
 				<div class="ld-main__scroll">

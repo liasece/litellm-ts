@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { onMounted, onUnmounted } from "vue";
+import { nextTick, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import UiButton from "../../platform/ui/UiButton.vue";
 import { useAuthenticationStore } from "../stores/AuthenticationStore";
@@ -24,6 +24,12 @@ const page = createLoginPageStore(auth, (destination, replace = false) => {
 const state = page.state;
 onMounted(() => void page.initialize());
 onUnmounted(page.dispose);
+const form = ref<HTMLFormElement>();
+async function submit() {
+	await page.submit();
+	await nextTick();
+	form.value?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
+}
 </script>
 
 <template>
@@ -56,12 +62,15 @@ onUnmounted(page.dispose);
 					</div>
 				</template>
 				<template v-else>
-					<h1>{{ t("Sign in to LiteLLM") }}</h1>
+					<div class="identity-title">
+						<h1>{{ t("Sign in to LiteLLM") }}</h1>
+						<p>{{ t("Model gateway dashboard") }}</p>
+					</div>
 					<div v-if="auth.state.error" class="identity-alert identity-alert--error identity-alert--compact" role="alert">
 						<IdentityInfoIcon tone="error" filled />
 						<div>{{ auth.state.error }}</div>
 					</div>
-					<form class="identity-form" novalidate @submit.prevent="page.submit">
+					<form ref="form" class="identity-form" novalidate @submit.prevent="submit">
 						<div
 							v-if="auth.state.config?.is_control_plane && auth.state.config.workers?.length"
 							class="identity-form-item identity-worker-field"

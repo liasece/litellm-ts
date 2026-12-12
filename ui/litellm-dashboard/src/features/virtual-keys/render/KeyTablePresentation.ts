@@ -10,14 +10,6 @@ export interface KeyColumn {
 }
 export const keyColumns: readonly KeyColumn[] = [
 	{
-		key: "token",
-		get label() {
-			return t("Key ID");
-		},
-		width: 132,
-		sortable: true,
-	},
-	{
 		key: "key_alias",
 		get label() {
 			return t("Key Alias");
@@ -31,6 +23,37 @@ export const keyColumns: readonly KeyColumn[] = [
 			return t("Enabled");
 		},
 		width: 110,
+	},
+	{
+		key: "spend",
+		get label() {
+			return t("Spend");
+		},
+		width: 120,
+		sortable: true,
+	},
+	{
+		key: "max_budget",
+		get label() {
+			return t("Budget");
+		},
+		width: 110,
+		sortable: true,
+	},
+	{
+		key: "models",
+		get label() {
+			return t("Models");
+		},
+		width: 225,
+	},
+	{
+		key: "token",
+		get label() {
+			return t("Key ID");
+		},
+		width: 132,
+		sortable: true,
 	},
 	{
 		key: "key_name",
@@ -64,6 +87,37 @@ export const keyColumns: readonly KeyColumn[] = [
 		},
 	},
 	{
+		key: "last_active",
+		get label() {
+			return t("Last Active");
+		},
+		width: 145,
+		get tooltip() {
+			return t("This is a new field and is not backfilled. Only new key usage will update this value.");
+		},
+	},
+	{
+		key: "expires",
+		get label() {
+			return t("Expires");
+		},
+		width: 140,
+	},
+	{
+		key: "budget_reset_at",
+		get label() {
+			return t("Budget Reset");
+		},
+		width: 130,
+	},
+	{
+		key: "rate_limits",
+		get label() {
+			return t("Rate Limits");
+		},
+		width: 140,
+	},
+	{
 		key: "created_at",
 		get label() {
 			return t("Created At");
@@ -85,60 +139,6 @@ export const keyColumns: readonly KeyColumn[] = [
 		},
 		width: 150,
 		sortable: true,
-	},
-	{
-		key: "last_active",
-		get label() {
-			return t("Last Active");
-		},
-		width: 145,
-		get tooltip() {
-			return t("This is a new field and is not backfilled. Only new key usage will update this value.");
-		},
-	},
-	{
-		key: "expires",
-		get label() {
-			return t("Expires");
-		},
-		width: 140,
-	},
-	{
-		key: "spend",
-		get label() {
-			return t("Spend");
-		},
-		width: 120,
-		sortable: true,
-	},
-	{
-		key: "max_budget",
-		get label() {
-			return t("Budget");
-		},
-		width: 110,
-		sortable: true,
-	},
-	{
-		key: "budget_reset_at",
-		get label() {
-			return t("Budget Reset");
-		},
-		width: 130,
-	},
-	{
-		key: "models",
-		get label() {
-			return t("Models");
-		},
-		width: 200,
-	},
-	{
-		key: "rate_limits",
-		get label() {
-			return t("Rate Limits");
-		},
-		width: 140,
 	},
 ];
 export function keyDate(value: unknown, missing: string): string {

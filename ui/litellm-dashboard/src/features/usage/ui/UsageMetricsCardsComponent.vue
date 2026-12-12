@@ -17,7 +17,18 @@ const props = defineProps<{
 const money = useMoneyFormatter(),
 	number = (v: number) => formatNumberWithCommas(v, 0, false),
 	percent = (v: number) => formatNumberWithCommas(v, 1) + "%";
-const tiles = computed(() => [
+interface MetricTile {
+	label: string;
+	value: string;
+	color?: string;
+	tooltip?: string;
+	hint?: string;
+}
+/** 成功率原先只藏在 tooltip 里，读者必须先悬停才知道 98% 还是 60%；改成可见的副行。 */
+const successRate = computed(() =>
+	props.metadata.total_api_requests > 0 ? (props.metadata.total_successful_requests / props.metadata.total_api_requests) * 100 : null,
+);
+const tiles = computed<MetricTile[]>(() => [
 	{ label: t("Total Spend"), value: money(props.totalSpend, 4) },
 	{ label: t("Max Budget"), value: props.maxBudget === null ? t("No limit") : money(props.maxBudget, 4) },
 	{ label: t("Total Requests"), value: props.metadata.total_api_requests.toLocaleString() },
@@ -25,13 +36,8 @@ const tiles = computed(() => [
 		label: t("Successful Requests"),
 		value: props.metadata.total_successful_requests.toLocaleString(),
 		color: "#059669",
-		tooltip:
-			formatNumberWithCommas(
-				props.metadata.total_api_requests > 0
-					? (props.metadata.total_successful_requests / props.metadata.total_api_requests) * 100
-					: 0,
-				1,
-			) + "% success rate",
+		hint: successRate.value === null ? t("No requests in the selected range") : percent(successRate.value) + " " + t("success rate"),
+		tooltip: t("Successful responses divided by all requests in the selected range."),
 	},
 	{
 		label: t("Failed Requests"),
@@ -39,7 +45,11 @@ const tiles = computed(() => [
 		color: "#e11d48",
 		tooltip: t("Includes routing, tool usage, and other request failures where a provider may not be available."),
 	},
-	{ label: t("Avg. Cost / Request"), value: money(props.totalSpend / (props.metadata.total_api_requests || 1), 4) },
+	{
+		label: t("Avg. Cost / Request"),
+		value: props.metadata.total_api_requests > 0 ? money(props.totalSpend / props.metadata.total_api_requests, 4) : "—",
+		tooltip: t("Total spend divided by all requests in the selected range."),
+	},
 ]);
 const tokens = computed(() =>
 	usageTokenBreakdown({
@@ -60,7 +70,7 @@ const tokenLines = computed(() => [
 	<UiCard appearance="tremor" class="usage-metrics"
 		><header>
 			<h2>{{ t("Usage Metrics") }}</h2>
-			<p>{{ dateRangeLabel }}</p>
+			<p class="usage-metrics-range">{{ dateRangeLabel }}</p>
 		</header>
 		<div class="usage-metrics-body">
 			<section class="usage-token-panel" :aria-label="t('Token usage')">
@@ -111,6 +121,7 @@ const tokenLines = computed(() => [
 						}}<UiTooltip v-if="tile.tooltip" :title="tile.tooltip"><UiIcon name="InfoCircleOutlined" :size="11" /></UiTooltip
 					></label>
 					<div :style="{ color: tile.color }" :title="tile.value">{{ tile.value }}</div>
+					<small v-if="tile.hint" class="usage-metric-hint">{{ tile.hint }}</small>
 				</div>
 			</div>
 		</div>

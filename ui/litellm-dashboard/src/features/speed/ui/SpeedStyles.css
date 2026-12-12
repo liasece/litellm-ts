@@ -2,7 +2,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 16px;
-	padding: clamp(16px, 2vw, 24px);
+	padding: var(--ui-page-padding);
 }
 .speed-page p {
 	margin: 0;
@@ -27,11 +27,7 @@
 .speed-header p {
 	margin-top: 4px;
 	max-width: 768px;
-	font-size: 12px;
-	line-height: 16px;
-	color: #6b7280;
-}
-.speed-header p {
+
 	font-size: 13px;
 	line-height: 1.6;
 	color: var(--ui-text-secondary);
@@ -73,6 +69,10 @@
 	width: 76px;
 }
 .speed-summary {
+	background: var(--ui-surface);
+	padding: 12px 14px;
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: var(--ui-panel-radius);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -115,11 +115,11 @@
 	display: flex;
 	height: 100%;
 	flex-direction: column;
-	border: 1px solid #e5e7eb;
-	border-radius: 8px;
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: var(--ui-panel-radius);
 	background: #fff;
 	padding: 12px;
-	box-shadow: 0 1px 2px 0 #0000000d;
+	box-shadow: var(--ui-card-shadow);
 }
 .speed-card-header {
 	display: flex;
@@ -241,7 +241,7 @@
 	padding: 4px 8px;
 	font: 12px/16px var(--ui-font-sans);
 	color: #6b7280;
-	box-shadow: 0 1px 2px 0 #0000000d;
+	box-shadow: var(--ui-card-shadow);
 }
 .speed-tooltip-average {
 	font-weight: 500;

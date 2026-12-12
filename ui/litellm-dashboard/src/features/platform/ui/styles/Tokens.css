@@ -1,18 +1,23 @@
 :root {
-	--ui-selection: #e3ebff;
-	--ui-radius: 8px;
+	--ui-canvas: #f4f6fa;
+	--ui-selection: #e8efff;
+	--ui-radius: 7px;
+	--ui-panel-radius: 10px;
+	--ui-page-padding: clamp(16px, 1.5vw, 24px);
+	--ui-table-head: #f6f8fc;
+	--ui-table-hover: #f2f6ff;
 	--foreground-rgb: 0, 0, 0;
 	--background-start-rgb: 255, 255, 255;
 	--background-end-rgb: 255, 255, 255;
 	--ui-font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 	--ui-font-antd: var(--ui-font-sans);
 	--ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-	--ui-text: #142036;
-	--ui-text-antd: #243248;
-	--ui-text-secondary: #4b5b73;
-	--ui-text-muted: #5d6d83;
+	--ui-text: #111c32;
+	--ui-text-antd: #28374e;
+	--ui-text-secondary: #41516a;
+	--ui-text-muted: #596a83;
 	--ui-text-disabled: #8290a5;
-	--ui-primary: #2556ce;
+	--ui-primary: #1e55d5;
 	--ui-primary-hover: #1d49b8;
 	--ui-primary-active: #173b9b;
 	--ui-brand: var(--ui-primary);
@@ -26,15 +31,21 @@
 	--ui-surface: #fff;
 	--ui-surface-subtle: #f7f9fc;
 	--ui-surface-muted: #edf1f7;
-	--ui-border: #ccd5e1;
-	--ui-border-subtle: #e2e8f0;
+	--ui-border: #ced7e4;
+	--ui-border-subtle: #dfe5ef;
 	--ui-neutral-border: var(--ui-border-subtle);
 	--ui-tremor-border: var(--ui-border-subtle);
 	--ui-danger: #c52d3b;
 	--ui-danger-hover: #a71929;
 	--ui-focus-ring: 0 0 0 3px rgb(37 86 206 / 16%);
-	--ui-card-shadow: 0 2px 5px rgb(32 53 88 / 5%);
+	--ui-card-shadow: 0 1px 2px rgb(23 42 78 / 4%), 0 3px 8px rgb(23 42 78 / 2%);
 	--ui-input-shadow: 0 1px 2px 0 rgb(0 0 0 / 5%);
 	--ui-overlay-shadow: 0 12px 40px rgb(16 35 67 / 13%), 0 2px 6px rgb(16 35 67 / 6%);
 	--neutral-border: var(--ui-neutral-border);
+}
+
+@media (max-width: 767px) {
+	:root {
+		--ui-page-padding: 12px;
+	}
 }

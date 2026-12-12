@@ -1,4 +1,11 @@
 {
+	"Choose a model to start.": "请选择模型，开始调试。",
+	"FAVORITES": "常用页面",
+	"Add to favorites": "添加到常用页面",
+	"Remove from favorites": "从常用页面移除",
+	"Scroll columns": "横向浏览表格列",
+	"Previous columns": "查看左侧列",
+	"Next columns": "查看右侧列",
 	"(A→Z)": "（升序）",
 	"(Z→A)": "（降序）",
 	") is currently enabled. This mode logs extensive diagnostic information and will significantly degrade performance. It should only be used for troubleshooting and disabled in production environments.": "）已开启。大量诊断信息会显著降低性能，请仅在排查故障时开启，并在生产环境中关闭。",

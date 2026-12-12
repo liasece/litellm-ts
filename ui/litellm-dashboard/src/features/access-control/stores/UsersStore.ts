@@ -71,7 +71,7 @@ export function createUsersStore(organizationIds: string[], api: AccessApi = acc
 			if (current === generation) state.loading = false;
 		}
 	}
-	/** 时间范围来自表头面板；换页/换筛选时保留，清空筛选时由表格显式传 null。 */
+	/** 时间范围来自表头面板；换页/换筛选时保留，重置时与其他条件一起清除，避免先发出部分重置的请求。 */
 	function setTimeRange(range: { key: string; after: string; before: string } | null) {
 		state.timeRange = range;
 		state.page = 1;
@@ -83,7 +83,8 @@ export function createUsersStore(organizationIds: string[], api: AccessApi = acc
 		return refresh();
 	}
 	function reset() {
-		filter(emptyUserFilters());
+		state.timeRange = null;
+		return filter(emptyUserFilters());
 	}
 	async function remove() {
 		const user = state.deleting;

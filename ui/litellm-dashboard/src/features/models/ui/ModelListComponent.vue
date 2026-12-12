@@ -2,10 +2,10 @@
 import UiPagination from "../../platform/ui/UiPagination.vue";
 import { dashboardHref } from "../../application/logic/NavigationLogic";
 import { t } from "@/features/platform/i18n/Locale";
-import { computed } from "vue";
+import { computed, ref, shallowReactive, watch } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiActiveFilters from "../../platform/ui/UiActiveFilters.vue";
-import UiButton from "../../platform/ui/UiButton.vue";
+import UiCheckbox from "../../platform/ui/UiCheckbox.vue";
 import UiHeaderFilterButton from "../../platform/ui/UiHeaderFilterButton.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -15,6 +15,9 @@ import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import ModelCooldownBadge from "./ModelCooldownBadgeComponent.vue";
 import ModelHealthBadge from "./ModelHealthBadgeComponent.vue";
 import ModelListCards from "./ModelListCardsComponent.vue";
+import ModelListEmptyState from "./ModelListEmptyStateComponent.vue";
+import ModelListToolbar from "./ModelListToolbarComponent.vue";
+import ModelCompareDialog from "./ModelCompareDialogComponent.vue";
 import ModelFamilyLabel from "../../providers/ui/ModelFamilyLabelComponent.vue";
 import ModelCostCell from "./ModelCostCellComponent.vue";
 import ModelCredentialCell from "./ModelCredentialCellComponent.vue";
@@ -23,6 +26,8 @@ import UpstreamModelHint from "./UpstreamModelHintComponent.vue";
 import { formatTokenCount } from "../support/UpstreamModelInfoModels";
 import { deploymentIconProps, modelDisplayName } from "../logic/ModelDataLogic";
 import { familyOfModel, groupByModelFamily, type ModelFamilyGroup } from "../../providers/logic/ModelFamilyGrouping";
+import { countHealthBuckets, matchesHealthFilter, type ModelHealthFilter } from "../logic/ModelListFilterLogic";
+import { MAX_COMPARE_DEPLOYMENTS, toggleCompareSelection } from "../logic/ModelCompareLogic";
 import { modelString, modelStrings, type ModelCatalog, type DisplayProxyModel } from "../support/ModelModels";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
 import type { UiTableColumn, UiTableRow, UiTableSort } from "../../platform/ui/UiTypes";
@@ -36,6 +41,8 @@ const props = defineProps<{
 	userId: string;
 	/** 订阅账号页的 `/ui` 前缀；订阅部署的 Credentials 列链到对应 Provider 的账号。 */
 	subscriptionsBase?: string;
+	/** 当前角色能否新增模型；无数据时的恢复入口复用同一条权限判断。 */
+	canAdd?: boolean;
 }>();
 const emit = defineEmits<{
 	select: [id: string];
@@ -45,9 +52,81 @@ const emit = defineEmits<{
 	delete: [model: DisplayProxyModel];
 	settings: [];
 	credential: [name: string];
-	refresh: [];
+
+	add: [];
 }>();
-const rows = props.store.displayed(props.catalog);
+/** 服务端分页结果；分组、访问组与运行态健康筛选都在这一层之上去看同一份行。 */
+const loadedRows = props.store.displayed(props.catalog);
+const healthFilter = ref<ModelHealthFilter>("all");
+const compareIds = ref<string[]>([]);
+const compareOpen = ref(false);
+const compareRejected = ref(false);
+const healthCounts = computed(() => countHealthBuckets(loadedRows.value, props.health.state.statuses));
+const rows = computed(() => loadedRows.value.filter((model) => matchesHealthFilter(healthStatusOf(model), healthFilter.value)));
+/** 对照可以跨分页保留选择，所以按 id 缓存部署快照；当前页再次出现时用最新快照更新冷却和价格。 */
+const compareCache = shallowReactive(new Map<string, DisplayProxyModel>());
+const compareModels = computed(() =>
+	compareIds.value.map((id) => compareCache.get(id)).filter((model): model is DisplayProxyModel => model !== undefined),
+);
+watch(
+	loadedRows,
+	(list) => {
+		for (const model of list) {
+			const id = modelRowKeyOf(model);
+			if (compareIds.value.includes(id)) compareCache.set(id, model);
+		}
+	},
+	{ immediate: true },
+);
+function healthStatusOf(model: DisplayProxyModel) {
+	const state = props.health.state.statuses[modelString(model.model_info.id)];
+	return state?.loading ? "checking" : state?.status;
+}
+function modelRowKeyOf(model: DisplayProxyModel): string {
+	return String(model.model_info.id ?? model.model_name);
+}
+function toggleCompare(model: DisplayProxyModel): void {
+	const key = modelRowKeyOf(model);
+	const result = toggleCompareSelection(compareIds.value, key);
+	compareIds.value = result.ids;
+	compareRejected.value = result.rejected;
+	if (result.ids.includes(key)) compareCache.set(key, model);
+	else compareCache.delete(key);
+}
+
+const compareActive = ref(false);
+function toggleCompareMode(): void {
+	compareActive.value = !compareActive.value;
+	if (!compareActive.value) clearSelection();
+}
+/** 清空已选部署但保留对照模式，方便继续挑下一组。 */
+function clearSelection(): void {
+	compareIds.value = [];
+	compareCache.clear();
+	compareRejected.value = false;
+	compareOpen.value = false;
+}
+watch([() => props.store.state.team, () => props.store.state.viewMode], clearSelection);
+function openComparison(): void {
+	if (compareIds.value.length < 2) return;
+	compareOpen.value = true;
+}
+function removeCompare(id: string): void {
+	compareIds.value = compareIds.value.filter((value) => value !== id);
+	compareCache.delete(id);
+	compareRejected.value = false;
+	if (compareIds.value.length < 2) compareOpen.value = false;
+}
+function onSearch(value: string): void {
+	props.store.search(value);
+}
+function setHealthFilter(value: ModelHealthFilter): void {
+	healthFilter.value = value;
+}
+function clearAllFilters(): void {
+	healthFilter.value = "all";
+	props.store.clearFilters();
+}
 /**
  * 转换会把这条模型换成别名，先写别名再删部署，所以既要有可删的库内部署，
  * 也要有写路由配置的权限；配置模型（db_model 为 false）只能回配置文件处理。
@@ -69,14 +148,8 @@ const columns: readonly ModelColumn[] = [
 	// 下限按每列最长的真实内容与单行表头定：Costs 要放下三个价格芯片，
 	// 而 Fallback / Override 常常只有「-」，按内容最长的列反而留下大块空白。
 	{
-		key: "model_info.id",
-		get label() {
-			return t("Model ID");
-		},
-		minWidth: 118,
-	},
-	{
 		key: "model_name",
+		sticky: "left",
 		get label() {
 			return t("Model Information");
 		},
@@ -84,49 +157,11 @@ const columns: readonly ModelColumn[] = [
 		sortable: true,
 	},
 	{
-		key: "fallback",
-		get label() {
-			return t("Fallback");
-		},
-		minWidth: 152,
-	},
-	{
-		key: "override",
-		get label() {
-			return t("Model Override");
-		},
-		minWidth: 126,
-	},
-	{
-		key: "credentials",
-		get label() {
-			return t("Credentials");
-		},
-		minWidth: 134,
-		get tooltip() {
-			return t(
-				"Reusable: A saved credential is attached to this model. Subscription: the provider account is managed on the Subscriptions page. Manual: Credentials are configured directly on the model.",
-			);
-		},
-	},
-	{
 		key: "health",
 		get label() {
 			return t("Health Status");
 		},
-		minWidth: 116,
-	},
-	{
-		key: "cooldown",
-		get label() {
-			return t("Cooldown");
-		},
-		minWidth: 128,
-		get tooltip() {
-			return t(
-				"Active fallback cooldown after a failed request. The remaining time counts down until the deployment can be routed to again.",
-			);
-		},
+		minWidth: 134,
 	},
 	{
 		key: "input_cost",
@@ -152,7 +187,51 @@ const columns: readonly ModelColumn[] = [
 			return t("Context window and max output tokens. Hover the database icon to see the values the upstream reported.");
 		},
 	},
-	// 表头保持单行：「Model Access Group」单行要 181px，短名 + 筛选图标实测 140px。
+	{
+		key: "model_info.id",
+		get label() {
+			return t("Model ID");
+		},
+		minWidth: 118,
+	},
+	{
+		key: "credentials",
+		get label() {
+			return t("Credentials");
+		},
+		minWidth: 134,
+		get tooltip() {
+			return t(
+				"Reusable: A saved credential is attached to this model. Subscription: the provider account is managed on the Subscriptions page. Manual: Credentials are configured directly on the model.",
+			);
+		},
+	},
+	{
+		key: "cooldown",
+		get label() {
+			return t("Cooldown");
+		},
+		minWidth: 128,
+		get tooltip() {
+			return t(
+				"Active fallback cooldown after a failed request. The remaining time counts down until the deployment can be routed to again.",
+			);
+		},
+	},
+	{
+		key: "fallback",
+		get label() {
+			return t("Fallback");
+		},
+		minWidth: 152,
+	},
+	{
+		key: "override",
+		get label() {
+			return t("Model Override");
+		},
+		minWidth: 126,
+	},
 	{
 		key: "access_groups",
 		get label() {
@@ -172,7 +251,6 @@ const columns: readonly ModelColumn[] = [
 const groups = computed(() => [...new Set(props.store.state.rows.map((model) => model.model_name))].sort());
 const accessGroups = computed(() => [...new Set(props.store.state.rows.flatMap((model) => model.model_info.access_groups ?? []))].sort());
 const modelColumnFilters = computed<readonly UiTableFilterField[]>(() => [
-	{ key: "search", label: t("Model Name"), control: { kind: "text", placeholder: t("Search model names…") } },
 	{
 		key: "group",
 		label: t("Public Model Name"),
@@ -198,7 +276,23 @@ const accessGroupFilters = computed<readonly UiTableFilterField[]>(() => [
 	},
 ]);
 /** 手机端没有表头：筛选与排序入口移到工具条，数据与列定义保持同一来源。 */
-const mobileFilterFields = computed<readonly UiTableFilterField[]>(() => [...modelColumnFilters.value, ...accessGroupFilters.value]);
+const mobileFilterFields = computed<readonly UiTableFilterField[]>(() => [
+	...modelColumnFilters.value,
+	...accessGroupFilters.value,
+	{
+		key: "health",
+		label: t("Health Status"),
+		control: {
+			kind: "select",
+			options: [
+				{ value: "healthy", label: t("Healthy") },
+				{ value: "unhealthy", label: t("Unhealthy") },
+				{ value: "checking", label: t("Checking") },
+				{ value: "unknown", label: t("Not checked") },
+			],
+		},
+	},
+]);
 const mobileSortOptions = computed(() => [
 	{
 		value: "model_name:asc",
@@ -233,19 +327,75 @@ function changeMobileSort(value: unknown): void {
 	if (!key || (order !== "asc" && order !== "desc")) return;
 	props.store.setSort(key === "costs" ? "input_cost" : key, order);
 }
-const tableColumns = computed<readonly UiTableColumn[]>(() =>
-	columns.map((column) => ({
-		key: column.key,
-		label: column.label,
-		minWidth: column.minWidth,
-		sortable: column.sortable,
-		initialSortOrder: column.key === "input_cost" ? "desc" : "asc",
-		tooltip: column.tooltip,
-		sticky: column.sticky,
-		filters:
-			column.key === "model_name" ? modelColumnFilters.value : column.key === "access_groups" ? accessGroupFilters.value : undefined,
-	})),
-);
+const tableColumns = computed<readonly UiTableColumn[]>(() => [
+	...(compareActive.value
+		? [
+				{
+					key: "compare",
+					get label() {
+						return t("Compare");
+					},
+					minWidth: 44,
+				},
+			]
+		: []),
+	...columns.map(
+		(column): UiTableColumn => ({
+			key: column.key,
+			label: column.label,
+			minWidth: column.minWidth,
+			sortable: column.sortable,
+			initialSortOrder: column.key === "input_cost" ? "desc" : "asc",
+			tooltip: column.tooltip,
+			sticky: column.sticky,
+			filters:
+				column.key === "model_name"
+					? modelColumnFilters.value
+					: column.key === "access_groups"
+						? accessGroupFilters.value
+						: undefined,
+		}),
+	),
+]);
+
+/** 健康筛选来自运行态而不是行数据，所以单独成为一个可移除条件；其余筛选仍由表格列拥有。 */
+const activeFilters = computed<UiTableActiveFilter[]>(() => {
+	const entries: UiTableActiveFilter[] = [];
+	if (props.store.state.search)
+		entries.push({
+			key: "search",
+			label: t("Model Name"),
+			value: props.store.state.search,
+			text: props.store.state.search,
+			match: "fuzzy",
+		});
+	if (props.store.state.group !== "all")
+		entries.push({
+			key: "group",
+			label: t("Public Model Name"),
+			value: props.store.state.group,
+			text: props.store.state.group === "wildcard" ? t("Wildcard Models (*)") : props.store.state.group,
+			match: "exact",
+			...(props.store.state.group === "wildcard" ? {} : { iconModel: props.store.state.group }),
+		});
+	if (props.store.state.accessGroup)
+		entries.push({
+			key: "accessGroup",
+			label: t("Access Group"),
+			value: props.store.state.accessGroup,
+			text: props.store.state.accessGroup,
+			match: "exact",
+		});
+	if (healthFilter.value !== "all")
+		entries.push({
+			key: "health",
+			label: t("Health Status"),
+			value: healthFilter.value,
+			text: healthFilterText(healthFilter.value),
+			match: "exact",
+		});
+	return entries;
+});
 const sortKey = computed(() => (props.store.state.sortBy === "costs" ? "input_cost" : props.store.state.sortBy));
 /**
  * 列表按品牌家族成组排布：未识别品牌的条目在最前，其余按家族名排序，组内保留服务端排序。
@@ -265,47 +415,29 @@ function familyBand(row: UiTableRow): ModelFamilyGroup<DisplayProxyModel> | unde
 }
 const orderedRows = computed<readonly DisplayProxyModel[]>(() => familyGroups.value.flatMap((group) => group.items));
 const tableRows = computed<readonly UiTableRow[]>(() => orderedRows.value as unknown as readonly UiTableRow[]);
-const activeFilters = computed<UiTableActiveFilter[]>(() => {
-	const entries: UiTableActiveFilter[] = [];
-	if (props.store.state.search)
-		entries.push({
-			key: "search",
-			label: t("Model Name"),
-			value: props.store.state.search,
-			text: props.store.state.search,
-			match: "fuzzy",
-			iconModel: props.store.state.search,
-		});
-	if (props.store.state.group !== "all")
-		entries.push({
-			key: "group",
-			label: t("Public Model Name"),
-			value: props.store.state.group,
-			text: props.store.state.group === "wildcard" ? t("Wildcard Models (*)") : props.store.state.group,
-			match: "exact",
-			...(props.store.state.group === "wildcard" ? {} : { iconModel: props.store.state.group }),
-		});
-	if (props.store.state.accessGroup)
-		entries.push({
-			key: "accessGroup",
-			label: t("Access Group"),
-			value: props.store.state.accessGroup,
-			text: props.store.state.accessGroup,
-			match: "exact",
-		});
-	return entries;
-});
+function healthFilterText(value: ModelHealthFilter): string {
+	if (value === "healthy") return t("Healthy");
+	if (value === "unhealthy") return t("Unhealthy");
+	if (value === "checking") return t("Checking");
+	return t("Not checked");
+}
 function applyModelFilters(entries: readonly UiTableActiveFilter[]): void {
 	for (const entry of entries) {
 		if (entry.key === "search") props.store.search(entry.value);
 		if (entry.key === "group") props.store.setGroup(entry.value || "all");
 		if (entry.key === "accessGroup") props.store.setAccessGroup(entry.value);
+		if (entry.key === "health")
+			healthFilter.value =
+				entry.value === "healthy" || entry.value === "unhealthy" || entry.value === "checking" || entry.value === "unknown"
+					? entry.value
+					: "all";
 	}
 }
 function removeModelFilter(key: string): void {
 	if (key === "search") props.store.search("");
 	if (key === "group") props.store.setGroup("all");
 	if (key === "accessGroup") props.store.setAccessGroup("");
+	if (key === "health") healthFilter.value = "all";
 }
 const teamOptions = computed(() => [
 	{ value: "personal", label: t("Personal") },
@@ -353,7 +485,6 @@ async function all() {
 						<UiSelect
 							:model-value="store.state.team"
 							:options="teamOptions"
-							size="large"
 							:aria-label="t('Current Team')"
 							@update:model-value="store.team(modelString($event))"
 						>
@@ -381,7 +512,6 @@ async function all() {
 								{ value: 'current_team', label: t('Current Team Models') },
 								{ value: 'all', label: t('All Available Models') },
 							]"
-							size="large"
 							:aria-label="t('View')"
 							@update:model-value="store.setView(modelString($event))"
 						>
@@ -406,28 +536,39 @@ async function all() {
 				>
 			</p>
 		</div>
-		<div class="model-toolbar">
-			<div class="model-toolbar__row">
-				<div class="model-inline">
-					<UiButton :loading="health.state.allLoading" @click="all">{{ t("Run All Checks") }}</UiButton
-					><UiButton :aria-label="t('Model settings')" :title="t('Model Settings')" @click="emit('settings')"
-						><template #icon><UiIcon name="SettingOutlined" /></template
-					></UiButton>
-				</div>
-			</div>
+		<ModelListToolbar
+			:search="store.state.search"
+			:health-filter="healthFilter"
+			:health-counts="healthCounts"
+			:compare-mode="compareActive"
+			:compare-models="compareModels"
+			:loading-all="health.state.allLoading"
+			@search="onSearch"
+			@health-filter="setHealthFilter"
+			@toggle-compare="toggleCompareMode"
+			@compare="openComparison"
+			@clear-comparison="clearSelection"
+			@remove-compare="removeCompare"
+			@all="all"
+			@settings="emit('settings')"
+		/>
+		<p v-if="compareRejected" class="model-compare-limit" role="status">
+			{{ t("Compare up to {count} deployments at a time", { count: MAX_COMPARE_DEPLOYMENTS }) }}
+		</p>
+		<div class="model-toolbar-meta">
+			<span v-if="healthFilter !== 'all'" class="ui-text-secondary">{{
+				t("Matches on this page: {count}", { count: rows.length })
+			}}</span>
 			<div class="model-mobile-controls">
-				<button type="button" class="model-mobile-refresh" :aria-label="t('Refresh models')" @click="emit('refresh')">
-					<UiHeroIcon name="RefreshIcon" :size="14" />
-				</button>
 				<UiHeaderFilterButton
 					:label="t('Models')"
+					:button-text="t('Filters')"
 					:fields="mobileFilterFields"
 					:active="activeFilters"
 					@change="applyModelFilters"
 				/>
 				<UiSelect
 					class="model-mobile-sort"
-					size="large"
 					:model-value="mobileSortValue || null"
 					:options="mobileSortOptions"
 					:placeholder="t('Sort models')"
@@ -440,7 +581,7 @@ async function all() {
 				class="model-mobile-active"
 				:filters="activeFilters"
 				@remove="removeModelFilter"
-				@clear="store.clearFilters"
+				@clear="clearAllFilters"
 			/>
 			<UiPagination
 				compact
@@ -471,8 +612,22 @@ async function all() {
 			@column-resize="store.setColumnWidth"
 			@filter-change="applyModelFilters"
 			@remove-filter="removeModelFilter"
-			@clear-filters="store.clearFilters"
+			@clear-filters="clearAllFilters"
 		>
+			<template #empty>
+				<ModelListEmptyState
+					:error="store.state.error"
+					:has-filters="activeFilters.length > 0"
+					:page="store.state.page"
+					:health-filter-active="healthFilter !== 'all'"
+					:can-add="canAdd"
+					@retry="store.load()"
+					@clear-filters="clearAllFilters"
+					@first-page="store.page(1)"
+					@clear-health-filter="healthFilter = 'all'"
+					@add="emit('add')"
+				/>
+			</template>
 			<template #row="{ row }">
 				<tr v-if="familyBand(row)" class="model-family-band">
 					<th :colspan="tableColumns.length" scope="colgroup">
@@ -485,12 +640,14 @@ async function all() {
 					class="ui-table__row ui-table__row--clickable"
 					@click="select(model)"
 				>
-					<td>
-						<UiTooltip :title="modelString(model.model_info.id)"
-							><button class="model-id" @click.stop="select(model)">{{ model.model_info.id }}</button></UiTooltip
-						>
+					<td v-if="compareActive" class="ui-table__selection" @click.stop>
+						<UiCheckbox
+							:model-value="compareIds.includes(modelRowKeyOf(model))"
+							:label="t('Add to comparison') + ': ' + modelDisplayName(model)"
+							@update:model-value="toggleCompare(model)"
+						/>
 					</td>
-					<td>
+					<td class="ui-table__cell--sticky-left">
 						<div class="model-info-cell">
 							<div>
 								<div class="model-information-name">
@@ -517,6 +674,52 @@ async function all() {
 								/>
 							</div>
 						</div>
+					</td>
+					<td>
+						<ModelHealthBadge
+							:model-id="modelString(model.model_info.id)"
+							:status="health.state.statuses[modelString(model.model_info.id)]"
+							@check="health.one(modelString(model.model_info.id))"
+						/>
+					</td>
+					<td class="model-cost-cell">
+						<ModelCostCell :model="model" />
+					</td>
+					<td class="model-limits-cell">
+						<p>
+							{{ t("Ctx:") }} {{ formatTokenCount(model.context_window) }}
+							<UpstreamModelHint
+								:model="model.model_name"
+								:record="model.upstream_model_info"
+								field="max_input_tokens"
+								:label="modelDisplayName(model)"
+							/>
+						</p>
+						<p>
+							{{ t("Out:") }} {{ formatTokenCount(model.max_output_tokens) }}
+							<UpstreamModelHint
+								:model="model.model_name"
+								:record="model.upstream_model_info"
+								field="max_output_tokens"
+								:label="modelDisplayName(model)"
+							/>
+						</p>
+					</td>
+					<td class="model-id-cell">
+						<UiTooltip :title="modelString(model.model_info.id)"
+							><button class="model-id" @click.stop="select(model)">{{ model.model_info.id }}</button></UiTooltip
+						>
+					</td>
+					<td>
+						<ModelCredentialCell
+							:model="model"
+							:subscriptions-base="subscriptionsBase"
+							@credential="emit('credential', $event)"
+						/>
+					</td>
+					<td>
+						<ModelCooldownBadge v-if="model.cooldown" :cooldown="model.cooldown" />
+						<span v-else class="model-muted">-</span>
 					</td>
 					<td>
 						<div class="model-inline model-muted">
@@ -566,47 +769,6 @@ async function all() {
 						</div>
 					</td>
 					<td>
-						<ModelCredentialCell
-							:model="model"
-							:subscriptions-base="subscriptionsBase"
-							@credential="emit('credential', $event)"
-						/>
-					</td>
-					<td>
-						<ModelHealthBadge
-							:model-id="modelString(model.model_info.id)"
-							:status="health.state.statuses[modelString(model.model_info.id)]"
-							@check="health.one(modelString(model.model_info.id))"
-						/>
-					</td>
-					<td>
-						<ModelCooldownBadge v-if="model.cooldown" :cooldown="model.cooldown" />
-						<span v-else class="model-muted">-</span>
-					</td>
-					<td class="model-cost-cell">
-						<ModelCostCell :model="model" />
-					</td>
-					<td class="model-limits-cell">
-						<p>
-							{{ t("Ctx:") }} {{ formatTokenCount(model.context_window) }}
-							<UpstreamModelHint
-								:model="model.model_name"
-								:record="model.upstream_model_info"
-								field="max_input_tokens"
-								:label="modelDisplayName(model)"
-							/>
-						</p>
-						<p>
-							{{ t("Out:") }} {{ formatTokenCount(model.max_output_tokens) }}
-							<UpstreamModelHint
-								:model="model.model_name"
-								:record="model.upstream_model_info"
-								field="max_output_tokens"
-								:label="modelDisplayName(model)"
-							/>
-						</p>
-					</td>
-					<td>
 						<div class="model-access-badges">
 							<span
 								v-for="group in store.state.expanded.includes(modelString(model.model_info.id))
@@ -649,7 +811,20 @@ async function all() {
 		</UiTable>
 		<div class="model-mobile-only">
 			<div v-if="store.state.loading" class="model-cards-state">{{ t("🚅 Loading models...") }}</div>
-			<div v-else-if="!rows.length" class="model-cards-state">{{ store.state.error || t("No models available") }}</div>
+			<div v-else-if="!rows.length" class="model-cards-state">
+				<ModelListEmptyState
+					:error="store.state.error"
+					:has-filters="activeFilters.length > 0"
+					:page="store.state.page"
+					:health-filter-active="healthFilter !== 'all'"
+					:can-add="canAdd"
+					@retry="store.load()"
+					@clear-filters="clearAllFilters"
+					@first-page="store.page(1)"
+					@clear-health-filter="healthFilter = 'all'"
+					@add="emit('add')"
+				/>
+			</div>
 			<ModelListCards
 				v-else
 				:groups="familyGroups"
@@ -657,13 +832,25 @@ async function all() {
 				:admin="admin"
 				:user-id="userId"
 				:subscriptions-base="subscriptionsBase"
+				:compare-mode="compareActive"
+				:selected-ids="compareIds"
 				@select="emit('select', $event)"
 				@fallback="emit('fallback', $event)"
 				@override="emit('override', $event)"
 				@convert="emit('convert', $event)"
 				@delete="emit('delete', $event)"
 				@credential="emit('credential', $event)"
+				@toggle-compare="toggleCompare"
 			/>
 		</div>
+		<ModelCompareDialog
+			v-if="compareOpen"
+			:open="compareOpen"
+			:models="compareModels"
+			:health="health"
+			:subscriptions-base="subscriptionsBase"
+			@close="compareOpen = false"
+			@credential="emit('credential', $event)"
+		/>
 	</section>
 </template>

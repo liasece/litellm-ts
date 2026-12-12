@@ -6,6 +6,7 @@ import { requestJson } from "../../platform/api/HttpApiClient";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
 import UiTabs from "../../platform/ui/UiTabs.vue";
+import UiInput from "../../platform/ui/UiInput.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
@@ -14,6 +15,7 @@ import { createLogsListStore } from "../stores/LogsListStore";
 import { createLogsSettingsStore } from "../stores/LogsSettingsStore";
 import { FILTER_KEYS, type LogFilterState } from "../logic/LogsFilterLogic";
 import { navigableSessionGroup } from "../logic/LogsIdentityLogic";
+import { filteredLogPosition } from "../logic/LogNavigationLogic";
 import { endUserChoices, endUserChoicesQuery } from "../logic/LogsFilterChoicesLogic";
 import { utcApiDate } from "../logic/LogsDateLogic";
 import { formatTimeRangeText } from "../logic/LogsTimeRangeLogic";
@@ -49,6 +51,15 @@ const selectedLog = ref<LogEntry | null>(null),
 	selectedSession = ref<SessionGroupRef | null>(null),
 	drawerOpen = ref(false),
 	simulation = ref<SessionGroupRef | null>(null);
+/**
+ * 当前详情在本次筛选结果中的序号。
+ * 服务端分页只给出当前页，序号按「已过页数 × 每页条数 + 页内位置」换算；
+ * 深链接打开不在当前页的请求时没有位置，隐藏而不是猜一个序号。
+ */
+const selectedPosition = computed(() => {
+	const requestId = selectedLog.value?.request_id ?? "";
+	return filteredLogPosition(list.page.value.data, requestId, list.state.currentPage, list.state.pageSize, list.page.value.total);
+});
 const auxiliary = import.meta.glob("./auxiliary/*Component.vue") as Record<string, () => Promise<{ default: Component }>>;
 const detailFiles = import.meta.glob("./details/*Component.vue") as Record<string, () => Promise<{ default: Component }>>;
 const details = detailFiles["./details/LogDetailsDrawerComponent.vue"]
@@ -236,6 +247,12 @@ function applyLogFilters(entries: readonly UiTableActiveFilter[]): void {
 	}
 	list.applyFilters(next);
 }
+function searchRequest(value: string | number | null) {
+	const requestId = String(value ?? "").trim();
+	if (list.state.filters[FILTER_KEYS.REQUEST_ID] === requestId) return;
+	delete filterTexts.value[FILTER_KEYS.REQUEST_ID];
+	list.applyFilters({ [FILTER_KEYS.REQUEST_ID]: requestId });
+}
 function removeLogFilter(key: string): void {
 	if (key === "startTime") {
 		list.selectInterval(ALL_TIME_INTERVAL.value, ALL_TIME_INTERVAL.unit);
@@ -249,6 +266,12 @@ function clearLogFilters(): void {
 	list.clearFilters();
 	// “Clear all” 也清除时间范围；否则 chip 消失后列表仍被旧时间窗约束。
 	list.selectInterval(ALL_TIME_INTERVAL.value, ALL_TIME_INTERVAL.unit);
+}
+/** 工具栏的 Failures only 只是 Status 筛选的快捷入口，写回同一份筛选状态。 */
+function setStatusFilter(value: string): void {
+	filterTexts.value[FILTER_KEYS.STATUS] = value ? statusLabel(value) : "";
+	if (!value) delete filterTexts.value[FILTER_KEYS.STATUS];
+	list.applyFilters({ [FILTER_KEYS.STATUS]: value });
 }
 function openLog(log: LogEntry, writeUrl = true) {
 	selectedLog.value = log;
@@ -357,20 +380,43 @@ watch(
 			]"
 			@update:model-value="tab"
 		>
-			<div :hidden="list.state.activeTab !== 'request logs'">
-				<div class="logs-heading">
-					<div class="logs-heading-title">
-						<h1>{{ t("Request Logs") }}</h1>
-						<!-- 首次加载完成前不显示，避免把「还不知道」画成 0；之后每次刷新沿用最近一次结果。 -->
-						<LogsInProgressBadgeComponent v-if="!list.state.loading" :count="list.inProgressCount.value" />
-					</div>
-					<UiButton :title="t('Spend Logs Settings')" :aria-label="t('Spend Logs Settings')" @click="settings.show"
+			<template #extra>
+				<div v-if="list.state.activeTab === 'request logs'" class="logs-heading">
+					<UiInput
+						type="search"
+						class="logs-lookup"
+						autocomplete="off"
+						clearable
+						:placeholder="t('Filter request ID')"
+						:aria-label="t('Filter request ID')"
+						:model-value="list.state.filters[FILTER_KEYS.REQUEST_ID]"
+						@update:model-value="searchRequest"
+					>
+						<template #prefix><UiIcon name="SearchOutlined" /></template>
+					</UiInput>
+					<LogsInProgressBadgeComponent v-if="!list.state.loading" :count="list.inProgressCount.value" /><UiButton
+						:title="t('Spend Logs Settings')"
+						:aria-label="t('Spend Logs Settings')"
+						@click="settings.show"
 						><template #icon><UiIcon name="SettingOutlined" /></template
 					></UiButton>
 				</div>
+			</template>
+			<div :hidden="list.state.activeTab !== 'request logs'">
 				<LogsProviderWarningsComponent :logs="list.page.value.data" />
 				<div :hidden="!!selectedKeyInfo">
-					<UiAlert v-if="list.state.error" type="error" style="margin-bottom: 16px">{{ list.state.error }}</UiAlert>
+					<UiAlert
+						v-if="list.state.error"
+						type="error"
+						:title="t('Failed to fetch logs')"
+						class="logs-error"
+						data-testid="logs-error"
+					>
+						{{ list.state.error }}
+						<template #action>
+							<UiButton size="small" :loading="list.state.fetching" @click="list.refresh()">{{ t("Retry") }}</UiButton>
+						</template>
+					</UiAlert>
 					<div class="logs-card">
 						<div class="logs-controls">
 							<div class="logs-controls-row" data-testid="logs-controls-row">
@@ -380,8 +426,17 @@ watch(
 										:live-tail-enabled="list.state.liveTailEnabled"
 										:live-tail-connected="list.state.connected"
 										:fetching="list.state.fetching"
+										:start-time="list.state.startTime"
+										:end-time="list.state.endTime"
+										:start-unbounded="list.state.startUnbounded"
+										:end-unbounded="list.state.endUnbounded"
+										:custom-date="list.state.isCustomDate"
+										:selected-interval="list.state.selectedTimeInterval"
+										:status-filter="list.state.filters[FILTER_KEYS.STATUS]"
 										@live-enabled="list.setLiveEnabled"
 										@live-interval="list.setLiveInterval"
+										@status-filter="setStatusFilter"
+										@time-range="list.setTimeRange"
 										@refresh="list.refresh"
 									/>
 								</div>
@@ -412,6 +467,7 @@ watch(
 							:custom-date="list.state.isCustomDate"
 							:selected-interval="list.state.selectedTimeInterval"
 							:selected-request-id="list.state.selectedRequestId"
+							:error="list.state.error"
 							@time-range="list.setTimeRange"
 							@sort="list.setSort"
 							@select="selectLog"
@@ -420,6 +476,7 @@ watch(
 							@filter-change="applyLogFilters"
 							@remove-filter="removeLogFilter"
 							@clear-filters="clearLogFilters"
+							@refresh="list.refresh"
 						/>
 					</div>
 				</div>
@@ -450,6 +507,7 @@ watch(
 			:navigate="list.navigateLog"
 			:team-id="list.state.filters['Team ID'] || undefined"
 			:start-time="list.state.startUnbounded ? undefined : utcApiDate(list.state.startTime)"
+			:position="selectedPosition"
 			:upstream-logs-enabled="settings.state.storeUpstream"
 			@close="closeDrawer"
 			@select="selectLog"

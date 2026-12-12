@@ -15,6 +15,7 @@ import "./PlaygroundChatStyles.css";
 import "./PlaygroundMessageStyles.css";
 import "./PlaygroundComposerStyles.css";
 import "./PlaygroundConfigurationStyles.css";
+const configuration = ref<InstanceType<typeof PlaygroundConfigurationComponent>>();
 const auth = useAuthenticationStore(),
 	disabled = computed(
 		() =>
@@ -31,7 +32,10 @@ watch(
 	() => store.history.state.messages,
 	async () => {
 		await nextTick();
-		end.value?.scrollIntoView({ behavior: "smooth", block: "end" });
+		end.value?.scrollIntoView({
+			behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+			block: "end",
+		});
 	},
 );
 onMounted(() => void store.catalog.load());
@@ -42,8 +46,8 @@ defineExpose({ store });
 	<div class="pg-chat">
 		<div class="pg-chat__card">
 			<div class="pg-chat__layout">
-				<PlaygroundConfigurationComponent :store="store" :disabled-personal-key-creation="disabled" />
-				<main class="pg-chat__main">
+				<PlaygroundConfigurationComponent ref="configuration" :store="store" :disabled-personal-key-creation="disabled" />
+				<section class="pg-chat__main">
 					<PlaygroundRealtimeComponent
 						v-if="store.settings.state.endpoint === 'realtime'"
 						:auth="store.settings.auth()"
@@ -51,7 +55,7 @@ defineExpose({ store });
 						:base-url="store.settings.state.customBaseUrl"
 					/><template v-else
 						><header class="pg-chat__header">
-							<h2>{{ t("Test Key") }}</h2>
+							<h2 :title="store.settings.state.selectedModel">{{ store.settings.state.selectedModel || t("Chat") }}</h2>
 							<div>
 								<UiButton appearance="tremor" variant="default" class="pg-chat__action" @click="store.clear()"
 									><template #icon><UiIcon name="ClearOutlined" /></template>{{ t("Clear Chat") }}</UiButton
@@ -63,7 +67,13 @@ defineExpose({ store });
 						<div class="pg-chat__messages">
 							<div v-if="!store.history.state.messages.length" class="pg-chat__empty">
 								<UiIcon name="RobotOutlined" />
-								<p>{{ t("Start a conversation, generate an image, or handle audio") }}</p>
+								<template v-if="!store.settings.state.selectedModel">
+									<p>{{ t("Choose a model to start.") }}</p>
+									<UiButton variant="primary" @click="configuration?.chooseModel()"
+										>{{ t("Select Model") }}<UiIcon name="RightOutlined"
+									/></UiButton>
+								</template>
+								<p v-else>{{ t("Start a conversation, generate an image, or handle audio") }}</p>
 							</div>
 							<PlaygroundMessageComponent
 								v-for="(message, index) in store.history.state.messages"
@@ -78,7 +88,7 @@ defineExpose({ store });
 						</div>
 						<PlaygroundComposerComponent :store="store"
 					/></template>
-				</main>
+				</section>
 			</div>
 		</div>
 		<PlaygroundCodeDialogComponent v-model:open="codeOpen" :store="store" />

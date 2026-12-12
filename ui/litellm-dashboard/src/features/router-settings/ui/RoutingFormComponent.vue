@@ -5,7 +5,12 @@ import UiInput from "../../platform/ui/UiInput.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import { routerRecord, routerString, routerStrings, inputText, type RouterValues } from "../support/RouterSettingsModels";
-const props = defineProps<{ values: RouterValues; fields: Record<string, unknown>[]; descriptions: Record<string, unknown> }>();
+const props = defineProps<{
+	values: RouterValues;
+	errors: Record<string, "json" | "number">;
+	fields: Record<string, unknown>[];
+	descriptions: Record<string, unknown>;
+}>();
 const inputs = defineModel<Record<string, string>>("inputs", { required: true }),
 	strategy = defineModel<string | null>("strategy", { required: true }),
 	filtering = defineModel<boolean>("filtering", { required: true });
@@ -43,6 +48,7 @@ const explanation: Record<string, string> = {
 				<p>{{ metadata.routing_strategy?.field_description }}</p>
 				<UiSelect
 					v-model="strategy"
+					:aria-label="t('Routing Strategy')"
 					size="large"
 					:options="strategies.map((value) => ({ value, label: value, description: routerString(descriptions[value]) }))"
 					><template #value="{ option }"
@@ -72,7 +78,7 @@ const explanation: Record<string, string> = {
 				<UiSwitch v-model="filtering" appearance="tremor" :label="t('Enable Tag Filtering')" />
 			</div>
 		</section>
-		<hr />
+
 		<template v-if="strategy === 'latency-based-routing'"
 			><section class="routing-section">
 				<header>
@@ -86,14 +92,20 @@ const explanation: Record<string, string> = {
 						<UiInput
 							:model-value="inputs[name] ?? inputText(value)"
 							:name="name"
+							:status="errors[name] ? 'error' : undefined"
+							:aria-invalid="!!errors[name]"
+							:aria-describedby="errors[name] ? 'router-error-' + name : undefined"
 							appearance="tremor"
 							@update:model-value="inputs[name] = routerString($event)"
-					/></label>
+						/>
+						<small v-if="errors[name]" class="ui-text-danger" role="alert" :id="'router-error-' + name">{{
+							errors[name] === "json" ? t("Enter valid JSON.") : t("Enter a valid number.")
+						}}</small></label
+					>
 				</div>
 			</section>
-			<hr
-		/></template>
-		<section class="routing-section">
+		</template>
+		<section v-if="reliability.length" class="routing-section">
 			<header>
 				<h3>{{ t("Reliability & Retries") }}</h3>
 				<p>{{ t("Configure retry logic and failure handling") }}</p>
@@ -105,10 +117,17 @@ const explanation: Record<string, string> = {
 					<UiInput
 						:model-value="inputs[name] ?? inputText(value)"
 						:name="name"
+						:status="errors[name] ? 'error' : undefined"
+						:aria-invalid="!!errors[name]"
+						:aria-describedby="errors[name] ? 'router-error-' + name : undefined"
 						appearance="tremor"
 						placeholder="—"
 						@update:model-value="inputs[name] = routerString($event)"
-				/></label>
+					/>
+					<small v-if="errors[name]" class="ui-text-danger" role="alert" :id="'router-error-' + name">{{
+						errors[name] === "json" ? t("Enter valid JSON.") : t("Enter a valid number.")
+					}}</small></label
+				>
 			</div>
 		</section>
 	</div>

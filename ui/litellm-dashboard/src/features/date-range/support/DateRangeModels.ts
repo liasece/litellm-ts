@@ -37,7 +37,7 @@ export const relativeDateOptions: RelativeDateOption[] = [
 			return t("Last 30 days");
 		},
 		shortLabel: "30d",
-		days: 30,
+		days: 29,
 	},
 	{
 		get label() {

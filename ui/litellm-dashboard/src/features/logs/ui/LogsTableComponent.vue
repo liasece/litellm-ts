@@ -3,7 +3,10 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { LogEntry, LogsOptionalColumnId, LogsSortField, SessionGroupRef } from "../support/LogsModels";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
+import { useCompactViewport } from "../../platform/logic/CompactViewport";
 import UiTable from "../../platform/ui/UiTable.vue";
+import UiButton from "../../platform/ui/UiButton.vue";
+import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import type { UiTableColumn, UiTableSort } from "../../platform/ui/UiTypes";
 import { computeLogsColumnWidths } from "../logic/LogsTableLayoutLogic";
 import { logsColumns, type LogsColumn } from "../support/LogsColumnModels";
@@ -28,8 +31,10 @@ const props = withDefaults(
 		selectedInterval: { value: number; unit: string };
 		/** 详情抽屉当前打开的请求；命中的行高亮，读者才知道 J/K 走到哪一行。 */
 		selectedRequestId?: string;
+		/** 最近一次列表请求的错误文案；错误时不再把空数据画成「暂无日志」。 */
+		error?: string | null;
 	}>(),
-	{ visibleColumns: () => [], filterFields: () => ({}), activeFilters: () => [], selectedRequestId: "" },
+	{ visibleColumns: () => [], filterFields: () => ({}), activeFilters: () => [], selectedRequestId: "", error: null },
 );
 const emit = defineEmits<{
 	select: [log: LogEntry];
@@ -40,8 +45,10 @@ const emit = defineEmits<{
 	removeFilter: [key: string];
 	clearFilters: [];
 	timeRange: [value: LogsTimeRangeSelection];
+	refresh: [];
 }>();
-const columns = computed(() => logsColumns(props.visibleColumns));
+const compact = useCompactViewport();
+const columns = computed(() => logsColumns(props.visibleColumns, compact.value));
 const host = ref<HTMLElement>();
 const availableWidth = ref(0);
 let hostObserver: ResizeObserver | undefined;
@@ -63,6 +70,7 @@ const minWidth = computed(() => layout.value.totalWidth);
 const tableColumns = computed<readonly UiTableColumn[]>(() =>
 	columns.value.map((column: LogsColumn) => ({
 		key: column.id,
+		sticky: column.id === "startTime" && !compact.value ? ("left" as const) : undefined,
 		label: column.label,
 		width: column.fixedWidth ?? column.minWidth,
 		sortable: Boolean(column.sort),
@@ -72,7 +80,10 @@ const tableColumns = computed<readonly UiTableColumn[]>(() =>
 		filterable: column.id === "startTime",
 	})),
 );
-const emptyText = computed(() => (props.activeFilters.length ? t("No logs match the current filters") : t("No logs found")));
+const emptyText = computed(() => {
+	if (props.error) return t("Failed to fetch logs");
+	return props.activeFilters.length ? t("No logs match the current filters") : t("No logs found");
+});
 function logRow(row: Record<string, unknown>): LogEntry {
 	return row as unknown as LogEntry;
 }
@@ -117,6 +128,23 @@ function changeSort(sort: UiTableSort): void {
 			@remove-filter="emit('removeFilter', $event)"
 			@clear-filters="emit('clearFilters')"
 		>
+			<template #empty>
+				<div class="logs-empty" :class="{ 'logs-empty--error': Boolean(error) }">
+					<UiLucideIcon :name="error ? 'AlertTriangle' : activeFilters.length ? 'Filter' : 'ScrollText'" :size="22" />
+					<p class="logs-empty__title">{{ emptyText }}</p>
+					<p class="logs-empty__hint">
+						{{
+							error
+								? t("The list keeps the last successful result. Retry the request to update it.")
+								: t("Check the time range, or clear filters to see more requests.")
+						}}
+					</p>
+					<div class="logs-empty__actions">
+						<UiButton v-if="activeFilters.length" @click="emit('clearFilters')">{{ t("Clear filters") }}</UiButton>
+						<UiButton variant="primary" :loading="loading" @click="emit('refresh')">{{ t("Refresh") }}</UiButton>
+					</div>
+				</div>
+			</template>
 			<template #filter-startTime="slotProps">
 				<LogsTimeFilterComponent
 					:start-time="startTime"

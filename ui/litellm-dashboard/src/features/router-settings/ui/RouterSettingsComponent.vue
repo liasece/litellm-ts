@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import RoutingForm from "./RoutingFormComponent.vue";
 import RouterGeneral from "./RouterGeneralComponent.vue";
 import { routerSettingsApi } from "../api/RouterSettingsApi";
 import { routerRecord, routerString, routerSettingsOnly, type RouterValues } from "../support/RouterSettingsModels";
-import { routerPayload } from "../logic/RouterPayloadLogic";
+import { routerPayload, routingInputErrors } from "../logic/RouterPayloadLogic";
 import notification from "../../notifications/logic/NotificationManager";
 import "./RouterSettingsStyles.css";
 const tab = ref("loadbalancing"),
@@ -17,30 +18,58 @@ const tab = ref("loadbalancing"),
 	inputs = ref<Record<string, string>>({}),
 	strategy = ref<string | null>(null),
 	filtering = ref(false);
-onMounted(async () => {
-	const results = await Promise.allSettled([routerSettingsApi.load(), routerSettingsApi.metadata()]);
-	if (results[0].status === "fulfilled") {
-		values.value = routerSettingsOnly(results[0].value);
-		strategy.value = routerString(values.value.routing_strategy) || null;
-	}
-	if (results[1].status === "fulfilled") {
-		const payload = results[1].value;
-		fields.value = Array.isArray(payload.fields) ? payload.fields.map(routerRecord) : [];
-		descriptions.value = routerRecord(payload.routing_strategy_descriptions);
-		const tag = fields.value.find((field) => field.field_name === "enable_tag_filtering");
-		if (tag?.field_value != null) filtering.value = Boolean(tag.field_value);
-	}
-});
-async function save() {
+const loading = ref(false),
+	failed = ref(false),
+	saving = ref(false);
+const savedStrategy = ref<string | null>(null),
+	savedFiltering = ref(false);
+const errors = computed(() => routingInputErrors(inputs.value, strategy.value));
+const canSave = computed(() => dirty.value && Object.keys(errors.value).length === 0);
+const dirty = computed(
+	() => strategy.value !== savedStrategy.value || filtering.value !== savedFiltering.value || Object.keys(inputs.value).length > 0,
+);
+function reset() {
+	inputs.value = {};
+	strategy.value = savedStrategy.value;
+	filtering.value = savedFiltering.value;
+}
+async function load() {
+	if (loading.value) return;
+	loading.value = true;
+	failed.value = false;
 	try {
-		await routerSettingsApi.update(routerPayload(values.value, inputs.value, strategy.value, filtering.value));
-		notification.success("router settings updated successfully");
-	} catch (error) {
-		notification.fromBackend(t("Failed to update router settings:") + " " + String(error));
+		const [config, metadata] = await Promise.all([routerSettingsApi.load(), routerSettingsApi.metadata()]);
+		values.value = routerSettingsOnly(config);
+		fields.value = Array.isArray(metadata.fields) ? metadata.fields.map(routerRecord) : [];
+		descriptions.value = routerRecord(metadata.routing_strategy_descriptions);
+		savedStrategy.value = routerString(values.value.routing_strategy) || null;
+		const tag = fields.value.find((field) => field.field_name === "enable_tag_filtering");
+		savedFiltering.value = Boolean(tag?.field_value ?? values.value.enable_tag_filtering);
+		reset();
+	} catch {
+		// Partial settings would present defaults as saved values and could overwrite the other fields.
+		failed.value = true;
+	} finally {
+		loading.value = false;
 	}
 }
-function reset() {
-	window.location.reload();
+onMounted(load);
+async function save() {
+	if (saving.value || loading.value || failed.value || !canSave.value) return;
+	saving.value = true;
+	try {
+		const payload = routerPayload(values.value, inputs.value, strategy.value, filtering.value);
+		await routerSettingsApi.update(payload);
+		values.value = { ...values.value, ...payload.router_settings };
+		savedStrategy.value = strategy.value;
+		savedFiltering.value = filtering.value;
+		reset();
+		notification.success(t("Router settings saved."));
+	} catch (error) {
+		notification.fromBackend(t("Failed to update router settings:") + " " + String(error));
+	} finally {
+		saving.value = false;
+	}
 }
 </script>
 <template>
@@ -54,17 +83,35 @@ function reset() {
 			]"
 			><div class="router-settings-panel">
 				<div v-show="tab === 'loadbalancing'">
-					<RoutingForm
-						v-model:inputs="inputs"
-						v-model:strategy="strategy"
-						v-model:filtering="filtering"
-						:values="values"
-						:fields="fields"
-						:descriptions="descriptions"
-					/>
-					<footer class="routing-actions">
-						<UiButton appearance="tremor" size="small" @click="reset">{{ t("Reset") }}</UiButton
-						><UiButton appearance="tremor" size="small" variant="primary" @click="save">{{ t("Save Changes") }}</UiButton>
+					<p v-if="loading" role="status">{{ t("Loading...") }}</p>
+					<UiAlert v-else-if="failed" type="error" :title="t('Could not load routing settings.')">
+						<template #action
+							><UiButton @click="load">{{ t("Retry") }}</UiButton></template
+						>
+					</UiAlert>
+					<div v-else :inert="saving || undefined">
+						<RoutingForm
+							v-model:inputs="inputs"
+							v-model:strategy="strategy"
+							v-model:filtering="filtering"
+							:values="values"
+							:errors="errors"
+							:fields="fields"
+							:descriptions="descriptions"
+						/>
+					</div>
+					<footer v-if="!failed && !loading" class="routing-actions">
+						<span v-if="dirty" class="ui-text-secondary">{{ t("Unsaved changes") }}</span>
+						<UiButton appearance="tremor" size="small" :disabled="!dirty || saving" @click="reset">{{ t("Reset") }}</UiButton
+						><UiButton
+							appearance="tremor"
+							size="small"
+							variant="primary"
+							:disabled="!canSave"
+							:loading="saving"
+							@click="save"
+							>{{ t("Save Changes") }}</UiButton
+						>
 					</footer>
 				</div>
 				<RouterGeneral v-if="tab === 'general'" /></div

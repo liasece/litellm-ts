@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import UiColumnScroll from "./UiColumnScroll.vue";
 import UiEmptyState from "./UiEmptyState.vue";
 import UiActiveFilters from "./UiActiveFilters.vue";
 import UiCheckbox from "./UiCheckbox.vue";
@@ -99,6 +100,7 @@ const emit = defineEmits<{
 }>();
 const header = ref<HTMLTableSectionElement>();
 const headerHeight = ref(0);
+const headerOffset = ref(0);
 let headerObserver: ResizeObserver | undefined;
 watch(
 	[header, () => props.bodyMaxHeight],
@@ -206,6 +208,12 @@ function scheduleVirtualMeasure(): void {
 		if (!props.virtual) return;
 		const geometry = virtualMeasurements();
 		if (!geometry) return;
+		// Virtual rows scroll with the page, while the header belongs to the horizontal scroller.
+		// Reuse the same frame and keep the heading inside the last row of this table.
+		if (header.value && props.bodyMaxHeight == null) {
+			const top = header.value.offsetHeight - geometry.bodyTop;
+			headerOffset.value = Math.max(0, Math.min(top, visibleRows.value.length * virtualRowHeight.value));
+		}
 		const next = computeUiTableVirtualWindow({
 			total: visibleRows.value.length,
 			rowHeight: virtualRowHeight.value,
@@ -245,14 +253,17 @@ const tableMinWidth = computed(() => {
 });
 const colspan = computed(() => props.columns.length + (props.selection ? 1 : 0));
 const scroller = ref<HTMLElement>();
-const scrollable = ref(false);
-const scrollAtEnd = ref(true);
+const scrollLimit = ref(0);
+const scrollLeft = ref(0);
+function seekColumns(left: number) {
+	if (scroller.value) scroller.value.scrollLeft = left;
+}
 function measureScroll(): void {
 	const element = scroller.value;
 	if (!element) return;
 	frameWidth.value = element.clientWidth;
-	scrollable.value = element.scrollWidth > element.clientWidth + 4;
-	scrollAtEnd.value = element.scrollLeft + element.clientWidth >= element.scrollWidth - 4;
+	scrollLimit.value = element.scrollWidth - element.clientWidth;
+	scrollLeft.value = Math.max(0, Math.min(scrollLimit.value, element.scrollLeft));
 }
 let scrollObserver: ResizeObserver | undefined;
 onMounted(() => {
@@ -450,7 +461,14 @@ function resetWidth(column: UiTableColumn) {
 				</div>
 			</div>
 		</div>
-		<div class="ui-table-frame" :class="{ 'ui-table-frame--scrollable': scrollable, 'ui-table-frame--at-end': scrollAtEnd }">
+		<div class="ui-table-frame">
+			<UiColumnScroll
+				v-if="scrollLimit > 4 && frameWidth > 0"
+				:viewport="frameWidth"
+				:limit="scrollLimit"
+				:left="scrollLeft"
+				@scroll-to="seekColumns"
+			/>
 			<div ref="scroller" class="ui-table-scroll" :style="scrollStyle" @scroll.passive="measureScroll">
 				<table
 					class="ui-table"
@@ -461,7 +479,14 @@ function resetWidth(column: UiTableColumn) {
 					}"
 					:style="{ minWidth: typeof tableMinWidth === 'number' ? tableMinWidth + 'px' : tableMinWidth }"
 				>
-					<thead ref="header">
+					<thead
+						ref="header"
+						:style="
+							virtual && headerOffset
+								? { transform: 'translateY(' + headerOffset + 'px)', position: 'relative', zIndex: 3 }
+								: undefined
+						"
+					>
 						<tr>
 							<th v-if="selection" scope="col" class="ui-table__selection">
 								<UiCheckbox
@@ -478,6 +503,7 @@ function resetWidth(column: UiTableColumn) {
 								:key="column.key"
 								:class="{
 									'ui-table__cell--ellipsis': column.ellipsis,
+									'ui-table__cell--sticky-left': column.sticky === 'left',
 									'ui-table__cell--sticky-right': column.sticky === 'right',
 								}"
 								:style="{
@@ -498,7 +524,7 @@ function resetWidth(column: UiTableColumn) {
 									>
 										<slot :name="'header-' + column.key" :column="column">{{ column.label }}</slot>
 									</UiTableSortLabel>
-									<span v-else class="ui-table__header-label"
+									<span v-else class="ui-table__header-label" :title="column.label"
 										><slot :name="'header-' + column.key" :column="column">{{ column.label }}</slot></span
 									>
 									<UiPopover v-if="column.tooltip" :content="column.tooltip"
@@ -579,6 +605,7 @@ function resetWidth(column: UiTableColumn) {
 										:class="[
 											column.cellClass,
 											{
+												'ui-table__cell--sticky-left': column.sticky === 'left',
 												'ui-table__cell--ellipsis': column.ellipsis,
 												'ui-table__cell--sticky-right': column.sticky === 'right',
 											},

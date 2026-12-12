@@ -39,6 +39,11 @@
 .ld-block-gap {
 	margin-bottom: 24px;
 }
+/* 详情接口失败的提示贴在正文顶部，不遮住标题栏的导航和位置。 */
+.ld-detail-error {
+	flex: none;
+	margin: 12px 20px 0;
+}
 .ld-stack {
 	display: flex;
 	flex-direction: column;
@@ -46,18 +51,16 @@
 }
 .ld-surface,
 .ld-collapse {
-	background: #fff;
-	border-radius: 8px;
-	box-shadow:
-		0 1px 3px 0 rgb(0 0 0 / 0.1),
-		0 1px 2px -1px rgb(0 0 0 / 0.1);
+	background: var(--ui-surface);
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: 10px;
 	width: 100%;
 	max-width: 100%;
 	overflow: hidden;
 	margin-bottom: 12px;
 }
 .ld-collapse {
-	border: 1px solid #d9d9d9;
+	border-color: var(--ui-border-subtle);
 }
 .ld-collapse__header {
 	display: flex;

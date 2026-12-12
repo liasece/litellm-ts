@@ -24,7 +24,15 @@ const reason = computed(() => healthFailureReason(props.status));
 				"
 				:tabindex="reason ? 0 : undefined"
 			>
-				{{ status?.loading ? "checking" : status?.status || "none" }}
+				{{
+					status?.loading || status?.status === "checking"
+						? t("Checking")
+						: status?.status === "healthy"
+							? t("Healthy")
+							: status?.status === "unhealthy"
+								? t("Unhealthy")
+								: t("Not checked")
+				}}
 			</UiTag>
 			<template v-if="reason" #content
 				><p class="model-health-tooltip__title">{{ t("Health check failed") }}</p>

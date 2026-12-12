@@ -3,6 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiHeroIcon from "../../platform/ui/UiHeroIcon.vue";
+import UiCheckbox from "../../platform/ui/UiCheckbox.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import { usePriceDisplayStore } from "../../platform/stores/PriceDisplayStore";
 import ModelFamilyLabel from "../../providers/ui/ModelFamilyLabelComponent.vue";
@@ -27,6 +28,9 @@ const props = defineProps<{
 	userId: string;
 	/** 订阅账号页的 `/ui` 前缀；订阅部署的凭据行链到对应 Provider 的账号。 */
 	subscriptionsBase?: string;
+	/** 对照选择与桌面表格共用同一组部署 id，切换布局时不丢选择。 */
+	compareMode?: boolean;
+	selectedIds?: readonly string[];
 }>();
 const emit = defineEmits<{
 	select: [id: string];
@@ -35,6 +39,7 @@ const emit = defineEmits<{
 	convert: [model: DisplayProxyModel];
 	delete: [model: DisplayProxyModel];
 	credential: [name: string];
+	toggleCompare: [model: DisplayProxyModel];
 }>();
 const price = usePriceDisplayStore();
 function fallbackNames(model: DisplayProxyModel): string[] {
@@ -75,6 +80,14 @@ function convertible(model: DisplayProxyModel): boolean {
 				<ModelFamilyLabel :family="familyGroup.family" :count="familyGroup.items.length" />
 			</li>
 			<li v-for="model in familyGroup.items" :key="model.model_info.id ?? model.model_name" class="model-card" @click="select(model)">
+				<div v-if="compareMode" class="model-card__compare" @click.stop>
+					<UiCheckbox
+						:model-value="selectedIds?.includes(String(model.model_info.id ?? model.model_name))"
+						:label="t('Add to comparison') + ': ' + modelDisplayName(model)"
+						@update:model-value="emit('toggleCompare', model)"
+					/>
+					<span>{{ t("Compare") }}</span>
+				</div>
 				<div class="model-card__head">
 					<div class="model-card__name">
 						<ModelName

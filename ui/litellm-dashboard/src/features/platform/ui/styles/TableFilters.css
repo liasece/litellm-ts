@@ -3,7 +3,7 @@
 .ui-table__header {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 	min-width: 0;
 }
 
@@ -18,7 +18,7 @@
 .ui-table-sort-label {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 	min-width: 0;
 	padding: 0;
 	border: 0;
@@ -28,6 +28,17 @@
 	font: inherit;
 	text-align: inherit;
 	cursor: pointer;
+}
+
+.ui-table__sort-arrows {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	color: #8394ad;
+	font: 11px/7px var(--ui-font-sans);
+}
+.ui-table__sort-arrows .is-active {
+	color: var(--ui-primary);
 }
 
 .ui-table-sort-label__text {
@@ -64,7 +75,7 @@
 	padding: 0;
 	border: 0;
 	border-radius: 5px;
-	color: #9ca3af;
+	color: #667995;
 	background: transparent;
 	cursor: pointer;
 	vertical-align: middle;
@@ -160,7 +171,7 @@
 	display: flex;
 	flex: none;
 	flex-direction: column;
-	gap: 6px;
+	gap: 4px;
 	min-width: 0;
 	min-height: 0;
 }
@@ -193,7 +204,7 @@
 }
 
 .ui-filter-field__input::placeholder {
-	color: #9ca3af;
+	color: #667995;
 }
 
 .ui-filter-field__input:focus-visible {
@@ -367,7 +378,7 @@
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 6px;
+	gap: 4px;
 	padding: 8px 0;
 }
 

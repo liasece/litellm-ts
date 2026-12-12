@@ -5,13 +5,19 @@ import type { LogEntry } from "../../support/LogsModels";
 import ModelName from "../../../providers/ui/ModelNameComponent.vue";
 import ProviderLogo from "../../../providers/ui/ProviderLogoComponent.vue";
 import { getProviderLogoAndName } from "../../../providers/logic/ProviderIdentityLogic";
-import { logStatusView, modelIdentity } from "../../logic/LogsPresentationLogic";
-import { detailDate, relativeDetailDate } from "../../logic/LogDetailsDisplayLogic";
+import { logStatusView, modelIdentity, record } from "../../logic/LogsPresentationLogic";
 import UiButton from "../../../platform/ui/UiButton.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
 import UiTag from "../../../platform/ui/UiTag.vue";
 import LogDetailsCopyComponent from "./LogDetailsCopyComponent.vue";
-const props = defineProps<{ log: LogEntry; inProgress: boolean }>();
+import { requestLogHref, currentUiBase } from "../../logic/LogNavigationLogic";
+import { copyDetail, detailDate, relativeDetailDate } from "../../logic/LogDetailsDisplayLogic";
+const props = defineProps<{
+	log: LogEntry;
+	inProgress: boolean;
+	/** 当前请求在本次筛选结果中的序号；跨页时由列表页按页码换算。 */
+	position?: { index: number; total: number } | null;
+}>();
 defineEmits<{ close: []; next: []; previous: []; refresh: [] }>();
 const model = computed(() => modelIdentity(props.log));
 const provider = computed(() => {
@@ -21,6 +27,21 @@ const provider = computed(() => {
 const providerName = computed(() => provider.value?.displayName || "");
 // 状态与列表行、Request Details 共用同一映射：被中止的请求在标题栏也显示 Aborted，而不是 Success。
 const statusView = computed(() => logStatusView(props.log, props.inProgress));
+/** 可分享的深链；复制完整地址，便于把同一条请求交给别人或另开标签对照。 */
+const logLink = computed(() => {
+	const href = requestLogHref(props.log.request_id, currentUiBase());
+	return typeof window === "undefined" ? href : new URL(href, window.location.origin).toString();
+});
+async function copyLink(): Promise<void> {
+	await copyDetail(logLink.value, t("Copied!"));
+}
+/** 失败请求把错误码提到标题栏：对照连续几条失败时不必先滚到正文顶部的告警。 */
+const errorCode = computed(() => {
+	if (props.log.metadata?.status !== "failure") return "";
+	const info = record(props.log.metadata?.error_information);
+	const code = info?.error_code;
+	return typeof code === "string" || typeof code === "number" ? String(code) : "";
+});
 </script>
 <template>
 	<header class="ld-header">
@@ -43,6 +64,17 @@ const statusView = computed(() => logStatusView(props.log, props.inProgress));
 				>{{ log.request_id }}<LogDetailsCopyComponent :text="log.request_id" :label="t('Copy Request ID')"
 			/></span>
 			<div class="ld-header__navigation">
+				<span v-if="position" class="ld-header__position" :aria-label="t('Position in filtered results')"
+					>{{ position.index }}<span aria-hidden="true"> / </span>{{ position.total }}</span
+				>
+				<span class="ld-header__divider" /><UiButton
+					variant="text"
+					size="small"
+					:title="t('Copy log link')"
+					:aria-label="t('Copy log link')"
+					@click="copyLink"
+					><UiIcon name="LinkOutlined" /></UiButton
+				><span class="ld-header__divider" />
 				<UiButton
 					variant="text"
 					size="small"
@@ -69,6 +101,7 @@ const statusView = computed(() => logStatusView(props.log, props.inProgress));
 		</div>
 		<div class="ld-header__status">
 			<UiTag :color="statusView.color">{{ statusView.label }}</UiTag
+			><UiTag v-if="errorCode" color="red" :title="t('Error Code')">{{ errorCode }}</UiTag
 			><UiTag>{{ t("Env:") }} {{ log.metadata?.user_api_key_team_alias || "default" }}</UiTag
 			><span class="ld-header__time"
 				>{{ detailDate(log.startTime) }}<span>({{ relativeDetailDate(log.startTime) }})</span></span

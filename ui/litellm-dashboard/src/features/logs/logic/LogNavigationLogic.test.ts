@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planLogStep } from "./LogNavigationLogic";
+import { filteredLogPosition, planLogStep } from "./LogNavigationLogic";
 import type { LogEntry } from "../support/LogsModels";
 
 const row = (id: string): LogEntry => ({ request_id: id }) as LogEntry;
@@ -35,5 +35,17 @@ describe("planLogStep 在当前筛选结果内切换", () => {
 	it("只有一页时两端都阻塞", () => {
 		expect(planLogStep(page, "a", -1, 1, 1)).toEqual({ row: null, page: null, blocked: true });
 		expect(planLogStep(page, "c", 1, 1, 1)).toEqual({ row: null, page: null, blocked: true });
+	});
+});
+
+describe("filteredLogPosition 换算筛选结果中的序号", () => {
+	it("把已过页数计入序号，第二页第一行不再是 1", () => {
+		expect(filteredLogPosition(page, "a", 2, 100, 3_400)).toEqual({ index: 101, total: 3_400 });
+		expect(filteredLogPosition(page, "c", 2, 100, 3_400)).toEqual({ index: 103, total: 3_400 });
+	});
+
+	it("深链接打开的行不在当前页时不猜位置", () => {
+		expect(filteredLogPosition(page, "elsewhere", 2, 100, 3_400)).toBeNull();
+		expect(filteredLogPosition(page, "", 1, 100, 3_400)).toBeNull();
 	});
 });

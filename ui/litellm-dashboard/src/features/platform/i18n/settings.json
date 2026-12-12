@@ -1,4 +1,13 @@
 {
+	"Enter valid JSON.": "请输入有效的 JSON。",
+	"Enter a valid number.": "请输入有效的数值。",
+	"Router settings saved.": "路由设置已保存。",
+	"Could not load routing settings.": "路由设置加载失败。",
+	"Unsaved changes": "有未保存的更改",
+	"Model gateway dashboard": "模型网关管理工作台",
+	"Jump to provider": "定位供应商",
+	"{count} active accounts": "{count} 个未回收账号",
+	"1 active account": "1 个未回收账号",
 	"% remaining": "% 剩余",
 	"'Maximum private turns' is required": "请输入内部最大轮数",
 	"'Worker output token limit' is required": "请输入工作模型输出 Token 上限",

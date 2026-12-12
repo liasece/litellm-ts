@@ -118,7 +118,7 @@ export function createLogsListStore(options: LogsListOptions) {
 		} catch (error: unknown) {
 			if (!disposed && generation === current) {
 				// 被更新的一次刷新 abort 属于正常替换，只在超时与真实失败时提示。
-				if (timedOut) state.error = "Log list request timed out; retrying on the next refresh";
+				if (timedOut) state.error = t("Log list request timed out; retrying on the next refresh");
 				else if (!(error instanceof DOMException && error.name === "AbortError"))
 					state.error = error instanceof Error ? error.message : t("Failed to fetch logs");
 			}

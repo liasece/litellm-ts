@@ -6,6 +6,7 @@ import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport"
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
+import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import UiDrawer from "../../platform/ui/UiDrawer.vue";
 import ProviderLogoComponent from "../../providers/ui/ProviderLogoComponent.vue";
@@ -60,7 +61,7 @@ const accountsFor = (source: string): Account[] => accountsBySource.value[source
 const activeAccountsFor = (source: string): Account[] => accountsFor(source).filter((account) => !account.trashed);
 const accountSummary = (source: string): string => {
 	const count = activeAccountsFor(source).length;
-	return `${count} active ${count === 1 ? "account" : "accounts"}`;
+	return count === 1 ? t("1 active account") : t("{count} active accounts", { count });
 };
 const quotaRefreshing = (source: string): boolean =>
 	activeAccountsFor(source).some((account) => state.quotaStates[account.auth_index]?.status === "loading");
@@ -143,10 +144,22 @@ watch(
 	},
 	{ immediate: true },
 );
+function jumpToProvider(value: unknown) {
+	if (typeof value !== "string") return;
+	if (value === targetProvider.value) {
+		expandedProviders.add(value);
+		revealTargetProvider();
+	} else void router.replace({ query: { ...route.query, provider: value } });
+}
 function revealTargetProvider() {
 	const slug = targetProvider.value;
 	if (state.loading || !slug) return;
-	void nextTick(() => document.getElementById(sectionId(slug))?.scrollIntoView({ behavior: "smooth", block: "start" }));
+	void nextTick(() =>
+		document.getElementById(sectionId(slug))?.scrollIntoView({
+			behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+			block: "start",
+		}),
+	);
 }
 watch([() => state.loading, targetProvider], revealTargetProvider);
 onMounted(store.start);
@@ -159,7 +172,17 @@ onBeforeUnmount(store.dispose);
 		<div class="cp-page-heading">
 			<div class="cp-between cp-wrap cp-gap-12">
 				<h2>{{ t("Subscriptions") }}</h2>
-				<a :href="getServerRootPath().replace(/\/+$/, '') + '/ui/subscriptions/runtime'">{{ t("Manage runtime") }}</a>
+				<div class="subscription-shortcuts">
+					<UiSelect
+						:model-value="targetProvider || null"
+						:placeholder="t('Jump to provider')"
+						:aria-label="t('Jump to provider')"
+						:options="providers.map((provider) => ({ value: provider.value, label: provider.label }))"
+						searchable
+						@update:model-value="jumpToProvider"
+					/>
+					<a :href="getServerRootPath().replace(/\/+$/, '') + '/ui/subscriptions/runtime'">{{ t("Manage runtime") }}</a>
+				</div>
 			</div>
 			<span class="cp-secondary">{{
 				t(
@@ -179,6 +202,7 @@ onBeforeUnmount(store.dispose);
 			>
 				<div class="subscription-provider-heading">
 					<button
+						v-if="accountsFor(provider.source).length"
 						type="button"
 						class="subscription-provider-toggle"
 						:aria-expanded="isExpanded(provider.value)"
@@ -198,9 +222,7 @@ onBeforeUnmount(store.dispose);
 						/>
 						<div class="subscription-provider-title">
 							<h3>{{ provider.label }}</h3>
-							<span v-if="accountsFor(provider.source).length" class="cp-secondary cp-xs">{{
-								accountSummary(provider.source)
-							}}</span>
+							<span v-if="state.status" class="cp-secondary cp-xs">{{ accountSummary(provider.source) }}</span>
 						</div>
 					</div>
 					<div class="subscription-provider-actions">
@@ -306,21 +328,37 @@ onBeforeUnmount(store.dispose);
 	</div>
 </template>
 <style scoped>
+.subscription-shortcuts {
+	display: flex;
+	gap: 14px;
+	align-items: center;
+	flex-wrap: wrap;
+	max-width: 100%;
+}
+.subscription-shortcuts .ui-select {
+	width: min(200px, 100%);
+}
+.cp-page-heading .cp-secondary {
+	display: block;
+	margin-top: 6px;
+	font-size: 13px;
+}
 .subscription-provider-list {
 	display: flex;
 	flex-direction: column;
-	gap: 16px;
+	gap: 12px;
 }
 .subscription-provider {
 	padding: 16px;
-	border: 1px solid #f0f0f0;
-	border-radius: 8px;
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: var(--ui-panel-radius);
+	box-shadow: var(--ui-card-shadow);
 	background: #fff;
 	scroll-margin-top: 16px;
 }
 .subscription-provider--target {
-	border-color: #91caff;
-	box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.06);
+	border-color: var(--ui-primary);
+	box-shadow: var(--ui-focus-ring);
 }
 .subscription-provider-heading {
 	display: flex;
@@ -328,7 +366,9 @@ onBeforeUnmount(store.dispose);
 	justify-content: space-between;
 	flex-wrap: wrap;
 	gap: 12px;
-	margin-bottom: 12px;
+}
+.subscription-provider-body:not(:empty) {
+	margin-top: 14px;
 }
 .subscription-provider-identity {
 	flex: 1 1 auto;
@@ -354,7 +394,7 @@ onBeforeUnmount(store.dispose);
 	overflow-wrap: anywhere;
 }
 .subscription-provider-accounts {
-	margin-bottom: 16px;
+	margin-bottom: 10px;
 }
 .subscription-provider-accounts-body {
 	margin-top: 8px;

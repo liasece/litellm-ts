@@ -2,21 +2,21 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
+import type { NavigationGroup } from "../support/NavigationModels";
 import ApplicationCollapsedAccess from "./ApplicationCollapsedAccessComponent.vue";
 import ApplicationNavigationArrow from "./ApplicationNavigationArrowComponent.vue";
 import UiIcon from "../../platform/ui/UiLucideIcon.vue";
 import { t } from "../../platform/i18n/Locale";
 import { useBrowserPreferences } from "../stores/BrowserPreferencesStore";
 import ApplicationUsageIndicator from "../usage-indicator/ui/ApplicationUsageIndicatorComponent.vue";
-import { useApplicationStore } from "../stores/ApplicationStore";
-import { dashboardHref, filterNavigation, visibleNavigation } from "../logic/NavigationLogic";
 
-const props = defineProps<{ page: string; collapsed: boolean; uiBase: string }>();
+import { dashboardHref, organizeNavigation } from "../logic/NavigationLogic";
+
+const props = defineProps<{ page: string; collapsed: boolean; uiBase: string; allowed: NavigationGroup[]; favorites: string[] }>();
 const emit = defineEmits<{ navigate: [] }>();
 const router = useRouter();
 const auth = useAuthenticationStore();
-const application = useApplicationStore();
-const accessOpen = ref(false);
+const folded = ref(new Set<string>(["ACCESS CONTROL"]));
 const { preferences } = useBrowserPreferences();
 const selectedPage = computed(() => props.page);
 const search = ref("");
@@ -26,37 +26,46 @@ function focusSearch() {
 	field.value?.focus();
 	field.value?.select();
 }
-defineExpose({ focusSearch });
-const isOrganizationAdmin = computed(() =>
-	application.state.organizations.some((organization) =>
-		organization.members?.some((member) => member.user_id === auth.state.session?.user_id && member.user_role === "org_admin"),
-	),
-);
-const allowed = computed(() =>
-	visibleNavigation({
-		role: auth.userRole.value,
-		isOrganizationAdmin: isOrganizationAdmin.value,
-		enabledInternalPages: application.state.settings.enabled_ui_pages_internal_users ?? null,
-	}),
-);
-const groups = computed(() => filterNavigation(allowed.value, search.value));
+function focusCurrent() {
+	const target = menu.value?.querySelector<HTMLAnchorElement>('[aria-current="page"]') ?? menu.value?.querySelector("a");
+	if (target) target.focus();
+	else focusSearch();
+}
+defineExpose({ focusSearch, focusCurrent });
+const groups = computed(() => organizeNavigation(props.allowed, props.favorites, search.value));
 watch(
-	[selectedPage, allowed],
+	[selectedPage, () => props.allowed, () => props.favorites, () => props.collapsed],
 	async () => {
 		search.value = "";
-		if (allowed.value.some((group) => group.collapsible && group.items.some((item) => item.page === selectedPage.value)))
-			accessOpen.value = true;
+		const current = groups.value.find((group) => group.items.some((item) => item.page === selectedPage.value));
+		if (current) folded.value.delete(current.label);
 		await nextTick();
 		menu.value?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
 	},
 	{ immediate: true },
 );
-watch(
-	() => props.collapsed,
-	() => {
+function toggleGroup(label: string) {
+	if (folded.value.has(label)) folded.value.delete(label);
+	else folded.value.add(label);
+}
+function moveFocus(event: KeyboardEvent) {
+	if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey || !(event.target instanceof HTMLAnchorElement)) return;
+	if (event.key === "Escape" && !props.collapsed && search.value) {
+		event.preventDefault();
+		event.stopPropagation();
 		search.value = "";
-	},
-);
+		focusSearch();
+		return;
+	}
+	if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+	const links = Array.from(menu.value?.querySelectorAll("a") ?? []);
+	const index = links.indexOf(event.target);
+	if (index < 0) return;
+	event.preventDefault();
+	if (event.key === "ArrowUp" && index === 0 && field.value) return focusSearch();
+	const next = event.key === "Home" ? 0 : event.key === "End" ? links.length - 1 : index + (event.key === "ArrowDown" ? 1 : -1);
+	links[(next + links.length) % links.length]?.focus();
+}
 function handleSearch(event: KeyboardEvent) {
 	if (event.isComposing) return;
 	if (event.key === "Escape" && search.value) {
@@ -106,7 +115,7 @@ function navigate(event: MouseEvent, page: string): void {
 			</button>
 			<kbd v-else aria-hidden="true">/</kbd>
 		</div>
-		<div ref="menu" class="application-sidebar-menu" :class="{ 'application-sidebar-menu--collapsed': collapsed }">
+		<div ref="menu" @keydown="moveFocus" class="application-sidebar-menu" :class="{ 'application-sidebar-menu--collapsed': collapsed }">
 			<p v-if="search && !groups.length" class="application-search-empty" role="status">{{ t("No matching pages") }}</p>
 			<template v-for="group in groups" :key="group.label">
 				<section class="application-navigation-group">
@@ -118,28 +127,25 @@ function navigate(event: MouseEvent, page: string): void {
 						@navigate="navigate"
 					/>
 					<button
-						v-else-if="group.collapsible && !search.trim()"
+						v-else-if="!collapsed && !search.trim()"
 						type="button"
 						class="application-navigation-heading application-navigation-heading--collapsible"
-						:aria-expanded="accessOpen"
+						:aria-expanded="!folded.has(group.label)"
 						:aria-label="t(group.label)"
-						@click="accessOpen = !accessOpen"
+						@click="toggleGroup(group.label)"
 					>
-						<span v-if="!collapsed">{{ t(group.label) }}</span>
+						<span>{{ t(group.label) }}</span>
 						<ApplicationNavigationArrow
-							v-if="!collapsed"
-							:expanded="accessOpen"
+							:expanded="!folded.has(group.label)"
 							:selected="group.items.some((item) => item.page === selectedPage)"
 						/>
-						<UiIcon v-else name="Users" :size="15" />
 					</button>
 					<div v-else class="application-navigation-heading">
 						<span v-if="!collapsed">{{ t(group.label) }}</span>
 					</div>
 					<div
-						v-if="!group.collapsible || (!collapsed && (accessOpen || search.trim()))"
+						v-if="collapsed ? !group.collapsible : !folded.has(group.label) || search.trim()"
 						class="application-navigation-items"
-						:class="{ 'application-navigation-items--nested': group.collapsible }"
 					>
 						<a
 							v-for="item in group.items"

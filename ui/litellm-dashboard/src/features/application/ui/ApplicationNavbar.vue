@@ -13,8 +13,8 @@ import UiLanguageSelect from "../../platform/ui/UiLanguageSelect.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import ApplicationUserMenu from "./ApplicationUserMenu.vue";
 
-defineProps<{ collapsed: boolean; mobileOpen: boolean; publicPage?: boolean; title?: string }>();
-defineEmits<{ toggleSidebar: []; toggleMobile: [] }>();
+defineProps<{ collapsed: boolean; mobileOpen: boolean; publicPage?: boolean; title?: string; group?: string; favorite?: boolean }>();
+defineEmits<{ toggleSidebar: []; toggleMobile: []; toggleFavorite: [] }>();
 const auth = useAuthenticationStore();
 const application = useApplicationStore();
 const navigation = createSessionNavigation({
@@ -75,7 +75,34 @@ function switchWorker(value: unknown): void {
 						><span class="application-navbar-brand-image-box"><ApplicationBrandLogo /></span></span
 				></a>
 			</div>
-			<span v-if="title" class="application-page-title">{{ title }}</span>
+			<div v-if="title" class="application-location">
+				<span v-if="group" class="application-page-group"
+					>{{ group === "AI GATEWAY" ? "AI Gateway" : group.toLowerCase() }}<UiLucideIcon name="ChevronRight" :size="14"
+				/></span>
+				<span class="application-page-title">{{ title }}</span>
+				<button
+					v-if="group"
+					class="application-favorite"
+					type="button"
+					:aria-pressed="favorite"
+					:aria-label="favorite ? t('Remove from favorites') : t('Add to favorites')"
+					:title="favorite ? t('Remove from favorites') : t('Add to favorites')"
+					@click="$emit('toggleFavorite')"
+				>
+					<svg
+						width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						stroke="currentColor"
+						stroke-width="1.8"
+						stroke-linejoin="round"
+						:fill="favorite ? 'currentColor' : 'none'"
+						aria-hidden="true"
+					>
+						<path d="m12 2 3 6.6 7.2 1-5.3 5 1.3 7-6.2-3.4-6.2 3.4 1.3-7-5.3-5 7.2-1Z" />
+					</svg>
+				</button>
+			</div>
 			<div class="application-navbar-actions">
 				<UiLanguageSelect />
 				<UiSelect

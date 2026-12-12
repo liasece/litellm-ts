@@ -11,6 +11,30 @@ export interface LogStepPlan {
 	blocked: boolean;
 }
 /**
+ * 当前详情在本次筛选结果中的序号。
+ *
+ * 服务端分页只下发当前页，序号必须把已过的页数算进去；只看页内下标会让第二页的
+ * 第一条显示成「1 / 总数」，读者对照 J/K 时会误以为又回到了结果开头。
+ * 深链接打开的行不在当前页时返回 null，由视图隐藏序号而不是猜一个位置。
+ * @param rows - 当前页的筛选结果
+ * @param requestId - 详情当前打开的请求
+ * @param currentPage - 当前页码，从 1 开始
+ * @param pageSize - 每页条数
+ * @param total - 服务端给出的筛选结果总数
+ */
+export function filteredLogPosition(
+	rows: readonly LogEntry[],
+	requestId: string,
+	currentPage: number,
+	pageSize: number,
+	total: number,
+): { index: number; total: number } | null {
+	if (!requestId) return null;
+	const index = rows.findIndex((row) => row.request_id === requestId);
+	if (index < 0) return null;
+	return { index: (Math.max(1, currentPage) - 1) * pageSize + index + 1, total };
+}
+/**
  * 决定上一条 / 下一条落在当前页内还是要换页。
  *
  * 详情抽屉的 J/K 原来按「会话事件，然后当前页列表」找相邻行，会话接口只按 session_group

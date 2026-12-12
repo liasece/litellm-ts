@@ -22,6 +22,8 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
+	/* 工作台画布与白色详情面板分层；滚动仍由这一层承担。 */
+	background: var(--ui-surface-subtle);
 }
 .ld-sidebar-toggle.ui-button {
 	position: absolute;
@@ -218,8 +220,8 @@
 }
 .ld-header {
 	padding: 16px 24px;
-	border-bottom: 1px solid #e5e7eb;
-	background: #fff;
+	border-bottom: 1px solid var(--ui-border-subtle);
+	background: var(--ui-surface);
 	position: sticky;
 	top: 0;
 	z-index: 10;
@@ -266,6 +268,16 @@
 	align-items: center;
 	gap: 4px;
 	flex: none;
+}
+/* 位置让 J/K 对照有坐标：读者知道自己在本次筛选结果的第几条，而不是只剩上一条/下一条。 */
+.ld-header__position {
+	flex: none;
+	padding: 0 4px;
+	color: var(--ui-text-muted);
+	font-size: 12px;
+	line-height: 20px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 .ld-header__divider {
 	width: 1px;

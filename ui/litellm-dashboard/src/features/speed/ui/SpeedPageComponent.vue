@@ -3,6 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
+import UiButton from "../../platform/ui/UiButton.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
@@ -143,10 +144,13 @@ onBeforeUnmount(() => {
 				/>
 			</div>
 		</div>
-		<UiAlert v-if="state.error" type="error" :title="t('Failed to load model speed')">{{
-			state.error.message || t("Please try again later")
-		}}</UiAlert>
-		<div v-if="state.loading && !state.data" class="speed-loading">
+		<UiAlert v-if="state.error" type="error" :title="t('Failed to load model speed')">
+			{{ state.error.message || t("Please try again later") }}
+			<template #action
+				><UiButton @click="store.load(true)">{{ t("Retry") }}</UiButton></template
+			>
+		</UiAlert>
+		<div v-if="state.loading && !state.data" class="speed-loading" role="status">
 			<UiSpinner />
 			<p>{{ t("Loading model speed…") }}</p>
 		</div>

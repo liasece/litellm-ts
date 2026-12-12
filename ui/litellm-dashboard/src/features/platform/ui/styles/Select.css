@@ -10,7 +10,7 @@
 	border-radius: var(--ui-radius);
 	background: white;
 	font-family: var(--ui-font-antd);
-	font-size: 14px;
+	font-size: 13px;
 	line-height: 22px;
 	color: var(--ui-text-antd);
 	cursor: pointer;

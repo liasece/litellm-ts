@@ -58,14 +58,16 @@ const example = JSON.stringify({ base: "USD", date: "YYYY-MM-DD", rates: { CNY: 
 </script>
 <template>
 	<div class="admin-price-display">
-		<h4>{{ t("Price display") }}</h4>
-		<p>
-			{{
-				t(
-					"The selected currency applies to displayed amounts only. Billing, budgets, sorting, stored values and amount inputs stay in USD. This browser saves your preference.",
-				)
-			}}
-		</p>
+		<header>
+			<h2>{{ t("Price display") }}</h2>
+			<p>
+				{{
+					t(
+						"The selected currency applies to displayed amounts only. Billing, budgets, sorting, stored values and amount inputs stay in USD. This browser saves your preference.",
+					)
+				}}
+			</p>
+		</header>
 		<div class="admin-price-currency">
 			<span>{{ t("Display currency") }}</span
 			><UiSelect
@@ -77,8 +79,8 @@ const example = JSON.stringify({ base: "USD", date: "YYYY-MM-DD", rates: { CNY: 
 			/>
 		</div>
 		<div>
-			<span>{{ t("Exchange rate source") }}</span
-			><UiInput v-model="source" :aria-label="t('Exchange rate source')" />
+			<label for="exchange-source" class="admin-price-label">{{ t("Exchange rate source") }}</label
+			><UiInput id="exchange-source" :disabled="saving" v-model="source" :aria-label="t('Exchange rate source')" />
 			<div class="admin-secondary">
 				{{
 					t(
@@ -92,8 +94,10 @@ const example = JSON.stringify({ base: "USD", date: "YYYY-MM-DD", rates: { CNY: 
 				</details>
 			</div>
 			<div class="admin-price-actions">
-				<UiButton :loading="saving" @click="save">{{ t("Verify and save source") }}</UiButton
-				><UiButton @click="source = DEFAULT_PRICE_SETTINGS.source">{{ t("Restore default URL") }}</UiButton>
+				<UiButton variant="primary" :loading="saving" @click="save">{{ t("Verify and save source") }}</UiButton
+				><UiButton :disabled="saving || source === DEFAULT_PRICE_SETTINGS.source" @click="source = DEFAULT_PRICE_SETTINGS.source">{{
+					t("Restore default URL")
+				}}</UiButton>
 			</div>
 		</div>
 		<p v-if="store.state.exchange">

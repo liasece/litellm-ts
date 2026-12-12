@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { onMounted, ref } from "vue";
+import { onMounted, reactive, ref } from "vue";
+import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
@@ -14,38 +15,64 @@ import type { ProxyConfigField } from "../../proxy-config/api/ProxyConfigApi";
 import notification from "../../notifications/logic/NotificationManager";
 const fields = ref<ProxyConfigField[]>([]),
 	candidates = ref<{ value: string; label: string }[]>([]);
-onMounted(async () => {
+const loading = ref(false),
+	failed = ref(false);
+async function load() {
+	if (loading.value) return;
+	loading.value = true;
+	failed.value = false;
 	const results = await Promise.allSettled([routerSettingsApi.general(), routerSettingsApi.candidates()]);
-	if (results[0].status === "fulfilled") fields.value = results[0].value;
+	loading.value = false;
+	if (results[0].status === "rejected") {
+		failed.value = true;
+		return;
+	}
+	fields.value = results[0].value;
 	if (results[1].status === "fulfilled")
 		candidates.value = results[1].value.map((value) => ({
 			value: value.model_name,
 			label: (value.type === "alias" ? "Alias" : t("Model")) + ": " + value.model_name,
 		}));
-});
+}
+onMounted(load);
+const pending = reactive(new Set<string>());
 async function update(field: ProxyConfigField) {
-	if (field.field_value == null) return;
-	field.stored_in_db = true;
+	if (field.field_value == null || pending.has(field.field_name)) return;
+	pending.add(field.field_name);
 	try {
 		await routerSettingsApi.updateField(field.field_name, field.field_value);
+		field.stored_in_db = true;
 		notification.success(t("Successfully updated value!"));
 	} catch (error) {
 		notification.fromBackend(error);
+	} finally {
+		pending.delete(field.field_name);
 	}
 }
 async function reset(field: ProxyConfigField) {
-	field.field_value = null;
-	field.stored_in_db = null;
+	if (pending.has(field.field_name)) return;
+	pending.add(field.field_name);
 	try {
 		await routerSettingsApi.resetField(field.field_name);
+		field.field_value = null;
+		field.stored_in_db = null;
 		notification.success(t("Field reset on proxy"));
 	} catch (error) {
 		notification.fromBackend(error);
+	} finally {
+		pending.delete(field.field_name);
 	}
 }
 </script>
 <template>
-	<UiCard appearance="tremor" class="router-general-card"
+	<p v-if="loading" role="status">{{ t("Loading...") }}</p>
+	<UiAlert v-else-if="failed" type="error" :title="t('Could not load routing settings.')">
+		<template #action
+			><UiButton @click="load">{{ t("Retry") }}</UiButton></template
+		>
+	</UiAlert>
+	<p v-else-if="!fields.length" role="status">{{ t("No data") }}</p>
+	<UiCard v-else appearance="tremor" class="router-general-card"
 		><div class="routing-table-scroll">
 			<table class="routing-table">
 				<thead>
@@ -62,7 +89,7 @@ async function reset(field: ProxyConfigField) {
 							<p>{{ field.field_name }}</p>
 							<small>{{ field.field_description }}</small>
 						</td>
-						<td :data-label="t('Value')">
+						<td :data-label="t('Value')" :inert="pending.has(field.field_name) || undefined">
 							<UiInputNumber
 								v-if="field.field_type === 'Integer'"
 								:model-value="typeof field.field_value === 'number' ? field.field_value : null"
@@ -96,8 +123,18 @@ async function reset(field: ProxyConfigField) {
 						</td>
 						<td :data-label="t('Action')">
 							<div class="routing-field-actions">
-								<UiButton appearance="tremor" variant="primary" @click="update(field)">{{ t("Update") }}</UiButton
-								><button type="button" :aria-label="t('Reset') + ' ' + field.field_name" @click="reset(field)">
+								<UiButton
+									appearance="tremor"
+									variant="primary"
+									:disabled="field.field_value == null || pending.has(field.field_name)"
+									@click="update(field)"
+									>{{ t("Update") }}</UiButton
+								><button
+									type="button"
+									:disabled="pending.has(field.field_name)"
+									:aria-label="t('Reset') + ' ' + field.field_name"
+									@click="reset(field)"
+								>
 									<UiHeroIcon name="TrashIcon" :size="20" />
 								</button>
 							</div>

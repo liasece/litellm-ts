@@ -86,8 +86,8 @@ function actions(mode: typeof action.value, model: DisplayProxyModel | null = nu
 	action.value = mode;
 }
 async function refresh() {
-	lastRefreshed.value = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	await store.load();
+	if (!store.state.error) lastRefreshed.value = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 /**
  * 转换已经把模型换成别名，列表要重取部署；别名表也同步成刚保存的整张表，
@@ -162,7 +162,13 @@ onBeforeUnmount(() => {
 				<div class="model-inline model-heading-actions">
 					<template v-if="section === 'models'">
 						<span v-if="lastRefreshed" class="models-last-refreshed">{{ t("Last Refreshed:") }} {{ lastRefreshed }}</span>
-						<button class="models-refresh" :aria-label="t('Refresh models')" @click="refresh">
+						<button
+							type="button"
+							class="models-refresh"
+							:disabled="store.state.loading"
+							:aria-label="t('Refresh models')"
+							@click="refresh"
+						>
 							<UiHeroIcon name="RefreshIcon" :size="12" /></button
 						><UiButton v-if="addAllowed" appearance="tremor" size="small" variant="primary" @click="addOpen = true"
 							><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add Model") }}</UiButton
@@ -185,6 +191,7 @@ onBeforeUnmount(() => {
 					:admin="role === 'Admin'"
 					:user-id="userId"
 					:subscriptions-base="uiBase"
+					:can-add="addAllowed"
 					@select="selected = $event"
 					@fallback="actions('fallback', $event)"
 					@override="actions('override', $event)"
@@ -192,7 +199,7 @@ onBeforeUnmount(() => {
 					@delete="actions('delete', $event)"
 					@settings="actions('settings')"
 					@credential="credential"
-					@refresh="refresh"
+					@add="addOpen = true"
 				/>
 				<ModelCredentials v-else-if="section === 'credentials' && ready" :catalog="catalog" @changed="credentials" />
 				<ModelRetrySettings v-else-if="section === 'retries' && ready" :catalog="catalog" :model-groups="modelGroups" />

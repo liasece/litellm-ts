@@ -3,8 +3,8 @@
 
 .cliproxy-page {
 	width: 100%;
-	padding: 16px;
-	color: rgba(0, 0, 0, 0.88);
+	padding: var(--ui-page-padding);
+	color: var(--ui-text);
 	font-size: 14px;
 	font-family: var(--ui-font-antd);
 	line-height: 1.5714285714;
@@ -15,8 +15,8 @@
 }
 .cliproxy-page h2 {
 	margin: 0 0 4px;
-	color: rgba(0, 0, 0, 0.88);
-	font-size: 24px;
+	color: var(--ui-text);
+	font-size: 20px;
 	line-height: 32px;
 	font-weight: 600;
 }
@@ -30,7 +30,7 @@
 	font-weight: 600;
 }
 .cliproxy-page a {
-	color: #1677ff;
+	color: var(--ui-primary);
 	text-decoration: none;
 }
 .cliproxy-page a:hover {
@@ -49,7 +49,7 @@
 	margin-bottom: 16px;
 }
 .cp-secondary {
-	color: rgba(0, 0, 0, 0.45);
+	color: var(--ui-text-muted);
 }
 .cp-xs {
 	font-size: 12px;

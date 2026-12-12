@@ -16,7 +16,7 @@ defineProps<{ expanded: boolean; selected: boolean }>();
 	right: 16px;
 	width: calc(10px * var(--navigation-arrow-scale));
 	height: 0;
-	color: rgba(0, 0, 0, 0.88);
+	color: var(--ui-text-muted);
 }
 .application-navigation-arrow::before,
 .application-navigation-arrow::after {
@@ -45,6 +45,6 @@ defineProps<{ expanded: boolean; selected: boolean }>();
 	transform: rotate(-45deg) translateX(calc(-2.5px * var(--navigation-arrow-scale)));
 }
 .application-navigation-arrow--selected {
-	color: #1677ff;
+	color: var(--ui-primary);
 }
 </style>

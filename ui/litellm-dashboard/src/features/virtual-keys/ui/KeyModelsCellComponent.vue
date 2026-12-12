@@ -7,8 +7,8 @@ import ModelName from "../../providers/ui/ModelNameComponent.vue";
 const props = defineProps<{ models: readonly string[] }>();
 const expanded = ref(false);
 function label(model: string) {
-	if (model === "all-proxy-models") return "All Proxy Models";
-	if (model === "all-team-models") return "All Team Models";
+	if (model === "all-proxy-models") return t("All Proxy Models");
+	if (model === "all-team-models") return t("All Team Models");
 	return model.length > 30 ? model.slice(0, 30) + "..." : model;
 }
 </script>
@@ -19,18 +19,18 @@ function label(model: string) {
 		>
 		<template v-else>
 			<button
-				v-if="models.length > 3"
+				v-if="models.length > 1"
 				type="button"
 				class="vk-models-toggle"
 				:aria-expanded="expanded"
-				:aria-label="t('Expand models')"
-				@click="expanded = !expanded"
+				:aria-label="expanded ? t('Collapse') : t('Expand models')"
+				@click.stop="expanded = !expanded"
 			>
 				<UiHeroIcon :name="expanded ? 'ChevronDownIcon' : 'ChevronRightIcon'" :size="12" />
 			</button>
-			<div class="vk-models-list">
+			<div class="vk-models-list" :class="{ 'vk-models-list--compact': !expanded }">
 				<UiTag
-					v-for="(model, index) in expanded ? models : models.slice(0, 3)"
+					v-for="(model, index) in expanded ? models : models.slice(0, 1)"
 					:key="model + index"
 					:color="model === 'all-proxy-models' ? 'red' : 'blue'"
 					appearance="tremor"
@@ -38,9 +38,15 @@ function label(model: string) {
 				>
 					<ModelName class="vk-model-label" :model="model" :name="label(model)" :size="12" :truncate="true" />
 				</UiTag>
-				<UiTag v-if="models.length > 3 && !expanded" appearance="tremor" size="xs" color="gray" class="vk-models-more">
-					<p class="vk-model-label">+{{ models.length - 3 }} {{ models.length === 4 ? t("more model") : t("more models") }}</p>
-				</UiTag>
+				<button
+					v-if="models.length > 1 && !expanded"
+					type="button"
+					class="vk-models-more"
+					:aria-label="t('Expand models')"
+					@click.stop="expanded = true"
+				>
+					+{{ models.length - 1 }}
+				</button>
 			</div>
 		</template>
 	</div>

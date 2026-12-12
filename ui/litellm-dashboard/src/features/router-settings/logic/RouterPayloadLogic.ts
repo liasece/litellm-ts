@@ -1,5 +1,23 @@
 import { inputText, routerRecord, type RouterValues } from "../support/RouterSettingsModels";
 const numbers = new Set(["allowed_fails", "cooldown_time", "num_retries", "timeout", "retry_after"]);
+const latencyFields = ["lowest_latency_buffer", "ttl"];
+
+/** The legacy payload parser falls back to the saved value for malformed input. Flag those edits before a save can appear to succeed. */
+export function routingInputErrors(inputs: Record<string, string>, strategy: string | null) {
+	const errors: Record<string, "number" | "json"> = {};
+	for (const [name, raw] of Object.entries(inputs)) {
+		const value = raw.trim();
+		if (latencyFields.includes(name)) {
+			if (strategy === "latency-based-routing" && value && !Number.isFinite(Number(value))) errors[name] = "number";
+		} else if (numbers.has(name)) {
+			if (value.toLowerCase() !== "null" && (!value || !Number.isFinite(Number(value)))) errors[name] = "number";
+		} else if (["model_group_alias", "retry_policy"].includes(name) && parseRouterInput(name, raw, undefined) === undefined) {
+			errors[name] = "json";
+		}
+	}
+	return errors;
+}
+
 export function parseRouterInput(name: string, raw: string | undefined, fallback: unknown): unknown {
 	if (raw === undefined) return fallback;
 	const value = raw.trim();
@@ -33,7 +51,7 @@ export function routerPayload(
 		else if (name === "routing_strategy_args") {
 			if (strategy === "latency-based-routing") {
 				const args: RouterValues = {};
-				for (const key of ["lowest_latency_buffer", "ttl"]) {
+				for (const key of latencyFields) {
 					const raw = inputs[key] ?? inputText(routerRecord(value)[key]);
 					if (raw) args[key] = Number(raw);
 				}
