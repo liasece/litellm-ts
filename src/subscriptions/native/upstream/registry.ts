@@ -1,5 +1,5 @@
 /**
- * 七家订阅上游的元信息适配器注册表。
+ * 八家订阅上游的元信息适配器注册表。
  *
  * 每家上游的模型列表接口、鉴权与字段都不同，服务层只依赖这个统一契约：
  * - `supported`：是否存在可用的元信息接口（false 时只记一条 unsupported 负缓存）。
@@ -13,6 +13,7 @@ import { antigravityUpstreamAdapter } from "./antigravity";
 import { claudeUpstreamAdapter } from "./claude";
 import { codexUpstreamAdapter } from "./codex";
 import { commandcodeUpstreamAdapter } from "./commandcode";
+import { devecoUpstreamAdapter } from "./deveco";
 import { kimiUpstreamAdapter } from "./kimi";
 import { opencodeUpstreamAdapter } from "./opencode";
 import { xaiUpstreamAdapter } from "./xai";
@@ -27,6 +28,7 @@ export const upstreamSourceAdapters: readonly UpstreamSourceAdapter[] = [
 	xaiUpstreamAdapter,
 	commandcodeUpstreamAdapter,
 	opencodeUpstreamAdapter,
+	devecoUpstreamAdapter,
 ];
 
 /**

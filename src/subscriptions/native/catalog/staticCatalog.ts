@@ -23,6 +23,7 @@ export const SUBSCRIPTION_CATALOG_KEYS: Readonly<Record<SubscriptionSource, read
 	xai: ["xai"],
 	commandcode: [],
 	"opencode-go": [],
+	deveco: [],
 };
 
 /**
@@ -42,6 +43,7 @@ export const SUBSCRIPTION_DEFAULT_PROTOCOL: Readonly<Record<SubscriptionSource, 
 	xai: "responses",
 	commandcode: "responses",
 	"opencode-go": "chat",
+	deveco: "chat",
 };
 
 /** 静态目录读取选项。 */

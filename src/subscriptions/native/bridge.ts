@@ -577,6 +577,10 @@ export class SubscriptionBridge {
 	private readonly _recoveryProbeGate = new AccountRecoveryProbeGate(RECOVERY_PROBE_MAX_CONCURRENT);
 	/** 在飞的后台探针；生产路径不等待它们，但测试与诊断需要一个确定的收敛点。 */
 	private readonly _recoveryProbes = new Set<Promise<void>>();
+	/** 已经交给流式包装器的响应；`_finalize` 据此避免重复触发结束钩子。 */
+	private readonly _streamResponses = new WeakSet<Response>();
+	/** 已经触发过结束钩子的计划；重试与流式关闭可能多次到达。 */
+	private readonly _settledPlans = new WeakSet<SubscriptionUpstreamPlan>();
 
 	/**
 	 * 读取账号最近一次限流快照。
@@ -1083,7 +1087,7 @@ export class SubscriptionBridge {
 		const dispatchedRequest = await this._sendAndRecord(request, executionOptions);
 		const fallback = plan.gzipFallback;
 		if (fallback === undefined || dispatchedRequest.response.status !== 415) {
-			return dispatchedRequest;
+			return await this._validatePlanResponse(plan, dispatchedRequest);
 		}
 		await dispatchedRequest.response.body?.cancel().catch(() => undefined);
 		logger.warn("上游不接受 gzip 请求体，改发明文", { url: plan.url, model: plan.model });
@@ -1097,7 +1101,51 @@ export class SubscriptionBridge {
 			model: plan.model,
 			stream: plan.stream,
 		};
-		return this._sendAndRecord(plainRequest, executionOptions);
+		return await this._validatePlanResponse(plan, await this._sendAndRecord(plainRequest, executionOptions));
+	}
+
+	/**
+	 * 在桥接层判断成功前给方言一次改写响应的机会。
+	 *
+	 * DevEco 用 HTTP 200 承载 `errorCode`；如果等到 `_finalize` 才识别，调度器已经按
+	 * 成功结算，账号不会冷却，也不会换号重试。这里保持响应体原样，只替换状态码。
+	 * @param plan - 上游计划
+	 * @param result - 传输层结果
+	 */
+	private async _validatePlanResponse(
+		plan: SubscriptionUpstreamPlan,
+		result: ProviderRequestExecutionResult,
+	): Promise<ProviderRequestExecutionResult> {
+		const validate = plan.dialect?.validateResponse;
+		if (!validate) {
+			return result;
+		}
+		const body =
+			result.body !== null && typeof result.body === "object" && !Array.isArray(result.body)
+				? (result.body as Record<string, unknown>)
+				: undefined;
+		const replacement = await validate(result.response, body);
+		return replacement === undefined ? result : { ...result, response: replacement };
+	}
+
+	/**
+	 * 触发一次计划的响应结束钩子；同一计划只触发一次，失败只记日志。
+	 * @param plan - 上游计划
+	 */
+	private async _settlePlan(plan: SubscriptionUpstreamPlan): Promise<void> {
+		if (!plan.onResponseSettled || this._settledPlans.has(plan)) {
+			return;
+		}
+		this._settledPlans.add(plan);
+		try {
+			await plan.onResponseSettled();
+		} catch (error) {
+			logger.warn("订阅响应结束钩子失败", {
+				url: plan.url,
+				model: plan.model,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	/**
@@ -1398,7 +1446,39 @@ export class SubscriptionBridge {
 		return configured > 0 ? configured : DEFAULT_RECOVERY_PROBE_TIMEOUT_MS;
 	}
 
+	/**
+	 * 完成响应翻译并在适当时机触发结束钩子。
+	 * @param dispatched - 传输层结果
+	 * @param execution - 本次请求上下文
+	 * @param plan - 上游计划
+	 * @param startedAtMs - 请求开始时间
+	 */
 	private async _finalize(
+		dispatched: ProviderRequestExecutionResult,
+		execution: ExecutionContext,
+		plan: SubscriptionUpstreamPlan,
+		startedAtMs: number,
+	): Promise<ProviderRequestExecutionResult> {
+		try {
+			const result = await this._finalizeInner(dispatched, execution, plan, startedAtMs);
+			if (!this._streamResponses.has(result.response)) {
+				void this._settlePlan(plan);
+			}
+			return result;
+		} catch (error) {
+			void this._settlePlan(plan);
+			throw error;
+		}
+	}
+
+	/**
+	 * 真正完成响应翻译；结束钩子由外层 `_finalize` 统一收口。
+	 * @param dispatched - 传输层结果
+	 * @param execution - 本次请求上下文
+	 * @param plan - 上游计划
+	 * @param startedAtMs - 请求开始时间
+	 */
+	private async _finalizeInner(
 		dispatched: ProviderRequestExecutionResult,
 		execution: ExecutionContext,
 		plan: SubscriptionUpstreamPlan,
@@ -1524,8 +1604,18 @@ export class SubscriptionBridge {
 				});
 		const source = response.body;
 		if (!source) {
+			this._streamResponses.add(response);
+			void this._settlePlan(plan);
 			return response;
 		}
+		let settled = false;
+		const settle = (): void => {
+			if (settled) {
+				return;
+			}
+			settled = true;
+			void this._settlePlan(plan);
+		};
 		const includeEventName = context.inbound !== "chat" && context.inbound !== "gemini";
 		const stream = new ReadableStream<Uint8Array>({
 			start: async (controller) => {
@@ -1572,6 +1662,7 @@ export class SubscriptionBridge {
 						}
 					}
 					controller.close();
+					settle();
 				} catch (error) {
 					if (!isClientAbortError(error)) {
 						logger.warn("订阅流式转换失败", {
@@ -1581,10 +1672,12 @@ export class SubscriptionBridge {
 						});
 					}
 					controller.error(error);
+					settle();
 				}
 			},
 			cancel: async () => {
 				await source.cancel().catch(() => undefined);
+				settle();
 			},
 		});
 		const headers = new Headers(response.headers);
@@ -1592,7 +1685,9 @@ export class SubscriptionBridge {
 		headers.set("cache-control", "no-cache");
 		headers.delete("content-length");
 		headers.delete("content-encoding");
-		return new Response(stream, { status: response.status, headers: headers });
+		const wrapped = new Response(stream, { status: response.status, headers: headers });
+		this._streamResponses.add(wrapped);
+		return wrapped;
 	}
 }
 

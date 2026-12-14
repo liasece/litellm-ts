@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { t } from "@/features/platform/i18n/Locale";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -9,6 +10,9 @@ import CliProxyPasswordInput from "./CliProxyPasswordInputComponent.vue";
 import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityComponent.vue";
 const props = defineProps<{ store: CliProxyStore }>();
 const state = props.store.state;
+// 登录命令里的 {origin} 必须换成当前页面来源：生产与开发的前端基路径不同，后端
+// 不知道用户是从哪个地址打开 Dashboard 的。
+const oauthOutput = computed(() => (state.oauthSession?.output ?? []).join("\n").replaceAll("{origin}", window.location.origin));
 </script>
 <template>
 	<UiDialog
@@ -27,7 +31,7 @@ const state = props.store.state;
 		<UiTag :color="state.oauthSession?.state === 'succeeded' ? 'green' : state.oauthSession?.state === 'running' ? 'blue' : 'red'">{{
 			state.oauthSession?.state
 		}}</UiTag>
-		<pre class="cp-terminal cp-oauth-output">{{ state.oauthSession?.output.join("\n") || "Waiting for login output..." }}</pre>
+		<pre class="cp-terminal cp-oauth-output">{{ oauthOutput || "Waiting for login output..." }}</pre>
 		<div v-if="state.oauthSession?.state === 'running'" class="cp-oauth-input">
 			<UiInput v-model="state.oauthInput" :placeholder="t('Input requested by the login flow (if any)')" /><UiButton
 				@click="store.sendOAuthInput"

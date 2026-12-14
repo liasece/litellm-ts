@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 export const SESSION_HEADER_NAMES = [
 	"x-commandcode-session",
 	"x-opencode-session",
+	"x-deveco-session",
 	"x-litellm-session",
 	"x-session-id",
 	"session-id",

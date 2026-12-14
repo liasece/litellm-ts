@@ -127,6 +127,13 @@ const allOauthProviders = [
 		},
 		source: "xai",
 	},
+	{
+		provider: "deveco",
+		get label() {
+			return t("DevEco Code login");
+		},
+		source: "deveco",
+	},
 ];
 const oauthProviders = computed(() =>
 	props.sources ? allOauthProviders.filter((provider) => props.sources!.includes(provider.source)) : allOauthProviders,

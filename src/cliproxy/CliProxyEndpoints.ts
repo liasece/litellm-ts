@@ -6,7 +6,7 @@ import { SUBSCRIPTION_PROVIDERS, isSubscriptionProvider } from "../types/provide
 import type { SubscriptionRuntimeManager } from "../subscriptions/native/SubscriptionRuntimeManager";
 import type { CliProxyOAuthProvider } from "./CliProxyTypes";
 
-const OAUTH_PROVIDERS = new Set<CliProxyOAuthProvider>(["codex-device", "codex", "claude", "antigravity", "kimi", "xai"]);
+const OAUTH_PROVIDERS = new Set<CliProxyOAuthProvider>(["codex-device", "codex", "claude", "antigravity", "kimi", "xai", "deveco"]);
 
 /**
  * 读取 JSON 对象请求体。

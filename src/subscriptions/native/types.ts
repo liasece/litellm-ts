@@ -114,6 +114,16 @@ export interface SubscriptionRequestContext {
  */
 export interface SubscriptionDialect extends WireDialect {
 	/**
+	 * 上游把失败塞进 HTTP 200 时，在桥接层判断成功前把响应改写成真实错误状态。
+	 *
+	 * 华为的 DevEco 网关会在 HTTP 200 的 JSON 里返回 `errorCode`；不在这里改写，
+	 * 调度器会把一次失败记成成功，账号既不会冷却也不会换号重试。返回 undefined
+	 * 表示保持原响应。
+	 * @param response - 上游响应
+	 * @param body - 已解析的 JSON 响应体；流式或非 JSON 响应时缺省
+	 */
+	validateResponse?(response: Response, body: Record<string, unknown> | undefined): Response | Promise<Response | undefined> | undefined;
+	/**
 	 * 上游 JSON 在翻译回入口协议前拆信封。
 	 * @param context - 请求上下文
 	 * @param body - 上游响应体
@@ -163,6 +173,13 @@ export interface SubscriptionUpstreamPlan {
 	readonly dialect?: SubscriptionDialect;
 	/** 上游模型 ID。 */
 	readonly model: string;
+	/**
+	 * 响应体结束、失败或被调用方取消后调用一次。
+	 *
+	 * DevEco Code 要求每次对话结束后显式退出上游队列；桥接层在非流式响应读完、
+	 * 流式响应 close/cancel/error 时触发，并用计划对象去重，失败只记日志。
+	 */
+	readonly onResponseSettled?: () => void | Promise<void>;
 	/** 安全工具名到客户端名称的映射；桥接层在响应/SSE 回到客户端前还原。 */
 	readonly toolNames?: ReadonlyMap<string, string>;
 	/**
@@ -372,6 +389,7 @@ export const SUBSCRIPTION_SOURCE_TO_PROVIDER = {
 	xai: "xai-subscription",
 	commandcode: "commandcode",
 	"opencode-go": "opencode-go",
+	deveco: "deveco",
 } as const;
 
 /** 公开 provider 到账号来源的映射。 */
@@ -383,6 +401,7 @@ export const SUBSCRIPTION_PROVIDER_TO_SOURCE = {
 	"xai-subscription": "xai",
 	commandcode: "commandcode",
 	"opencode-go": "opencode-go",
+	deveco: "deveco",
 } as const;
 
 /**

@@ -10,6 +10,7 @@ import { createAntigravityProvider } from "./antigravity";
 import { createClaudeProvider } from "./claude";
 import { createCodexProvider } from "./codex";
 import { createCommandCodeProvider } from "./commandcode";
+import { createDevecoProvider } from "./deveco";
 import { createKimiProvider } from "./kimi";
 import { createOpenCodeProvider } from "./opencode";
 import type { SubscriptionProviderDependencies } from "./types";
@@ -54,5 +55,6 @@ export function createSubscriptionProviderLookup(dependencies: SubscriptionProvi
 		createXaiProvider(dependencies),
 		createCommandCodeProvider(dependencies),
 		createOpenCodeProvider(dependencies),
+		createDevecoProvider(dependencies),
 	]);
 }

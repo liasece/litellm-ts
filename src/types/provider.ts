@@ -38,6 +38,7 @@ export enum LlmProviders {
 	ClaudeSubscription = "claude-subscription",
 	AntigravitySubscription = "antigravity-subscription",
 	XaiSubscription = "xai-subscription",
+	DevecoCode = "deveco",
 }
 
 /** Provider 实际使用的上游响应协议。 */

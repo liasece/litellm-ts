@@ -613,6 +613,7 @@
 	"using a fingerprint derived from a local key. To view a key, use its management page. Original values are unavailable here.": "归并，指纹由本机密钥派生，无法反推原文。需要临时查看某个密钥的原文时，请使用该密钥自己的管理入口，本页不提供原文。",
 	"worker output token limit": "工作模型输出 Token 上限",
 	"xAI login": "xAI 登录",
+	"DevEco Code login": "DevEco Code 登录",
 	"· Rates refresh hourly and expire after 10 days.": "· 每小时刷新；超过 10 天的汇率不用于显示。",
 	"🚅 Loading accounts...": "正在加载账号…"
 }

@@ -321,7 +321,7 @@ export interface CliProxyAccountQuota {
 /**
  *
  */
-export type CliProxyOAuthProvider = "codex-device" | "codex" | "claude" | "antigravity" | "kimi" | "xai";
+export type CliProxyOAuthProvider = "codex-device" | "codex" | "claude" | "antigravity" | "kimi" | "xai" | "deveco";
 
 /**
  *

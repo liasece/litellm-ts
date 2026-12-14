@@ -27,7 +27,7 @@
   失败换号的范围按操作区分：对话类（`chat`/`messages`/`responses`/`completions`/`compact`/`alpha.search`）任何账号级状态都换；
   图片、视频与语音只在上游开工前就拒绝的状态（401/402/403/429）换，因为 5xx 与 408 时生成任务可能已经创建并计费。
   判定集中在 `isAccountRetryable`，新增操作时先想清楚重试的副作用再决定是否加进 `ACCOUNT_RETRY_OPERATIONS`。
-- `providers/`：七家 Provider 适配器（Codex、Claude、Kimi、Antigravity、xAI、CommandCode、OpenCode Go），负责路由、上游 URL/头、协议特化、目录与额度。
+- `providers/`：八家 Provider 适配器（Codex、Claude、Kimi、Antigravity、xAI、CommandCode、OpenCode Go、DevEco Code），负责路由、上游 URL/头、协议特化、目录与额度。
 - 协议转换不在这里：桥接只决定「入口协议 → 上游协议」这条边，转换器在 `src/protocol/pairs/<inbound>-to-<wire>/`，每条有向边一份（请求、响应、流各一个文件），派发在 `src/protocol/translate.ts`；同协议直通只改写模型名。这里不设中间协议，读任意一对协议的行为不需要同时理解另外两种协议。以下跨协议语义由转换器负责：字段不保证一一对应，Anthropic 的 `output_config.format` 没有名称，转成 Responses 时由编码器补默认 `text.format.name`（`structured_output`），否则上游按缺参拒绝（Codex 报 `Missing required parameter: 'text.format.name'`）。`strict` 在 Responses 里省略即视为严格模式，而严格模式要求每个对象节点把属性列全并显式 `additionalProperties: false`；调用方多不写 `strict`，所以编码器按 schema 形态判定：可满足就显式 `true`，否则发 `false` 并保留原 schema，避免宽松 schema 被上游以 `Invalid schema for response_format` 拒掉。这里不替调用方改写 schema（那会把可选字段变成必填，改掉语义），显式 `strict: true` 也照原样保留。另外 `user` 是 OpenAI 的字段，上限 64 字符：Anthropic 入口把 `device_id/account_uuid/session_id` 打包进 `metadata.user_id`，编码器会截断后才外发，并从其中的 `session_id` 取会话标识作 `prompt_cache_key`（`user_id` 指人不指会话，直接拿它做缓存键会让同一用户的并行会话互撞）。
 - `SubscriptionRuntimeManager.ts`：设置、账号、OAuth、目录、额度、日志与管理 API 的后端；管理面展示账号 `status`/`last_error`/`refresh_failures` 与最近限流快照。初始化时注册 `SubscriptionDispatch` 处理器。
 - `SubscriptionSpecialEndpoints.ts`：Responses compact、alpha search、xAI 视频/语音、Gemini generate/countTokens 等非标准路径；成功请求按 deployment 写入 SpendLogs。
@@ -55,6 +55,19 @@
 | xAI         | `xai.responses`                                                       | responses            | `encrypted_content` 回放，只接 Responses                                            |
 | CommandCode | `commandcode.responses`、`commandcode.messages`                       | responses / messages | Claude 家族转走 Messages、工具表单化、响应补 reasoning                              |
 | OpenCode Go | `opencode-go.chat`、`opencode-go.messages`、`opencode-go.responses`   | 模型元信息声明的协议 | `x-opencode-session` 会话头、按模型挑端点                                           |
+| DevEco Code | `deveco.chat`                                                         | chat                 | 华为会话/任务头、思考开关、HTTP 200 错误体改写                                      |
+
+## DevEco Code 的登录与协议
+
+DevEco Code 是华为的订阅套餐，模型目录按账号下发，网关不维护静态模型表。它的登录不是标准 OAuth：华为登录页完成后只把 `tempToken` POST 到本机 `127.0.0.1:10101/callback`，生产网关收不到这个地址。所以登录会话展示一条命令，用户在本机运行零依赖的 `ui/litellm-dashboard/public/deveco-login-helper.mjs` 接住回调；助手只打印 `tempToken=...&siteId=1&code=...`，用户再粘贴回 Dashboard，网关用 `tempToken` 换 30 天有效的 JWT，再用 JWT 换 30 分钟有效的 access token。JWT 是长期凭据，刷新时不需要 refresh token，只要带同一个 JWT 请求 `jwToken/check` 并把 `refresh` 设为 `true`。
+
+登录输出里的 `{origin}` 由 Dashboard 替换成当前页面来源，因为后端不知道用户从哪个地址打开页面。用户必须先在本机用 DevEco Code 登录并同意华为的产品协议；网关读不到用户本机的协议状态，不能替用户确认，文档与登录提示只能明确要求。账号还必须是大陆实名认证的华为账号，非 CN 账号在登录校验时就会被拒绝。
+
+对话请求有两条固定路径：流式走 `/sse/codeGenie/maas/v2/chat/completions` 并要求 `Accept: text/event-stream`，非流式走 `/sse/codeGenie/maas/v2/no-stream/chat/completions` 并要求 `Accept: application/json`，两者混用会得到 406。适配器每次请求带 `Chat-Id`、`Session-Id`、`x-deveco-session`、`x-deveco-task` 与客户端版本头；会话 ID 从桥接层会话键派生，任务 ID 由「会话 + 最后一条用户消息」派生，因此同一回合的工具步骤复用同一个任务。推理模型请求体带 `thinking: { type: "enabled" }`，思考档位优先用调用方值，不在账号目录的合法档位里时用目录默认值。
+
+上游会用 HTTP 200 返回 `errorCode`（例如 4016 表示登录失效），不会用 401。方言的 `validateResponse` 在桥接层判断成功前把这种响应改写成真实状态码，否则调度器会把失败记成成功，账号既不冷却也不换号。响应结束或调用方取消后，适配器尽力调用一次 `exitSessionQueue` 退出上游队列；失败只记日志，不影响已经完成的响应。
+
+模型目录来自账号级 `GET /codeGenie/modelConfig`，解析时排除 `task_default_model_map.blacklist`、按 `model_id` 去重，并保留上游的大小写。请求前必须按当前账号目录校验模型：上游对未知模型会静默回落到 `deepseek-v4-flash`，把「模型是否存在」交给上游会让计费与日志记错模型。目录不可用时只允许内置的 `DeepSeek-V4.1-Flash-1017` 与 `GLM-5.3` 两个回退项通过。
 
 ## Antigravity 的客户端身份
 
@@ -80,15 +93,15 @@ Cloud Code 把请求当成官方客户端的私有协议来校验，所以 Antig
 6. 适配器 `build()` 成功后，桥接层把实际发送的 credential 哈希与最新账号 ID 写入请求作用域。Usage 的账号归因只认这组事实；token 刷新后账号 ID 可能变化，不能沿用调用方最初选中的快照。这组事实同时写进在途行的 `upstream_account_kind/id/provider`（`ActiveRequestJournal`），所以请求还没结算时，账号卡片上的「In progress · N」入口就已经能按账号统计它属于谁，点开的侧边窗口里能看到具体几行；换账号重试会改写这三列，按钮与窗口随后跟着换。
 7. 上游 JSON/SSE 经适配器钩子与协议 translator 回到入口协议；Codex 的 SSE 可能不带 `Content-Type`，桥接层以流式计划和入口流式请求共同判定，不能只依赖响应头。`ProviderRequestExecutor` 之外的重试、fallback、冷却、spend 仍由 Router/端点负责。
 8. Codex 凭据带 `use_siwc` 时，非 Codex 客户端使用嵌套 `siwc` token（`chatgpt.tokens.use.direct`），Codex 客户端固定外层 token；两层分别刷新并共用同一账号的进程内锁。
-9. 模型目录：Codex 先用静态快照（`src/data/subscription-models.json`）与内置图片模型，再用账号 token 调 `GET {base}/models?client_version=…` 补入上游刚发布的模型（10 分钟缓存，`catalog/codexCatalog.ts`）；拉取失败只回退静态快照。CommandCode / OpenCode Go 同样走上游 `/models`（`catalog/dynamicCatalog.ts`）。Antigravity 的静态快照只作为基底，适配器再把上游元信息服务已经缓存、快照里还没有的模型追加进来（`providers/antigravity.ts` 的 `antigravityCatalog`），跳过账号没有资格的 `-disabled` 条目与不接受对话的 `tab_` 补全模型；其余来源仍只有静态快照。静态文件是某一时刻的快照，加新模型时不要靠手改 JSON 追新模型。
+9. 模型目录：Codex 先用静态快照（`src/data/subscription-models.json`）与内置图片模型，再用账号 token 调 `GET {base}/models?client_version=…` 补入上游刚发布的模型（10 分钟缓存，`catalog/codexCatalog.ts`）；拉取失败只回退静态快照。CommandCode / OpenCode Go 同样走上游 `/models`（`catalog/dynamicCatalog.ts`），DevEco Code 走账号级 `/codeGenie/modelConfig`（`catalog/devecoCatalog.ts`）。Antigravity 的静态快照只作为基底，适配器再把上游元信息服务已经缓存、快照里还没有的模型追加进来（`providers/antigravity.ts` 的 `antigravityCatalog`），跳过账号没有资格的 `-disabled` 条目与不接受对话的 `tab_` 补全模型；其余来源仍只有静态快照。静态文件是某一时刻的快照，加新模型时不要靠手改 JSON 追新模型。
 
 - OpenCode Go 的上游端点由模型条目自己声明：`recommended_api`（`chat-completions` / `messages` / `responses`）优先，`api` 表作为次级依据，名称前缀只在元信息尚未到达时兜底。只按名字猜家族会让上游新上架的免费模型（`hungerg-free`、`beam-free`、`iceman-contributor-free` 都没有已知前缀）被判成「不支持该模型」，整条部署随即冷却——这类 400 发生在预检，日志里只有冷却原因。判定集中在 `src/subscriptions/native/opencodeProtocol.ts`，目录与上游元信息解析共用它；声明 `systemone`、`interactions` 等非对话协议的条目（decision、embedding）仍然不承接。
 
 ## 上游模型元信息（持久弱缓存）
 
-上游 `/models` 往往比本地目录更早知道上下文长度、输出上限、价格与能力。运行时把七家来源的模型信息抓下来，作为**模型配置的缺省值**，而不是新的真相来源。
+上游 `/models` 往往比本地目录更早知道上下文长度、输出上限、价格与能力。运行时把八家来源的模型信息抓下来，作为**模型配置的缺省值**，而不是新的真相来源。
 
-- 七家适配器在 `src/subscriptions/native/upstream/`：OpenCode Go（`limit.context/output` + `cost.text.*` + `cost.multipliers` + `go.monthly_usage` + `capabilities`）、CommandCode（`context_length`）、Codex（`context_window` + `supported_reasoning_levels`）、Claude（`/v1/models` 的可空限额 + 公开 `model-catalog.json` 的 `runtime.max_*`）、Kimi（`context_length` + 图片/推理开关）、Antigravity（Cloud Code `v1internal:fetchAvailableModels` 的 `maxTokens`/`maxOutputTokens`）、xAI（官方 API 的 `context_length` + 「USD 分 / 100M token」价格，或 CLI proxy 的 `context_window`）。字段名与单位差异只存在于适配器；统一结构是 `UpstreamModelMetadata`。上游没给的字段保持 `undefined`，不拿静态目录冒充。
+- 八家适配器在 `src/subscriptions/native/upstream/`：OpenCode Go（`limit.context/output` + `cost.text.*` + `cost.multipliers` + `go.monthly_usage` + `capabilities`）、CommandCode（`context_length`）、Codex（`context_window` + `supported_reasoning_levels`）、Claude（`/v1/models` 的可空限额 + 公开 `model-catalog.json` 的 `runtime.max_*`）、Kimi（`context_length` + 图片/推理开关）、Antigravity（Cloud Code `v1internal:fetchAvailableModels` 的 `maxTokens`/`maxOutputTokens`）、xAI（官方 API 的 `context_length` + 「USD 分 / 100M token」价格，或 CLI proxy 的 `context_window`）、DevEco Code（账号目录的 `context_window`/`output` 与思考/工具能力，单价显式写 0）。字段名与单位差异只存在于适配器；统一结构是 `UpstreamModelMetadata`。上游没给的字段保持 `undefined`，不拿静态目录冒充。
 - 解析对可选字段完全宽容：缺字段、换名字、返回空列表、HTTP 错误都只影响「有没有提示信息」，不会让请求失败。
 - 落库 `LiteLLM_UpstreamModelMeta`：`(source, model_id)` 主键，另有一行 `model_id='*'` 记录来源状态（`ok` / `unsupported` / `error` + 错误摘要）。正常与「上游不支持」缓存 4 小时，失败缓存 10 分钟，避免上游故障时无限重试。
 - 读取永不等待上游：`get()` 先返回内存/库里的旧值，过期后在后台刷新（single-flight，同一来源并发只打一次）。目录新鲜时查不到的模型不触发回源，且同一来源 30 秒内最多回源一次——否则每次代理请求都会因为「本地没有这个模型」放大成一次上游调用。成功拉取会同时把来源状态行写回数据库，重启后据此判断是否真的需要重新拉取。启动预热 `upstream_model_info` 异步执行，不阻塞监听。

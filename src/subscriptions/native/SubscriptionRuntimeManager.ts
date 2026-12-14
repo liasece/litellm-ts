@@ -1110,6 +1110,8 @@ function oauthSource(provider: CliProxyOAuthProvider): SubscriptionSource {
 			return "kimi";
 		case "xai":
 			return "xai";
+		case "deveco":
+			return "deveco";
 		default:
 			throw ApiError.badRequest("不支持的 OAuth Provider");
 	}

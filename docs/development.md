@@ -31,7 +31,7 @@
 | `src/auth/`                 | 虚拟密钥、JWT、WebUI 会话、对象授权（`AuthorizationGuard`）、仓库层缓存                                                                                                           |
 | `src/router/`               | 路由决策：部署选择、重试策略、冷却、fallback（候选树展开见 [Fallback 与 Alias 候选树](fallback-routing.md)）、流式包装、标签路由、限流                                            |
 | `src/providers/`            | 各上游 Provider 适配器与 `ProviderRegistry`（前缀解析、动态构造、订阅分发）                                                                                                       |
-| `src/subscriptions/native/` | 进程内订阅运行时：账号仓库、调度器、协议桥、七家 Provider 适配器、目录与额度                                                                                                      |
+| `src/subscriptions/native/` | 进程内订阅运行时：账号仓库、调度器、协议桥、八家 Provider 适配器、目录与额度                                                                                                      |
 | `src/proxy/`                | 对外 HTTP 端点：Chat / Messages / Responses / Embeddings / Images / Audio / Files / Search / 登录 / 发现                                                                          |
 | `src/management/`           | 管理面：Key、Team、User、Organization、Customer、Model                                                                                                                            |
 | `src/spend/`                | 记账实现：在途登记、结算队列、块存储、日志查询与会话时间线；对外入口在 `src/usecases/spend/`                                                                                      |

@@ -910,4 +910,90 @@ describe("上游停用与请求体编码", () => {
 			fetchStub.restore();
 		}
 	});
+
+	it("方言把 HTTP 200 错误体改写成真实状态后才判定成功", async () => {
+		const only = account("commandcode-a.json");
+		const { bridge } = harness([only], {
+			route: () => ({
+				...wireDialect("fake.chat", "chat"),
+				validateResponse: async (response: Response, body: unknown) => {
+					const record = body as Record<string, unknown> | undefined;
+					if (record?.["errorCode"] !== 4016) {
+						return undefined;
+					}
+					return new Response(JSON.stringify(body), {
+						status: 401,
+						headers: { "content-type": "application/json" },
+					});
+				},
+			}),
+		});
+		const fetchStub = stubFetch([{ status: 200, body: { errorCode: 4016, errorMsg: "登录失效" } }]);
+		try {
+			const result = await bridge.execute(REQUEST);
+			// 只有一个账号时桥接层会把最后一次真实错误交回调用方，而不是合成异常。
+			expect(result.response.status).toBe(401);
+			expect(result.body).toMatchObject({ errorCode: 4016 });
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("非流式响应结束后只触发一次计划收尾", async () => {
+		const only = account("commandcode-a.json");
+		let settled = 0;
+		const { bridge } = harness([only], {
+			planOverride: (context) => ({
+				url: "https://upstream.test/provider/v1/chat/completions",
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: context.upstreamBody,
+				stream: false,
+				protocol: "chat",
+				model: context.model,
+				onResponseSettled: () => {
+					settled += 1;
+				},
+			}),
+		});
+		const fetchStub = stubFetch([{ status: 200, body: { id: "chat-ok", choices: [] } }]);
+		try {
+			await bridge.execute(REQUEST);
+			expect(settled).toBe(1);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("流式响应读完后只触发一次计划收尾", async () => {
+		const only = account("commandcode-a.json");
+		let settled = 0;
+		const { bridge } = harness([only], {
+			planOverride: (context) => ({
+				url: "https://upstream.test/provider/v1/chat/completions",
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: context.upstreamBody,
+				stream: true,
+				protocol: "chat",
+				model: context.model,
+				onResponseSettled: () => {
+					settled += 1;
+				},
+			}),
+		});
+		const original = globalThis.fetch;
+		globalThis.fetch = (async () =>
+			new Response('data: {"id":"chat-ok","choices":[]}\n\ndata: [DONE]\n\n', {
+				status: 200,
+				headers: { "content-type": "text/event-stream" },
+			})) as unknown as typeof fetch;
+		try {
+			const result = await bridge.execute({ ...REQUEST, stream: true });
+			await result.response.text();
+			expect(settled).toBe(1);
+		} finally {
+			globalThis.fetch = original;
+		}
+	});
 });
