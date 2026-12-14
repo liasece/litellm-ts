@@ -31,7 +31,7 @@ import type {
 import { catalogForSource } from "./catalog/catalog";
 import { QuotaAvailability } from "./quota/QuotaAvailability";
 import type { StoredAccountState, SubscriptionAccountStatePersistence } from "./quota/accountStatePersistence";
-import { quotaForAccount } from "./quota/quota";
+import { isQuotaCredentialRejection, quotaForAccount } from "./quota/quota";
 import {
 	commandCodeAccountFilename,
 	extractManagedCommandCodeAccounts,
@@ -411,9 +411,10 @@ export class SubscriptionRuntimeManager {
 		if (!account) {
 			throw ApiError.notFound("订阅账号不存在");
 		}
-		const adapter = this._adapter(account.source);
-		const credential = await adapter.auth.ensureCredential(account);
-		const quota = await quotaForAccount(account.source, account, credential);
+		const quota = await this._withQuotaCredentialRetry(account, async (current) => {
+			const credential = await this._adapter(current.source).auth.ensureCredential(current);
+			return await quotaForAccount(current.source, current, credential);
+		});
 		await this._rememberQuotaEmail(account, quota.email);
 		return quota;
 	}
@@ -973,7 +974,7 @@ export class SubscriptionRuntimeManager {
 						continue;
 					}
 					try {
-						const snapshot = await adapter.quota(account);
+						const snapshot = await this._withQuotaCredentialRetry(account, (current) => adapter.quota(current));
 						await this._rememberQuotaEmail(account, snapshot.email);
 						const before = this._quota.state(adapter.source, account.id) !== undefined;
 						const after = this._quota.applySnapshot(adapter.source, account.id, snapshot) !== undefined;
@@ -988,6 +989,43 @@ export class SubscriptionRuntimeManager {
 			}
 		} finally {
 			this._refreshingQuota = false;
+		}
+	}
+
+	/**
+	 * 额度接口判定凭据失效时刷新一次再重试。
+	 *
+	 * 上游会在本地到期时间之前就作废 access token，典型场景是同一 ChatGPT 账号在别处
+	 * 重新登录、refresh token 被轮换，而账号上记录的 `expired` 仍然是十天后。推理路径
+	 * 遇到 401/403 会刷新凭据再重发（见 `SubscriptionBridge`），额度路径原先没有这一步：
+	 * 一次作废就让额度卡片一直报 401，直到本地到期时间或有人手工重新登录才自愈。
+	 *
+	 * 刷新只写库，不会改动手里的账号快照，所以必须重新读一遍账号行；否则
+	 * `ensureCredential` 仍按旧 `expired` 判定「未过期」并原样返回旧 token，重试必然再 401。
+	 * 刷新本身失败时把两个原因都带上：上游原文说明「为什么这次不行」，刷新失败说明
+	 * 「为什么自愈没发生」，只看其中一个都会把排查带偏。
+	 * @param account - 账号快照
+	 * @param run - 用给它的账号查一次额度
+	 * @returns 首次成功或刷新重试后的结果
+	 * @throws ApiError 不是凭证类失败时抛原始错误；刷新失败时抛出合并后的原因
+	 */
+	private async _withQuotaCredentialRetry<T>(
+		account: SubscriptionAccount,
+		run: (account: SubscriptionAccount) => Promise<T>,
+	): Promise<T> {
+		try {
+			return await run(account);
+		} catch (error: unknown) {
+			if (!isQuotaCredentialRejection(error)) {
+				throw error;
+			}
+			try {
+				await this._adapter(account.source).auth.refresh(account);
+			} catch (refreshError: unknown) {
+				throw ApiError.unavailable(`${messageOf(error)}；刷新凭据失败：${messageOf(refreshError)}`);
+			}
+			const refreshed = (await this._accounts.findByKey(account.key).catch(() => undefined)) ?? account;
+			return await run(refreshed);
 		}
 	}
 

@@ -193,12 +193,49 @@ describe("原生订阅额度查询", () => {
 		await expect(
 			executeQuotaRequests("commandcode", {}, "cc-key", stubFetch([{ status: 401, body: "denied" }]).fetchImpl),
 		).rejects.toMatchObject({ statusCode: 503 });
-		await expect(executeQuotaRequests("commandcode", {}, "cc-key", stubFetch([{ status: 401 }]).fetchImpl)).rejects.toThrow(
+		// 正文为空时只报状态码，不留一个空的 `:`。
+		await expect(executeQuotaRequests("commandcode", {}, "cc-key", stubFetch([{ status: 401, body: "" }]).fetchImpl)).rejects.toThrow(
 			"commandcode 订阅额度查询失败: HTTP 401",
 		);
 
 		const { fetchImpl } = stubFetch([{ body: {} }, { body: {} }, { body: {} }]);
 		await expect(executeQuotaRequests("commandcode", {}, "cc-key", fetchImpl)).rejects.toThrow("CommandCode 未返回可展示的订阅额度");
+	});
+
+	it("上游拒绝时把错误正文压进消息，够判断凭据过期还是端点打错", async () => {
+		// 复现生产现象：账号上的 expired 还有十天，上游却说 token 已过期。只报 HTTP 401
+		// 时看不出原因，正文里的 code/message 才是能据以修复的事实。
+		const { fetchImpl } = stubFetch([
+			{
+				status: 401,
+				body: {
+					error: {
+						message: "Your authentication token has expired. Please try refreshing it.",
+						type: "invalid_request_error",
+						code: "token_expired",
+					},
+				},
+			},
+		]);
+		const failure = await executeQuotaRequests("codex", {}, "codex-token", fetchImpl).catch((error: unknown) => error);
+
+		expect(failure).toBeInstanceOf(ApiError);
+		expect((failure as ApiError).statusCode).toBe(503);
+		expect((failure as ApiError).message).toContain("codex 订阅额度查询失败: HTTP 401: ");
+		expect((failure as ApiError).message).toContain("token_expired");
+		expect((failure as ApiError).message).toContain("Your authentication token has expired.");
+	});
+
+	it("错误正文回显凭据时脱敏，过长只留前 200 字符", async () => {
+		const { fetchImpl } = stubFetch([{ status: 403, body: `rejected token=quota-secret ${"z".repeat(400)}` }]);
+		const failure = await executeQuotaRequests("kimi", {}, "quota-secret", fetchImpl).catch((error: unknown) => error);
+		const message = (failure as ApiError).message;
+
+		expect(message).not.toContain("quota-secret");
+		expect(message).toContain("[redacted]");
+		expect(message).toContain("…");
+		// 正文被截断到 200 字符，加上前缀仍是一行可读的短句。
+		expect(message.length).toBeLessThan(260);
 	});
 
 	it("OpenCode Go：把 /usage 窗口换算成剩余比例后归一化", async () => {

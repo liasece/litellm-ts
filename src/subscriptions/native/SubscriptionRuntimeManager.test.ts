@@ -7,7 +7,7 @@ import { MemorySubscriptionAccountPersistence } from "./accountPersistence";
 import { SubscriptionRuntimeManager } from "./SubscriptionRuntimeManager";
 import { commandCodeAccountFilename } from "./managedAccounts";
 import type { SubscriptionProviderLookup } from "./bridge";
-import type { SubscriptionProviderAdapter } from "./types";
+import type { SubscriptionAccount, SubscriptionProviderAdapter } from "./types";
 import { wireDialect } from "../../protocol/dialect";
 
 /** 只满足执行桥需要的 CommandCode 适配器；build 返回一个可被 fetch 桩拦截的地址。 */
@@ -219,6 +219,98 @@ describe("SubscriptionRuntimeManager account purge", () => {
 		const [after] = await accounts.list("commandcode");
 		expect(after?.email).toBe("370561786@qq.com");
 		runtime.shutdown();
+	});
+
+	it("额度接口判定凭据失效时刷新一次再重试，凭据作废后能立刻自愈", async () => {
+		// 生产现象：账号上的 expired 还有十天，上游已经作废 access token（同一账号在
+		// 别处重新登录会轮换 refresh token）。额度路径原先没有推理路径的刷新重试，
+		// 于是一次作废就让额度卡片一直 401 到本地到期时间。
+		const accounts = new SubscriptionAccountStore({
+			persistence: new MemorySubscriptionAccountPersistence(),
+			authDir: root,
+		});
+		let refreshes = 0;
+		const auth = {
+			source: "codex" as const,
+			ensureCredential: async (account: SubscriptionAccount): Promise<string> => String(account.raw["access_token"]),
+			refresh: async (account: SubscriptionAccount): Promise<void> => {
+				refreshes += 1;
+				// 刷新只写库，不更新手里的账号快照：重试必须重新读行才能拿到新 token。
+				await accounts.writeRaw(account.key, { ...account.raw, access_token: "fresh-token" });
+			},
+		};
+		const adapter = {
+			source: "codex",
+			auth: auth,
+			quota: async () => ({ fetchedAt: new Date().toISOString(), windows: [] }),
+		} as unknown as SubscriptionProviderAdapter;
+		const { runtime } = createRuntime({
+			authDir: root,
+			accounts: accounts,
+			providers: { get: (source) => (source === "codex" ? adapter : undefined), list: () => [adapter] },
+		});
+		await accounts.writeRaw("codex-retry.json", { type: "codex", access_token: "stale-token" });
+		const [account] = await accounts.list("codex");
+		const seen: string[] = [];
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = (async (_input: unknown, init?: RequestInit): Promise<Response> => {
+			seen.push(new Headers(init?.headers).get("authorization") ?? "");
+			if (seen.length === 1) {
+				return new Response(JSON.stringify({ error: { code: "token_expired" } }), { status: 401 });
+			}
+			return new Response(JSON.stringify({ rate_limit: { primary_window: { used_percent: 10, limit_window_seconds: 18_000 } } }), {
+				status: 200,
+			});
+		}) as unknown as typeof fetch;
+		try {
+			const quota = await runtime.getAccountQuota(account!.id);
+
+			expect(refreshes).toBe(1);
+			expect(seen).toEqual(["Bearer stale-token", "Bearer fresh-token"]);
+			expect(quota.windows).toHaveLength(1);
+		} finally {
+			globalThis.fetch = originalFetch;
+			runtime.shutdown();
+		}
+	});
+
+	it("刷新凭据也失败时把上游原因和刷新原因一起给出", async () => {
+		const accounts = new SubscriptionAccountStore({
+			persistence: new MemorySubscriptionAccountPersistence(),
+			authDir: root,
+		});
+		const adapter = {
+			source: "codex",
+			auth: {
+				source: "codex",
+				ensureCredential: async (account: SubscriptionAccount): Promise<string> => String(account.raw["access_token"]),
+				refresh: async (): Promise<void> => {
+					throw new Error("Codex 凭据刷新失败：invalid_grant");
+				},
+			},
+			quota: async () => ({ fetchedAt: new Date().toISOString(), windows: [] }),
+		} as unknown as SubscriptionProviderAdapter;
+		const { runtime } = createRuntime({
+			authDir: root,
+			accounts: accounts,
+			providers: { get: (source) => (source === "codex" ? adapter : undefined), list: () => [adapter] },
+		});
+		await accounts.writeRaw("codex-refresh-fail.json", { type: "codex", access_token: "stale-token" });
+		const [account] = await accounts.list("codex");
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = (async (): Promise<Response> =>
+			new Response(JSON.stringify({ error: { code: "token_expired" } }), { status: 401 })) as unknown as typeof fetch;
+		try {
+			const failure = await runtime.getAccountQuota(account!.id).catch((error: unknown) => error);
+			const message = (failure as Error).message;
+
+			expect(message).toContain("HTTP 401");
+			expect(message).toContain("token_expired");
+			expect(message).toContain("刷新凭据失败：Codex 凭据刷新失败：invalid_grant");
+		} finally {
+			globalThis.fetch = originalFetch;
+			runtime.shutdown();
+		}
 	});
 });
 

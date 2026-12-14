@@ -12,6 +12,7 @@ import { hostname } from "node:os";
 import { ApiError } from "../../../core/api/ApiError";
 import { createKimiAuth } from "../auth/kimi";
 import { catalogForSource } from "../catalog/catalog";
+import { QuotaHttpError, describeQuotaFailureResponse } from "../quota/quota";
 import type {
 	SubscriptionAccount,
 	SubscriptionCatalogModel,
@@ -422,7 +423,13 @@ export function createKimiProvider(dependencies: SubscriptionProviderDependencie
 				headers: kimiHeaders(account, credential),
 			});
 			if (!response.ok) {
-				throw ApiError.unavailable(`Kimi 额度查询失败（HTTP ${response.status}）`);
+				// 用带上游状态码的错误类型：runtime 据此在 401/403 时刷新凭据后重试一次，
+				// 与其他额度来源走同一条恢复路径。
+				const detail = await describeQuotaFailureResponse(response, credential);
+				throw new QuotaHttpError(
+					response.status,
+					`Kimi 额度查询失败（HTTP ${response.status}${detail === undefined ? "" : `：${detail}`}）`,
+				);
 			}
 			const payload = (await response.json()) as unknown;
 			if (!payload || typeof payload !== "object" || Array.isArray(payload)) {

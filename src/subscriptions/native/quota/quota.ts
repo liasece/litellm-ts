@@ -30,6 +30,46 @@ import type { SubscriptionAccount, SubscriptionSource } from "../types";
 /** 单次额度接口超时（毫秒）：管理面查询要快速失败，不继承上游请求预算。 */
 export const QUOTA_REQUEST_TIMEOUT_MS = 30_000;
 
+/**
+ * 额度失败信息里回显的上游错误正文长度上限。
+ *
+ * 额度是给人看的辅助信息，正文够判断原因即可；不截断会把整页 HTML 或一屏 JSON
+ * 塞进账号卡片与系统日志。
+ */
+const QUOTA_ERROR_DETAIL_LIMIT = 200;
+
+/**
+ * 额度接口返回非 2xx。
+ *
+ * 除了给人看的消息，还保留上游状态码：上层据此判断这次失败是不是「上游不认当前
+ * 凭据」（401/403），从而刷新一次凭据后重试。对外仍然是 503，因为额度查询失败
+ * 不是调用方的鉴权问题，而是这块辅助能力暂时不可用。
+ */
+export class QuotaHttpError extends ApiError {
+	/**
+	 * @param upstreamStatus - 上游 HTTP 状态码
+	 * @param message - 面向用户的错误描述
+	 */
+	constructor(
+		readonly upstreamStatus: number,
+		message: string,
+	) {
+		super(503, message);
+	}
+}
+
+/**
+ * 判断额度失败是否属于「上游不认当前凭据」。
+ *
+ * 401 是明确的凭证失效；403 也一并算进来，因为部分上游用 403 表达 token 被撤销或
+ * 账号被停用。两者都值得刷新一次凭据再试：刷新不解决问题时第二次失败会带着新的
+ * 上游原文回来，不会掩盖原始错误。
+ * @param error - 捕获值
+ */
+export function isQuotaCredentialRejection(error: unknown): boolean {
+	return error instanceof QuotaHttpError && (error.upstreamStatus === 401 || error.upstreamStatus === 403);
+}
+
 /** CommandCode 账户接口路径；与 `provider/v1` 同 authority，但在 OpenAI 兼容面之外。 */
 const COMMANDCODE_ACCOUNT_PATHS = {
 	credits: "/alpha/billing/credits",
@@ -234,7 +274,11 @@ async function callQuotaEndpoint(provider: string, call: QuotaCall, token: strin
 			signal: controller.signal,
 		});
 		if (!response.ok) {
-			throw ApiError.unavailable(`${provider} 订阅额度查询失败: HTTP ${response.status}`);
+			const detail = await describeQuotaFailureResponse(response, token);
+			throw new QuotaHttpError(
+				response.status,
+				`${provider} 订阅额度查询失败: HTTP ${response.status}${detail === undefined ? "" : `: ${detail}`}`,
+			);
 		}
 		const text = await response.text();
 		if (text.trim().length === 0) {
@@ -584,4 +628,26 @@ function describeFailure(error: unknown): string {
 		return error.message.trim().length > 0 ? error.message : error.name;
 	}
 	return "网络请求失败";
+}
+
+/**
+ * 把上游错误响应压成一行摘要。
+ *
+ * 上游的额度接口用 401/403/400 加一段 JSON 说明原因（例如 Codex 的
+ * `{"code":"token_expired","message":"…"}`）。只报「HTTP 401」无法区分凭据过期、
+ * 账号被停用与端点打错，而这三者的处理方式完全不同，所以把正文摘要带上。
+ *
+ * 正文可能回显凭据，先按本次凭据脱敏再截断；读正文失败不影响原始错误。
+ * @param response - 非 2xx 响应
+ * @param credential - 本次请求使用的凭据；用于脱敏
+ * @returns 单行摘要；正文为空时为 undefined
+ */
+export async function describeQuotaFailureResponse(response: Response, credential: string): Promise<string | undefined> {
+	const text = await response.text().catch(() => "");
+	const compact = text.replace(/\s+/g, " ").trim();
+	if (compact.length === 0) {
+		return undefined;
+	}
+	const redacted = credential.trim().length === 0 ? compact : compact.split(credential.trim()).join("[redacted]");
+	return redacted.length <= QUOTA_ERROR_DETAIL_LIMIT ? redacted : `${redacted.slice(0, QUOTA_ERROR_DETAIL_LIMIT)}…`;
 }

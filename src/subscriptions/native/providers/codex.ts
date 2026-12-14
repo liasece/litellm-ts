@@ -471,19 +471,17 @@ export function createCodexProvider(dependencies: SubscriptionProviderDependenci
 		},
 		/**
 		 * 查询 Codex 额度并映射为订阅快照。
+		 *
+		 * 失败直接抛出，不在这里改写成带 `error` 的快照：额度闸门只把快照当数据，
+		 * 带 `error` 的快照会被当成「这次没拿到」而静默丢弃，系统日志与调用方都看不到
+		 * 原因；抛出去之后管理面能显示原文，运行时也能按凭证失败刷新一次再重试。
 		 * @param account - 选中账号
+		 * @throws ApiError 凭据不可用或上游拒绝时抛出
 		 */
 		quota: async (account: SubscriptionAccount): Promise<SubscriptionQuotaSnapshot> => {
-			try {
-				const credential = await auth.ensureCredential(account);
-				const quota = await quotaForAccount("codex", account, credential, fetchImpl);
-				return mapCodexQuota(quota);
-			} catch (error) {
-				return {
-					fetchedAt: new Date().toISOString(),
-					error: error instanceof Error ? error.message : String(error),
-				};
-			}
+			const credential = await auth.ensureCredential(account);
+			const quota = await quotaForAccount("codex", account, credential, fetchImpl);
+			return mapCodexQuota(quota);
 		},
 	};
 }

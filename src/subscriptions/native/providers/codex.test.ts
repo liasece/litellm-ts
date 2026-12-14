@@ -611,13 +611,13 @@ describe("Codex provider", () => {
 		expect(snapshot.error).toBeUndefined();
 	});
 
-	test("quota 上游失败时返回错误快照", async () => {
+	test("quota 上游失败时抛出原始错误，交给管理面与系统日志显示原因", async () => {
 		const provider = providerWith(async () => {
 			throw new Error("network down");
 		});
-		const snapshot = await provider.quota(codexAccount());
-		expect(snapshot.error).toContain("network down");
-		expect(snapshot.fetchedAt).toBeTruthy();
+		// 返回带 error 的快照会让额度闸门当成「这次没拿到」而静默丢弃，运行时也无法
+		// 据此走凭据刷新重试；错误必须冒泡出去。
+		await expect(provider.quota(codexAccount())).rejects.toThrow("network down");
 	});
 
 	test("桥接执行使用 Codex 计划发送请求", async () => {
