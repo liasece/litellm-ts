@@ -117,6 +117,22 @@ describe("parseDevecoCallbackInput", () => {
 		expect(() => parseDevecoCallbackInput("  ")).toThrow("请粘贴");
 		expect(() => parseDevecoCallbackInput("siteId=1")).toThrow("缺少 tempToken");
 	});
+
+	it("从登录助手的完整终端输出中提取 tempToken 行", () => {
+		const output = [
+			"",
+			"登录回调已收到。把下面这一整行粘贴回 LiteLLM Dashboard：",
+			"",
+			"tempToken=abc&siteId=1&code=st",
+			"",
+			"这一行是敏感凭据，不要发到聊天、工单或日志里。",
+		].join("\n");
+		expect(parseDevecoCallbackInput(output)).toEqual({
+			tempToken: "abc",
+			siteId: "1",
+			code: "st",
+		});
+	});
 });
 
 describe("DevecoAuth", () => {
@@ -166,6 +182,21 @@ describe("DevecoAuth", () => {
 		expect(result.state).toBe("success");
 		expect(stub.calls).toHaveLength(3);
 		expect(stub.calls[2]?.headers["refresh"]).toBe("true");
+	});
+
+	it("本机已经换好的 JWT 直接校验，不再请求 temptoken/check", async () => {
+		const token = jwt({ userId: "u-jwt", userName: "jwt-user@example.com" });
+		const stub = stubFetch([tokenResponse()]);
+		const store = fakeStore({});
+		const auth = createDevecoAuth({ accounts: store, fetch: stub.fetchImpl });
+		const session = await auth.startLogin!();
+		const state = new URL(session.url!).searchParams.get("code");
+		const result = await auth.submitLoginInput!(session.id, `tempToken=${token}&siteId=1&code=${state}`);
+		expect(result.state).toBe("success");
+		expect(stub.calls).toHaveLength(1);
+		expect(stub.calls[0]?.url).toContain("jwToken/check");
+		expect(stub.calls[0]?.headers["jwtToken"]).toBe(token);
+		expect(store.files.get("deveco-u-jwt")).toMatchObject({ jwt_token: token, access_token: "access-new" });
 	});
 
 	it("拒绝非中国大陆账号", async () => {

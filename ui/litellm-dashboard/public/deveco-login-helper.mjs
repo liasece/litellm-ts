@@ -3,9 +3,12 @@
  * DevEco Code 登录回调助手（零依赖，Node.js 18+）。
  *
  * 华为登录页只把 tempToken POST 到本机 127.0.0.1:<port>/callback，生产网关不在
- * 用户电脑上，收不到这次回调。这个脚本在用户电脑上临时监听回调，把结果打印成
- * 一行 `tempToken=...&siteId=1&code=...`，用户再粘贴回 Dashboard；JWT 换取与账号
- * 校验都在网关上完成，脚本不保存也不上传任何凭据。
+ * 用户电脑上，收不到这次回调。这个脚本在用户电脑上临时监听回调，先在本机把
+ * tempToken 换成 JWT，再把结果打印成一行 `tempToken=...&siteId=1&code=...`，
+ * 用户粘贴回 Dashboard 后由网关校验 JWT 并换取 access token。华为的 tempToken
+ * 可能绑定登录时的网络出口，跨机器换取会失败，所以换取必须在本机完成。
+ *
+ * 脚本不保存凭据；JWT 会打印到终端并交给用户粘贴，用户需要像密码一样保护它。
  *
  * 用法：
  *   node deveco-login-helper.mjs '<Dashboard 显示的登录 URL>' [--port 10101] [--state <state>]
@@ -17,6 +20,10 @@ import { Buffer } from "node:buffer";
 const LOGIN_HOST = "cn.devecostudio.huawei.com";
 const DEFAULT_PORT = 10101;
 const TIMEOUT_MS = 10 * 60 * 1000;
+const AUTH_HEADERS = {
+	"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+	"accept-language": "zh-CN",
+};
 
 /** 打印用法并退出。 */
 function usage() {
@@ -121,6 +128,31 @@ function respond(response, status, message) {
 	);
 }
 
+/** 在本机把 tempToken 换成 JWT；格式不对或 HTTP 失败时抛出。 */
+async function exchangeTempToken(tempToken) {
+	const params = new URLSearchParams({
+		tempToken: tempToken,
+		site: "CN",
+		version: "1.0.0",
+		appid: "1008",
+	});
+	const response = await fetch(`https://${LOGIN_HOST}/authrouter/auth/api/temptoken/check?${params.toString()}`, {
+		method: "GET",
+		headers: AUTH_HEADERS,
+		redirect: "manual",
+		signal: AbortSignal.timeout(20_000),
+	});
+	if (response.status !== 200) {
+		throw new Error(`华为登录换取 JWT 失败（HTTP ${response.status}）`);
+	}
+	const jwt = (await response.text()).trim();
+	const parts = jwt.split(".");
+	if (parts.length !== 3 || parts.some((part) => part.length === 0)) {
+		throw new Error("华为登录没有返回有效 JWT");
+	}
+	return jwt;
+}
+
 /** 主流程。 */
 async function main() {
 	const { port, state } = parseArgs(process.argv.slice(2));
@@ -160,11 +192,28 @@ async function main() {
 				console.error("回调里没有 tempToken，请确认运行的是 Dashboard 显示的那条登录命令。");
 				return;
 			}
+			if (finished) {
+				respond(response, 202, "已经处理过这次回调，请回到终端复制那一行。");
+				return;
+			}
 			finished = true;
-			const output = new URLSearchParams({ tempToken, siteId: "1", code: state }).toString();
+			let outputToken = tempToken;
+			let exchanged = false;
+			try {
+				outputToken = await exchangeTempToken(tempToken);
+				exchanged = true;
+			} catch (error) {
+				console.error(`本机换取 JWT 失败：${error instanceof Error ? error.message : String(error)}`);
+				console.error("下面仍然打印原始 tempToken，网关会再尝试换取一次。");
+			}
+			const output = new URLSearchParams({ tempToken: outputToken, siteId: "1", code: state }).toString();
 			respond(response, 200, "登录回调已收到，可以关闭这个页面。");
 			console.log("");
-			console.log("登录回调已收到。把下面这一整行粘贴回 LiteLLM Dashboard：");
+			console.log(
+				exchanged
+					? "登录回调已收到，并已在本机换取 JWT。把下面这一整行粘贴回 LiteLLM Dashboard："
+					: "登录回调已收到。把下面这一整行粘贴回 LiteLLM Dashboard：",
+			);
 			console.log("");
 			console.log(output);
 			console.log("");

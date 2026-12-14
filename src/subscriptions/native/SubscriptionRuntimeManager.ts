@@ -1105,6 +1105,12 @@ export class SubscriptionRuntimeManager {
 			throw ApiError.notFound("OAuth 会话不存在");
 		}
 		const state = entry.session.state === "success" ? "succeeded" : entry.session.state === "error" ? "failed" : "running";
+		const output = [...entry.session.output];
+		if (entry.session.state === "error" && entry.session.error) {
+			// 手动回调登录的失败发生在提交输入这一步，不会进入 pollLogin 的日志路径；
+			// 如果不把原因带进 output，Dashboard 只能看到最初的登录说明。
+			output.push(`错误：${entry.session.error}`);
+		}
 		return {
 			id: id,
 			provider: entry.provider,
@@ -1112,7 +1118,7 @@ export class SubscriptionRuntimeManager {
 			started_at: entry.startedAt,
 			finished_at: entry.finishedAt,
 			exit_code: state === "succeeded" ? 0 : state === "failed" ? 1 : null,
-			output: [...entry.session.output],
+			output: output,
 		};
 	}
 

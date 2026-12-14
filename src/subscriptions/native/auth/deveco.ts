@@ -7,9 +7,10 @@
  * 一次 `jwToken/check`（`refresh: true`）。
  *
  * 生产网关不在用户电脑上，浏览器的 `127.0.0.1` 回调到不了服务器，因此这里不监听
- * 端口：登录会话把华为登录页 URL 交给用户，用户在本机运行登录助手接住 POST，再把
- * 助手打印的 `tempToken=...&siteId=1&code=...` 粘贴回来。登录助手只负责接回调，
- * 换取 JWT 与校验都在网关上完成。
+ * 端口：登录会话把华为登录页 URL 交给用户，用户在本机运行登录助手接住 POST，并在
+ * 本机用 tempToken 换取 JWT。tempToken 可能绑定登录时的网络出口，跨机器换取会失
+ * 败，所以这一步不能放到网关。助手把 JWT 放进 `tempToken=...&siteId=1&code=...`
+ * 交给用户粘贴回来，网关再用 JWT 校验账号并换 access token。
  */
 
 import { createHash, randomBytes } from "node:crypto";
@@ -173,9 +174,12 @@ export function parseDevecoCallbackInput(input: string): DevecoCallbackInput {
 		} catch {
 			throw ApiError.badRequest("登录回调 URL 格式无效");
 		}
-	} else if (trimmed.includes("=")) {
-		const query = trimmed.startsWith("?") ? trimmed.slice(1) : trimmed;
-		params = new URLSearchParams(query.includes("?") ? query.slice(query.indexOf("?") + 1) : query);
+	} else {
+		const queryLine = callbackQueryLine(trimmed);
+		if (queryLine !== undefined) {
+			const query = queryLine.startsWith("?") ? queryLine.slice(1) : queryLine;
+			params = new URLSearchParams(query.includes("?") ? query.slice(query.indexOf("?") + 1) : query);
+		}
 	}
 	if (params) {
 		return callbackFromValues(
@@ -186,6 +190,33 @@ export function parseDevecoCallbackInput(input: string): DevecoCallbackInput {
 		);
 	}
 	return { tempToken: callbackTokenValue(trimmed) };
+}
+
+/**
+ * 从用户粘贴的内容里找出回调键值行。
+ *
+ * 登录助手会先打印一行提示，再打印 `tempToken=...`，最后打印一行安全提醒。用户
+ * 常常直接全选终端输出，所以不能只按整个输入解析：要找出带 `tempToken=` 的那一
+ * 行。只有看起来像回调键值对时才返回内容，裸 JWT 仍然走 `callbackTokenValue`。
+ * @param input - 已 trim 的输入
+ */
+function callbackQueryLine(input: string): string | undefined {
+	const tokenLine = input
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.find((line) => /(?:^|[?&])tempToken=/.test(line));
+	if (tokenLine !== undefined) {
+		const index = tokenLine.indexOf("tempToken=");
+		return tokenLine.slice(index);
+	}
+	const index = input.indexOf("tempToken=");
+	if (index >= 0) {
+		return input.slice(index);
+	}
+	if (input.startsWith("?") || /(?:^|[&?])(siteId|code|quit)=/.test(input)) {
+		return input;
+	}
+	return undefined;
 }
 
 /**
@@ -473,7 +504,8 @@ class DevecoAuthHandler implements SubscriptionAuthHandler {
 		});
 		const response = await this._request(`${DEVECO_AUTH_BASE}/authrouter/auth/api/temptoken/check?${params.toString()}`, {
 			method: "GET",
-			headers: { ...DEVECO_AUTH_HEADERS, Accept: "text/plain, */*" },
+			redirect: "manual",
+			headers: DEVECO_AUTH_HEADERS,
 		});
 		if (response.status === 401 || response.status === 403) {
 			throw ApiError.unavailable("华为登录已失效，请重新登录");
@@ -496,9 +528,9 @@ class DevecoAuthHandler implements SubscriptionAuthHandler {
 	private async _checkJwt(jwt: string, refresh: boolean): Promise<DevecoTokenResult> {
 		const first = await this._request(`${DEVECO_AUTH_BASE}/authrouter/auth/api/jwToken/check`, {
 			method: "GET",
+			redirect: "manual",
 			headers: {
 				...DEVECO_AUTH_HEADERS,
-				Accept: "application/json",
 				jwtToken: jwt,
 				refresh: refresh ? "true" : "false",
 			},
