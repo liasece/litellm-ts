@@ -59,11 +59,11 @@
 
 ## DevEco Code 的登录与协议
 
-DevEco Code 是华为的订阅套餐，模型目录按账号下发，网关不维护静态模型表。它的登录不是标准 OAuth：华为登录页完成后只把 `tempToken` POST 到本机 `127.0.0.1:10101/callback`，生产网关收不到这个地址。所以登录会话展示一条命令，用户在本机运行零依赖的 `ui/litellm-dashboard/public/deveco-login-helper.mjs` 接住回调；助手只打印 `tempToken=...&siteId=1&code=...`，用户再粘贴回 Dashboard，网关用 `tempToken` 换 30 天有效的 JWT，再用 JWT 换 30 分钟有效的 access token。JWT 是长期凭据，刷新时不需要 refresh token，只要带同一个 JWT 请求 `jwToken/check` 并把 `refresh` 设为 `true`。
+DevEco Code 是华为的订阅套餐，模型目录按账号下发，网关不维护静态模型表。它的登录不是标准 OAuth：华为登录页完成后只把 `tempToken` POST 到本机回环地址的 10101 端口（页面写 `localhost`，助手监听 `127.0.0.1`），生产网关收不到这个地址。所以登录会话展示一条命令，用户在本机运行零依赖的 `ui/litellm-dashboard/public/deveco-login-helper.mjs` 接住回调；助手只打印 `tempToken=...&siteId=1&code=...`，用户再粘贴回 Dashboard，网关用 `tempToken` 换 30 天有效的 JWT，再用 JWT 换 30 分钟有效的 access token。JWT 是长期凭据，刷新时不需要 refresh token，只要带同一个 JWT 请求 `jwToken/check` 并把 `refresh` 设为 `true`。
 
 登录输出里的 `{origin}` 由 Dashboard 替换成当前页面来源，因为后端不知道用户从哪个地址打开页面。用户必须先在本机用 DevEco Code 登录并同意华为的产品协议；网关读不到用户本机的协议状态，不能替用户确认，文档与登录提示只能明确要求。账号还必须是大陆实名认证的华为账号，非 CN 账号在登录校验时就会被拒绝。
 
-对话请求有两条固定路径：流式走 `/sse/codeGenie/maas/v2/chat/completions` 并要求 `Accept: text/event-stream`，非流式走 `/sse/codeGenie/maas/v2/no-stream/chat/completions` 并要求 `Accept: application/json`，两者混用会得到 406。适配器每次请求带 `Chat-Id`、`Session-Id`、`x-deveco-session`、`x-deveco-task` 与客户端版本头；会话 ID 从桥接层会话键派生，任务 ID 由「会话 + 最后一条用户消息」派生，因此同一回合的工具步骤复用同一个任务。推理模型请求体带 `thinking: { type: "enabled" }`，思考档位优先用调用方值，不在账号目录的合法档位里时用目录默认值。
+对话请求有两条固定路径：流式走 `/sse/codeGenie/maas/v2/chat/completions` 并要求 `Accept: text/event-stream`，非流式走 `/sse/codeGenie/maas/v2/no-stream/chat/completions` 并要求 `Accept: application/json`，两者混用会得到 406。适配器每次请求带 `Chat-Id`、`Session-Id`、`x-deveco-session`、`x-deveco-task` 与客户端版本头；会话 ID 从桥接层会话键派生，任务 ID 由「会话、用户消息数量与最后一条用户消息内容」派生，因此同一回合的工具步骤复用同一个任务，而连续说「继续」的新回合不会复用。推理模型请求体带 `thinking: { type: "enabled" }`，思考档位优先用调用方值，不在账号目录的合法档位里时用目录默认值。
 
 上游会用 HTTP 200 返回 `errorCode`（例如 4016 表示登录失效），不会用 401。方言的 `validateResponse` 在桥接层判断成功前把这种响应改写成真实状态码，否则调度器会把失败记成成功，账号既不冷却也不换号。响应结束或调用方取消后，适配器尽力调用一次 `exitSessionQueue` 退出上游队列；失败只记日志，不影响已经完成的响应。
 

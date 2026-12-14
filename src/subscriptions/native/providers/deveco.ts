@@ -157,7 +157,7 @@ export function createDevecoProvider(dependencies: SubscriptionProviderDependenc
 				throw error;
 			}
 			// 目录接口抖动时只允许内置回退模型：未知模型继续放行会触发上游静默回落。
-			const fallback = DEVECO_FALLBACK_MODELS.find((item) => item.id === model);
+			const fallback = DEVECO_FALLBACK_MODELS.find((item) => item.id.toLowerCase() === model.toLowerCase());
 			if (fallback) {
 				return fallbackEntry(fallback);
 			}
@@ -412,9 +412,13 @@ async function validateUpstreamResponse(response: Response, body: Record<string,
 	const code = errorCodeOf(parsed);
 	const status = code === 4016 || code === 401 || code === 5002 ? 401 : code === 429 ? 429 : code === 403 ? 403 : 400;
 	const payload = text ?? JSON.stringify(parsed);
+	const headers = new Headers(response.headers);
+	headers.set("content-type", "application/json");
+	headers.delete("content-length");
+	headers.delete("content-encoding");
 	return new Response(payload, {
 		status: status,
-		headers: { "content-type": "application/json" },
+		headers: headers,
 	});
 }
 
