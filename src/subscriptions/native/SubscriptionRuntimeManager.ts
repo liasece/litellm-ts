@@ -711,6 +711,12 @@ export class SubscriptionRuntimeManager {
 		entry.session = await auth.submitLoginInput(id, input);
 		if (entry.session.state !== "pending" && entry.finishedAt === null) {
 			entry.finishedAt = new Date().toISOString();
+			// 手动回调登录没有 pollLogin，结算发生在 input 这一步；成功时同样要清掉
+			// 账号级冷却与旧分配，否则新账号可能被上一轮的失败状态挡在调度之外。
+			if (entry.session.state === "success") {
+				this._scheduler.reset();
+			}
+			this.appendSystemLog(`OAuth ${entry.provider} ${entry.session.state === "success" ? "成功" : "失败"}`, "oauth");
 		}
 		return this._oauthView(id);
 	}
