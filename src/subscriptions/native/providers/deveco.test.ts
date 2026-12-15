@@ -340,7 +340,7 @@ describe("DevecoProvider catalog/quota", () => {
 						userHourly: {
 							enabled: true,
 							usage: { chat: { used: 25, total: 100 } },
-							nextResetTime: "2026-12-14T01:00:00Z",
+							nextResetTime: "2026-12-14 01:00:00",
 						},
 						userWeekly: { enabled: false },
 					},

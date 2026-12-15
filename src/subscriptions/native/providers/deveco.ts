@@ -890,6 +890,10 @@ function parseResetTime(value: unknown): string | undefined {
 	if (typeof value !== "string" || value.trim().length === 0) {
 		return undefined;
 	}
-	const parsed = Date.parse(value);
+	const trimmed = value.trim();
+	// 上游的 nextResetTime 是带空格、无时区的 UTC 时间；官方 CLI 在格式化前也会补上 T 和 Z。
+	// 显式补 Z，避免网关部署在非 UTC 时区时把重置时间整体偏移。
+	const normalized = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed) ? `${trimmed.replace(" ", "T")}Z` : trimmed;
+	const parsed = Date.parse(normalized);
 	return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
 }

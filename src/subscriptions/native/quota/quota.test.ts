@@ -377,7 +377,7 @@ describe("原生订阅额度查询", () => {
 					data: {
 						userHourly: {
 							enabled: true,
-							nextResetTime: "2026-12-16T00:00:00Z",
+							nextResetTime: "2026-12-16 00:00:00",
 							usage: {
 								"DeepSeek-V4.1-Flash-1017": { total: 500000000, used: 1140, remaining: 499998860 },
 								"GLM-5.3": { total: 500000000, used: 1140, remaining: 499998860 },
