@@ -60,6 +60,19 @@ describe("alias family resolution", () => {
 		expect(aliasFamily({ internal: "some-internal-model" }, "internal")).toBeUndefined();
 	});
 
+	it("keeps the free tier alias family-less even though one balanced target is DeepSeek", () => {
+		// 生产形态：别名 free 在三个免费模型和一个 DeepSeek 部署之间均衡分发。free 是价格档位，
+		// 不是品牌；沿目标链识别只会挑到其中恰好可识别的 DeepSeek，把免费池画成 DeepSeek 家族。
+		const aliases: ModelGroupAliases = {
+			free: {
+				recurse: false,
+				targets: ["subq-savant-1.4-free", "commandcode/muse-ember-1.1:free", "local", "deveco/deepseek-v4.1-flash"],
+				allocation: "balanced",
+			},
+		};
+		expect(aliasFamily(aliases, "free")).toBeUndefined();
+	});
+
 	it("keeps the placement name local family-less even though it routes to a Qwen deployment", () => {
 		// 生产形态：别名 local 指向 qwen4-35b-a3b。local 只表示本地部署、没有家族，
 		// 不能像 terra 那样沿目标继承成 Qwen；同一映射里的 terra 仍按目标识别为 OpenAI。

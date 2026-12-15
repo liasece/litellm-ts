@@ -21,8 +21,8 @@ function configuredTargets(value: ModelGroupAliasValue | undefined): string[] {
  * 公开名自己带品牌时（`gpt-5.6-terra`、`gemini-4-hydrogen`）以名称为准，不因为路由改到
  * 别家就换图标。裸代号（`terra`、`hydrogen`）认不出时才看目标，并沿 alias 链继续找。
  * 一个 alias 同时指向多个家族时不猜，继续放在 Unknown 组，避免按当前时段或目标顺序
- * 把多家族记录错误标成一个品牌。无家族的名字（`local`，只表示本地部署）例外：不看目标，
- * 保持 Unknown，因为它明天可能改指向别的本地模型。
+ * 把多家族记录错误标成一个品牌。无家族的名字（`local` 只表示本地部署，`free` 只表示免费
+ * 额度）例外：不看目标，保持 Unknown，因为它们明天可能改指向别的模型。
  */
 function familiesFor(aliases: ModelGroupAliases, name: string, seen: Set<string>): Set<ModelFamily> {
 	const result = new Set<ModelFamily>();

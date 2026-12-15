@@ -87,7 +87,7 @@
 
 模型列表的 Credentials 列按「可复用凭据 → 订阅 Provider → Manual」取值。订阅部署的账号由订阅运行时持有，没有 `litellm_credential_name`，这时要显示 Provider 品牌并链到该 Provider 的订阅账号页，不要退化成 “Manual”，否则读者会以为要在这条部署上手填密钥。逻辑在 `src/features/models/logic/ModelCredentialLogic.ts`，表格与手机卡片共用 `ModelCredentialCellComponent`。
 
-品牌按模型名里的品牌词判定，名字开头优先，其次是名字中间。`anthropic/` 这类路径前缀只是协议兼容层，同一个前缀下可能跑着 vLLM 部署的千问，所以不能拿它当品牌兜底。新增品牌只改 `src/shared/ModelFamily.ts` 的词干表，前后端共用这一份定义。名字本身认不出品牌时，别名列表会沿它的目标 alias 链和最终目标模型继续识别，所以 `terra → gpt-5.6-terra` 和 `hydrogen → gemini-4-hydrogen` 能进入对应家族；目标一路都认不出时才退回记录锚点的品牌。如果识别出多个家族，就保持 Unknown，不能按当前时段或目标顺序猜一个。`local` 是例外：它只表示本地部署、没有家族，即使它指向千问部署也保持 Unknown，不沿目标链、`base_model` 或路径命名空间继承品牌；只有名字的最后一段是 `local` 才适用，`local/qwen3.8-27b` 仍按模型名识别。同一个解析结果既用于家族带，也传给每个名字和图标的 `ModelName`，因此附加名字 `terra` 不会只在家族带上正确、行内图标却是未知品牌。模型表的部署条目仍先用模型名、再用 `base_model` 识别。
+品牌按模型名里的品牌词判定，名字开头优先，其次是名字中间。`anthropic/` 这类路径前缀只是协议兼容层，同一个前缀下可能跑着 vLLM 部署的千问，所以不能拿它当品牌兜底。新增品牌只改 `src/shared/ModelFamily.ts` 的词干表，前后端共用这一份定义。名字本身认不出品牌时，别名列表会沿它的目标 alias 链和最终目标模型继续识别，所以 `terra → gpt-5.6-terra` 和 `hydrogen → gemini-4-hydrogen` 能进入对应家族；目标一路都认不出时才退回记录锚点的品牌。如果识别出多个家族，就保持 Unknown，不能按当前时段或目标顺序猜一个。`local`、`free` 这类只描述用法、不描述品牌的名字是例外：`local` 只表示本地部署、`free` 只表示免费额度，它们本身没有家族，即使指向千问或 DeepSeek 部署也保持 Unknown，不沿目标链、`base_model` 或路径命名空间继承品牌；只有名字的最后一段是它们时才适用，`local/qwen3.8-27b` 与 `hy4-flash-free` 仍按模型名识别。同一个解析结果既用于家族带，也传给每个名字和图标的 `ModelName`，因此附加名字 `terra` 不会只在家族带上正确、行内图标却是未知品牌。模型表的部署条目仍先用模型名、再用 `base_model` 识别。
 
 列表里的品牌分组是分组优先于排序的：`ModelFamilyGrouping` 先按家族切段（未识别品牌排最前，其余按家族名排序），段内保留当前排序或服务端顺序。模型表、别名表和手机卡片都用 `ModelFamilyLabelComponent` 这一条家族带，不要各写一套分组逻辑。
 

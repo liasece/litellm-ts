@@ -78,6 +78,17 @@ describe("model family", () => {
 		expect(resolveModelFamily("local/qwen3.8-27b")).toBe("Qwen");
 	});
 
+	it("treats the bare name free as family-less instead of borrowing a brand from its targets", () => {
+		// `free` 只说明免费额度，不说明品牌；生产别名 free 是均衡分发的免费模型池，其中一个目标是
+		// DeepSeek 部署。不能因为池子里有 DeepSeek 就把 free 标成 DeepSeek 家族。
+		expect(resolveModelFamily("free")).toBeUndefined();
+		expect(resolveModelFamily("free", "deepseek/deepseek-v4.1-flash")).toBeUndefined();
+		expect(resolveModelFamily("opencode/free")).toBeUndefined();
+		// 只有最后一段是 free 时才无家族：free/ 下的真 DeepSeek 与带 -free 后缀的品牌模型照常识别。
+		expect(resolveModelFamily("free/deepseek-v4.1-flash")).toBe("DeepSeek");
+		expect(resolveModelFamily("hy4-flash-free")).toBe("Hunyuan");
+	});
+
 	it("recognizes the other real short forms each brand ships", () => {
 		expect(resolveModelFamily("sora")).toBe("OpenAI");
 		expect(resolveModelFamily("sora-2")).toBe("OpenAI");

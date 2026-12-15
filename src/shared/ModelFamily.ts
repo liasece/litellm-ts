@@ -54,11 +54,11 @@ const rules = families.map((family) => {
 });
 
 /**
- * `local` 只说明模型部署在本地，不说明是哪个品牌；它今天指向千问、明天可能指向别的本地模型，
- * 所以这个名字没有家族，也不能沿 base_model 或路径命名空间继承品牌。与 `terra` 这类为某代模型
- * 起的代号不同，代号要沿目标识别家族，`local` 这类摆放位置的描述词不跟随。
+ * 这类名字说明的是「怎么用」，不是「谁造的」：`local` 只说明部署在本地，`free` 只说明免费额度。
+ * 它们今天指向千问或 DeepSeek、明天可能换成别的模型，所以本身没有家族，也不能沿 base_model、
+ * 路径命名空间或别名目标继承品牌。与 `terra` 这类为某代模型起的代号不同，代号指向哪家就沿目标识别家族。
  */
-const familyLessNames = new Set(["local"]);
+const familyLessNames = new Set(["local", "free"]);
 
 // 模型名最后一段（剥掉 `ft:` 前缀），例如 `qwen/local` 与 `local` 都得到 `local`。
 function bareName(model: string): string {
@@ -100,7 +100,8 @@ function identify(model: string): ModelFamily | undefined {
  * @param baseModel
  */
 export function resolveModelFamily(model: string, baseModel?: unknown): ModelFamily | undefined {
-	// 无家族的名字不能沿 base_model 继承品牌：`local` 即使底座是千问，名字本身仍无家族。
+	// 无家族的名字不能沿 base_model 继承品牌：`local` 即使底座是千问、`free` 即使底座是 DeepSeek，
+	// 名字本身仍无家族。
 	if (isFamilyLessModelName(model)) {
 		return undefined;
 	}
