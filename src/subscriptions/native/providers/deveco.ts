@@ -285,13 +285,7 @@ export function createDevecoProvider(dependencies: SubscriptionProviderDependenc
 	 */
 	async function quota(account: SubscriptionAccount): Promise<SubscriptionQuotaSnapshot> {
 		const accessToken = await auth.ensureCredential(account);
-		const fetchedAt = new Date().toISOString();
-		const credit = await fetchCredit(accessToken, fetchImpl);
-		if (credit.kind === "credits") {
-			return { ...credit.snapshot, fetchedAt: fetchedAt };
-		}
-		const windows = await fetchUsageWindows(accessToken, fetchImpl);
-		return { plan: "DevEco Code", windows: windows, fetchedAt: fetchedAt };
+		return await fetchDevecoQuotaSnapshot(accessToken, fetchImpl);
 	}
 
 	/**
@@ -680,6 +674,24 @@ function base62(bytes: Uint8Array): string {
 
 /** 积分查询结果。 */
 type CreditResult = { readonly kind: "credits"; readonly snapshot: SubscriptionQuotaSnapshot } | { readonly kind: "unavailable" };
+
+/**
+ * 读取 DevEco 账号的额度快照：优先积分，未开通时退回小时/周/月窗口。
+ *
+ * 管理面的单账号额度接口走旧 `quotaForAccount` 归一化路径，不能直接拿到适配器的
+ * 快照，因此这里同时作为两条额度路径共用的上游读取入口。
+ * @param accessToken - access token
+ * @param fetchImpl - fetch
+ */
+export async function fetchDevecoQuotaSnapshot(accessToken: string, fetchImpl: typeof fetch = fetch): Promise<SubscriptionQuotaSnapshot> {
+	const fetchedAt = new Date().toISOString();
+	const credit = await fetchCredit(accessToken, fetchImpl);
+	if (credit.kind === "credits") {
+		return { ...credit.snapshot, fetchedAt: fetchedAt };
+	}
+	const windows = await fetchUsageWindows(accessToken, fetchImpl);
+	return { plan: "DevEco Code", windows: windows, fetchedAt: fetchedAt };
+}
 
 /**
  * 查询积分；未开通积分时返回 unavailable，让调用方退回小时/周/月窗口。

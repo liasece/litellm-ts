@@ -25,6 +25,7 @@ import {
 import type { CliProxyAccountQuota } from "../../../cliproxy/CliProxyTypes";
 import { ApiError } from "../../../core/api/ApiError";
 import { COMMANDCODE_API_BASE, OPENCODE_API_BASE } from "../catalog/dynamicCatalog";
+import { fetchDevecoQuotaSnapshot } from "../providers/deveco";
 import type { SubscriptionAccount, SubscriptionSource } from "../types";
 
 /** 单次额度接口超时（毫秒）：管理面查询要快速失败，不继承上游请求预算。 */
@@ -174,6 +175,9 @@ export async function executeQuotaRequests(
 	if (token.length === 0) {
 		throw ApiError.unavailable(`${name || "订阅"} 账号缺少可用凭据`);
 	}
+	if (name === "deveco") {
+		return await devecoQuotaForAccount(token, fetchImpl);
+	}
 	const payloads: QuotaPayload[] = [];
 	const satisfied = new Set<string>();
 	for (const call of buildQuotaCalls(name, authFile)) {
@@ -194,6 +198,48 @@ export async function executeQuotaRequests(
 		}
 	}
 	return normalizeQuotaPayloads(name, payloads, authFile);
+}
+
+/**
+ * 把 DevEco 的订阅额度快照映射成管理面旧额度接口的结构。
+ *
+ * DevEco 适配器的后台额度刷新直接读快照，而账号卡片仍走 `/subscriptions/accounts/:id/quota`
+ * 的 `CliProxyAccountQuota` 结构。两边共用上游读取函数，避免积分接口与窗口回退逻辑漂移。
+ * @param accessToken - access token
+ * @param fetchImpl - fetch
+ */
+async function devecoQuotaForAccount(accessToken: string, fetchImpl: typeof fetch): Promise<CliProxyAccountQuota> {
+	const snapshot = await fetchDevecoQuotaSnapshot(accessToken, fetchImpl);
+	const windows = (snapshot.windows ?? []).map((window) => {
+		const remaining = window.remainingFraction;
+		return {
+			id: window.name.toLowerCase(),
+			label: window.name,
+			used_percent: remaining === undefined ? null : Math.round((1 - remaining) * 10_000) / 100,
+			remaining_percent: remaining === undefined ? null : Math.round(remaining * 10_000) / 100,
+			resets_at: window.resetTime ?? null,
+		};
+	});
+	const balances: { label: string; used: number; limit: number; unit: string }[] = [];
+	const available = snapshot.balances?.["availableCredit"];
+	const total = snapshot.balances?.["totalGrantedCredit"];
+	const used = snapshot.balances?.["totalUsedCredit"];
+	if (available !== undefined) {
+		if (total !== undefined) {
+			balances.push({ label: "积分", used: used ?? Math.max(0, total - available), limit: total, unit: "积分" });
+		} else {
+			balances.push({ label: "可用积分", used: 0, limit: available, unit: "积分" });
+		}
+	}
+	return {
+		provider: "deveco",
+		plan: snapshot.plan ?? null,
+		subscription_expires_at: snapshot.expiresAt ?? null,
+		windows: windows,
+		balances: balances,
+		...(snapshot.email ? { email: snapshot.email } : {}),
+		fetched_at: snapshot.fetchedAt,
+	};
 }
 
 /**

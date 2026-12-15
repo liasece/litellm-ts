@@ -322,4 +322,34 @@ describe("原生订阅额度查询", () => {
 		expect(quota.provider).toBe("codex");
 		expect(quota.windows[0]).toMatchObject({ used_percent: 12, remaining_percent: 88 });
 	});
+
+	it("quotaForAccount 为 DevEco 读取积分并映射成账号卡片的额度结构", async () => {
+		const account: SubscriptionAccount = {
+			id: "acc-deveco",
+			source: "deveco",
+			key: "deveco-acc.json",
+			disabled: false,
+			weight: 1,
+			raw: { type: "deveco" },
+		};
+		const fetchImpl = (async () =>
+			new Response(JSON.stringify({ code: 200, data: { availableCredit: 80, totalUsedCredit: 20, totalGrantedCredit: 100 } }), {
+				status: 200,
+				headers: { "content-type": "application/json" },
+			})) as unknown as typeof fetch;
+		const quota = await quotaForAccount("deveco", account, "account-token", fetchImpl);
+
+		expect(quota.provider).toBe("deveco");
+		expect(quota.plan).toBe("DevEco Code");
+		expect(quota.windows).toEqual([
+			{
+				id: "credits",
+				label: "Credits",
+				used_percent: 20,
+				remaining_percent: 80,
+				resets_at: null,
+			},
+		]);
+		expect(quota.balances).toEqual([{ label: "积分", used: 20, limit: 100, unit: "积分" }]);
+	});
 });

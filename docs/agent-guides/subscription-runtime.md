@@ -59,7 +59,7 @@
 
 ## DevEco Code 的登录与协议
 
-DevEco Code 是华为的订阅套餐，模型目录按账号下发，网关不维护静态模型表。它的登录不是标准 OAuth：华为登录页完成后只把 `tempToken` POST 到本机回环地址的 10101 端口（页面写 `localhost`，助手监听 `127.0.0.1`），生产网关收不到这个地址。所以登录会话展示一条命令，用户在本机运行零依赖的 `ui/litellm-dashboard/public/deveco-login-helper.mjs` 接住回调；助手只打印 `tempToken=...&siteId=1&code=...`，用户再粘贴回 Dashboard，网关用 `tempToken` 换 30 天有效的 JWT，再用 JWT 换 30 分钟有效的 access token。JWT 是长期凭据，刷新时不需要 refresh token，只要带同一个 JWT 请求 `jwToken/check` 并把 `refresh` 设为 `true`。
+DevEco Code 是华为的订阅套餐，模型目录按账号下发，网关不维护静态模型表。它的登录不是标准 OAuth：华为登录页完成后只把 `tempToken` POST 到本机回环地址的 10101 端口（页面写 `localhost`，助手监听 `127.0.0.1`），生产网关收不到这个地址。所以登录会话展示一条命令，用户在本机运行零依赖的 `ui/litellm-dashboard/public/deveco-login-helper.mjs` 接住回调。`tempToken` 绑定登录时的出口 IP，生产网关直接换取会失败，因此助手先在本机调用华为的 `temptoken/check` 换成 30 天有效的 JWT，再打印 `tempToken=<JWT>&siteId=1&code=...` 让用户粘贴回 Dashboard；本机换取失败时仍输出原始 `tempToken` 作为回退。网关识别出 JWT 后直接用它换 30 分钟有效的 access token，否则再尝试用 `tempToken` 换取 JWT。JWT 是长期凭据，刷新时不需要 refresh token，只要带同一个 JWT 请求 `jwToken/check` 并把 `refresh` 设为 `true`。
 
 登录输出里的 `{origin}` 由 Dashboard 替换成当前页面来源，因为后端不知道用户从哪个地址打开页面。用户必须先在本机用 DevEco Code 登录并同意华为的产品协议；网关读不到用户本机的协议状态，不能替用户确认，文档与登录提示只能明确要求。账号还必须是大陆实名认证的华为账号，非 CN 账号在登录校验时就会被拒绝。
 
