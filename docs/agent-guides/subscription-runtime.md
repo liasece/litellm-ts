@@ -69,6 +69,8 @@ DevEco Code 是华为的订阅套餐，模型目录按账号下发，网关不�
 
 模型目录来自账号级 `GET /codeGenie/modelConfig`，解析时排除 `task_default_model_map.blacklist`、按 `model_id` 去重，并保留上游的大小写。请求前必须按当前账号目录校验模型：上游对未知模型会静默回落到 `deepseek-v4-flash`，把「模型是否存在」交给上游会让计费与日志记错模型。目录不可用时只允许内置的 `DeepSeek-V4.1-Flash-1017` 与 `GLM-5.3` 两个回退项通过。
 
+账号积分的查询入口是 `/codeGenie/credit/query`；账号未开通积分时，适配器改用 `/sse/codeGenie/queryUsageQuota` 的小时/周/月窗口。当前上游把同一份小时额度按模型名重复写进 `usage`，所以只取第一个桶计算窗口，并把该桶的 `used` 与 `total` 作为「Hourly 免费额度」的 tokens 余额展示，不能把各模型键相加。
+
 ## Antigravity 的客户端身份
 
 Cloud Code 把请求当成官方客户端的私有协议来校验，所以 Antigravity 适配器除了套 `v1internal` 信封，还要在几个容易露馅的地方跟官方客户端保持一致。这些细节集中在 `providers/antigravity.ts`、`providers/antigravityPayloadOrder.ts` 与 `auth/antigravityVersion.ts`。

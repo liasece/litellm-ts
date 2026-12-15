@@ -231,6 +231,21 @@ async function devecoQuotaForAccount(accessToken: string, fetchImpl: typeof fetc
 			balances.push({ label: "可用积分", used: 0, limit: available, unit: "积分" });
 		}
 	}
+	// 积分未开通时，上游的 usage 键会把同一份小时额度按模型重复列出；适配器用第一个桶
+	// 作为窗口，这里只展示该窗口的绝对用量，不能再把 usage 的各个键相加。
+	for (const window of snapshot.windows ?? []) {
+		const windowUsed = numberValue(window.raw?.["used"]);
+		const windowTotal = numberValue(window.raw?.["total"]);
+		if (windowUsed === undefined || windowTotal === undefined || windowTotal <= 0) {
+			continue;
+		}
+		balances.push({
+			label: `${window.name} 免费额度`,
+			used: windowUsed,
+			limit: windowTotal,
+			unit: "tokens",
+		});
+	}
 	return {
 		provider: "deveco",
 		plan: snapshot.plan ?? null,

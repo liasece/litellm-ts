@@ -352,4 +352,53 @@ describe("原生订阅额度查询", () => {
 		]);
 		expect(quota.balances).toEqual([{ label: "积分", used: 20, limit: 100, unit: "积分" }]);
 	});
+
+	it("quotaForAccount 为 DevEco 的小时窗口显示免费额度用量", async () => {
+		const account: SubscriptionAccount = {
+			id: "acc-deveco",
+			source: "deveco",
+			key: "deveco-acc.json",
+			disabled: false,
+			weight: 1,
+			raw: { type: "deveco" },
+		};
+		let call = 0;
+		const fetchImpl = (async () => {
+			call += 1;
+			if (call === 1) {
+				return new Response(JSON.stringify({ code: 124002, message: "用户修改的审核状态非法" }), {
+					status: 401,
+					headers: { "content-type": "application/json" },
+				});
+			}
+			return new Response(
+				JSON.stringify({
+					code: 200,
+					data: {
+						userHourly: {
+							enabled: true,
+							nextResetTime: "2026-12-16T00:00:00Z",
+							usage: {
+								"DeepSeek-V4.1-Flash-1017": { total: 500000000, used: 1140, remaining: 499998860 },
+								"GLM-5.3": { total: 500000000, used: 1140, remaining: 499998860 },
+							},
+						},
+					},
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			);
+		}) as unknown as typeof fetch;
+		const quota = await quotaForAccount("deveco", account, "account-token", fetchImpl);
+
+		expect(quota.windows).toEqual([
+			{
+				id: "hourly",
+				label: "Hourly",
+				used_percent: 0,
+				remaining_percent: 100,
+				resets_at: "2026-12-16T00:00:00.000Z",
+			},
+		]);
+		expect(quota.balances).toEqual([{ label: "Hourly 免费额度", used: 1140, limit: 500000000, unit: "tokens" }]);
+	});
 });
