@@ -5,7 +5,11 @@
  * state 校验与 JWT 刷新写回；全部使用桩 fetch 与内存账号仓库。
  */
 
-import type { SubscriptionAccountStore } from "../accountStore";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { SubscriptionAccountStore } from "../accountStore";
+import { MemorySubscriptionAccountPersistence } from "../accountPersistence";
 import type { SubscriptionAccount } from "../types";
 import { createDevecoAuth, parseDevecoCallbackInput } from "./deveco";
 
@@ -151,7 +155,7 @@ describe("DevecoAuth", () => {
 		const state = new URL(session.url!).searchParams.get("code");
 		const result = await auth.submitLoginInput!(session.id, `tempToken=temp-1&siteId=1&code=${state}`);
 		expect(result.state).toBe("success");
-		const written = store.files.get("deveco-u-1");
+		const written = store.files.get("deveco-u-1.json");
 		expect(written).toMatchObject({
 			type: "deveco",
 			access_token: "access-new",
@@ -196,7 +200,29 @@ describe("DevecoAuth", () => {
 		expect(stub.calls).toHaveLength(1);
 		expect(stub.calls[0]?.url).toContain("jwToken/check");
 		expect(stub.calls[0]?.headers["jwtToken"]).toBe(token);
-		expect(store.files.get("deveco-u-jwt")).toMatchObject({ jwt_token: token, access_token: "access-new" });
+		expect(store.files.get("deveco-u-jwt.json")).toMatchObject({ jwt_token: token, access_token: "access-new" });
+	});
+
+	it("登录写回真实账号仓库时使用带 .json 后缀的合法键", async () => {
+		const token = jwt({ userId: "u-store" });
+		const stub = stubFetch([tokenResponse()]);
+		const dir = await mkdtemp(path.join(os.tmpdir(), "deveco-auth-"));
+		try {
+			const store = new SubscriptionAccountStore({
+				persistence: new MemorySubscriptionAccountPersistence(),
+				authDir: dir,
+			});
+			const auth = createDevecoAuth({ accounts: store, fetch: stub.fetchImpl });
+			const session = await auth.startLogin!();
+			const state = new URL(session.url!).searchParams.get("code");
+			const result = await auth.submitLoginInput!(session.id, `tempToken=${token}&siteId=1&code=${state}`);
+			expect(result.state).toBe("success");
+			const accounts = await store.list("deveco");
+			expect(accounts.map((item) => item.key)).toEqual(["deveco-u-store.json"]);
+			expect(accounts[0]?.raw["jwt_token"]).toBe(token);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 
 	it("拒绝非中国大陆账号", async () => {

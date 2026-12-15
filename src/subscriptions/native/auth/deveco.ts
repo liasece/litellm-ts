@@ -670,7 +670,8 @@ function devecoAccountKey(identity: DevecoIdentity, jwt: string): string {
 	const seed = identity.userId ?? identity.userName;
 	if (seed) {
 		const safe = seed.replace(/[^A-Za-z0-9._@-]/g, "_");
-		return `deveco-${safe}`.slice(0, 200);
+		// 账号仓库只接受带 .json 后缀的单段文件名；先留出前缀和后缀的长度。
+		return `deveco-${safe.slice(0, 188)}.json`;
 	}
-	return `deveco-${createHash("sha256").update(jwt).digest("hex").slice(0, 32)}`;
+	return `deveco-${createHash("sha256").update(jwt).digest("hex").slice(0, 32)}.json`;
 }
