@@ -11,7 +11,10 @@ Model family and provider brand images live in `ui/litellm-dashboard/public/asse
   `@lobehub/icons-static-svg` 1.102.0 under the MIT license.
 - `commandcode.png` is the official Command Code favicon from <https://commandcode.ai>, resized to 64x64.
 - `opencode.png` is the official OpenCode favicon from <https://opencode.ai>, resized to 64x64.
+- `deveco.svg` is the DevEco Code IntelliJ plugin icon from
+  [DevEco Code](https://gitcode.com/openharmony-sig/deveco-code/blob/0eab425eaefcebc570efb6a769b481d209fad8fb/integrations/intellij-plugin/src/main/resources/META-INF/pluginIcon.svg),
+  used under Apache-2.0 and copied unmodified.
 
 Brand names and logos are trademarks of their respective owners. They are used only to identify which
-service an account belongs to; no endorsement is implied. The MIT license texts are preserved in
-`ProviderBrandAssets.LICENSE`.
+service an account belongs to; no endorsement is implied. The MIT and Apache-2.0 license texts are
+preserved in `ProviderBrandAssets.LICENSE`.

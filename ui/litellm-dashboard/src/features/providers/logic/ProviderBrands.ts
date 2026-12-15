@@ -21,7 +21,7 @@ const PROVIDERS: Record<string, { label: string; logo: string; color: string }> 
 	xai: { label: "xAI", logo: "grok.svg", color: "default" },
 	commandcode: { label: "CommandCode", logo: "commandcode.png", color: "geekblue" },
 	opencode: { label: "OpenCode", logo: "opencode.png", color: "green" },
-	deveco: { label: "DevEco Code", logo: "", color: "red" },
+	deveco: { label: "DevEco Code", logo: "deveco.svg", color: "red" },
 	gemini: { label: "Gemini", logo: "gemini.svg", color: "blue" },
 	qwen: { label: "Qwen", logo: "qwen.png", color: "purple" },
 	iflow: { label: "iFlow", logo: "iflow.svg", color: "cyan" },

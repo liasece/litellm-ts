@@ -266,7 +266,7 @@ export const providerLogoMap: Record<string, string> = {
 	[Providers.CodexSubscription]: `${asset_logos_folder}codex.svg`,
 	[Providers.CommandCode]: `${asset_logos_folder}commandcode.png`,
 	[Providers.OpenCodeGo]: `${asset_logos_folder}opencode.png`,
-	[Providers.DevecoCode]: "",
+	[Providers.DevecoCode]: `${asset_logos_folder}deveco.svg`,
 	[Providers.KimiSubscription]: `${asset_logos_folder}kimi.svg`,
 	[Providers.ClaudeSubscription]: `${asset_logos_folder}claude.svg`,
 	[Providers.AntigravitySubscription]: `${asset_logos_folder}antigravity.svg`,
