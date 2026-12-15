@@ -15,12 +15,17 @@ export interface RuntimeStatus {
 	operation: string | null;
 }
 
+import type { SubscriptionFailureKind } from "../../../../../../src/shared/SubscriptionFailure";
+export type { SubscriptionFailureKind };
+
 /** 账号最近一次上游失败；成功一次后服务端就清空。 */
 export interface AccountLastError {
 	/** 观察时间（ISO）。 */
 	at: string;
 	/** 上游状态码。 */
 	status: number;
+	/** 上游失败的语义类别；旧服务或旧载荷可能没有，界面会按状态码兜底。 */
+	kind?: SubscriptionFailureKind;
 	/** 上游错误摘要；供应商没给正文时为 null。 */
 	detail: string | null;
 	/** 本次请求的上游模型名。 */
@@ -39,6 +44,8 @@ export interface AccountHealth {
 	cooldown_reason: string | null;
 	/** 冷却对应的上游状态码；额度耗尽这类冷却为 null。 */
 	cooldown_status: number | null;
+	/** 冷却的失败语义类别；旧服务或旧载荷可能没有。 */
+	cooldown_kind?: SubscriptionFailureKind | null;
 	/** 冷却对应的上游模型名；账号级冷却为 null。 */
 	cooldown_model: string | null;
 	/** 最近一次上游失败。 */

@@ -22,6 +22,7 @@
 
 import { ApiError } from "../../../core/api/ApiError";
 import type { CliProxyAccountQuota, CliProxyQuotaWindow } from "../../../cliproxy/CliProxyTypes";
+import type { SubscriptionFailureKind } from "../../../shared/SubscriptionFailure";
 import type { SubscriptionAccountStore } from "../accountStore";
 import { createApiKeyAuth } from "../auth/apiKey";
 import { catalogForSource, refreshDynamicCatalog } from "../catalog/catalog";
@@ -151,6 +152,47 @@ function commandCodeHeaders(
 }
 
 /**
+ * 把 CommandCode 的结构化错误体翻译成语义类别。
+ *
+ * 它的上游使用 OpenAI 风格的 `{ error: { type, code, message } }`：免费模型窗口结束
+ * 返回 403 + permission_error + FORBIDDEN，凭据并没有失效。只认 type/code，不匹配
+ * 会变化的错误文案；没有可识别字段时返回 undefined，让桥接层按状态码兜底。
+ * @param status - 上游状态码
+ * @param body - 已解析的错误体
+ */
+function commandCodeFailureKind(status: number, body: unknown): SubscriptionFailureKind | undefined {
+	if (status < 400 || body === null || typeof body !== "object" || Array.isArray(body)) {
+		return undefined;
+	}
+	const error = (body as Record<string, unknown>)["error"];
+	if (error === null || typeof error !== "object" || Array.isArray(error)) {
+		return undefined;
+	}
+	const record = error as Record<string, unknown>;
+	const type = typeof record["type"] === "string" ? record["type"].toLowerCase() : "";
+	const code = typeof record["code"] === "string" ? record["code"].toLowerCase() : "";
+	if (type === "insufficient_quota" || code === "insufficient_quota") {
+		return "quota";
+	}
+	if (type === "permission_error") {
+		return "permission";
+	}
+	if (type === "authentication_error") {
+		return "credential";
+	}
+	if (type === "rate_limit_error" || code === "rate_limit_exceeded") {
+		return "rate_limit";
+	}
+	if (type === "invalid_request_error") {
+		return "request";
+	}
+	if (type === "server_error" || type === "overloaded_error") {
+		return "upstream";
+	}
+	return undefined;
+}
+
+/**
  * CommandCode 适配器实现。
  */
 class CommandCodeProvider implements SubscriptionProviderAdapter {
@@ -202,6 +244,15 @@ class CommandCodeProvider implements SubscriptionProviderAdapter {
 	 */
 	route(context: SubscriptionRequestContext): SubscriptionDialect {
 		return providerDialect("commandcode", commandCodeRouteForModel(context.model), COMMANDCODE_DIALECT_HOOKS);
+	}
+
+	/**
+	 * 按 CommandCode 的 error.type/code 判定失败语义。
+	 * @param status - 上游状态码
+	 * @param body - 已解析的错误体
+	 */
+	classifyFailure(status: number, body: unknown): SubscriptionFailureKind | undefined {
+		return commandCodeFailureKind(status, body);
 	}
 
 	/**

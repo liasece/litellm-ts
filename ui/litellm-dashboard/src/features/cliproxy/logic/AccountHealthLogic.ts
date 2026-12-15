@@ -1,7 +1,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { relativeDetailDate } from "../../logs/logic/LogDetailsDisplayLogic";
 import { formatShortResetCountdown } from "../../platform/logic/QuotaDisplayLogic";
-import type { Account, AccountHealth } from "../support/CliProxyModels";
+import type { Account, AccountHealth, SubscriptionFailureKind } from "../support/CliProxyModels";
 
 /** 卡片状态行的语气：红色表示需要人工处理，橙色表示等一会儿会自己好。 */
 export type AccountHealthTone = "danger" | "warning";
@@ -19,17 +19,53 @@ export interface AccountHealthBadge {
 }
 
 /**
- * 上游状态码 → 人话标签。
+ * 旧服务载荷没有语义类别时，按 HTTP 语义给出兜底类别。
  *
- * 卡片上不写裸状态码：用户关心的是「限流、凭证、上游故障」这三类处置方式，具体数字
- * 放进提示语，需要时还能对上日志。
+ * 401 Unauthorized 才是凭据问题；403 Forbidden 是已认证但无权访问（例如模型权益
+ * 结束或地区限制），不能显示成凭据错误。新后端都会返回 kind，这里只服务部署过渡
+ * 与旧数据。
  * @param status - 上游状态码
  */
-function failureLabel(status: number): string {
-	if (status === 429) return "Rate limited";
-	if (status === 401 || status === 402 || status === 403) return t("Credential error");
-	if (status >= 500) return t("Upstream error");
-	return `HTTP ${status}`;
+function legacyFailureKind(status: number): SubscriptionFailureKind {
+	if (status === 401) return "credential";
+	if (status === 402) return "quota";
+	if (status === 403) return "permission";
+	if (status === 429) return "rate_limit";
+	if (status === 408 || status >= 500) return "upstream";
+	return "request";
+}
+
+/**
+ * 上游失败语义 → 人话标签。
+ *
+ * 标签只有后端分类这一个事实源：同样是 403，凭据、模型权限与额度耗尽分别显示不同
+ * 的状态；状态码仍保留在提示语和日志里方便核对。普通请求错误保留 `HTTP N` 的原文。
+ * @param kind - 上游失败语义
+ * @param status - 上游状态码
+ */
+function failureLabel(kind: SubscriptionFailureKind, status: number | null): string {
+	switch (kind) {
+		case "credential":
+			return t("Credential error");
+		case "permission":
+			return t("Model unavailable");
+		case "quota":
+			return t("Quota exhausted");
+		case "rate_limit":
+			return t("Rate limited");
+		case "upstream":
+			return t("Upstream error");
+		case "request":
+			return status === null ? t("Request rejected") : `HTTP ${status}`;
+	}
+}
+
+/**
+ * 语气跟随语义：凭据与权限错误需要人工处理，用红色；限流、额度与上游故障可等待恢复。
+ * @param kind - 上游失败语义
+ */
+function failureTone(kind: SubscriptionFailureKind): AccountHealthTone {
+	return kind === "credential" || kind === "permission" ? "danger" : "warning";
 }
 
 /**
@@ -64,23 +100,24 @@ export function accountHealthBadge(account: Account, now = Date.now()): AccountH
 	const cooldownUntil = health.cooldown_until ? Date.parse(health.cooldown_until) : Number.NaN;
 	if (Number.isFinite(cooldownUntil) && cooldownUntil > now) {
 		const detail = `retrying ${formatShortResetCountdown(health.cooldown_until, now) ?? "soon"}`;
-		// 没有状态码的冷却是额度耗尽：这类冷却由错误正文判定（429 + insufficient credits 或
-		// 周额度用尽），不是某个 HTTP 状态，所以不能按状态码取标签。
-		if (health.cooldown_status === null) {
+		// 旧载荷没有 cooldown_kind，额度耗尽的冷却也没有状态码；两者都从 quota 分支兜底。
+		const kind = health.cooldown_kind ?? (health.cooldown_status === null ? "quota" : legacyFailureKind(health.cooldown_status));
+		if (kind === "quota") {
 			return { tone: "warning", label: t("Quota exhausted"), detail: detail, hint: health.cooldown_reason ?? "" };
 		}
 		return {
-			tone: health.cooldown_status === 401 || health.cooldown_status === 402 || health.cooldown_status === 403 ? "danger" : "warning",
-			label: failureLabel(health.cooldown_status),
+			tone: failureTone(kind),
+			label: failureLabel(kind, health.cooldown_status),
 			detail: detail,
 			hint: [health.cooldown_reason, health.cooldown_model ? `model ${health.cooldown_model}` : null].filter(Boolean).join(" · "),
 		};
 	}
 	const error = health.last_error;
 	if (error) {
+		const kind = error.kind ?? legacyFailureKind(error.status);
 		return {
-			tone: error.status === 401 || error.status === 402 || error.status === 403 ? "danger" : "warning",
-			label: failureLabel(error.status),
+			tone: failureTone(kind),
+			label: failureLabel(kind, error.status),
 			detail: relativeDetailDate(error.at, now),
 			hint: [error.detail, error.model ? `model ${error.model}` : null].filter(Boolean).join(" · "),
 		};

@@ -1,5 +1,6 @@
 import { hostedProvider } from "../subscriptions/SubscriptionProviders";
 import type { SubscriptionRateLimitSnapshot } from "../subscriptions/native/types";
+import type { SubscriptionFailureKind } from "../shared/SubscriptionFailure";
 
 /**
  * 判断部署是否由托管订阅运行时承载。
@@ -139,6 +140,8 @@ export interface CliProxyAccountLastError {
 	readonly at: string;
 	/** 上游状态码。 */
 	readonly status: number;
+	/** 上游失败的语义类别；界面据此显示原因，不对 403 一刀切。 */
+	readonly kind: SubscriptionFailureKind;
 	/** 上游错误摘要；供应商没给正文时为空。 */
 	readonly detail: string | null;
 	/** 本次请求的上游模型名。 */
@@ -162,6 +165,8 @@ export interface CliProxyAccountHealth {
 	readonly cooldown_reason: string | null;
 	/** 冷却对应的上游状态码；额度耗尽这类冷却为空。 */
 	readonly cooldown_status: number | null;
+	/** 冷却的失败语义类别；没有冷却或旧数据时为空。 */
+	readonly cooldown_kind: SubscriptionFailureKind | null;
 	/** 冷却对应的上游模型名；账号级冷却为空。 */
 	readonly cooldown_model: string | null;
 	/** 最近一次上游失败；成功后清空。 */

@@ -109,6 +109,50 @@ describe("账号卡片的当前状态行", () => {
 		expect(badge?.label).toBe("Credential error");
 	});
 
+	it("模型权限冷却用权限分类的标签，不把 403 显示成凭据错误", () => {
+		const badge = accountHealthBadge(
+			account({
+				cooldown_until: iso(60_000),
+				cooldown_reason: "HTTP 403: permission_error",
+				cooldown_status: 403,
+				cooldown_model: "meta/muse-ember-1.1:free",
+				cooldown_kind: "permission",
+			}),
+			NOW,
+		);
+		expect(badge?.tone).toBe("danger");
+		expect(badge?.label).toBe("Model unavailable");
+		expect(badge?.hint).toContain("model meta/muse-ember-1.1:free");
+	});
+
+	it("冷却结束后最近错误同样按上游语义分类，而不是按 403 状态码猜", () => {
+		const badge = accountHealthBadge(
+			account({
+				last_error: {
+					at: iso(-60_000),
+					status: 403,
+					kind: "permission",
+					detail: "permission_error: free Muse Ember 1.1 window has ended",
+					model: "meta/muse-ember-1.1:free",
+				},
+			}),
+			NOW,
+		);
+		expect(badge?.label).toBe("Model unavailable");
+		expect(badge?.tone).toBe("danger");
+		expect(badge?.hint).toContain("model meta/muse-ember-1.1:free");
+	});
+
+	it("分类由后端给出，同一个状态码可以被上游识别为另一个原因", () => {
+		const badge = accountHealthBadge(
+			account({
+				last_error: { at: iso(-60_000), status: 403, kind: "credential", detail: "token rejected", model: "m" },
+			}),
+			NOW,
+		);
+		expect(badge?.label).toBe("Credential error");
+	});
+
 	it("冷却结束后回落到最近一次失败，并显示发生了多久", () => {
 		const badge = accountHealthBadge(
 			account({

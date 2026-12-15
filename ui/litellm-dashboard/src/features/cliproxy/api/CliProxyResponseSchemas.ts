@@ -18,8 +18,15 @@ const runtimeStatus = z
 		operation: z.string().nullable(),
 	})
 	.passthrough();
+const failureKind = z.enum(["credential", "permission", "quota", "rate_limit", "upstream", "request"]);
 const accountLastError = z
-	.object({ at: z.string(), status: z.number(), detail: z.string().nullable(), model: z.string().nullable() })
+	.object({
+		at: z.string(),
+		status: z.number(),
+		kind: failureKind.optional(),
+		detail: z.string().nullable(),
+		model: z.string().nullable(),
+	})
 	.passthrough();
 const accountHealth = z
 	.object({
@@ -28,6 +35,7 @@ const accountHealth = z
 		cooldown_until: z.string().nullable(),
 		cooldown_reason: z.string().nullable(),
 		cooldown_status: z.number().nullable(),
+		cooldown_kind: failureKind.nullable().optional(),
 		cooldown_model: z.string().nullable(),
 		last_error: accountLastError.nullable(),
 	})

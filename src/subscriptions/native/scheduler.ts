@@ -9,6 +9,7 @@
 import { ApiError } from "../../core/api/ApiError";
 import type { ModelGroupAliasAllocation } from "../../shared/ModelGroupAlias";
 import { DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT } from "../../shared/RecoveryProbe";
+import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
 import type { SubscriptionAccount, SubscriptionSource } from "./types";
 
 /** 调度器选项。 */
@@ -70,6 +71,8 @@ export interface SubscriptionAccountCooldown {
 	readonly status?: number;
 	/** 模型级冷却对应的上游模型名；账号级冷却为空。 */
 	readonly model?: string;
+	/** 失败的语义类别；界面按它显示标签，不看状态码猜。旧调用方可能不提供。 */
+	readonly kind?: SubscriptionFailureKind;
 }
 
 /** 会话亲和记录。 */
@@ -119,18 +122,46 @@ interface CooledFailure {
 	readonly model?: string;
 	/** 上游错误摘要。 */
 	readonly detail?: string;
+	/** 失败的语义类别；缺省时退回状态码的旧判定。 */
+	readonly kind?: SubscriptionFailureKind;
 }
 
 /**
- * 该状态码的失败默认是否只能按账号归属。
- *
- * 凭证/付费主体失效换模型也不会好，只能整账号避开；其余（限流、超时、5xx）
- * 只说明「这个账号上的这个模型此刻不行」。状态码分不出来的一类由调用方显式指定粒度：
- * 同样是 403，「这个模型在你所在地区不可用」只跟出口地区有关，与账号无关。
- * @param status - 上游状态码
+ * 语义类别决定冷却粒度：凭据和额度属于整个账号；模型权限、限流、上游故障与请求错误
+ * 只影响当前模型（请求错误通常没有可计量的冷却时长，由时长逻辑忽略）。
+ * @param status - 上游状态码，仅在类别缺失时兼容旧调用
+ * @param kind - 上游失败语义
  */
-function isAccountScopedFailure(status: number): boolean {
-	return status === 401 || status === 402 || status === 403;
+function failureCooldownScope(status: number, kind: SubscriptionFailureKind | undefined): SubscriptionCooldownScope {
+	if (kind !== undefined) {
+		return kind === "credential" || kind === "quota" ? "account" : "model";
+	}
+	return status === 401 || status === 402 || status === 403 ? "account" : "model";
+}
+
+/**
+ * 没有 Retry-After 时按语义给默认退避。
+ *
+ * 旧调用方不传类别，保留按状态码的退避。带类别时仍让 429 的 30 秒、5xx 的 10 秒与
+ * 凭据的 60 秒一致；另外把 403 的模型权限也按 60 秒冷却，并且不再因为它的状态码是
+ * 403 就归到账号级。
+ * @param status - 上游状态码
+ * @param kind - 上游失败语义
+ */
+function defaultCooldownMs(status: number, kind: SubscriptionFailureKind | undefined): number {
+	if (kind === "request") {
+		return 0;
+	}
+	if (kind === "rate_limit") {
+		return 30_000;
+	}
+	if (kind === "upstream") {
+		return 10_000;
+	}
+	if (kind === "credential" || kind === "permission" || kind === "quota") {
+		return 60_000;
+	}
+	return status === 429 ? 30_000 : status === 401 || status === 402 || status === 403 ? 60_000 : status >= 500 ? 10_000 : 0;
 }
 
 /**
@@ -337,16 +368,11 @@ export class SubscriptionAccountScheduler {
 	}
 
 	/**
-	 * 记录账号失败并按状态设置冷却窗口。
+	 * 记录账号失败并设置冷却窗口。
 	 *
-	 * 冷却按「谁被上游拒绝」的粒度归属，而不是一律按账号：
-	 *   - 401/402/403 是凭证或付费主体失效，换模型也一样失败 → 账号级冷却；
-	 *   - 408/429/5xx 通常是某个模型在该账号上的限流或瞬时故障 → 模型级冷却。
-	 * 状态码分不出来的一类（同样是 403，但上游说的是「这个模型在你所在地区不可用」）
-	 * 由调用方改用 `markModelFailure` 指定粒度。
-	 *
-	 * 生产上 opencode-go 只有一个账号，按账号冷却会让免费模型的 429 把同账号下所有
-	 * 模型一起拖下水（hy4-flash 限流时 deepseek 模型也整段不可用），这正是要修的问题。
+	 * 这是没有语义类别的旧入口：粒度与默认退避仍按状态码，供直接调用调度器的调用方
+	 * 与历史测试使用。桥接层走 `markClassifiedFailure` 传入上游分类，避免把 403 一律
+	 * 当成凭据问题。
 	 * @param source - 来源
 	 * @param accountId - 账号 ID
 	 * @param status - 上游状态码
@@ -364,17 +390,48 @@ export class SubscriptionAccountScheduler {
 	): void {
 		this._markCooled(
 			{ source: source, accountId: accountId, status: status, retryAfterMs: retryAfterMs, model: model, detail: detail },
-			isAccountScopedFailure(status) ? "account" : "model",
+			failureCooldownScope(status, undefined),
+		);
+	}
+
+	/**
+	 * 记录一次已经分类的失败：粒度与默认退避由语义类别决定。
+	 *
+	 * 凭据与额度是账号级，模型权限、限流、上游故障是模型级；429 的 30 秒、5xx 的
+	 * 10 秒和 403 权限的 60 秒默认退避也在这里统一。桥接层与恢复探针都走这个入口，
+	 * 保证真实请求和探针不会各有一套归属。
+	 * @param source - 来源
+	 * @param accountId - 账号 ID
+	 * @param status - 上游状态码
+	 * @param kind - 上游失败语义
+	 * @param options - 本次失败的模型、Retry-After 与摘要
+	 */
+	markClassifiedFailure(
+		source: SubscriptionSource,
+		accountId: string,
+		status: number,
+		kind: SubscriptionFailureKind,
+		options: { readonly retryAfterMs?: number; readonly model?: string; readonly detail?: string } = {},
+	): void {
+		this._markCooled(
+			{
+				source: source,
+				accountId: accountId,
+				status: status,
+				retryAfterMs: options.retryAfterMs,
+				model: options.model,
+				detail: options.detail,
+				kind: kind,
+			},
+			failureCooldownScope(status, kind),
 		);
 	}
 
 	/**
 	 * 记录一次只影响单个模型的失败，并设置该模型的冷却窗口。
 	 *
-	 * 用于状态码本身讲不清归属的失败：「模型在当前地区不可用」同样是 403，但它取决于
-	 * 出口地区、与账号无关，换模型就行。若按账号冷却，一次地区拒绝会让同账号下别的模型
-	 * 一起停 60 秒——subq-savant 被地区拒绝后 muse-ember 的请求直接 429，就是生产请求
-	 * 4ed5bd3d 的连带现场。
+	 * 用于调用方已明确知道只是模型级问题、但不带语义类别的场景（历史调用）。带类别
+	 * 的路径走 `markClassifiedFailure`，由它决定冷却归属。
 	 * @param source - 来源
 	 * @param accountId - 账号 ID
 	 * @param status - 上游状态码
@@ -402,20 +459,19 @@ export class SubscriptionAccountScheduler {
 	 * @param scope - 冷却粒度
 	 */
 	private _markCooled(failure: CooledFailure, scope: SubscriptionCooldownScope): void {
-		const { source, accountId, status, retryAfterMs, model, detail } = failure;
+		const { source, accountId, status, retryAfterMs, model, detail, kind } = failure;
 		this._touchFailure(source, accountId);
 		// 新冷却开始，上一轮的待验证结论作废：等这轮冷却到期后重新看探针结果，
 		// 否则一个刚被上游再次拒绝的账号会被旧的 settled 状态直接放回轮转。
 		this._releaseProbation(source, accountId);
-		const fallback = status === 429 ? 30_000 : status === 401 || status === 402 || status === 403 ? 60_000 : status >= 500 ? 10_000 : 0;
-		const duration = Math.max(0, retryAfterMs ?? fallback);
+		const duration = Math.max(0, retryAfterMs ?? defaultCooldownMs(status, kind));
 		if (duration <= 0) {
 			return;
 		}
 		const until = Date.now() + Math.min(duration, 15 * 60 * 1000);
 		const reason = detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`;
 		if (scope === "account" || model === undefined) {
-			this._cooldown.set(this._cooldownKey(source, accountId), { until: until, reason: reason, status: status });
+			this._cooldown.set(this._cooldownKey(source, accountId), { until: until, reason: reason, status: status, kind: kind });
 			return;
 		}
 		this._cooldown.set(this._modelCooldownKey(source, accountId, model), {
@@ -423,6 +479,7 @@ export class SubscriptionAccountScheduler {
 			reason: reason,
 			status: status,
 			model: model,
+			kind: kind,
 		});
 	}
 
@@ -456,6 +513,7 @@ export class SubscriptionAccountScheduler {
 		this._cooldown.set(this._cooldownKey(source, accountId), {
 			until: Date.now() + duration,
 			reason: reason,
+			kind: "quota",
 		});
 	}
 

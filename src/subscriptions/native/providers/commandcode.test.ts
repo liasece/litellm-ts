@@ -180,6 +180,41 @@ describe("CommandCode 适配器契约", () => {
 	});
 });
 
+describe("CommandCode 上游错误语义", () => {
+	/** 构造 CommandCode 的 OpenAI 风格错误体。 */
+	const errorBody = (type: string, code: string, message = type) => ({ error: { type: type, code: code, message: message } });
+
+	it("免费模型窗口结束的 403 是模型权限错误，不是凭据失败", () => {
+		const provider = makeProvider();
+		const body = {
+			error: {
+				message: "The free Muse Ember 1.1 window has ended. Run /model and pick Muse Ember 1.1 to keep going.",
+				type: "permission_error",
+				code: "FORBIDDEN",
+			},
+		};
+
+		expect(provider.classifyFailure?.(403, body)).toBe("permission");
+	});
+
+	it("按上游错误类型区分凭据、限流、额度与请求错误", () => {
+		const provider = makeProvider();
+
+		expect(provider.classifyFailure?.(401, errorBody("authentication_error", "UNAUTHORIZED"))).toBe("credential");
+		expect(provider.classifyFailure?.(429, errorBody("rate_limit_error", "rate_limit_exceeded"))).toBe("rate_limit");
+		expect(provider.classifyFailure?.(429, errorBody("rate_limit_error", "insufficient_quota"))).toBe("quota");
+		expect(provider.classifyFailure?.(400, errorBody("invalid_request_error", "BAD_REQUEST"))).toBe("request");
+		expect(provider.classifyFailure?.(503, errorBody("server_error", "SERVICE_UNAVAILABLE"))).toBe("upstream");
+	});
+
+	it("响应体没有可识别结构时不做断言，交给桥接层的状态码兜底", () => {
+		const provider = makeProvider();
+
+		expect(provider.classifyFailure?.(403, "plain text")).toBeUndefined();
+		expect(provider.classifyFailure?.(403, { error: { type: "something_new" } })).toBeUndefined();
+	});
+});
+
 describe("CommandCode 3×3 协议路由", () => {
 	const entries: readonly { inbound: SubscriptionInboundProtocol; operation: SubscriptionOperation }[] = [
 		{ inbound: "chat", operation: "chat" },

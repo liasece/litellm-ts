@@ -330,6 +330,7 @@ describe("SubscriptionRuntimeManager account health", () => {
 			cooldown_until: null,
 			cooldown_reason: null,
 			cooldown_status: null,
+			cooldown_kind: null,
 			cooldown_model: null,
 			last_error: null,
 		});
@@ -347,8 +348,10 @@ describe("SubscriptionRuntimeManager account health", () => {
 			}
 			const [limited] = await runtime.listAccounts();
 			expect(limited?.health.last_error?.status).toBe(429);
+			expect(limited?.health.last_error?.kind).toBe("rate_limit");
 			expect(limited?.health.last_error?.detail).toContain("rate limit exceeded");
 			expect(limited?.health.cooldown_status).toBe(429);
+			expect(limited?.health.cooldown_kind).toBe("rate_limit");
 			// 冷却截止时间是绝对时间，界面自己算倒计时。
 			expect(limited?.health.cooldown_until).toBe(new Date("2026-11-29T00:00:30Z").toISOString());
 

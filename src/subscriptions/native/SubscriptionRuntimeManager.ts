@@ -778,6 +778,7 @@ export class SubscriptionRuntimeManager {
 			cooldown_until: cooldown === undefined ? null : new Date(cooldown.until).toISOString(),
 			cooldown_reason: cooldown?.reason ?? null,
 			cooldown_status: cooldown?.status ?? null,
+			cooldown_kind: cooldown?.kind ?? null,
 			cooldown_model: cooldown?.model ?? null,
 			last_error:
 				error === undefined
@@ -785,6 +786,7 @@ export class SubscriptionRuntimeManager {
 					: {
 							at: new Date(error.at).toISOString(),
 							status: error.status,
+							kind: error.kind,
 							detail: error.detail ?? null,
 							model: error.model ?? null,
 						},

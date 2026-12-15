@@ -6,6 +6,7 @@
  */
 
 import type { WireDialect } from "../../protocol/dialect";
+import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
 
 /** 订阅账号来源；与公开的 custom_llm_provider 分开保存。 */
 // 名字集合在叶子 types/subscriptionSource：元信息、记账与路由都要用，不能反向依赖运行时。
@@ -378,6 +379,17 @@ export interface SubscriptionProviderAdapter {
 	 * @param body - 已解析的错误体
 	 */
 	suspendedReason?(status: number, body: unknown): string | undefined;
+	/**
+	 * 按上游自己的错误结构给出失败语义。
+	 *
+	 * 状态码是共享的 HTTP 语义，同一个 403 在不同供应商可能表示凭据、地区、模型权限或
+	 * 额度。适配器认识错误体里的 type/code 时在这里返回类别；返回 undefined 表示不
+	 * 作判断，由桥接层按状态码与通用额度文案兜底。分类决定是否刷新凭据、冷却粒度、
+	 * 是否换账号重试，以及账号卡片的标签。
+	 * @param status - 上游状态码
+	 * @param body - 已解析的错误体
+	 */
+	classifyFailure?(status: number, body: unknown): SubscriptionFailureKind | undefined;
 }
 
 /** 账号来源到公开 provider 的反向映射。 */

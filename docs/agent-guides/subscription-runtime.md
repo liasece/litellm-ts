@@ -9,12 +9,13 @@
   别名层声明的目标分配规则经请求上下文传到 `bridge.ts`，再作为 `select` 的最后一个参数进入调度：
   `least-recently-used` 选最久没有被用过的账号，`balanced` 沿用平滑加权轮询。这样同一个免费模型
   既能在多个目标之间分摊，也能在目标后面的多个账号之间分摊，不会出现「目标换了、账号仍固定在第一个」。
-  冷却按失败归属分两级：408/429/5xx 记在「账号 + 上游模型」上（同账号其他模型不受影响），
-  401/402/403 与额度耗尽记在账号上（换模型也不会好，整账号避开）；额度耗尽冷却默认 30 分钟，
-  上游错误里带重置时间时按重置时间冷却（上限 24 小时）。同样是 403，错误体说明「这个模型在当前地区
-  不可用」（如 opencode-go 的 `RegionError`）时改记在「账号 + 上游模型」上：这类拒绝取决于出口地区，
-  换账号换不掉，但同账号的其他模型是好的，所以既不刷新凭据、也不换号，直接交回路由层让别名或
-  fallback 链换模型（见 `isModelRegionBlock`）。
+  冷却和处置按失败语义分类（`failure.ts` 的 `classifyUpstreamFailure`）：凭据失效与额度耗尽记在账号上
+  （换模型也不会好，整账号避开）；模型权限（403，如套餐权益结束或地区限制）、限流、上游故障只记在
+  「账号 + 上游模型」上（同账号其他模型不受影响）。额度耗尽冷却默认 30 分钟，上游错误里带重置时间时
+  按重置时间冷却（上限 24 小时）。分类依次看额度耗尽文案、适配器对结构化错误体的 `classifyFailure`
+  结果、状态码兜底（401 凭据、402 额度、403 权限、429 限流、408/5xx 上游、其余请求错误）——403 不再
+  默认是凭据问题；CommandCode 的 403 `permission_error`（免费模型窗口结束）只冷却该模型，不刷新凭据、
+  不换账号，直接交回路由层让别名或 fallback 链换模型。
   选号顺序：从未失败过的账号优先；所有账号都失败过时，按「失败时间从远到近」挑，
   最近失败的账号最后才试。同组内再按 priority、会话亲和与加权轮询分散，不会把流量压死在一个账号上。
   会话亲和只在当前候选池内生效——把会话钉在刚失败过的账号上正是要避免的行为。
@@ -23,10 +24,7 @@
   失败不动已有状态；全部账号被挡住时兜底放行一个并告警，避免额度接口抖动打挂整个模型。
 - `quota/accountStatePersistence.ts` + `LiteLLM_SubscriptionAccountState`：最近失败时间与额度耗尽
   截止时间落盘，启动时恢复，重启后不必再用真实失败重新探路。
-- `bridge.ts`：解析 `litellm-subscription://<source>/<operation>`，选择账号、刷新凭据、按入口/上游协议翻译请求与响应；流式响应通过有状态 translator 转换。
-  失败换号的范围按操作区分：对话类（`chat`/`messages`/`responses`/`completions`/`compact`/`alpha.search`）任何账号级状态都换；
-  图片、视频与语音只在上游开工前就拒绝的状态（401/402/403/429）换，因为 5xx 与 408 时生成任务可能已经创建并计费。
-  判定集中在 `isAccountRetryable`，新增操作时先想清楚重试的副作用再决定是否加进 `ACCOUNT_RETRY_OPERATIONS`。
+- `bridge.ts`：解析 `litellm-subscription://<source>/<operation>`，选择账号、刷新凭据、按入口/上游协议翻译请求与响应；流式响应通过有状态 translator 转换。失败是否换号按语义类别和操作区分：对话类换可恢复失败的账号；图片、视频与语音只换上游在开工前明确拒绝的 `credential`/`quota`/`rate_limit`，因为 `upstream`（5xx 或 408）时生成任务可能已经创建并计费。`permission` 与 `request` 两类不换号。判定集中在 `isAccountRetryable(operation, kind)`，新增操作时先想清楚重试的副作用再决定是否加进 `ACCOUNT_RETRY_OPERATIONS`。
 - `providers/`：八家 Provider 适配器（Codex、Claude、Kimi、Antigravity、xAI、CommandCode、OpenCode Go、DevEco Code），负责路由、上游 URL/头、协议特化、目录与额度。
 - 协议转换不在这里：桥接只决定「入口协议 → 上游协议」这条边，转换器在 `src/protocol/pairs/<inbound>-to-<wire>/`，每条有向边一份（请求、响应、流各一个文件），派发在 `src/protocol/translate.ts`；同协议直通只改写模型名。这里不设中间协议，读任意一对协议的行为不需要同时理解另外两种协议。以下跨协议语义由转换器负责：字段不保证一一对应，Anthropic 的 `output_config.format` 没有名称，转成 Responses 时由编码器补默认 `text.format.name`（`structured_output`），否则上游按缺参拒绝（Codex 报 `Missing required parameter: 'text.format.name'`）。`strict` 在 Responses 里省略即视为严格模式，而严格模式要求每个对象节点把属性列全并显式 `additionalProperties: false`；调用方多不写 `strict`，所以编码器按 schema 形态判定：可满足就显式 `true`，否则发 `false` 并保留原 schema，避免宽松 schema 被上游以 `Invalid schema for response_format` 拒掉。这里不替调用方改写 schema（那会把可选字段变成必填，改掉语义），显式 `strict: true` 也照原样保留。另外 `user` 是 OpenAI 的字段，上限 64 字符：Anthropic 入口把 `device_id/account_uuid/session_id` 打包进 `metadata.user_id`，编码器会截断后才外发，并从其中的 `session_id` 取会话标识作 `prompt_cache_key`（`user_id` 指人不指会话，直接拿它做缓存键会让同一用户的并行会话互撞）。
 - `SubscriptionRuntimeManager.ts`：设置、账号、OAuth、目录、额度、日志与管理 API 的后端；管理面展示账号 `status`/`last_error`/`refresh_failures` 与最近限流快照。初始化时注册 `SubscriptionDispatch` 处理器。
@@ -88,10 +86,8 @@ Cloud Code 把请求当成官方客户端的私有协议来校验，所以 Antig
 2. `SubscriptionProvider` 生成 `litellm-subscription://` 请求，不携带内部 key；同时剥掉 `litellm_params` 里的部署配置（连接字段、限流与成本、`tags`、`guardrails` 等），只让协议参数进入请求体，账号与连接由 bridge 解析。严格校验的订阅上游会拒绝未知字段，例如 OpenCode Go 对 `guardrails` 返回 400 `unsupported_parameter`。
 3. `ProviderRequestExecutor` 把请求交给已注册的运行时处理器。
 4. `SubscriptionBridge` 选账号，`auth.ensureCredential` 刷新后重读账号行，按 `route()` 选方言，再用方言的 `base` 决定上游协议；不同协议先转换。
-5. 适配器 `build()` 生成上游 URL/头/体；401/403 刷新凭据后重试一次。
-   账号级失败换下一个账号重试（最多 3 个账号、仅 chat/messages/responses/compact/alpha.search）：
-   401/402/403/408/429/5xx 按状态码判定，另外 400 错误体命中「余额/额度耗尽」文案时也按账号级处理——
-   CommandCode 用 400 invalid_request_error 表达余额不足，若当成请求错误会让整个订阅判失败、跳过同 Provider 的其他账号。
+5. 适配器 `build()` 生成上游 URL/头/体。失败先经 `classifyUpstreamFailure` 分类：只有 `credential` 才刷新凭据并在同账号重试一次；额度耗尽（含 400 文案里的余额不足）按账号标记 exhausted 并换号；`credential`/`quota`/`rate_limit` 可换下一个账号，`upstream` 只在对话类换，`permission`/`request` 不换号。最多尝试 3 个账号，仅 chat/messages/responses/compact/alpha.search 等对话类进入常规换号预算。
+   分类优先采用适配器对结构化错误体的 `classifyFailure`（如 CommandCode 的 `error.type` / `error.code`），再按状态码兜底；但额度耗尽文案先于适配器分类判断，因为 CommandCode 用 400 `invalid_request_error` 表达余额不足，若当成请求错误会让整个订阅判失败、跳过同 Provider 的其他账号。403 在适配器没有明确语义时按 `permission` 处理，不能当成凭据错误。
 6. 适配器 `build()` 成功后，桥接层把实际发送的 credential 哈希与最新账号 ID 写入请求作用域。Usage 的账号归因只认这组事实；token 刷新后账号 ID 可能变化，不能沿用调用方最初选中的快照。这组事实同时写进在途行的 `upstream_account_kind/id/provider`（`ActiveRequestJournal`），所以请求还没结算时，账号卡片上的「In progress · N」入口就已经能按账号统计它属于谁，点开的侧边窗口里能看到具体几行；换账号重试会改写这三列，按钮与窗口随后跟着换。
 7. 上游 JSON/SSE 经适配器钩子与协议 translator 回到入口协议；Codex 的 SSE 可能不带 `Content-Type`，桥接层以流式计划和入口流式请求共同判定，不能只依赖响应头。`ProviderRequestExecutor` 之外的重试、fallback、冷却、spend 仍由 Router/端点负责。
 8. Codex 凭据带 `use_siwc` 时，非 Codex 客户端使用嵌套 `siwc` token（`chatgpt.tokens.use.direct`），Codex 客户端固定外层 token；两层分别刷新并共用同一账号的进程内锁。
@@ -124,10 +120,10 @@ Cloud Code 把请求当成官方客户端的私有协议来校验，所以 Antig
 - 回收站账号不参与调度、额度查询（`GET .../quota` 返回 404）与上游账号额度页（`GET /subscriptions/accounts` 只回有效账号）；它们只出现在 `include_trashed=true` 的管理面列表里，等人工恢复或彻底删除。
 - 账号身份优先取邮箱：OAuth 账号由登录流程写 `payload.email`，CommandCode 由额度里的 `whoami` 提供。OpenCode Go 只按 API key 识别订阅，`/usage` 没有身份字段，所以账号表的 Account 列允许登记展示邮箱（写 `payload.email`，清空即删除），账号表和额度卡片据此显示；这是展示线索，不发送给上游，也不猜测归属。
 - 并发刷新用进程内账号锁（按账号 ID 串行）；锁超时返回「订阅账号正在刷新，请稍后重试」，不要靠并发重试。
-- OpenCode Go 上游固定使用 `User-Agent: litellm-ts`，不透传下游 UA：OpenCode 的 Cloudflare 会对 `Python-urllib`、`python-requests` 等通用 HTTP 客户端返回 1010 Access denied，网关会把 403 当成账号级失败并冷却，表现为「额度还有但整个 Provider 没有可用部署」。客户端类型仍通过 `x-opencode-client` / `x-opencode-project` 保留。
+- OpenCode Go 上游固定使用 `User-Agent: litellm-ts`，不透传下游 UA：OpenCode 的 Cloudflare 会对 `Python-urllib`、`python-requests` 等通用 HTTP 客户端返回 1010 Access denied，曾使网关把这个 403 当成账号级凭据失败而冷却整个 Provider；现在 403 按模型级 `permission` 冷却，仍必须使用可接受的 UA，避免模型本身被拒绝。客户端类型仍通过 `x-opencode-client` / `x-opencode-project` 保留。
 - OpenCode Go 还要求每次请求带 `x-opencode-session`：缺失时上游直接 400 `MissingSessionID`，不会返回内容。适配器用桥接层解析出的会话键生成该头，没有会话键时退回稳定设备 ID，因此同一个会话在账号间分流时仍保持亲和。
 - `No deployments available` 文案末尾会附上 `Most recent cooldown (<deployment>): HTTP <status>: <上游原文>`，并在日志 `error_information.cooldown_context` 保留完整冷却诊断；排查时先看这段原因，不要只按「模型不存在」处理。fallback trace 也复用同一份原因。
-- 账号的「当前状态」由 `SubscriptionRuntimeManager` 汇总成 `GET /subscriptions/accounts` 的 `health`，只有三个来源：额度闸门（`QuotaAvailability.state`，落盘可恢复）、调度器冷却（`SubscriptionAccountScheduler.cooldown`，取账号级与模型级里最晚结束的一条）、桥接层最近错误（`SubscriptionBridge.lastError`，成功一次即清）。三者都是进程内事实，重启后从零观察；卡片和账号表都用同一套 `AccountHealthLogic` 判断优先级（禁号 → 额度耗尽 → 冷却 → 最近失败），新增状态时改这里，不要在组件里另起一套文案。
+- 账号的「当前状态」由 `SubscriptionRuntimeManager` 汇总成 `GET /subscriptions/accounts` 的 `health`，只有三个来源：额度闸门（`QuotaAvailability.state`，落盘可恢复）、调度器冷却（`SubscriptionAccountScheduler.cooldown`，取账号级与模型级里最晚结束的一条）、桥接层最近错误（`SubscriptionBridge.lastError`，成功一次即清）。`health` 同时返回 `cooldown_kind` 与 `last_error.kind`（`credential`/`permission`/`quota`/`rate_limit`/`upstream`/`request`），标签和语气必须按 kind 显示，不能再用 403 等状态码硬判原因；只有缺失 kind 的旧载荷才按状态码兜底（401 才是凭据，403 是模型权限）。三者都是进程内事实，重启后从零观察；卡片和账号表都用同一套 `AccountHealthLogic` 判断优先级（禁号 → 额度耗尽 → 冷却 → 最近失败），新增状态时改这里，不要在组件里另起一套文案。
 - 不要把 token、API key 或完整上游请求体写进日志。
 
 ## 排查

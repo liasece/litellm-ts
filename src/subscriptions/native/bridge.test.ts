@@ -22,6 +22,7 @@ import { logger } from "../../core/utils/logger";
 import { ApiError } from "../../core/api/ApiError";
 import { RECOVERY_PROBE_MAX_OUTPUT_TOKENS, RECOVERY_PROBE_PROMPT } from "../../shared/RecoveryProbe";
 import type { SubscriptionAccount, SubscriptionProviderAdapter, SubscriptionSource } from "./types";
+import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
 import { wireDialect } from "../../protocol/dialect";
 
 /** 注册只提供 metadata() 的上游元信息服务；record() 不参与本文件的判定。 */
@@ -170,6 +171,10 @@ function harness(
 		patched?: Record<string, unknown>[];
 		/** 适配器的停用判定；缺省表示该 Provider 不做停用识别。 */
 		suspendedReason?: (status: number, body: unknown) => string | undefined;
+		/** 适配器对上游错误的语义分类；缺省只用桥接层的通用分类。 */
+		classifyFailure?: (status: number, body: unknown) => SubscriptionFailureKind | undefined;
+		/** 凭据刷新回调；用来观察失败是否被误判成凭据问题。 */
+		refresh?: () => Promise<void>;
 		/** 覆盖 build 的返回，用来构造 gzip 这类特殊计划。 */
 		planOverride?: (context: import("./types").SubscriptionUpstreamContext) => import("./types").SubscriptionUpstreamPlan;
 		/** 覆盖适配器的路由，用来构造非对话操作的用例（图片、视频、语音）。 */
@@ -192,7 +197,7 @@ function harness(
 		auth: {
 			source: "commandcode",
 			ensureCredential: async () => "test-key",
-			refresh: async () => undefined,
+			refresh: options.refresh ?? (async () => undefined),
 		},
 		supports: () => true,
 		route: (context) => options.route?.(context) ?? wireDialect("fake.chat", "chat"),
@@ -217,6 +222,7 @@ function harness(
 		// 额度查询不参与账号切换判定，这里只需满足适配器契约。
 		quota: async () => ({ fetchedAt: new Date().toISOString(), windows: [], balances: {} }),
 		...(options.suspendedReason === undefined ? {} : { suspendedReason: options.suspendedReason }),
+		...(options.classifyFailure === undefined ? {} : { classifyFailure: options.classifyFailure }),
 	};
 	const providers: SubscriptionProviderLookup = {
 		get: () => adapter,
@@ -263,6 +269,16 @@ const INSUFFICIENT_CREDITS = {
 		message: "You have insufficient credits to make this request. Please purchase more credits to continue using the service.",
 		type: "invalid_request_error",
 		code: "BAD_REQUEST",
+	},
+};
+
+/** CommandCode 免费窗口结束的真实错误体：403，但凭据仍然有效。 */
+const MODEL_WINDOW_ENDED = {
+	error: {
+		message:
+			"The free Muse Ember 1.1 window has ended. Run /model and pick Muse Ember 1.1 to keep going.\nhttps://commandcode.ai/models",
+		type: "permission_error",
+		code: "FORBIDDEN",
 	},
 };
 
@@ -506,6 +522,66 @@ describe("订阅桥的账号切换", () => {
 		// 只有被地区拒绝的模型进入冷却。
 		expect(() => scheduler.select("commandcode", "", [first], undefined, REQUEST.model)).toThrow(ApiError);
 	});
+
+	it("模型权限 403 不是凭据问题：不刷新凭据、不换账号，只冷却该模型", async () => {
+		// 生产形态（2026-12-15）：CommandCode 对免费模型窗口结束返回 403
+		// permission_error。旧逻辑把所有非地区的 403 当凭据失败：刷新静态 key 是空操作，
+		// 再依次换最多 3 个账号重打，让三个账号都留下「凭据错误」。
+		const first = account("commandcode-a.json", 10);
+		const second = account("commandcode-b.json", 1);
+		let refreshCalls = 0;
+		const { bridge, scheduler } = harness([first, second], {
+			refresh: async () => {
+				refreshCalls += 1;
+			},
+			classifyFailure: (status, body) => {
+				const error = (body as { error?: { type?: string } } | undefined)?.error;
+				return status === 403 && error?.type === "permission_error" ? "permission" : undefined;
+			},
+		});
+		const model = "meta/muse-ember-1.1:free";
+		const request = { ...REQUEST, model: model, body: { ...REQUEST.body, model: model } };
+		const fetchStub = stubFetch([{ status: 403, body: MODEL_WINDOW_ENDED }]);
+		try {
+			const result = await bridge.execute(request);
+			expect(result.response.status).toBe(403);
+			expect(fetchStub.calls).toHaveLength(1);
+		} finally {
+			fetchStub.restore();
+		}
+		expect(refreshCalls).toBe(0);
+		expect(bridge.lastError(first.id)).toMatchObject({ status: 403, kind: "permission", model: model });
+		expect(bridge.lastError(second.id)).toBeUndefined();
+		const cooldown = scheduler.cooldown("commandcode", first.id);
+		expect(cooldown?.kind).toBe("permission");
+		expect(cooldown?.model).toBe(model);
+		// 只是这个模型在该账号上不可用，同账号的其他模型仍可被选中。
+		expect(scheduler.select("commandcode", "", [first], undefined, "deepseek/deepseek-v3").account.id).toBe(first.id);
+		expect(() => scheduler.select("commandcode", "", [first], undefined, model)).toThrow(ApiError);
+	});
+
+	it("401 仍按凭据失败刷新一次，刷新后的成功清掉最近错误", async () => {
+		const only = account("commandcode-a.json");
+		let refreshCalls = 0;
+		const { bridge } = harness([only], {
+			refresh: async () => {
+				refreshCalls += 1;
+			},
+		});
+		const fetchStub = stubFetch([
+			{ status: 401, body: { error: { type: "authentication_error", code: "UNAUTHORIZED", message: "invalid api key" } } },
+			{ status: 200, body: { id: "resp-ok", output: [] } },
+		]);
+		try {
+			const result = await bridge.execute(REQUEST);
+			expect(result.response.status).toBe(200);
+			expect(fetchStub.calls).toHaveLength(2);
+			expect(refreshCalls).toBe(1);
+			expect(bridge.lastError(only.id)).toBeUndefined();
+		} finally {
+			fetchStub.restore();
+		}
+	});
 });
 
 describe("请求输出上限超过上游上限", () => {
@@ -686,6 +762,39 @@ describe("冷却到期后的账号恢复探针", () => {
 			expect(cooldown!.until).toBeGreaterThan(Date.now());
 			expect(scheduler.awaitingRecoveryProbe("commandcode", recovering.id)).toBe(false);
 			expect(() => scheduler.select("commandcode", "", [recovering], undefined, MODEL)).toThrow(ApiError);
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it("探针遇到模型权限 403 也只冷却该模型，不按凭据失败处理", async () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+			const recovering = account("commandcode-recovering.json");
+			const healthy = account("commandcode-healthy.json");
+			const { bridge, scheduler } = harness([recovering, healthy], {
+				classifyFailure: (status, body) => {
+					const error = (body as { error?: { type?: string } } | undefined)?.error;
+					return status === 403 && error?.type === "permission_error" ? "permission" : undefined;
+				},
+			});
+			expireCooldown(scheduler, recovering.id);
+			const stub = stubSplitFetch({
+				real: { status: 200, body: { id: "resp-ok", output: [] } },
+				probe: [{ status: 403, body: MODEL_WINDOW_ENDED }],
+			});
+			try {
+				await bridge.execute(REQUEST);
+				await bridge.settleRecoveryProbes();
+			} finally {
+				stub.restore();
+			}
+			const cooldown = scheduler.cooldown("commandcode", recovering.id);
+			expect(cooldown?.kind).toBe("permission");
+			expect(cooldown?.model).toBe(MODEL);
+			expect(() => scheduler.select("commandcode", "", [recovering], undefined, MODEL)).toThrow(ApiError);
+			expect(scheduler.select("commandcode", "", [recovering], undefined, "deepseek/deepseek-v3").account.id).toBe(recovering.id);
 		} finally {
 			jest.useRealTimers();
 		}

@@ -214,18 +214,31 @@ it("429 只冷却被限流的模型，同账号其他模型仍可调度", () => 
 	}
 });
 
-it("凭证失败（401/403）仍按账号冷却，所有模型一起避开", () => {
+it("没有语义类别的旧调用仍按状态码兜底：401 按账号冷却，所有模型一起避开", () => {
 	const scheduler = new SubscriptionAccountScheduler();
 	const only = account("only");
 	scheduler.markFailure("opencode-go", "only", 401, undefined, "hy4-flash-free");
 	expect(() => scheduler.select("opencode-go", "", [only], undefined, "deepseek-v4.1-flash")).toThrow(ApiError);
 });
 
+it("分类后的 403 模型权限只冷却该模型，分类后的 401 凭据仍冷却整个账号", () => {
+	const only = account("only");
+	const permission = new SubscriptionAccountScheduler();
+	permission.markClassifiedFailure("opencode-go", "only", 403, "permission", { model: "muse-ember-1.1-free" });
+	expect(permission.cooldown("opencode-go", "only")?.kind).toBe("permission");
+	expect(permission.select("opencode-go", "", [only], undefined, "subq-savant-1.4-free").account.id).toBe("only");
+	expect(() => permission.select("opencode-go", "", [only], undefined, "muse-ember-1.1-free")).toThrow(ApiError);
+
+	const credential = new SubscriptionAccountScheduler();
+	credential.markClassifiedFailure("opencode-go", "only", 401, "credential", { model: "muse-ember-1.1-free" });
+	expect(credential.cooldown("opencode-go", "only")?.kind).toBe("credential");
+	expect(() => credential.select("opencode-go", "", [only], undefined, "subq-savant-1.4-free")).toThrow(ApiError);
+});
+
 it("地区限制的 403 可以按模型级冷却，同账号其他模型继续可调度", () => {
 	const scheduler = new SubscriptionAccountScheduler();
 	const only = account("only");
-	// 403 默认按账号冷却；地区限制由桥接层识别后显式降为模型级，
-	// 否则一次地区拒绝会让同账号下所有模型一起停 60 秒（生产请求 4ed5bd3d 的连带现场）。
+	// 显式指定粒度的旧入口继续可用；桥接层已按失败语义走 markClassifiedFailure。
 	scheduler.markModelFailure("opencode-go", "only", 403, undefined, "muse-ember-1.1-free", "RegionError");
 	expect(scheduler.select("opencode-go", "", [only], undefined, "subq-savant-1.4-free").account.id).toBe("only");
 	expect(() => scheduler.select("opencode-go", "", [only], undefined, "muse-ember-1.1-free")).toThrow(ApiError);

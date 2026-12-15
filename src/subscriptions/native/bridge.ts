@@ -22,6 +22,8 @@ import { currentRequestAliasAllocation } from "../../router/RequestRoutingContex
 import { noteAppliedFeature } from "../../router/AppliedFeatures";
 import { subscriptionAccountDisplayName } from "../accountEmail";
 import type { ModelGroupAliasAllocation } from "../../shared/ModelGroupAlias";
+import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
+import { classifyUpstreamFailure, creditExhaustionResetAt } from "./failure";
 import {
 	DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT,
 	DEFAULT_RECOVERY_PROBE_TIMEOUT_MS,
@@ -249,168 +251,20 @@ const BILLABLE_GENERATION_OPERATIONS: ReadonlySet<SubscriptionOperation> = new S
 ]);
 
 /**
- * 上游账号级失败：换账号通常可恢复，且不会重复已完成计费。
- * @param status - HTTP 状态码
- */
-function isAccountRetryableStatus(status: number): boolean {
-	return status === 401 || status === 402 || status === 403 || status === 408 || status === 429 || status >= 500;
-}
-
-/**
  * 这次失败是否值得换下一个账号重试。
  *
  * 对话类操作一次尝试就是一次完整请求，失败后重试只会多打一次上游。图片、视频与语音
- * 不同：它们在上游会创建生成任务，5xx 或 408 时任务可能已经开始甚至已经计费，换账号
- * 重发就是第二份账单。所以只有上游在开工之前就明确拒绝的状态（401 凭证、402 付费、
- * 403 权限、429 限流/额度）才换号；这类拒绝不产生费用，而换号往往正是有效的恢复手段——
- * 图片与视频此前完全不换号，一个没额度的账号会让整个 Provider 的图片端点直接失败。
+ * 不同：它们在上游会创建生成任务，上游故障或超时时任务可能已经开始甚至已经计费，
+ * 换账号重发就是第二份账单。所以只有上游在开工之前就明确拒绝的语义（凭据、付费/
+ * 额度、限流）才换号；模型权限被拒（换号通常无效）和请求错误不换号。
  * @param operation - 订阅操作
- * @param status - 上游状态码
+ * @param kind - 上游失败的语义类别
  */
-function isAccountRetryable(operation: SubscriptionOperation, status: number): boolean {
-	if (!isAccountRetryableStatus(status)) {
-		return false;
+function isAccountRetryable(operation: SubscriptionOperation, kind: SubscriptionFailureKind): boolean {
+	if (kind === "upstream") {
+		return !BILLABLE_GENERATION_OPERATIONS.has(operation);
 	}
-	if (!BILLABLE_GENERATION_OPERATIONS.has(operation)) {
-		return true;
-	}
-	return status === 401 || status === 402 || status === 403 || status === 429;
-}
-
-/**
- * 上游用普通 4xx 表达「这个账号的额度用完了」时的错误体特征。
- *
- * 状态码本身分不清「请求写错了」和「这个账号没钱了」：CommandCode 对余额不足返回
- * 400 invalid_request_error（"You have insufficient credits…"），有的 Provider 用 402。
- * 这种失败换账号通常就能恢复，但按 400 处理会把整个订阅判成失败、直接掉到跨 Provider
- * fallback，等于跳过了同 Provider 的其他账号。
- */
-const CREDIT_EXHAUSTION_PATTERNS: readonly RegExp[] = [
-	/insufficient (?:credit|credits|funds|balance)/i,
-	/(?:credit|balance)[^.]{0,24}(?:too low|exhausted|depleted|is zero|zero balance)/i,
-	/no (?:remaining )?(?:credits|balance)/i,
-	/out of credits/i,
-	/(?:exceeded|reached|hit)[^.]{0,24}(?:quota|credit limit)/i,
-	/quota (?:exceeded|exhausted)/i,
-	/payment required/i,
-	// 套餐窗口类额度：CommandCode 周额度用尽返回 429 "You've reached your weekly
-	// usage limit for your plan"，与「这一刻被限流」不同，恢复单位是天/周。
-	/usage limit/i,
-	/(?:exceeded|reached|hit)[^.]{0,32}(?:weekly|monthly|daily|plan)[^.]{0,16}limit/i,
-	/(?:quota|limit)[^.]{0,24}resets? at/i,
-];
-
-/** 额度耗尽响应里的重置时间；匹配 "resets at 2026-11-24T08:31:52.397Z" 这类文案。 */
-const CREDIT_RESET_PATTERN = /resets?(?:\s+at|\s+on)?[^0-9]{0,8}(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))/i;
-
-/**
- * 判断一次失败是否属于账号额度耗尽。
- *
- * 400 是「余额不足」这类请求体语义，429 也可能是套餐窗口用尽（CommandCode 周额度
- * 就是 429 + "weekly usage limit"）。429 里普通的限流文案不含额度关键词，仍按限流
- * 处理，只有命中额度特征时才当作账号级耗尽：这样既不会把真实限流误判成没额度，
- * 也不会把「这周没额度了」当成 30 秒限流反复重试。
- * @param status - 上游状态码
- * @param body - 已解析的错误体；可能是对象也可能是纯文本
- */
-function isCreditExhaustion(status: number, body: unknown): boolean {
-	if (status !== 400 && status !== 402 && status !== 429) {
-		return false;
-	}
-	let text: string;
-	if (typeof body === "string") {
-		text = body;
-	} else if (body === undefined || body === null) {
-		return false;
-	} else {
-		try {
-			text = JSON.stringify(body);
-		} catch {
-			return false;
-		}
-	}
-	if (text.length === 0) {
-		return false;
-	}
-	return CREDIT_EXHAUSTION_PATTERNS.some((pattern) => pattern.test(text));
-}
-
-/**
- * 上游用 403 表达「这个模型在当前地区不可用」的错误体特征。
- *
- * opencode-go 对地区受限的模型返回 `403 {"type":"error","error":{"type":"RegionError",
- * "message":"This model is not available in your country"}}`（生产请求 4ed5bd3d）。
- * 这类拒绝的判定依据是出口地区，不是账号本身，所以它和凭证类 403 必须分开处理：
- *   - 冷却只记在「账号 + 上游模型」上。按账号冷却会让同账号下别的模型在 60 秒内一起
- *     不可用，生产上表现为 subq-savant 被地区拒绝后 muse-ember 的请求直接 429；
- *   - 换账号不会改变结论（同一出口、同一个模型），所以不再刷新凭据、不再换号，
- *     直接把 403 交回路由层，让别名/fallback 链换模型。少打两次注定失败的上游请求，
- *     失败也能更早变成一次可用的 fallback。
- */
-const MODEL_REGION_BLOCK_PATTERNS: readonly RegExp[] = [
-	/RegionError/i,
-	/not available in your (?:country|region)/i,
-	/(?:model|service)[^.]{0,32}not available (?:in|for) (?:your|this) (?:country|region)/i,
-];
-
-/**
- * 判断一次 403 是否是「模型在当前地区不可用」。
- *
- * 只看错误体，不看状态码以外的信息：403 也可能是凭据失效，那种必须继续按账号级处理。
- * @param status - 上游状态码
- * @param body - 已解析的错误体；可能是对象也可能是纯文本
- */
-function isModelRegionBlock(status: number, body: unknown): boolean {
-	if (status !== 403) {
-		return false;
-	}
-	let text: string;
-	if (typeof body === "string") {
-		text = body;
-	} else if (body === undefined || body === null) {
-		return false;
-	} else {
-		try {
-			text = JSON.stringify(body);
-		} catch {
-			return false;
-		}
-	}
-	if (text.length === 0) {
-		return false;
-	}
-	return MODEL_REGION_BLOCK_PATTERNS.some((pattern) => pattern.test(text));
-}
-
-/**
- * 从额度耗尽文案里取出重置时间。
- *
- * 上游会把套餐窗口的恢复时间直接写在错误文案里（"Your limit resets at
- * 2026-11-24T08:31:52.397Z"），比额度接口更早、也更贴近这次失败；拿得到就按它冷却，
- * 拿不到才退回额度接口快照与默认时长。
- * @param body - 已解析的错误体
- * @returns 重置时间戳；没有可解析时间时 undefined
- */
-function creditExhaustionResetAt(body: unknown): number | undefined {
-	if (body === undefined || body === null) {
-		return undefined;
-	}
-	let text: string;
-	if (typeof body === "string") {
-		text = body;
-	} else {
-		try {
-			text = JSON.stringify(body);
-		} catch {
-			return undefined;
-		}
-	}
-	const matched = CREDIT_RESET_PATTERN.exec(text);
-	if (!matched) {
-		return undefined;
-	}
-	const parsed = Date.parse(matched[1] ?? "");
-	return Number.isFinite(parsed) ? parsed : undefined;
+	return kind === "credential" || kind === "quota" || kind === "rate_limit";
 }
 
 /**
@@ -447,10 +301,6 @@ function describeUpstreamFailure(body: unknown): string | undefined {
  */
 function describeUnknownError(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
-}
-
-function isCredentialFailure(status: number): boolean {
-	return status === 401 || status === 403;
 }
 
 /**
@@ -535,6 +385,8 @@ export interface SubscriptionAccountLastError {
 	readonly at: number;
 	/** 上游状态码。 */
 	readonly status: number;
+	/** 上游失败的语义类别；账号卡片与冷却按它决定标签与处置，不再只看状态码。 */
+	readonly kind: SubscriptionFailureKind;
 	/** 上游错误摘要。 */
 	readonly detail?: string;
 	/** 上游模型名。 */
@@ -620,17 +472,28 @@ export class SubscriptionBridge {
 	 * 记录或清除账号最近一次上游失败。
 	 * @param accountId - 账号 ID
 	 * @param status - 上游状态码
+	 * @param kind - 失败语义；成功响应时为空
 	 * @param detail - 上游错误摘要
 	 * @param model - 上游模型名
 	 */
-	private _trackLastError(accountId: string, status: number, detail: string | undefined, model: string | undefined): void {
+	private _trackLastError(
+		accountId: string,
+		status: number,
+		kind: SubscriptionFailureKind | undefined,
+		detail: string | undefined,
+		model: string | undefined,
+	): void {
 		if (status < 400) {
 			this._lastErrors.delete(accountId);
+			return;
+		}
+		if (kind === undefined) {
 			return;
 		}
 		this._lastErrors.set(accountId, {
 			at: Date.now(),
 			status: status,
+			kind: kind,
 			...(detail === undefined ? {} : { detail: detail }),
 			...(model === undefined ? {} : { model: model }),
 		});
@@ -759,16 +622,27 @@ export class SubscriptionBridge {
 			recordUpstreamIdentity(undefined);
 			let plan = await this._buildPlan(executionContext, selection.account, upstreamModel, undefined);
 			let dispatched = await this._dispatchPlan(plan, options);
+			const initialStatus = dispatched.response.status;
+			const initialFailureKind = initialStatus >= 400 ? classifyUpstreamFailure(adapter, initialStatus, dispatched.body) : undefined;
 			// 供应商明确说这套凭据的访问被停用了：这是终态，刷新 token 不会让它恢复，换号重试
 			// 也不会。所以必须在凭据刷新分支之前拦下来，否则会白刷一次 token、多打一次上游，
 			// 而账号仍然留在调度池里。
-			const suspension =
-				dispatched.response.status >= 400 ? adapter.suspendedReason?.(dispatched.response.status, dispatched.body) : undefined;
+			const suspension = initialStatus >= 400 ? adapter.suspendedReason?.(initialStatus, dispatched.body) : undefined;
 			if (suspension !== undefined) {
-				const suspendedStatus = dispatched.response.status;
-				this._trackLastError(selection.account.id, suspendedStatus, describeUpstreamFailure(dispatched.body), upstreamModel);
+				const suspendedStatus = initialStatus;
+				const suspendedKind = initialFailureKind ?? classifyUpstreamFailure(adapter, suspendedStatus, dispatched.body);
+				this._trackLastError(
+					selection.account.id,
+					suspendedStatus,
+					suspendedKind,
+					describeUpstreamFailure(dispatched.body),
+					upstreamModel,
+				);
 				await disableSuspendedAccount(this._accounts, selection.account, suspension).catch(() => undefined);
-				this._scheduler.markFailure(target.source, selection.account.id, suspendedStatus, undefined, upstreamModel, suspension);
+				this._scheduler.markClassifiedFailure(target.source, selection.account.id, suspendedStatus, suspendedKind, {
+					model: upstreamModel,
+					detail: suspension,
+				});
 				this._scheduler.forget(target.source, sessionKey);
 				this._onStateChange?.(target.source, selection.account.id);
 				budgetUsed += 1;
@@ -786,11 +660,9 @@ export class SubscriptionBridge {
 				lastPlan = plan;
 				continue;
 			}
-			// 地区限制类 403 与凭证类 403 用同一个状态码，但恢复手段完全不同：刷新凭据和
-			// 换账号都不会改变出口地区，只有换模型才行，所以这两种动作都要跳过。
-			const regionBlocked =
-				dispatched.response.status >= 400 ? isModelRegionBlock(dispatched.response.status, dispatched.body) : false;
-			if (!regionBlocked && isCredentialFailure(dispatched.response.status)) {
+			// 只有上游明确表示「凭据无效/过期」才刷新凭据并在同账号重试。403 的语义是
+			// 已认证但无权限：模型权益、地区、TOS 都不是刷新静态 API key 能解决的。
+			if (initialFailureKind === "credential") {
 				try {
 					if (adapter.auth.refreshForRequest) {
 						await adapter.auth.refreshForRequest(selection.account, context.headers);
@@ -822,15 +694,16 @@ export class SubscriptionBridge {
 				this._rateLimits.set(selection.account.id, snapshot);
 			}
 			const status = dispatched.response.status;
+			const failureKind = status >= 400 ? classifyUpstreamFailure(adapter, status, dispatched.body) : undefined;
 			// 错误摘要只解析一次：卡片要展示「最近错误」，调度器要拼冷却原因，两边用同一份文案，
 			// 也避免对同一段错误正文重复 JSON 序列化。
 			const failureDetail = status >= 400 ? describeUpstreamFailure(dispatched.body) : undefined;
-			this._trackLastError(selection.account.id, status, failureDetail, upstreamModel);
+			this._trackLastError(selection.account.id, status, failureKind, failureDetail, upstreamModel);
 			// 额度耗尽没有 Retry-After，按账号级状态单独冷却：会话亲和已经清掉，
 			// 但账号若不冷却，下一轮加权轮询仍可能选中它，同一会话会反复撞同一个空账号。
-			const exhausted = isCreditExhaustion(status, dispatched.body);
-			// 冷却粒度跟具体模型走：429/5xx 只说明这个模型在此账号上暂时不行，
-			// 不应连带同账号下的其他模型（凭证/额度类失败仍按账号冷却）。
+			const exhausted = failureKind === "quota";
+			// 冷却粒度由语义类别决定：429/5xx/模型权限只说明这个模型在此账号上暂时不行，
+			// 不应连带同账号下的其他模型；只有凭据、额度这类失败才按账号冷却。
 			if (status < 400) {
 				this._scheduler.markSuccess(target.source, selection.account.id, upstreamModel);
 				// 能成功返回说明这个账号现在确实有额度：清掉额度闸门里可能过期的占位，
@@ -853,38 +726,30 @@ export class SubscriptionBridge {
 				this._scheduler.forget(target.source, sessionKey);
 				this._onStateChange?.(target.source, selection.account.id);
 			} else {
-				// 地区限制只挡住这个模型：换模型能恢复，同账号的其它模型也没问题，
-				// 所以冷却粒度收到模型级，其余失败仍按状态码默认的粒度记。
-				if (regionBlocked) {
-					this._scheduler.markModelFailure(
-						target.source,
-						selection.account.id,
-						status,
-						retryAfterMs(dispatched.response.headers),
-						upstreamModel,
-						failureDetail,
-					);
-					logger.warn("上游声明该模型在当前地区不可用，按模型级冷却并交给 fallback 链换模型", {
+				this._scheduler.markClassifiedFailure(
+					target.source,
+					selection.account.id,
+					status,
+					failureKind ?? classifyUpstreamFailure(adapter, status, dispatched.body),
+					{
+						retryAfterMs: retryAfterMs(dispatched.response.headers),
+						model: upstreamModel,
+						detail: failureDetail,
+					},
+				);
+				if (failureKind === "permission") {
+					logger.warn("上游拒绝该账号访问此模型，按模型级冷却并交给 fallback 链换模型", {
 						source: target.source,
 						account: selection.account.key,
 						model: upstreamModel,
 					});
-				} else {
-					this._scheduler.markFailure(
-						target.source,
-						selection.account.id,
-						status,
-						retryAfterMs(dispatched.response.headers),
-						upstreamModel,
-						failureDetail,
-					);
 				}
 				this._scheduler.forget(target.source, sessionKey);
 			}
 			if (!exhausted && status >= 400) {
 				budgetUsed += 1;
 			}
-			if (exhausted || (isAccountRetryable(target.operation, status) && !regionBlocked)) {
+			if (exhausted || (failureKind !== undefined && isAccountRetryable(target.operation, failureKind))) {
 				if (!exhausted && budgetUsed >= maxAttempts) {
 					return this._finalize(dispatched, executionContext, plan, startedAtMs);
 				}
@@ -1379,11 +1244,11 @@ export class SubscriptionBridge {
 	}
 
 	/**
-	 * 探针失败：按与真实请求相同的规则重新冷却。
+	 * 探针失败：按与真实请求相同的语义分类重新冷却。
 	 *
 	 * 额度耗尽（含套餐窗口用尽）走 markExhausted，按错误里的重置时间或默认分钟级冷却；其余
-	 * 状态交给 markFailure 的既有退避。网络错误没有状态码，用 503 表达「上游此刻不可达」，
-	 * 落到 10 秒的瞬时故障退避，避免把一个可能只是抖了一下的账号按太久。
+	 * 失败按 classifyUpstreamFailure 的类别与冷却粒度处理。网络错误没有错误体，用 503 表达
+	 * 「上游此刻不可达」，落到 10 秒的瞬时故障退避，避免把一个可能只是抖了一下的账号按太久。
 	 * @param execution - 真实请求上下文
 	 * @param account - 待验证账号
 	 * @param upstreamModel - 上游模型
@@ -1396,7 +1261,8 @@ export class SubscriptionBridge {
 		failure: RecoveryProbeFailure,
 	): void {
 		const { source } = execution.target;
-		if (isCreditExhaustion(failure.status, failure.body)) {
+		const failureKind = classifyUpstreamFailure(execution.adapter, failure.status, failure.body);
+		if (failureKind === "quota") {
 			const until = creditExhaustionResetAt(failure.body);
 			this._scheduler.markExhausted(
 				source,
@@ -1405,7 +1271,11 @@ export class SubscriptionBridge {
 				until === undefined ? undefined : until - Date.now(),
 			);
 		} else {
-			this._scheduler.markFailure(source, account.id, failure.status, failure.retryAfter, upstreamModel, failure.detail);
+			this._scheduler.markClassifiedFailure(source, account.id, failure.status, failureKind, {
+				retryAfterMs: failure.retryAfter,
+				model: upstreamModel,
+				detail: failure.detail,
+			});
 		}
 		llmRecoveryProbesTotal.inc({ scope: "subscription", result: "unhealthy" });
 		logger.warn("订阅账号恢复探针未通过，继续冷却", {
