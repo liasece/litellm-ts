@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from "node:util";
 import { projectHistoricalResponseImages } from "../ResponsesImageHistory";
 import { ApiError } from "../../core/api/ApiError";
 import { chatContentToResponsesContent, chatMessagesToResponsesInput } from "./responseConversion";
-import { normalizeResponsesToolChoice } from "./toolRegistry";
+import { mergeResponsesToolDeclarations, normalizeResponsesToolChoice } from "./toolRegistry";
 import type {
 	ChatMessage,
 	NativeCapabilityWindow,
@@ -19,8 +19,62 @@ import type {
 	ResponsesFunctionCallItem,
 	ResponsesFunctionCallOutputItem,
 	ResponsesInputItem,
+	ResponsesTool,
+	ResponsesToolDeclarations,
 	ResponsesToolRegistry,
 } from "./types";
+
+/**
+ * 收集 Responses 请求声明的有效工具。
+ *
+ * Responses Lite 把工具声明放进 input 的 additional_tools 条目，顶层 tools 可能缺省。两种位置
+ * 合成同一份有效清单：顶层在前，additional_tools 按输入顺序追加。条目本身不是消息，
+ * 消息转换与 token 计数都不应把它当成一轮对话。
+ * @param body - 客户端 Responses 请求体
+ * @returns 顶层声明、有效清单，以及请求是否显式声明过工具
+ * @throws {ApiError} additional_tools 条目缺少 tools 数组时
+ */
+export function collectResponsesToolDeclarations(body: ResponsesCreateRequest): ResponsesToolDeclarations {
+	const topLevel: ResponsesTool[] = Array.isArray(body.tools) ? body.tools : [];
+	const additionalTools: ResponsesTool[] = [];
+	if (Array.isArray(body.input)) {
+		for (const [index, item] of body.input.entries()) {
+			if (!item || typeof item !== "object" || item.type !== "additional_tools") {
+				continue;
+			}
+			const tools = item["tools"];
+			if (!Array.isArray(tools)) {
+				throw ApiError.badRequest(`Invalid 'input[${index}].tools': expected an array`);
+			}
+			for (const tool of tools) {
+				if (typeof tool === "object" && tool !== null) {
+					additionalTools.push(tool as ResponsesTool);
+				}
+			}
+		}
+	}
+	return {
+		topLevel: topLevel,
+		effective: mergeResponsesToolDeclarations(topLevel, additionalTools),
+		hasTools: Array.isArray(body.tools) || additionalTools.length > 0,
+	};
+}
+
+/**
+ * chat 消息无法承载的 Responses 原生条目。
+ *
+ * Codex 一类客户端会把工具执行轨迹（自定义工具、托管搜索、工具检索）与上下文胶囊原样
+ * 放进历史 input。原生 Responses 请求体仍保留这些条目，chat 转换只能跳过，避免把已知
+ * 历史当成未知 item 直接拒绝。
+ */
+const CHAT_UNREPRESENTABLE_INPUT_ITEM_TYPES: ReadonlySet<string> = new Set([
+	"custom_tool_call",
+	"custom_tool_call_output",
+	"web_search_call",
+	"tool_search_call",
+	"tool_search_output",
+	"compaction",
+]);
 
 /**
  * 把 Responses 输入转换成 chat 消息序列。
@@ -54,6 +108,13 @@ export function buildResponsesMessages(
 	for (const item of projectHistoricalResponseImages(input as Record<string, unknown>[], false, nativeImages)) {
 		if (!item || typeof item !== "object") {
 			throw ApiError.badRequest("input item 格式无效");
+		}
+		if (item.type === "additional_tools") {
+			// Responses Lite 用这类条目携带工具声明；它们只进入工具清单，不是对话消息。
+			continue;
+		}
+		if (typeof item.type === "string" && CHAT_UNREPRESENTABLE_INPUT_ITEM_TYPES.has(item.type)) {
+			continue;
 		}
 		if (item.type === "reasoning") {
 			// Native Responses requests retain the original item in the separately
@@ -173,7 +234,9 @@ export function buildNativeResponsesRequestBody(
 	toolRegistry: ResponsesToolRegistry,
 ): Record<string, unknown> {
 	const nativeBody = structuredClone(body) as Record<string, unknown>;
-	if (body.tools !== undefined) {
+	// 只替换真正的顶层声明：tools 缺省或为 null 时保持客户端原样，避免给 Responses Lite
+	// 上游凭空插入一个空 tools 数组（它会触发上游对保留工具的重新校验）。
+	if (Array.isArray(body.tools)) {
 		nativeBody["tools"] = toolRegistry.responsesTools;
 	}
 	return nativeBody;
@@ -260,8 +323,10 @@ export function buildResponsesOptionalParams(body: ResponsesCreateRequest, toolR
 		optionalParams["reasoning_effort"] = reasoning["effort"];
 	}
 	delete optionalParams["reasoning"];
-	if (body.tools) {
+	if (toolRegistry.declaresTools) {
 		optionalParams["tools"] = toolRegistry.chatTools;
+	} else {
+		delete optionalParams["tools"];
 	}
 	if (body.tool_choice !== undefined) {
 		const toolChoice = normalizeResponsesToolChoice(body.tool_choice, toolRegistry);

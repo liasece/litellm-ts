@@ -7,7 +7,14 @@
  */
 
 import { createHash } from "node:crypto";
-import type { ResponsesFunctionTool, ResponsesNamespaceTool, ResponsesTool, ResponsesToolName, ResponsesToolRegistry } from "./types";
+import type {
+	ResponsesFunctionTool,
+	ResponsesNamespaceTool,
+	ResponsesTool,
+	ResponsesToolDeclarations,
+	ResponsesToolName,
+	ResponsesToolRegistry,
+} from "./types";
 
 const CHAT_FUNCTION_NAME_MAX_LENGTH = 64;
 
@@ -48,19 +55,96 @@ function createNamespacedChatToolName(namespace: string, name: string, usedNames
 }
 
 /**
+ * 一条工具声明在有效清单里的去重身份。
+ * @param tool - 工具声明
+ * @returns 类型加名称；没有名称的内建工具不能去重
+ */
+function responsesToolIdentity(tool: ResponsesTool): string | undefined {
+	const record = tool as Record<string, unknown>;
+	const type = record["type"];
+	const name = record["name"];
+	return typeof type === "string" && typeof name === "string" ? `${type}\0${name}` : undefined;
+}
+
+/**
+ * 同名 namespace 再次声明时，说明沿用首次声明，成员按名称覆盖合并。
+ * @param previous - 首次声明的 namespace
+ * @param incoming - 后声明的 namespace
+ */
+function mergeNamespaceDeclarations(previous: Record<string, unknown>, incoming: Record<string, unknown>): Record<string, unknown> {
+	const merged: Record<string, unknown> = { ...previous };
+	if (merged["description"] === undefined && typeof incoming["description"] === "string") {
+		merged["description"] = incoming["description"];
+	}
+	const previousTools = Array.isArray(previous["tools"]) ? (previous["tools"] as ResponsesTool[]) : [];
+	const incomingTools = Array.isArray(incoming["tools"]) ? (incoming["tools"] as ResponsesTool[]) : [];
+	merged["tools"] = mergeResponsesToolDeclarations(previousTools, incomingTools);
+	return merged;
+}
+
+/**
+ * 把顶层 tools 与 additional_tools 输入项里携带的声明合成一份有效工具清单。
+ *
+ * Responses Lite 把工具声明放进 input 的 additional_tools 条目（而不是顶层 tools）。两种来源
+ * 属于同一份清单：顶层在前，additional_tools 按输入顺序追加；重复声明保留首次出现的位置、
+ * 后一次定义生效；同名 namespace 保留首次声明的说明并合并成员。不合并会让 chat 上游收到
+ * 重名函数，或让同类工具被声明两遍。
+ * @param topLevelTools - 顶层 tools 的原始声明
+ * @param additionalTools - additional_tools 条目里的声明，按出现顺序
+ */
+export function mergeResponsesToolDeclarations(
+	topLevelTools: readonly ResponsesTool[] | undefined,
+	additionalTools: readonly ResponsesTool[],
+): ResponsesTool[] {
+	const merged: ResponsesTool[] = [];
+	const positions = new Map<string, number>();
+	const add = (value: ResponsesTool): void => {
+		if (typeof value !== "object" || value === null || Array.isArray(value)) {
+			merged.push(value);
+			return;
+		}
+		const identity = responsesToolIdentity(value);
+		if (identity === undefined) {
+			merged.push(structuredClone(value));
+			return;
+		}
+		const previousIndex = positions.get(identity);
+		if (previousIndex === undefined) {
+			positions.set(identity, merged.length);
+			merged.push(structuredClone(value));
+			return;
+		}
+		const previous = merged[previousIndex];
+		merged[previousIndex] =
+			(previous as Record<string, unknown>)["type"] === "namespace"
+				? mergeNamespaceDeclarations(previous as Record<string, unknown>, value as Record<string, unknown>)
+				: structuredClone(value);
+	};
+	for (const value of topLevelTools ?? []) {
+		add(value);
+	}
+	for (const value of additionalTools) {
+		add(value);
+	}
+	return merged;
+}
+
+/**
  * 把客户端工具声明编译成 chat 与 Responses 两套形态，并保留双向名称映射。
  *
  * 顶层函数工具沿用原名；命名空间工具压平成 `namespace__name`，重名或超长时追加摘要。
- * @param tools - 客户端声明的工具列表
+ * 有效清单包含 additional_tools 里的声明，但原生 Responses 请求体只回写顶层声明——上游
+ * 已经能在 input 里看到 additional_tools，再抄一份到顶层会让同一工具被声明两遍。
+ * @param declarations - 顶层声明与合并后的有效清单
  * @returns 本次请求的工具名映射表
  */
-export function buildResponsesToolRegistry(tools: ResponsesTool[] | undefined): ResponsesToolRegistry {
+export function buildResponsesToolRegistry(declarations: ResponsesToolDeclarations): ResponsesToolRegistry {
 	const chatTools: Record<string, unknown>[] = [];
 	const responsesTools: Record<string, unknown>[] = [];
 	const chatNameByResponsesName = new Map<string, string>();
 	const responsesNameByChatName = new Map<string, ResponsesToolName>();
 	const usedNames = new Set<string>();
-	const sourceTools = Array.isArray(tools) ? tools : [];
+	const sourceTools = declarations.effective;
 
 	for (const value of sourceTools) {
 		if (value?.type !== "function" || typeof value.name !== "string") {
@@ -76,12 +160,10 @@ export function buildResponsesToolRegistry(tools: ResponsesTool[] | undefined): 
 		if (value?.type === "function" && typeof value.name === "string") {
 			const tool = value as ResponsesFunctionTool;
 			chatTools.push(buildChatFunctionTool(tool, tool.name));
-			responsesTools.push(structuredClone(tool) as unknown as Record<string, unknown>);
 			continue;
 		}
 		if (value?.type === "namespace" && typeof value.name === "string" && Array.isArray((value as ResponsesNamespaceTool).tools)) {
 			const namespaceTool = value as ResponsesNamespaceTool;
-			responsesTools.push(structuredClone(namespaceTool) as unknown as Record<string, unknown>);
 			for (const nestedValue of namespaceTool.tools) {
 				if (nestedValue?.type !== "function" || typeof nestedValue.name !== "string") {
 					continue;
@@ -92,8 +174,10 @@ export function buildResponsesToolRegistry(tools: ResponsesTool[] | undefined): 
 				responsesNameByChatName.set(chatName, { name: nestedValue.name, namespace: namespaceTool.name });
 				chatTools.push(buildChatFunctionTool(nestedValue, chatName, namespaceTool.description));
 			}
-			continue;
 		}
+	}
+
+	for (const value of declarations.topLevel) {
 		if (typeof value === "object" && value !== null) {
 			responsesTools.push(structuredClone(value) as unknown as Record<string, unknown>);
 		}
@@ -102,6 +186,7 @@ export function buildResponsesToolRegistry(tools: ResponsesTool[] | undefined): 
 	return {
 		chatTools: chatTools,
 		responsesTools: responsesTools,
+		declaresTools: declarations.hasTools,
 		toChatName: function (name: string, namespace?: string): string {
 			return chatNameByResponsesName.get(responsesToolKey(name, namespace)) ?? name;
 		},

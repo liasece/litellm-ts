@@ -80,6 +80,7 @@ export type ResponsesInputItem =
 	| ResponsesFunctionCallItem
 	| ResponsesFunctionCallOutputItem
 	| ResponsesReasoningItem
+	| ResponsesAdditionalToolsItem
 	| Record<string, unknown>;
 
 /** Responses 的函数工具声明。 */
@@ -110,6 +111,31 @@ export interface ResponsesNamespaceTool {
 
 /** Responses 请求里的一项工具声明。 */
 export type ResponsesTool = ResponsesFunctionTool | ResponsesNamespaceTool | Record<string, unknown>;
+
+/**
+ * Responses Lite 的工具声明输入项。
+ *
+ * 客户端把这份声明放进 input 而不是顶层 tools；它只扩充工具清单，不是一条对话消息。
+ * 顶层 tools 缺省时，工具是否可用完全取决于这些条目。
+ */
+export interface ResponsesAdditionalToolsItem {
+	/** 输入项类型。 */
+	type: "additional_tools";
+	/** 该条目携带的工具声明。 */
+	tools: ResponsesTool[];
+	/** id / role 等上游附带字段不影响条目语义。 */
+	[key: string]: unknown;
+}
+
+/** 一次 Responses 请求收集到的工具声明。 */
+export interface ResponsesToolDeclarations {
+	/** 顶层 tools 的原始声明；原生 Responses 请求体只回写这一份。 */
+	topLevel: ResponsesTool[];
+	/** 合并顶层与 additional_tools 后的有效清单，chat 转换与名称映射按它建立。 */
+	effective: ResponsesTool[];
+	/** 请求是否带了 tools 字段（空数组也算）或 additional_tools；决定 chat 参数里是否下发 tools。 */
+	hasTools: boolean;
+}
 
 /** Responses create 请求体。 */
 export interface ResponsesCreateRequest {
@@ -146,6 +172,8 @@ export interface ResponsesToolRegistry {
 	chatTools: Record<string, unknown>[];
 	/** 客户端原始的 Responses 工具声明，回写响应时使用。 */
 	responsesTools: Record<string, unknown>[];
+	/** 请求是否声明了工具（顶层 tools 或 additional_tools）；决定 chat 参数是否下发 tools。 */
+	declaresTools: boolean;
 	/** 把 Responses 工具名映射成 chat 侧函数名。 */
 	toChatName(name: string, namespace?: string): string;
 	/** 把 chat 侧函数名还原成 Responses 工具名。 */

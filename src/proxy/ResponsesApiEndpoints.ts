@@ -40,7 +40,12 @@ import { resolveCodingClientModel } from "./CodingClientModels";
 import { projectHistoricalResponseImages } from "./ResponsesImageHistory";
 import { createNativeResponsesCapabilityCompletion, createPlainWorkerCompletion } from "./responses/capability";
 import { buildNativeResponsesClientObject, mapChatCompletionToResponse } from "./responses/responseConversion";
-import { buildNativeResponsesRequestBody, buildResponsesMessages, buildResponsesOptionalParams } from "./responses/requestConversion";
+import {
+	buildNativeResponsesRequestBody,
+	buildResponsesMessages,
+	buildResponsesOptionalParams,
+	collectResponsesToolDeclarations,
+} from "./responses/requestConversion";
 import { commitResponsesSpend } from "./responses/spend";
 import { copyBuiltinBookkeeping, copyProviderHeaders } from "./responses/streamMapping";
 import { handleResponsesStream } from "./responses/streamRelay";
@@ -70,7 +75,7 @@ export function registerResponsesApiRoutes(router: Router, litellmRouter?: LiteL
 			if (req.auth && !canAuthAccessModel(req.auth, body.model)) {
 				throw ApiError.forbidden("API key cannot access this model");
 			}
-			const registry = buildResponsesToolRegistry(body.tools);
+			const registry = buildResponsesToolRegistry(collectResponsesToolDeclarations(body));
 			const { body: upstream } = await restoreResponsesInput(db, req, body);
 			const messages = buildResponsesMessages(
 				upstream.input,
@@ -138,7 +143,8 @@ function createResponsesHandler(litellmRouter: LiteLLMRouter | undefined, db: Dr
 			runCommonChecks(req.auth, model);
 		}
 
-		const toolRegistry = buildResponsesToolRegistry(reqBody.tools);
+		const toolDeclarations = collectResponsesToolDeclarations(reqBody);
+		const toolRegistry = buildResponsesToolRegistry(toolDeclarations);
 		const { body: upstreamBody, imageHistory } = await restoreResponsesInput(db, req, reqBody);
 		const messages = buildResponsesMessages(
 			upstreamBody.input,
@@ -210,9 +216,7 @@ function createResponsesHandler(litellmRouter: LiteLLMRouter | undefined, db: Dr
 				// 函数工具已经在 toolRegistry.chatTools 里有 chat 版本，重复传入会让上游收到无法解析的 schema。
 				const hostedWebToolDeclarations = nativeResponses
 					? []
-					: (Array.isArray(reqBody.tools) ? reqBody.tools : []).filter(
-							(tool) => typeof tool?.type === "string" && tool.type.startsWith("web_"),
-						);
+					: toolDeclarations.effective.filter((tool) => typeof tool?.type === "string" && tool.type.startsWith("web_"));
 				const capabilityDeclaredTools = [...toolRegistry.chatTools, ...hostedWebToolDeclarations];
 				const preparedWeb = await prepareOpenAIWebRequest(litellmRouter, model, capabilityMessages, capabilityDeclaredTools);
 				const result =

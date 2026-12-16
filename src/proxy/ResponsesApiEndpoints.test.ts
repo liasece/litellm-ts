@@ -2044,6 +2044,128 @@ describe("Responses API contract matrix", () => {
 		expect(response.body.output.map((item: { type: string }) => item.type)).toEqual(["reasoning", "message", "function_call"]);
 	});
 
+	test("Responses Lite additional_tools 里的工具声明并入 chat 工具，条目本身不进入消息", async () => {
+		const completion = jest.fn().mockResolvedValue({
+			id: "chatcmpl-lite",
+			object: "chat.completion",
+			created: 1_700_000_020,
+			model: "provider-model",
+			choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "done" } }],
+			usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
+		});
+		const app = buildApp(buildRouter(completion));
+
+		const response = await request(app)
+			.post("/v1/responses")
+			.send({
+				model: "responses-model",
+				input: [
+					{ type: "message", role: "user", content: [{ type: "input_text", text: "run" }] },
+					{
+						type: "additional_tools",
+						id: "at_1",
+						role: "developer",
+						tools: [
+							{
+								type: "namespace",
+								name: "functions",
+								description: "Built-in tools",
+								tools: [
+									{ type: "function", name: "wait", description: "Wait", parameters: { type: "object" } },
+									{ type: "custom", name: "exec", description: "Run JavaScript", format: { type: "grammar" } },
+								],
+							},
+							{ type: "function", name: "clock", description: "Clock", parameters: { type: "object" } },
+						],
+					},
+				],
+				tool_choice: { type: "function", namespace: "functions", name: "wait" },
+			})
+			.expect(200);
+
+		expect(completion.mock.calls[0]?.[1]).toEqual([{ role: "user", content: "run" }]);
+		expect(completion.mock.calls[0]?.[2]).toEqual(
+			expect.objectContaining({
+				tools: [
+					{
+						type: "function",
+						function: {
+							name: "functions__wait",
+							description: "Built-in tools\n\nWait",
+							parameters: { type: "object" },
+						},
+					},
+					{ type: "function", function: { name: "clock", description: "Clock", parameters: { type: "object" } } },
+				],
+				tool_choice: { type: "function", function: { name: "functions__wait" } },
+			}),
+		);
+		expect(response.body).toMatchObject({
+			status: "completed",
+			output: [{ type: "message", content: [{ type: "output_text", text: "done" }] }],
+		});
+	});
+
+	test("原生 Responses 转发保留 additional_tools 声明，不复制到顶层 tools", async () => {
+		const additionalTools = {
+			type: "additional_tools",
+			id: "at_native",
+			role: "developer",
+			tools: [
+				{
+					type: "namespace",
+					name: "functions",
+					tools: [{ type: "function", name: "wait", description: "Wait", parameters: { type: "object" } }],
+				},
+			],
+		};
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					id: "resp_native_lite",
+					object: "response",
+					created_at: 1_700_000_030,
+					status: "completed",
+					model: "deepseek-v4-flash",
+					output: [
+						{
+							id: "fc_lite",
+							type: "function_call",
+							status: "completed",
+							call_id: "call_lite",
+							name: "functions__wait",
+							arguments: "{}",
+						},
+					],
+					usage: { input_tokens: 3, output_tokens: 1, total_tokens: 4 },
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			),
+		);
+		const app = buildApp(buildDeploymentRouter([deepseekDeployment()]));
+
+		const response = await request(app)
+			.post("/v1/responses")
+			.send({
+				model: "deepseek-v4-flash",
+				input: [{ type: "message", role: "user", content: "run" }, additionalTools],
+			})
+			.expect(200);
+
+		expect(fetchSpy.mock.calls[0]?.[0]).toBe("https://api.deepseek.com/responses");
+		const providerBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
+		expect(providerBody["tools"]).toBeUndefined();
+		expect(providerBody["input"]).toEqual([{ type: "message", role: "user", content: "run" }, additionalTools]);
+		expect(response.body.output).toEqual([
+			expect.objectContaining({
+				type: "function_call",
+				call_id: "call_lite",
+				namespace: "functions",
+				name: "wait",
+			}),
+		]);
+	});
+
 	test("不把 Responses input_image.file_id 伪装成 Chat image URL", async () => {
 		const completion = jest.fn();
 		const app = buildApp(buildRouter(completion));

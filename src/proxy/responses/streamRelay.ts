@@ -32,6 +32,7 @@ import type { Message, ModelResponse, ModelResponseStream, Usage } from "../../t
 import { SpendLogStatus } from "../../types/spend";
 import { createNativeCapabilityCaller, createNativeResponsesCapabilityCompletion, createPlainWorkerCompletion } from "./capability";
 import { chatMessagesToResponsesInput, mapNativeResponsesToChatCompletion, restoreNativeResponsesPayload } from "./responseConversion";
+import { collectResponsesToolDeclarations } from "./requestConversion";
 import { commitResponsesSpend } from "./spend";
 import {
 	assertStreamReadable,
@@ -108,7 +109,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 		);
 		const hostedWebToolDeclarations = nativeResponses
 			? []
-			: (Array.isArray(requestBody.tools) ? requestBody.tools : []).filter(
+			: collectResponsesToolDeclarations(requestBody).effective.filter(
 					(tool) => typeof tool?.type === "string" && tool.type.startsWith("web_"),
 				);
 		const capabilityDeclaredTools = [...toolRegistry.chatTools, ...hostedWebToolDeclarations];
