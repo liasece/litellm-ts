@@ -163,6 +163,11 @@ const RULE_PATTERNS: readonly { readonly rule: PrivacyRule; readonly regex: RegE
  */
 function placeholderSpans(text: string): Array<{ start: number; end: number }> {
 	const spans: Array<{ start: number; end: number }> = [];
+	// 占位符必然含 `{{`：agent 的请求体常有数百 KB 且大多不含占位符，
+	// 无命中的文本不该为一次完整正则扫描付费。
+	if (!text.includes("{{")) {
+		return spans;
+	}
 	const pattern = new RegExp(PLACEHOLDER_PATTERN.source, "g");
 	let match = pattern.exec(text);
 	while (match !== null) {
