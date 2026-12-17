@@ -222,20 +222,26 @@ export function createCliProxyStore() {
 	};
 	const saveAccountEdit = async () => {
 		if (!state.editingAccount) return;
+		const payload = subscriptionAccountUpdatePayload(
+			{
+				displayName: state.editingAccountName,
+				email: state.editingAccountEmail,
+				apiKey: state.editingAccountApiKey,
+				weight: state.editingAccountWeight,
+				priority: state.editingAccountPriority,
+				enabled: state.editingAccountEnabled,
+			},
+			state.editingAccount,
+		);
+		if (Object.keys(payload).length === 0) {
+			closeAccountEdit();
+			return;
+		}
 		state.busy = "edit subscription account";
 		try {
 			await cliProxyApi("/subscriptions/accounts/" + encodeURIComponent(state.editingAccount.auth_index), {
 				method: "PATCH",
-				body: JSON.stringify(
-					subscriptionAccountUpdatePayload({
-						displayName: state.editingAccountName,
-						email: state.editingAccountEmail,
-						apiKey: state.editingAccountApiKey,
-						weight: state.editingAccountWeight,
-						priority: state.editingAccountPriority,
-						enabled: state.editingAccountEnabled,
-					}),
-				),
+				body: JSON.stringify(payload),
 			});
 			state.editingAccount = null;
 			state.editingAccountApiKey = "";
@@ -258,7 +264,7 @@ export function createCliProxyStore() {
 			fail(error);
 		}
 	};
-	const accountName = (account: Account) => account.email?.trim() || account.label?.trim() || account.key;
+	const accountName = (account: Account) => account.display_name?.trim() || account.email?.trim() || account.label?.trim() || account.key;
 	const removeAccount = async (account: Account) => {
 		const managed = state.commandCodeAccounts.find((item) => item.key === account.key);
 		try {
