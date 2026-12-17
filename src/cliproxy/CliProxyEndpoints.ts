@@ -107,10 +107,10 @@ export function registerCliProxyManagementRoutes(parent: Router, runtime: Subscr
 		return runtime.logs(after);
 	});
 
-	const keyProvider = (req: Request): "commandcode" | "opencode-go" => {
+	const keyProvider = (req: Request): "commandcode" | "opencode-go" | "openkodo" => {
 		requireProxyAdmin(req);
 		const provider = routeParam(req, "provider");
-		if (provider !== "commandcode" && provider !== "opencode-go") {
+		if (provider !== "commandcode" && provider !== "opencode-go" && provider !== "openkodo") {
 			throw ApiError.badRequest("此订阅使用 OAuth 登录");
 		}
 		return provider;

@@ -402,6 +402,7 @@ export const SUBSCRIPTION_SOURCE_TO_PROVIDER = {
 	commandcode: "commandcode",
 	"opencode-go": "opencode-go",
 	deveco: "deveco",
+	openkodo: "openkodo",
 } as const;
 
 /** 公开 provider 到账号来源的映射。 */
@@ -414,6 +415,7 @@ export const SUBSCRIPTION_PROVIDER_TO_SOURCE = {
 	commandcode: "commandcode",
 	"opencode-go": "opencode-go",
 	deveco: "deveco",
+	openkodo: "openkodo",
 } as const;
 
 /**

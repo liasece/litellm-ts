@@ -40,6 +40,7 @@ export enum LlmProviders {
 	AntigravitySubscription = "antigravity-subscription",
 	XaiSubscription = "xai-subscription",
 	DevecoCode = "deveco",
+	OpenKodo = "openkodo",
 }
 
 /** Provider 实际使用的上游响应协议。 */

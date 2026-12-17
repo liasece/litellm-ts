@@ -24,6 +24,7 @@ export const SUBSCRIPTION_CATALOG_KEYS: Readonly<Record<SubscriptionSource, read
 	commandcode: [],
 	"opencode-go": [],
 	deveco: [],
+	openkodo: [],
 };
 
 /**
@@ -44,6 +45,7 @@ export const SUBSCRIPTION_DEFAULT_PROTOCOL: Readonly<Record<SubscriptionSource, 
 	commandcode: "responses",
 	"opencode-go": "chat",
 	deveco: "chat",
+	openkodo: "chat",
 };
 
 /** 静态目录读取选项。 */

@@ -14,3 +14,15 @@ describe("DevEco provider brand", () => {
 		expect(existsSync(fileURLToPath(new URL("../../../../public/assets/logos/deveco.svg", import.meta.url)))).toBe(true);
 	});
 });
+
+describe("OpenKodo provider brand", () => {
+	it("uses the shipped logo for subscription accounts and provider identities", () => {
+		const accountBrand = getProviderBrand("openkodo");
+		const providerBrand = getProviderLogoAndName("openkodo");
+
+		expect(providerBrand.displayName).toBe("OpenKodo");
+		expect(accountBrand.logo).toBe("/ui/assets/logos/openkodo.svg");
+		expect(providerBrand.logo).toBe(accountBrand.logo);
+		expect(existsSync(fileURLToPath(new URL("../../../../public/assets/logos/openkodo.svg", import.meta.url)))).toBe(true);
+	});
+});

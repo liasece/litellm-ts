@@ -12,6 +12,7 @@
  */
 
 import { openCodeRouteByFamily, openCodeWireProtocol } from "../opencodeProtocol";
+import { isOpenKodoChatEntry, openKodoProtocolFromRecord } from "../openkodoProtocol";
 import type { SubscriptionCatalogModel, SubscriptionWireProtocol } from "../types";
 
 /** CommandCode 上游基址（插件 config.DefaultBaseURL）。 */
@@ -20,11 +21,20 @@ export const COMMANDCODE_API_BASE = "https://api.commandcode.ai/provider/v1";
 /** OpenCode Go 上游基址（插件 config.DefaultBaseURL）。 */
 export const OPENCODE_API_BASE = "https://opencode.ai/zen/go/v1";
 
+/** OpenKodo 上游根地址（官方文档 Anthropic 面的 Base URL 带这段前缀）。 */
+export const OPENKODO_API_ORIGIN = "https://api.openkodo.ai";
+
+/** OpenKodo 的 OpenAI 兼容面基址（Chat Completions / Responses / Models）。 */
+export const OPENKODO_API_BASE = `${OPENKODO_API_ORIGIN}/v1`;
+
+/** OpenKodo 公开模型目录；无需凭据，带价格、上下文与协议能力。 */
+export const OPENKODO_PUBLIC_MODELS_URL = `${OPENKODO_API_ORIGIN}/api/public/models`;
+
 /** 目录请求超时（毫秒）。 */
 export const DYNAMIC_CATALOG_TIMEOUT_MS = 15_000;
 
 /** 有动态目录的来源。 */
-export type DynamicCatalogSource = "commandcode" | "opencode-go";
+export type DynamicCatalogSource = "commandcode" | "opencode-go" | "openkodo";
 
 /** CommandCode 的默认路由：只有 Claude 家族必须走 messages，其余走 responses。 */
 const COMMANDCODE_CLAUDE_ROUTE: SubscriptionWireProtocol = "messages";
@@ -52,6 +62,15 @@ const BUILTIN_CATALOG: Readonly<Record<DynamicCatalogSource, readonly Subscripti
 			upstreamId: "deepseek-v4.1-flash",
 			displayName: "DeepSeek V4.1 Flash (OpenCode Go)",
 			protocol: "chat",
+			metadata: Object.freeze({ builtin: true }),
+		}),
+	]),
+	openkodo: Object.freeze([
+		Object.freeze({
+			id: "deepseek-v4.1-flash-1017",
+			upstreamId: "deepseek-v4.1-flash-1017",
+			displayName: "DeepSeek V4.1 Flash 1017 (OpenKodo)",
+			protocol: "responses",
 			metadata: Object.freeze({ builtin: true }),
 		}),
 	]),
@@ -120,6 +139,173 @@ export async function fetchOpenCodeCatalog(apiKey: string, fetchImpl: typeof fet
 		fetchImpl: fetchImpl,
 	});
 	return result.models ?? builtinCatalogForSource("opencode-go");
+}
+
+/**
+ * 拉取 OpenKodo 目录。
+ *
+ * 账号目录 `GET /v1/models` 决定这个 key 真正可用的模型；公开目录
+ * `GET /api/public/models` 提供价格、上下文、厂商与能力，合并后给出协议判定。
+ * 账号目录失败或没有 key 时退回公开目录；两者都不可用时才用内置回退项。
+ * 公开目录的 `id` 是 UUID，真正的模型 ID 在 `code` 字段。
+ * @param apiKey - OpenKodo API key；空值只拉公开目录
+ * @param fetchImpl - 注入的 fetch；测试使用
+ * @returns 上游目录；失败时回退内置目录
+ */
+export async function fetchOpenKodoCatalog(apiKey: string, fetchImpl: typeof fetch = fetch): Promise<readonly SubscriptionCatalogModel[]> {
+	const key = apiKey.trim();
+	const [accountEntries, publicEntries] = await Promise.all([
+		key.length === 0 ? Promise.resolve(undefined) : requestCatalogEntries(`${OPENKODO_API_BASE}/models`, key, fetchImpl),
+		requestCatalogEntries(OPENKODO_PUBLIC_MODELS_URL, "", fetchImpl),
+	]);
+	const primary = accountEntries !== undefined && accountEntries.length > 0 ? accountEntries : publicEntries;
+	if (primary === undefined || primary.length === 0) {
+		return builtinCatalogForSource("openkodo");
+	}
+	const publicById = new Map<string, Record<string, unknown>>();
+	for (const entry of publicEntries ?? []) {
+		const id = catalogModelId(entry);
+		if (id !== undefined && !publicById.has(id)) {
+			publicById.set(id, entry);
+		}
+	}
+	const models: SubscriptionCatalogModel[] = [];
+	const seen = new Set<string>();
+	for (const entry of primary) {
+		const id = catalogModelId(entry);
+		if (id === undefined || seen.has(id)) {
+			continue;
+		}
+		seen.add(id);
+		const merged = mergeEntry(publicById.get(id), entry);
+		if (!isOpenKodoChatEntry(merged)) {
+			continue;
+		}
+		models.push({
+			id: id,
+			upstreamId: id,
+			displayName: textOf(merged["name"]) ?? id,
+			protocol: openKodoProtocolFromRecord(merged),
+			metadata: compact({
+				description: localizedText(merged["description"]),
+				contextLength:
+					numberValue(merged["context_length"]) ??
+					numberValue(merged["context_window"]) ??
+					numberValue(recordOf(merged["top_provider"])?.["context_length"]) ??
+					numberValue(recordOf(merged["limit"])?.["context"]),
+				maxOutputTokens:
+					numberValue(merged["max_completion_tokens"]) ??
+					numberValue(merged["max_output_tokens"]) ??
+					numberValue(merged["max_output"]) ??
+					numberValue(recordOf(merged["top_provider"])?.["max_completion_tokens"]) ??
+					numberValue(recordOf(merged["limit"])?.["output"]),
+				inputModalities:
+					stringsOf(recordOf(merged["architecture"])?.["input_modalities"]) ??
+					stringsOf(merged["input_modalities"] ?? merged["inputModalities"]),
+				outputModalities:
+					stringsOf(recordOf(merged["architecture"])?.["output_modalities"]) ??
+					stringsOf(merged["output_modalities"] ?? merged["outputModes"]),
+				reasoningEfforts: reasoningEfforts(merged),
+				vendor: textOf(merged["provider"]),
+				raw: merged,
+			}),
+		});
+	}
+	return models.length === 0 ? builtinCatalogForSource("openkodo") : Object.freeze(models);
+}
+
+/**
+ * 拉取一个目录 URL 并取出条目数组；任何失败折叠为 undefined。
+ * @param url - 目录地址
+ * @param apiKey - API key；空串表示公开接口
+ * @param fetchImpl - fetch 实现
+ */
+async function requestCatalogEntries(
+	url: string,
+	apiKey: string,
+	fetchImpl: typeof fetch,
+): Promise<readonly Record<string, unknown>[] | undefined> {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), DYNAMIC_CATALOG_TIMEOUT_MS);
+	try {
+		const response = await fetchImpl(url, {
+			method: "GET",
+			headers: { Accept: "application/json", ...(apiKey.length > 0 ? { Authorization: `Bearer ${apiKey}` } : {}) },
+			signal: controller.signal,
+		});
+		if (!response.ok) {
+			return undefined;
+		}
+		const payload: unknown = JSON.parse(await response.text());
+		const entries = catalogEntries(payload);
+		if (entries === undefined) {
+			return undefined;
+		}
+		const records: Record<string, unknown>[] = [];
+		for (const entry of entries) {
+			const record = recordOf(entry);
+			if (record !== null) {
+				records.push(record);
+			}
+		}
+		return records;
+	} catch {
+		return undefined;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/**
+ * OpenKodo 目录条目的模型 ID：公开目录用 `code`，账号目录用 `id`（公开目录的 `id` 是 UUID）。
+ * @param record - 目录条目
+ */
+function catalogModelId(record: Record<string, unknown>): string | undefined {
+	return textOf(record["code"]) ?? textOf(record["id"]);
+}
+
+/**
+ * 合并公开条目与账号条目；账号条目覆盖公开条目的同名字段，空值不覆盖。
+ * @param base - 公开目录条目
+ * @param overlay - 账号目录条目
+ */
+function mergeEntry(base: Record<string, unknown> | undefined, overlay: Record<string, unknown>): Record<string, unknown> {
+	const merged: Record<string, unknown> = { ...(base ?? {}) };
+	for (const [key, value] of Object.entries(overlay)) {
+		if (value === null || value === undefined) {
+			continue;
+		}
+		if (typeof value === "string" && value.trim().length === 0) {
+			continue;
+		}
+		merged[key] = value;
+	}
+	return merged;
+}
+
+/**
+ * 目录里的多语言描述：优先英文，其次中文，最后取首个非空字符串。
+ * @param value - 描述字段
+ */
+function localizedText(value: unknown): string | undefined {
+	const direct = textOf(value);
+	if (direct !== undefined) {
+		return direct;
+	}
+	const record = recordOf(value);
+	if (record === null) {
+		return undefined;
+	}
+	return textOf(record["en"]) ?? textOf(record["zh"]) ?? textOf(Object.values(record).find((item) => typeof item === "string"));
+}
+
+/**
+ * 读出模型声明的思考档位：`reasoning.efforts` 优先，其次 `reasoning_efforts`。
+ * @param record - 目录条目
+ */
+function reasoningEfforts(record: Record<string, unknown>): string[] | undefined {
+	const reasoning = recordOf(record["reasoning"]);
+	return stringsOf(reasoning?.["efforts"]) ?? stringsOf(record["reasoning_efforts"]);
 }
 
 /**

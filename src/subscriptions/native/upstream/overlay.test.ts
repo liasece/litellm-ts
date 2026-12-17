@@ -255,6 +255,45 @@ describe("费用来源标记", () => {
 		const cost = extractDeploymentCustomCost(deployment({ input_cost_per_token: 1e-6 }));
 		expect(cost?.upstream_priced_fields).toEqual(["output_cost_per_token"]);
 	});
+
+	it("上游的长上下文阶梯价只覆盖由上游补位的字段", () => {
+		stubService("openkodo", "claude-haiku-5-5", {
+			inputCostPerToken: 1e-7,
+			outputCostPerToken: 5e-7,
+			cacheReadCostPerToken: 1e-8,
+			cacheWriteCostPerToken: 1.25e-7,
+			priceTiers: [
+				{
+					thresholdTokens: 100_000,
+					inputCostPerToken: 5e-7,
+					outputCostPerToken: 2.5e-6,
+					cacheReadCostPerToken: 5e-8,
+					cacheWriteCostPerToken: 6.25e-7,
+				},
+			],
+		});
+		const openkodoDeployment = (modelInfo: Record<string, unknown>) =>
+			({
+				model_name: "claude-haiku-5-5",
+				litellm_params: { model: "claude-haiku-5-5", custom_llm_provider: "openkodo" },
+				model_info: modelInfo,
+			}) as unknown as Parameters<typeof extractDeploymentCustomCost>[0];
+
+		const cost = extractDeploymentCustomCost(openkodoDeployment({}));
+		expect(cost?.long_context_tiers).toEqual([
+			{
+				threshold_tokens: 100_000,
+				input_cost_per_token: 5e-7,
+				output_cost_per_token: 2.5e-6,
+				cache_read_input_token_cost: 5e-8,
+				cache_creation_input_token_cost: 6.25e-7,
+			},
+		]);
+
+		const configured = extractDeploymentCustomCost(openkodoDeployment({ input_cost_per_token: 2e-7 }));
+		expect(configured?.long_context_tiers?.[0]?.input_cost_per_token).toBeUndefined();
+		expect(configured?.long_context_tiers?.[0]?.output_cost_per_token).toBe(2.5e-6);
+	});
 });
 
 describe("峰时规则的上游优先", () => {

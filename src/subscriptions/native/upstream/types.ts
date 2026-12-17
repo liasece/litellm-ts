@@ -1,7 +1,7 @@
 /**
  * 上游模型元信息：归一化结构与解析器契约。
  *
- * 七家上游给出的字段名、单位、嵌套层级都不相同（OpenCode 是 `limit.output` 与百万
+ * 九家上游给出的字段名、单位、嵌套层级都不相同（OpenCode 是 `limit.output` 与百万
  *  token 单价，Codex 是 `context_window`，CommandCode 只有 `context_length`）。这里
  * 定义代理内部唯一的形状：字段全部可选，解析器只填上游真的给出的部分，缺的保持
  * `undefined`——「上游没说不等于上游说没有」。
@@ -28,6 +28,8 @@ export interface UpstreamModelMetadata {
 	readonly cacheReadCostPerToken?: number;
 	/** 缓存写入单价（per token）。 */
 	readonly cacheWriteCostPerToken?: number;
+	/** 长上下文阶梯价：输入超过阈值后整单切换的单价（per token）。 */
+	readonly priceTiers?: readonly UpstreamModelPriceTier[];
 	/** 是否支持工具调用。 */
 	readonly supportsTools?: boolean;
 	/** 是否支持推理/思考。 */
@@ -78,6 +80,20 @@ export interface UpstreamModelMetadata {
 	 * 不是账号级上限：一个账号可能同时跑多个模型，各自的额度互不相干。
 	 */
 	readonly monthlyUsage?: Readonly<Record<string, number>>;
+}
+
+/** 上游目录声明的一条长上下文阶梯价（per token）。 */
+export interface UpstreamModelPriceTier {
+	/** 输入 token 超过该值时生效（严格大于）。 */
+	readonly thresholdTokens: number;
+	/** 该档输入单价（per token）。 */
+	readonly inputCostPerToken?: number;
+	/** 该档输出单价（per token）。 */
+	readonly outputCostPerToken?: number;
+	/** 该档缓存读取单价（per token）。 */
+	readonly cacheReadCostPerToken?: number;
+	/** 该档缓存写入单价（per token）。 */
+	readonly cacheWriteCostPerToken?: number;
 }
 
 /** 来源级状态行使用的模型 ID：不指向具体模型。 */

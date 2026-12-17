@@ -496,6 +496,56 @@ describe("峰谷定价", () => {
 	});
 });
 
+describe("长上下文阶梯价", () => {
+	const tiered: CustomCostPerToken = {
+		input_cost_per_token: 1e-7,
+		output_cost_per_token: 5e-7,
+		cache_read_input_token_cost: 1e-8,
+		cache_creation_input_token_cost: 1.25e-7,
+		upstream_priced_fields: [
+			"input_cost_per_token",
+			"output_cost_per_token",
+			"cache_read_input_token_cost",
+			"cache_creation_input_token_cost",
+		],
+		long_context_tiers: [
+			{
+				threshold_tokens: 100_000,
+				input_cost_per_token: 5e-7,
+				output_cost_per_token: 2.5e-6,
+				cache_read_input_token_cost: 5e-8,
+				cache_creation_input_token_cost: 6.25e-7,
+			},
+		],
+	};
+
+	it("输入严格超过阈值时整单切换高价档，阈值上仍按基础价", () => {
+		const atThreshold = costPerToken("claude-haiku-5-5", 100_000, 1_000, 0, 0, { customCostPerToken: tiered });
+		expect(atThreshold.inputCost).toBeCloseTo(0.01, 10);
+		expect(atThreshold.prices?.input_cost_per_token).toEqual({ per_token: 1e-7, source: "upstream" });
+
+		const above = costPerToken("claude-haiku-5-5", 100_001, 1_000, 0, 0, { customCostPerToken: tiered });
+		expect(above.inputCost).toBeCloseTo(100_001 * 5e-7, 10);
+		expect(above.outputCost).toBeCloseTo(1_000 * 2.5e-6, 10);
+		expect(above.prices?.input_cost_per_token).toEqual({ per_token: 5e-7, source: "upstream" });
+		expect(above.prices?.output_cost_per_token).toEqual({ per_token: 2.5e-6, source: "upstream" });
+	});
+
+	it("阶梯价与峰谷倍率叠乘，未配置峰时规则时不乘", () => {
+		const peak: PeakPricingConfig = {
+			timezone: "Asia/Shanghai",
+			multiplier: 2,
+			windows: [{ days: [1, 2, 3, 4, 5], start: "09:00", end: "12:00" }],
+		};
+		const peakCost = costPerToken("claude-haiku-5-5", 200_000, 1_000, 0, 0, {
+			customCostPerToken: { ...tiered, peak_pricing: peak },
+			at: new Date("2026-10-29T02:00:00Z"),
+		});
+		expect(peakCost.inputCost).toBeCloseTo(200_000 * 5e-7 * 2, 10);
+		expect(peakCost.prices?.input_cost_per_token?.per_token).toBe(5e-7);
+	});
+});
+
 it("prices identical upstream models by their selected subscription and honors a vendor-qualified legacy tariff", () => {
 	const rate = (price: number) => ({ input_cost_per_token: price, output_cost_per_token: 0 });
 	const prices = {

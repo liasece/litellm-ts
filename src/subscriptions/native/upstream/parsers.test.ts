@@ -1,5 +1,5 @@
 /**
- * 七家上游解析器的字段映射测试。
+ * 九家上游解析器的字段映射测试。
  *
  * 每个 fixture 都取自真实上游响应（见 docs 里的探测记录）或官方文档示例；这里验证
  * 的是「不同上游的不同字段名/单位能不能落到同一套归一化字段」，以及上游没给的字段
@@ -12,6 +12,7 @@ import { codexUpstreamAdapter } from "./codex";
 import { commandcodeUpstreamAdapter } from "./commandcode";
 import { kimiUpstreamAdapter } from "./kimi";
 import { opencodeUpstreamAdapter } from "./opencode";
+import { openKodoUpstreamAdapter } from "./openkodo";
 import { xaiUpstreamAdapter } from "./xai";
 import { extractEntries } from "./normalize";
 import { parseCostMultipliers } from "./peakPricing";
@@ -284,5 +285,106 @@ describe("峰时 DSL 的翻译边界", () => {
 			windows: [{ days: [1, 2, 3, 4, 5, 6, 7], start: "09:00", end: "12:00" }],
 			multiplier: 2,
 		});
+	});
+});
+
+describe("OpenKodo 元信息", () => {
+	it("DeepSeek：offpeak 价作为基础价，峰时倍率与官方窗口、节假日一致", () => {
+		const metadata = openKodoUpstreamAdapter
+			.parse([
+				{
+					code: "deepseek-v4.1-flash-1017",
+					id: "3adedfc5-0e30-4b0a-b9e5-f8a4b51e279b",
+					name: "DeepSeek V4.1 Flash 1017",
+					provider: "deepseek",
+					kind: "chat",
+					context_window: 1_000_000,
+					max_output: 65_536,
+					input_price_micros_per_mtok: 300_000,
+					output_price_micros_per_mtok: 1_200_000,
+					cached_input_price_micros_per_mtok: 6_000,
+					cache_write_price_micros_per_mtok: 0,
+					offpeak_input_price_micros_per_mtok: 150_000,
+					offpeak_output_price_micros_per_mtok: 600_000,
+					offpeak_cached_input_price_micros_per_mtok: 3_000,
+					high_rate_threshold_tokens: 0,
+					capabilities: ["text", "reasoning", "vision", "tools", "json", "streaming", "responses", "anthropic"],
+					reasoning: { supported: true, efforts: ["none", "low", "high", "max"] },
+					reasoning_efforts: ["none", "low", "high", "max"],
+					architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] },
+					family: "DeepSeek",
+				},
+			])
+			.get("deepseek-v4.1-flash-1017");
+
+		expect(metadata).toMatchObject({
+			displayName: "DeepSeek V4.1 Flash 1017",
+			contextWindow: 1_000_000,
+			maxOutputTokens: 65_536,
+			inputCostPerToken: 1.5e-7,
+			outputCostPerToken: 6e-7,
+			cacheReadCostPerToken: 3e-9,
+			cacheWriteCostPerToken: 0,
+			supportsTools: true,
+			supportsReasoning: true,
+			supportsVision: true,
+			reasoningLevels: ["none", "low", "high", "max"],
+			family: "DeepSeek",
+			protocol: "responses",
+			peakPricingEvaluated: true,
+		});
+		expect(metadata?.supportsStructuredOutput).toBeUndefined();
+		expect(metadata?.priceTiers).toBeUndefined();
+		expect(metadata?.peakPricing).toMatchObject({
+			timezone: "Asia/Shanghai",
+			multiplier: 2,
+			windows: [
+				{ days: [1, 2, 3, 4, 5], start: "09:00", end: "12:00" },
+				{ days: [1, 2, 3, 4, 5], start: "14:00", end: "18:00" },
+			],
+		});
+		expect(metadata?.peakPricing?.holidays).toContain("2026-10-01");
+		expect(metadata?.peakPricing?.holidays).toContain("2027-02-05");
+	});
+
+	it("Anthropic 模型走 Messages，并解析长上下文阶梯价；非对话模型被排除", () => {
+		const map = openKodoUpstreamAdapter.parse([
+			{
+				code: "claude-haiku-5-5",
+				name: "Claude Haiku 5.5",
+				provider: "anthropic",
+				kind: "chat",
+				context_window: 1_000_000,
+				max_output: 64_000,
+				input_price_micros_per_mtok: 100_000,
+				output_price_micros_per_mtok: 500_000,
+				cached_input_price_micros_per_mtok: 10_000,
+				cache_write_price_micros_per_mtok: 125_000,
+				high_rate_threshold_tokens: 100_000,
+				high_input_price_micros_per_mtok: 500_000,
+				high_output_price_micros_per_mtok: 2_500_000,
+				high_cached_input_price_micros_per_mtok: 50_000,
+				high_cache_write_price_micros_per_mtok: 625_000,
+				capabilities: ["text", "reasoning", "vision", "tools", "structured", "anthropic"],
+				reasoning: { supported: true, efforts: ["low", "medium", "high"] },
+			},
+			{ code: "kling-3.0", name: "Kling 3.0", provider: "other", kind: "video" },
+			{ code: "old-model", name: "Old Model", provider: "openai", kind: "chat", is_active: false },
+		]);
+		const metadata = map.get("claude-haiku-5-5");
+		expect([...map.keys()]).toEqual(["claude-haiku-5-5"]);
+		expect(metadata?.protocol).toBe("messages");
+		expect(metadata?.supportsStructuredOutput).toBe(true);
+		expect(metadata?.peakPricing).toBeUndefined();
+		expect(metadata?.peakPricingEvaluated).toBe(true);
+		expect(metadata?.priceTiers).toEqual([
+			{
+				thresholdTokens: 100_000,
+				inputCostPerToken: 5e-7,
+				outputCostPerToken: 2.5e-6,
+				cacheReadCostPerToken: 5e-8,
+				cacheWriteCostPerToken: 6.25e-7,
+			},
+		]);
 	});
 });

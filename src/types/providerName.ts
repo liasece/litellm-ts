@@ -24,6 +24,7 @@ export const SUBSCRIPTION_PROVIDERS = {
 	[LlmProviders.AntigravitySubscription]: { name: "Antigravity Subscription", source: "antigravity" },
 	[LlmProviders.XaiSubscription]: { name: "xAI Subscription", source: "xai" },
 	[LlmProviders.DevecoCode]: { name: "DevEco Code", source: "deveco" },
+	[LlmProviders.OpenKodo]: { name: "OpenKodo", source: "openkodo" },
 } as const;
 
 /** Public subscription provider slug. */

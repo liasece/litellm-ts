@@ -36,6 +36,19 @@ export interface UpstreamModelMetadata {
 	readonly cacheReadCostPerToken?: number;
 	/** 缓存写入单价（per token）。 */
 	readonly cacheWriteCostPerToken?: number;
+	/** 长上下文阶梯价：输入超过阈值后整单切换的单价（per token）。 */
+	readonly priceTiers?: readonly {
+		/** 输入 token 超过该值时生效（严格大于）。 */
+		readonly thresholdTokens: number;
+		/** 该档输入单价（per token）。 */
+		readonly inputCostPerToken?: number;
+		/** 该档输出单价（per token）。 */
+		readonly outputCostPerToken?: number;
+		/** 该档缓存读取单价（per token）。 */
+		readonly cacheReadCostPerToken?: number;
+		/** 该档缓存写入单价（per token）。 */
+		readonly cacheWriteCostPerToken?: number;
+	}[];
 	/** 是否支持工具调用。 */
 	readonly supportsTools?: boolean;
 	/** 是否支持推理/思考。 */
@@ -218,4 +231,4 @@ export function upstreamRefForDeployment(deployment: { readonly litellm_params: 
  * 目前只有 OpenCode Go 与 CommandCode 明确声明接管：目录说的就是它们的计费口径。
  * 这张名单是静态事实，放在叶子，Router 读它而不必 import 订阅运行时的适配器注册表。
  */
-export const UPSTREAM_PEAK_PRICING_AUTHORITIES: readonly SubscriptionSource[] = ["opencode-go", "commandcode"];
+export const UPSTREAM_PEAK_PRICING_AUTHORITIES: readonly SubscriptionSource[] = ["opencode-go", "commandcode", "openkodo"];

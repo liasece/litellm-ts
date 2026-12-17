@@ -312,6 +312,7 @@ const SUBSCRIPTION_PROVIDERS = new Set<string>([
 	LlmProviders.CommandCode,
 	LlmProviders.OpenCodeGo,
 	LlmProviders.DevecoCode,
+	LlmProviders.OpenKodo,
 	LlmProviders.KimiSubscription,
 	LlmProviders.ClaudeSubscription,
 	LlmProviders.AntigravitySubscription,

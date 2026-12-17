@@ -24,7 +24,7 @@ import {
 } from "../../../cliproxy/CliProxyQuota";
 import type { CliProxyAccountQuota } from "../../../cliproxy/CliProxyTypes";
 import { ApiError } from "../../../core/api/ApiError";
-import { COMMANDCODE_API_BASE, OPENCODE_API_BASE } from "../catalog/dynamicCatalog";
+import { COMMANDCODE_API_BASE, OPENCODE_API_BASE, OPENKODO_API_ORIGIN } from "../catalog/dynamicCatalog";
 import { fetchDevecoQuotaSnapshot } from "../providers/deveco";
 import type { SubscriptionAccount, SubscriptionSource } from "../types";
 
@@ -83,6 +83,9 @@ const OPENCODE_USAGE_PATH = "/usage";
 
 /** OpenCode Go 的额度窗口名，顺序即展示顺序。 */
 const OPENCODE_USAGE_WINDOWS: readonly string[] = ["rolling", "weekly", "monthly"];
+
+/** OpenKodo 的订阅额度路径（官方只读插件接口）。 */
+const OPENKODO_USAGE_PATH = "/api/plugin/usage";
 
 /**
  * CommandCode 套餐表：planId → [展示名, 月度计划额度]。仅作展示分母。
@@ -283,6 +286,9 @@ function buildQuotaCalls(provider: string, authFile: Record<string, unknown>): Q
 	if (provider === "opencode-go") {
 		return [{ id: "usage", method: "GET", url: `${openCodeBase()}${OPENCODE_USAGE_PATH}`, header: bearer }];
 	}
+	if (provider === "openkodo") {
+		return [{ id: "usage", method: "GET", url: `${OPENKODO_API_ORIGIN}${OPENKODO_USAGE_PATH}`, header: bearer }];
+	}
 	// 五家 OAuth 来源沿用 CLIProxy 的请求定义；profile 与 xAI 的两次计费查询都是 best-effort。
 	return buildCliProxyQuotaRequests(provider, authFile).map((request) => ({
 		...request,
@@ -388,6 +394,9 @@ function normalizeQuotaPayloads(provider: string, payloads: QuotaPayload[], auth
 	}
 	if (provider === "opencode-go") {
 		return normalizeOpenCodeQuota(payloads);
+	}
+	if (provider === "openkodo") {
+		return normalizeOpenKodoQuota(payloads);
 	}
 	return normalizeCliProxyQuota(provider, payloads, authFile);
 }
@@ -604,6 +613,117 @@ function normalizeOpenCodeQuota(payloads: QuotaPayload[]): CliProxyAccountQuota 
 		throw ApiError.unavailable("OpenCode Go 未返回可展示的订阅额度");
 	}
 	return { provider: "opencode-go", ...normalized, fetched_at: new Date().toISOString() };
+}
+
+/**
+ * OpenKodo：`/api/plugin/usage` 响应 → 插件格式的 quota 结构 → 现有归一化函数。
+ *
+ * 三个窗口都是套餐额度的已用百分比：5 小时与 7 天是固定块，月度按
+ * `period_end` 重置。上游同时给了 `*_used_pct` 与微美元金额，新服务端以百分比
+ * 为准，旧服务端缺百分比时按金额现算（与官方插件同一口径）。百分比截断到两位
+ * 小数，不把额度显示美元余额——每个模型的月度上限互不相同，金额不是共享余额。
+ * @param payloads - 已收集的响应
+ * @returns 归一化后的额度
+ * @throws ApiError 响应缺少窗口或无法归一化时抛出
+ */
+function normalizeOpenKodoQuota(payloads: QuotaPayload[]): CliProxyAccountQuota {
+	const usage = recordOf(payloadById(payloads, "usage"));
+	if (!usage) {
+		throw ApiError.unavailable("OpenKodo 额度响应无效");
+	}
+	const buckets: Record<string, unknown>[] = [];
+	const addBucket = (window: string, usedPercent: number | undefined, resetsAt: string | undefined): void => {
+		if (usedPercent === undefined) {
+			return;
+		}
+		const clamped = Math.max(0, Math.min(100, usedPercent));
+		buckets.push({
+			window: window,
+			remainingFraction: (100 - clamped) / 100,
+			...(resetsAt === undefined ? {} : { resetTime: resetsAt }),
+		});
+	};
+	const sharePercent = (pctField: string, usedField: string, limitField: string): number | undefined => {
+		const direct = numberValue(usage[pctField]);
+		if (direct !== undefined) {
+			return direct;
+		}
+		const used = numberValue(usage[usedField]) ?? 0;
+		const limit = numberValue(usage[limitField]) ?? 0;
+		return limit > 0 ? (100 * used) / limit : undefined;
+	};
+	const fiveHoursMs = 5 * 60 * 60 * 1000;
+	const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+	addBucket(
+		"rolling",
+		sharePercent("window_5h_used_pct", "cost_5h_micros", "credits_per_5h_micros"),
+		openKodoResetTime(usage["resets_5h_at"]) ?? addDuration(openKodoResetTime(usage["oldest_5h"]), fiveHoursMs),
+	);
+	addBucket(
+		"weekly",
+		sharePercent("window_7d_used_pct", "cost_7d_micros", "credits_per_week_micros"),
+		openKodoResetTime(usage["resets_7d_at"]) ?? addDuration(openKodoResetTime(usage["oldest_7d"]), sevenDaysMs),
+	);
+	const included = numberValue(usage["credits_included_micros"]) ?? 0;
+	const remaining = numberValue(usage["credits_remaining_micros"]) ?? 0;
+	const planPercent = numberValue(usage["plan_used_pct"]) ?? (included > 0 ? (100 * (included - remaining)) / included : undefined);
+	addBucket("monthly", planPercent, openKodoResetTime(usage["period_end"]));
+	if (buckets.length === 0) {
+		throw ApiError.unavailable("OpenKodo 未返回可展示的订阅额度");
+	}
+	const plan = textOf(usage["plan"]);
+	const normalized = normalizeCliProxyPluginQuota("openkodo", {
+		subscription: plan === undefined ? {} : { plan: plan },
+		groups: [{ displayName: "OpenKodo", buckets: buckets }],
+	});
+	if (!normalized) {
+		throw ApiError.unavailable("OpenKodo 未返回可展示的订阅额度");
+	}
+	const email = textOf(usage["email"]);
+	return {
+		provider: "openkodo",
+		...normalized,
+		...(email === undefined ? {} : { email: email }),
+		fetched_at: new Date().toISOString(),
+	};
+}
+
+/**
+ * 解析 OpenKodo 的时间字段：ISO 字符串、秒级或毫秒级时间戳。
+ * @param value - 上游时间字段
+ * @returns ISO 字符串；缺失、零值或非法时 undefined
+ */
+function openKodoResetTime(value: unknown): string | undefined {
+	if (value === null || value === undefined || value === "") {
+		return undefined;
+	}
+	let millis: number;
+	if (typeof value === "number" || /^\d+$/.test(String(value).trim())) {
+		const numeric = Number(value);
+		if (!Number.isFinite(numeric) || numeric <= 0) {
+			return undefined;
+		}
+		millis = numeric < 1e12 ? numeric * 1000 : numeric;
+	} else {
+		millis = Date.parse(String(value));
+	}
+	if (!Number.isFinite(millis)) {
+		return undefined;
+	}
+	const date = new Date(millis);
+	return Number.isNaN(date.getTime()) || date.getUTCFullYear() <= 1 ? undefined : date.toISOString();
+}
+
+/**
+ * 在时间上加一段时长。
+ * @param start - ISO 起点
+ * @param durationMs - 时长（毫秒）
+ */
+function addDuration(start: string | undefined, durationMs: number): string | undefined {
+	if (start === undefined) {
+		return undefined;
+	}
+	return new Date(Date.parse(start) + durationMs).toISOString();
 }
 
 /**

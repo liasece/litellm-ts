@@ -38,6 +38,11 @@ export interface CustomCostPerToken {
 	 * 请求发生时一并冻结进 spend 日志：上游之后调价，历史行的「当时上游价」仍然可查。
 	 */
 	readonly upstream_catalog?: UpstreamPriceCatalog;
+	/**
+	 * 上游声明的长上下文阶梯价；仅当相应基础单价来自上游时才会填。
+	 * 请求输入 token 超过阈值时整单改用这一档单价。
+	 */
+	readonly long_context_tiers?: readonly LongContextPriceTier[];
 }
 
 /** 上游目录价格快照（请求发生时冻结）。 */
@@ -68,4 +73,24 @@ export interface PeakPricingConfig {
 	readonly multiplier: number;
 	/** 法定节假日（YYYY-MM-DD，按时区判定），全天按空闲价；缺省不排除 */
 	readonly holidays?: readonly string[];
+}
+
+/**
+ * 长上下文阶梯价（per token）。
+ *
+ * 上游在请求的输入 token 超过阈值后把整单单价切到更高的一档（Anthropic 的
+ * 200K 档、OpenAI 的长上下文档），不是只对超出阈值的 token 加价。
+ * 只会出现在从上游目录补位的字段上：部署显式配置的单价仍然优先。
+ */
+export interface LongContextPriceTier {
+	/** 输入 token 超过该值时生效（严格大于）。 */
+	readonly threshold_tokens: number;
+	/** 该档输入单价（per token）。 */
+	readonly input_cost_per_token?: number;
+	/** 该档输出单价（per token）。 */
+	readonly output_cost_per_token?: number;
+	/** 该档缓存写入单价（per token）。 */
+	readonly cache_creation_input_token_cost?: number;
+	/** 该档缓存读取单价（per token）。 */
+	readonly cache_read_input_token_cost?: number;
 }

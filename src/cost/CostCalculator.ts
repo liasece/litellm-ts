@@ -25,7 +25,7 @@ import { modelCostMapService } from "./ModelCostMapService";
 
 // 单价与峰谷的形状放在叶子文件里：记账类型、schema 与前端契约都要引用它们，
 // 定义在费用计算器里会让 types 反向依赖 cost。
-import type { CustomCostPerToken, PeakPricingConfig } from "../types/pricing";
+import type { CustomCostPerToken, LongContextPriceTier, PeakPricingConfig } from "../types/pricing";
 
 const logger = createModuleLogger("Cost");
 
@@ -398,6 +398,30 @@ export function resolvePeakMultiplier(config: PeakPricingConfig | undefined, at:
 }
 
 /**
+ * 选出请求输入 token 达到的最深长上下文阶梯。
+ *
+ * 规则是严格大于阈值后整单切档（不是只对超出部分加价）；多个档位时取阈值最高的
+ * 那一档。没有命中时返回 undefined，继续用基础单价。
+ * @param tiers - 上游声明的阶梯价
+ * @param promptTokens - 本次输入 token 数（含缓存）
+ */
+export function resolveLongContextTier(
+	tiers: readonly LongContextPriceTier[] | undefined,
+	promptTokens: number,
+): LongContextPriceTier | undefined {
+	if (tiers === undefined || tiers.length === 0) {
+		return undefined;
+	}
+	let selected: LongContextPriceTier | undefined;
+	for (const tier of tiers) {
+		if (promptTokens > tier.threshold_tokens && (selected === undefined || tier.threshold_tokens > selected.threshold_tokens)) {
+			selected = tier;
+		}
+	}
+	return selected;
+}
+
+/**
  * 计算一次请求的分项与总费用。
  * 价格优先级：部署级 customCostPerToken > 模型价格表 > 内置 PRICE_TABLE；
  * 命中峰谷配置且请求时刻处于峰时窗口时，输入/输出/缓存单价统一上浮。
@@ -473,10 +497,17 @@ export function costPerToken(
 		warnZeroPriceFallback(model);
 	}
 	if (customPrices.length > 0 && !(customIsAllZero && zeroFallbackHasPrice)) {
-		const inputPerToken = (customCostPerToken?.input_cost_per_token ?? 0) * peakMultiplier;
-		const outputPerToken = (customCostPerToken?.output_cost_per_token ?? 0) * peakMultiplier;
-		const cacheCreatePerToken = (customCostPerToken?.cache_creation_input_token_cost ?? 0) * peakMultiplier;
-		const cacheReadPerToken = (customCostPerToken?.cache_read_input_token_cost ?? 0) * peakMultiplier;
+		const tier = resolveLongContextTier(customCostPerToken?.long_context_tiers, effectivePrompt);
+		const inputPerToken = (tier?.input_cost_per_token ?? customCostPerToken?.input_cost_per_token ?? 0) * peakMultiplier;
+		const outputPerToken = (tier?.output_cost_per_token ?? customCostPerToken?.output_cost_per_token ?? 0) * peakMultiplier;
+		const cacheCreatePerToken =
+			(tier?.cache_creation_input_token_cost ?? customCostPerToken?.cache_creation_input_token_cost ?? 0) * peakMultiplier;
+		const cacheReadPerToken =
+			(tier?.cache_read_input_token_cost ?? customCostPerToken?.cache_read_input_token_cost ?? 0) * peakMultiplier;
+		const inputBasePrice = tier?.input_cost_per_token ?? customCostPerToken?.input_cost_per_token;
+		const outputBasePrice = tier?.output_cost_per_token ?? customCostPerToken?.output_cost_per_token;
+		const cacheCreateBasePrice = tier?.cache_creation_input_token_cost ?? customCostPerToken?.cache_creation_input_token_cost;
+		const cacheReadBasePrice = tier?.cache_read_input_token_cost ?? customCostPerToken?.cache_read_input_token_cost;
 		// 单价来源：部署配置还是上游补位。上游补位的字段在 RouterSpendInfo 里已被标记，
 		// 这里只翻译成结构化快照，供日志冻结与界面展示。
 		const upstreamPriced = new Set(customCostPerToken?.upstream_priced_fields ?? []);
@@ -499,13 +530,10 @@ export function costPerToken(
 			outputCost: outputCost,
 			totalCost: totalCost,
 			prices: {
-				input_cost_per_token: customApplied("input_cost_per_token", customCostPerToken?.input_cost_per_token),
-				output_cost_per_token: customApplied("output_cost_per_token", customCostPerToken?.output_cost_per_token),
-				cache_creation_input_token_cost: customApplied(
-					"cache_creation_input_token_cost",
-					customCostPerToken?.cache_creation_input_token_cost,
-				),
-				cache_read_input_token_cost: customApplied("cache_read_input_token_cost", customCostPerToken?.cache_read_input_token_cost),
+				input_cost_per_token: customApplied("input_cost_per_token", inputBasePrice),
+				output_cost_per_token: customApplied("output_cost_per_token", outputBasePrice),
+				cache_creation_input_token_cost: customApplied("cache_creation_input_token_cost", cacheCreateBasePrice),
+				cache_read_input_token_cost: customApplied("cache_read_input_token_cost", cacheReadBasePrice),
 			},
 		};
 	}

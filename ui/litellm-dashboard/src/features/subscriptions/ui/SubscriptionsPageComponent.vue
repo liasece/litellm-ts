@@ -32,8 +32,8 @@ const route = useRoute(),
 	router = useRouter(),
 	store = createCliProxyStore(),
 	state = store.state;
-/** OpenCode Go uses the encrypted saved-key form; CommandCode manages its own account list. */
-const KEYED_PROVIDER_SLUGS = new Set(["opencode-go"]);
+/** OpenCode Go and OpenKodo use the encrypted saved-key form; CommandCode manages its own account list. */
+const KEYED_PROVIDER_SLUGS = new Set(["opencode-go", "openkodo"]);
 const providers = SUBSCRIPTION_PROVIDER_SLUGS.map((slug) => {
 	const identity = getProviderLogoAndName(slug);
 	return {
@@ -186,7 +186,7 @@ onBeforeUnmount(store.dispose);
 			</div>
 			<span class="cp-secondary">{{
 				t(
-					"First-party subscription accounts for Codex, Claude, Kimi, Antigravity, xAI, CommandCode and OpenCode Go. Model deployments use these accounts; API keys and base URLs stay out of the model configuration.",
+					"First-party subscription accounts for Codex, Claude, Kimi, Antigravity, xAI, CommandCode, OpenCode Go, DevEco Code and OpenKodo. Model deployments use these accounts; API keys and base URLs stay out of the model configuration.",
 				)
 			}}</span>
 		</div>

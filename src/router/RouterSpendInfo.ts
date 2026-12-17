@@ -17,7 +17,7 @@
 import { parseProviderName } from "../types/providerName";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
 
-import type { CustomCostPerToken, PeakPricingConfig } from "../types/pricing";
+import type { CustomCostPerToken, LongContextPriceTier, PeakPricingConfig } from "../types/pricing";
 import { UPSTREAM_PEAK_PRICING_AUTHORITIES, upstreamRefForDeployment } from "../types/upstreamModelInfo";
 import { upstreamSnapshotForRef } from "../types/upstreamModelInfo";
 import type { Deployment } from "../types/router";
@@ -85,6 +85,36 @@ export function extractDeploymentCustomCost(deployment: Deployment): CustomCostP
 	)
 		.filter(([, configured, fromUpstream]) => configured === undefined && fromUpstream !== undefined)
 		.map(([field]) => field);
+	// 长上下文阶梯价也是上游价格的一部分：只有字段确实由上游补位时才采用对应档位，
+	// 否则部署显式配置的单价会被上游的阈值悄悄覆盖。
+	const upstreamPricedSet = new Set(upstreamPricedFields);
+	const longContextTiers: LongContextPriceTier[] = [];
+	for (const tier of upstream?.priceTiers ?? []) {
+		const mapped: LongContextPriceTier = {
+			threshold_tokens: tier.thresholdTokens,
+			...(upstreamPricedSet.has("input_cost_per_token") && tier.inputCostPerToken !== undefined
+				? { input_cost_per_token: tier.inputCostPerToken }
+				: {}),
+			...(upstreamPricedSet.has("output_cost_per_token") && tier.outputCostPerToken !== undefined
+				? { output_cost_per_token: tier.outputCostPerToken }
+				: {}),
+			...(upstreamPricedSet.has("cache_read_input_token_cost") && tier.cacheReadCostPerToken !== undefined
+				? { cache_read_input_token_cost: tier.cacheReadCostPerToken }
+				: {}),
+			...(upstreamPricedSet.has("cache_creation_input_token_cost") && tier.cacheWriteCostPerToken !== undefined
+				? { cache_creation_input_token_cost: tier.cacheWriteCostPerToken }
+				: {}),
+		};
+		if (
+			mapped.input_cost_per_token !== undefined ||
+			mapped.output_cost_per_token !== undefined ||
+			mapped.cache_read_input_token_cost !== undefined ||
+			mapped.cache_creation_input_token_cost !== undefined
+		) {
+			longContextTiers.push(mapped);
+		}
+	}
+	longContextTiers.sort((left, right) => left.threshold_tokens - right.threshold_tokens);
 	// 上游目录价与抓取时间一并随价格对象进入 spend 日志：上游之后调价，历史行仍能还原
 	// 「这次请求当时的上游价是多少」，而不是拿今天的目录去解释昨天的账。
 	const snapshot = upstreamSnapshotForRef(upstreamRef);
@@ -124,6 +154,7 @@ export function extractDeploymentCustomCost(deployment: Deployment): CustomCostP
 		...merged,
 		...(upstreamPricedFields.length === 0 ? {} : { upstream_priced_fields: upstreamPricedFields }),
 		...(upstreamCatalog === undefined ? {} : { upstream_catalog: upstreamCatalog }),
+		...(longContextTiers.length === 0 ? {} : { long_context_tiers: longContextTiers }),
 	};
 	// 峰谷配置随价格一起透传：部分端点的 cost 计算只认 custom_cost_per_token
 	return peakPricing === undefined ? withSource : { ...withSource, peak_pricing: peakPricing };

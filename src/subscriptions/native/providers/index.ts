@@ -13,6 +13,7 @@ import { createCommandCodeProvider } from "./commandcode";
 import { createDevecoProvider } from "./deveco";
 import { createKimiProvider } from "./kimi";
 import { createOpenCodeProvider } from "./opencode";
+import { createOpenKodoProvider } from "./openkodo";
 import type { SubscriptionProviderDependencies } from "./types";
 import { createXaiProvider } from "./xai";
 
@@ -56,5 +57,6 @@ export function createSubscriptionProviderLookup(dependencies: SubscriptionProvi
 		createCommandCodeProvider(dependencies),
 		createOpenCodeProvider(dependencies),
 		createDevecoProvider(dependencies),
+		createOpenKodoProvider(dependencies),
 	]);
 }

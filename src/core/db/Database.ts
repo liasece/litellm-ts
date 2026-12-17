@@ -194,7 +194,7 @@ async function checkPendingSubscriptionIdentities(client: PoolClient, pending: R
 	const result = await client.query<{ unresolved: boolean }>(
 		"SELECT EXISTS (SELECT 1 FROM (" +
 			select +
-			") AS plan WHERE provider IS NULL OR coalesce(upstream, '') = '' OR upstream ~* '^(cliproxy|codex-subscription|commandcode|opencode-go|kimi-subscription|claude-subscription|antigravity-subscription|xai-subscription|deveco)/') AS unresolved",
+			") AS plan WHERE provider IS NULL OR coalesce(upstream, '') = '' OR upstream ~* '^(cliproxy|codex-subscription|commandcode|opencode-go|kimi-subscription|claude-subscription|antigravity-subscription|xai-subscription|deveco|openkodo)/') AS unresolved",
 	);
 	if (result.rows[0]?.unresolved) {
 		throw new ReadOnlyPreflightError(

@@ -226,7 +226,7 @@
 	"Filter search tool name": "按搜索工具名称筛选",
 	"Filter source": "筛选来源",
 	"Filters": "筛选",
-	"First-party subscription accounts for Codex, Claude, Kimi, Antigravity, xAI, CommandCode and OpenCode Go. Model deployments use these accounts; API keys and base URLs stay out of the model configuration.": "管理 Codex、Claude、Kimi、Antigravity、xAI、CommandCode 和 OpenCode Go 的订阅账号。模型部署直接使用这些账号，无需配置密钥和基础地址。",
+	"First-party subscription accounts for Codex, Claude, Kimi, Antigravity, xAI, CommandCode, OpenCode Go, DevEco Code and OpenKodo. Model deployments use these accounts; API keys and base URLs stay out of the model configuration.": "管理 Codex、Claude、Kimi、Antigravity、xAI、CommandCode、OpenCode Go、DevEco Code 和 OpenKodo 的订阅账号。模型部署直接使用这些账号，无需配置密钥和基础地址。",
 	"Flip horizontally": "水平翻转",
 	"Flip vertically": "垂直翻转",
 	"From config file": "来自配置文件",

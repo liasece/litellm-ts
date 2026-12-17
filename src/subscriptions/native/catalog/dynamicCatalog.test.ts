@@ -1,9 +1,12 @@
 import {
 	COMMANDCODE_API_BASE,
 	OPENCODE_API_BASE,
+	OPENKODO_API_BASE,
+	OPENKODO_PUBLIC_MODELS_URL,
 	builtinCatalogForSource,
 	fetchCommandCodeCatalog,
 	fetchOpenCodeCatalog,
+	fetchOpenKodoCatalog,
 } from "./dynamicCatalog";
 
 /** 一次被记录的请求。 */
@@ -179,5 +182,139 @@ describe("OpenCode Go 动态目录", () => {
 		await expect(fetchOpenCodeCatalog("oc-key", rejected.fetchImpl)).resolves.toBe(builtin);
 
 		expect(builtin[0]).toMatchObject({ id: "deepseek-v4.1-flash", protocol: "chat", metadata: { builtin: true } });
+	});
+});
+
+describe("OpenKodo 动态目录", () => {
+	it("合并账号目录与公开目录：账号决定可用集合，公开目录补协议与价格元信息", async () => {
+		const calls: { url: string; authorization?: string }[] = [];
+		const fetchImpl = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+			const url = String(input);
+			const headers = (init?.headers ?? {}) as Record<string, string>;
+			calls.push({ url: url, ...(headers["Authorization"] === undefined ? {} : { authorization: headers["Authorization"] }) });
+			const body = url.endsWith("/api/public/models")
+				? {
+						models: [
+							{
+								code: "claude-haiku-5-5",
+								id: "uuid-1",
+								name: "Claude Haiku 5.5",
+								provider: "anthropic",
+								kind: "chat",
+								context_window: 1_000_000,
+								max_output: 64_000,
+								capabilities: ["text", "reasoning", "vision", "tools"],
+								reasoning_efforts: ["low", "medium", "high"],
+								architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] },
+							},
+							{
+								code: "deepseek-v4.1-flash-1017",
+								name: "DeepSeek V4.1 Flash 1017",
+								provider: "deepseek",
+								kind: "chat",
+								context_window: 1_000_000,
+								max_output: 65_536,
+								capabilities: ["text", "reasoning", "responses", "anthropic"],
+								reasoning_efforts: ["none", "low", "high", "max"],
+							},
+							{
+								code: "kling-3.0",
+								name: "Kling 3.0",
+								provider: "other",
+								kind: "video",
+								capabilities: ["text-to-video"],
+							},
+							{
+								code: "retired-model",
+								name: "Retired Model",
+								provider: "openai",
+								kind: "chat",
+								is_active: false,
+							},
+						],
+					}
+				: {
+						object: "list",
+						data: [
+							{ id: "claude-haiku-5-5", name: "Claude Haiku 5.5 (your plan)", context_length: 200_000 },
+							{ id: "deepseek-v4.1-flash-1017", name: "DeepSeek V4.1 Flash 1017", context_length: 1_000_000 },
+						],
+					};
+			return {
+				ok: true,
+				status: 200,
+				text: async (): Promise<string> => JSON.stringify(body),
+			} as unknown as Response;
+		}) as unknown as typeof fetch;
+
+		const models = await fetchOpenKodoCatalog("ok_live_key", fetchImpl);
+		const accountCall = calls.find((call) => call.url === `${OPENKODO_API_BASE}/models`);
+		const publicCall = calls.find((call) => call.url === OPENKODO_PUBLIC_MODELS_URL);
+		expect(accountCall?.authorization).toBe("Bearer ok_live_key");
+		expect(publicCall?.authorization).toBeUndefined();
+		expect(models.map((model) => model.id)).toEqual(["claude-haiku-5-5", "deepseek-v4.1-flash-1017"]);
+		expect(models[0]).toMatchObject({
+			displayName: "Claude Haiku 5.5 (your plan)",
+			protocol: "messages",
+			metadata: expect.objectContaining({
+				contextLength: 200_000,
+				maxOutputTokens: 64_000,
+				inputModalities: ["text", "image"],
+				reasoningEfforts: ["low", "medium", "high"],
+				vendor: "anthropic",
+			}),
+		});
+		expect(models[1]).toMatchObject({ protocol: "responses" });
+	});
+
+	it("没有 key 时只拉公开目录，并按 capabilities 选择协议", async () => {
+		const calls: string[] = [];
+		const fetchImpl = (async (input: unknown): Promise<Response> => {
+			calls.push(String(input));
+			return {
+				ok: true,
+				status: 200,
+				text: async (): Promise<string> =>
+					JSON.stringify({
+						models: [
+							{ code: "glm-5.3", name: "GLM-5.3", provider: "glm", kind: "chat", capabilities: ["text", "tools"] },
+							{
+								code: "gpt-6-luna",
+								name: "GPT-6 Luna",
+								provider: "openai",
+								kind: "chat",
+								capabilities: ["text", "responses"],
+							},
+						],
+					}),
+			} as unknown as Response;
+		}) as unknown as typeof fetch;
+
+		const models = await fetchOpenKodoCatalog("   ", fetchImpl);
+		expect(calls).toEqual([OPENKODO_PUBLIC_MODELS_URL]);
+		expect(models.map((model) => model.protocol)).toEqual(["chat", "responses"]);
+	});
+
+	it("账号目录失败时仍回退公开目录；两者都失败才回退内置列表", async () => {
+		const fetchImpl = (async (input: unknown): Promise<Response> => {
+			const url = String(input);
+			if (url === `${OPENKODO_API_BASE}/models`) {
+				return { ok: false, status: 401, text: async (): Promise<string> => "unauthorized" } as unknown as Response;
+			}
+			return {
+				ok: true,
+				status: 200,
+				text: async (): Promise<string> =>
+					JSON.stringify({ models: [{ code: "glm-5.3", provider: "glm", kind: "chat", capabilities: ["text"] }] }),
+			} as unknown as Response;
+		}) as unknown as typeof fetch;
+		const models = await fetchOpenKodoCatalog("ok_live_key", fetchImpl);
+		expect(models.map((model) => model.id)).toEqual(["glm-5.3"]);
+		expect(models[0]?.protocol).toBe("chat");
+
+		const failing = (async (): Promise<Response> => {
+			throw new TypeError("fetch failed");
+		}) as unknown as typeof fetch;
+		await expect(fetchOpenKodoCatalog("ok_live_key", failing)).resolves.toBe(builtinCatalogForSource("openkodo"));
 	});
 });

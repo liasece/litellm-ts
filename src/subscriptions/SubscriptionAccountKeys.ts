@@ -4,7 +4,7 @@ import { CredentialSecretBox } from "../credentials/CredentialSecretBox";
 import type { ConfigRepository } from "../repositories/ConfigRepository";
 
 /** Sources that use a dashboard-managed API key. */
-export type KeySubscription = "commandcode" | "opencode-go";
+export type KeySubscription = "commandcode" | "opencode-go" | "openkodo";
 /** Account metadata safe to return to an administrator. */
 export interface SavedSubscriptionKey {
 	/** Stable account identifier across key rotations. */
@@ -130,7 +130,7 @@ function isKeyRecord(value: unknown): value is SubscriptionKey {
 	return (
 		typeof row["id"] === "string" &&
 		/^[0-9a-f-]{36}$/.test(row["id"]) &&
-		(row["provider"] === "opencode-go" || row["provider"] === "commandcode") &&
+		(row["provider"] === "opencode-go" || row["provider"] === "commandcode" || row["provider"] === "openkodo") &&
 		typeof row["label"] === "string" &&
 		typeof row["key"] === "string" &&
 		row["key"].length > 0
