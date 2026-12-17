@@ -1,8 +1,8 @@
 /**
  * DeepSeek 思考模式回显被拒后的降级重试依据。
  *
- * 代理侧已经尽力补齐历史（Anthropic Messages 见 providers/deepseekAnthropicHistory.ts，
- * 原生 Responses 见 providers/deepseekResponsesHistory.ts）。若上游仍以“思考/推理必须回显”
+ * 代理侧已经尽力补齐历史（Anthropic Messages 见 providers/compatibility/deepseekAnthropicHistory.ts，
+ * 原生 Responses 见 providers/compatibility/deepseekResponsesHistory.ts）。若上游仍以“思考/推理必须回显”
  * 拒绝，说明校验规则变了；此时把这一次请求的思考模式关掉重试一次，比把 400 直接抛给
  * 客户端更可解释。代价是这次回答没有思维链，因此只在一次拒绝后使用。
  */

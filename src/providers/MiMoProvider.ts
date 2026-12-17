@@ -17,7 +17,13 @@
  */
 import type { ProviderConfig, ProviderRequest } from "../types/provider";
 import type { Message, ModelResponse, ModelResponseStream } from "../types/openai";
+import type { UpstreamRequestCompatibility } from "../types/upstreamCompatibility";
 import { AnthropicProvider } from "./AnthropicProvider";
+import { applyChatCompletionsCompatibility } from "./compatibility/ChatCompletionsCompatibility";
+
+const MIMO_REQUEST_COMPATIBILITY: UpstreamRequestCompatibility = {
+	chatCompletions: { stripToolUseIdPrefix: true },
+};
 
 /**
  * MiMo 提供商（小米）- 中国 region
@@ -44,31 +50,13 @@ export class MiMoProvider implements ProviderConfig {
 	 * @param optionalParams
 	 */
 	transformRequest(model: string, messages: Message[], optionalParams: Record<string, unknown>): ProviderRequest {
-		// DIFF-MIMO-NORM-01: 消息归一化 — MiMo 端点对 tool_use id 格式要求严格，
-		// 上游 Anthropic 风格 tool_use id 可能带前缀（如 toolu_），MiMo 端点需要 strip 前缀。
-		// 该归一化是本地经验（未对齐 Python litellm 任何已知 commit），仅作为兼容性兜底。
-		// 若未来需要证据来源，应附实际 PR/issue 引用。
-		const normalizedMessages = this._stripToolUseIdPrefix(messages);
-		return this._anthropic.transformRequest(model, normalizedMessages, optionalParams);
+		const normalized = applyChatCompletionsCompatibility(messages, optionalParams, MIMO_REQUEST_COMPATIBILITY.chatCompletions);
+		return this._anthropic.transformRequest(model, normalized.messages, normalized.optionalParams);
 	}
 
-	/**
-	 * 归一化 assistant 消息内 tool_use id：去除 `toolu_` 前缀（MiMo 端点要求纯 id）。
-	 * 此为本地经验补丁；之前引用 `litellm commit b2e1c8cb78` 实际上并不处理此场景，
-	 * 注释已修正为本地实现。
-	 * @param messages
-	 */
-	private _stripToolUseIdPrefix(messages: Message[]): Message[] {
-		return messages.map((m) => {
-			if (m.role !== "assistant" || !Array.isArray(m.tool_calls)) {
-				return m;
-			}
-			const toolCalls = m.tool_calls.map((tc) => ({
-				...tc,
-				id: tc.id.startsWith("toolu_") ? tc.id.slice(6) : tc.id,
-			}));
-			return { ...m, tool_calls: toolCalls };
-		});
+	/** MiMo 中国区只启用 tool_call id 前缀剥离。 */
+	upstreamRequestCompatibility(): UpstreamRequestCompatibility {
+		return MIMO_REQUEST_COMPATIBILITY;
 	}
 
 	/**

@@ -1,4 +1,4 @@
-import { normalizeAnthropicThinking } from "./AnthropicThinkingCompatibility";
+import { normalizeAnthropicThinking } from "./compatibility/AnthropicThinkingCompatibility";
 /**
  * Anthropic Provider
  *

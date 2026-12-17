@@ -1,4 +1,4 @@
-import { modelCostMapService } from "../cost/ModelCostMapService";
+import { modelCostMapService } from "../../cost/ModelCostMapService";
 
 /**
  * @param model

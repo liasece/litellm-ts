@@ -10,9 +10,7 @@ import type { Request } from "express";
 import { ApiError } from "../../core/api/ApiError";
 import { cleanSurrogates } from "../../core/utils/text";
 import { stripRoutingMetadata } from "../../router/TagRouting";
-import { projectDeepSeekClaudeCodePrefix } from "../../providers/DeepSeekAnthropicCache";
-import { normalizeAnthropicThinking } from "../../providers/AnthropicThinkingCompatibility";
-import { backfillAnthropicThinkingHistory } from "../../providers/deepseekAnthropicHistory";
+import { applyAnthropicMessagesCompatibility } from "../../providers/compatibility/AnthropicMessagesCompatibility";
 import { applyReasoningEffortOverride } from "../../router/ReasoningEffortOverride";
 import type { Router as LiteLLMRouter } from "../../router/Router";
 import type { UpstreamAttempt } from "../AnthropicUpstreamDispatch";
@@ -157,7 +155,8 @@ export function buildAnthropicUpstreamHeaders(
 }
 
 /**
- * 构造真正发往上游的 body：剥离网关内部字段，再依次应用路由标签、思考兼容与历史回填。
+ * 构造真正发往上游的 body：剥离网关内部字段，套用部署覆盖与路由标签，再交给
+ * 上游兼容层按该 Provider 声明的能力改写。
  * @param body
  * @param upstreamModel
  * @param deployment
@@ -185,15 +184,8 @@ export function buildAnthropicUpstreamBody(
 	]) {
 		delete result[internalKey];
 	}
-	const normalized = normalizeAnthropicThinking(
-		projectDeepSeekClaudeCodePrefix(
-			stripRoutingMetadata(deployment ? applyReasoningEffortOverride(result, deployment, "anthropic") : result),
-			upstreamModel,
-		),
-		upstreamModel,
-	);
-	// 能力标记挂在 Provider 上：只有要求思考回显的出口才改写，其余出口逐字返回 normalized。
-	return provider?.requiresThinkingHistoryEcho?.(upstreamModel) === true ? backfillAnthropicThinkingHistory(normalized) : normalized;
+	const routed = stripRoutingMetadata(deployment ? applyReasoningEffortOverride(result, deployment, "anthropic") : result);
+	return applyAnthropicMessagesCompatibility(routed, upstreamModel, provider?.upstreamRequestCompatibility?.()?.anthropicMessages);
 }
 
 /**

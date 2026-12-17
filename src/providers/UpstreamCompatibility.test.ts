@@ -1,6 +1,6 @@
 import { OpenAICompatProvider } from "./OpenAICompatProvider";
 import { AnthropicProvider } from "./AnthropicProvider";
-import { normalizeAnthropicThinking } from "./AnthropicThinkingCompatibility";
+import { normalizeAnthropicThinking } from "./compatibility/AnthropicThinkingCompatibility";
 
 describe("current upstream protocol compatibility", () => {
 	it("requires explicit deployment opt-in for native endpoints and keeps connection details out of the body", () => {

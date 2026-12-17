@@ -2,8 +2,10 @@
 
 import type { Message } from "../types/openai";
 import type { ProviderRequest } from "../types/provider";
+import type { UpstreamRequestCompatibility } from "../types/upstreamCompatibility";
 import { AnthropicCompatibleProvider } from "./AnthropicCompatibleProvider";
-import { backfillDeepSeekResponsesReasoning } from "./deepseekResponsesHistory";
+import { applyChatCompletionsCompatibility } from "./compatibility/ChatCompletionsCompatibility";
+import { applyResponsesCompatibility } from "./compatibility/ResponsesCompatibility";
 
 /**
  * 支持原生 Responses 出口的 DeepSeek 模型。
@@ -13,6 +15,20 @@ import { backfillDeepSeekResponsesReasoning } from "./deepseekResponsesHistory";
  * 旧名 deepseek-v4-flash 继续接受，因为既有部署仍按该名配置。
  */
 const DEEPSEEK_RESPONSES_MODELS = new Set(["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"]);
+
+/** 该出口已知的上游兼容能力；每一项的依据与复查方式见 compat module 与文档。 */
+const DEEPSEEK_REQUEST_COMPATIBILITY: UpstreamRequestCompatibility = {
+	anthropicMessages: {
+		thinkingHistoryEcho: true,
+		claudeCodePrefixProjection: true,
+		toolChanges: "reference",
+	},
+	responses: { reasoningHistoryEcho: true },
+	chatCompletions: {
+		developerRoleToSystem: true,
+		disableThinkingForForcedToolChoice: true,
+	},
+};
 
 /**
  * DeepSeek 提供商
@@ -26,12 +42,9 @@ export class DeepSeekProvider extends AnthropicCompatibleProvider {
 		super(apiKey, apiBase);
 	}
 
-	/**
-	 * DeepSeek 的 Anthropic Messages 出口在 thinking 模式下要求历史里的工具调用回显
-	 * thinking 块，否则返回 400；具体补位规则见 deepseekAnthropicHistory.ts。
-	 */
-	override requiresThinkingHistoryEcho(): boolean {
-		return true;
+	/** 声明 DeepSeek 各出口已知的上游请求兼容能力。 */
+	upstreamRequestCompatibility(): UpstreamRequestCompatibility {
+		return DEEPSEEK_REQUEST_COMPATIBILITY;
 	}
 
 	/**
@@ -42,16 +55,8 @@ export class DeepSeekProvider extends AnthropicCompatibleProvider {
 	 * @param optionalParams
 	 */
 	override transformRequest(model: string, messages: Message[], optionalParams: Record<string, unknown>): ProviderRequest {
-		const normalizedMessages = messages.map((message) => (message.role === "developer" ? { ...message, role: "system" } : message));
-		const normalizedOptionalParams = { ...optionalParams };
-		if (normalizedOptionalParams["tool_choice"] !== undefined && normalizedOptionalParams["tool_choice"] !== "auto") {
-			// DeepSeek V4 thinking mode supports automatic tool calls but rejects
-			// `required` and named tool_choice. Disable thinking for forced/disabled
-			// choices so the OpenAI tool_choice contract remains usable.
-			normalizedOptionalParams["thinking"] = { type: "disabled" };
-			delete normalizedOptionalParams["reasoning_effort"];
-		}
-		return super.transformRequest(model, normalizedMessages, normalizedOptionalParams);
+		const normalized = applyChatCompletionsCompatibility(messages, optionalParams, DEEPSEEK_REQUEST_COMPATIBILITY.chatCompletions);
+		return super.transformRequest(model, normalized.messages, normalized.optionalParams);
 	}
 
 	/**
@@ -84,7 +89,7 @@ export class DeepSeekProvider extends AnthropicCompatibleProvider {
 		const requestBody: Record<string, unknown> =
 			optionalParams["disable_deepseek_responses_reasoning_backfill"] === true
 				? { ...body, model: upstreamModel }
-				: backfillDeepSeekResponsesReasoning({ ...body, model: upstreamModel });
+				: applyResponsesCompatibility({ ...body, model: upstreamModel }, DEEPSEEK_REQUEST_COMPATIBILITY.responses);
 
 		return {
 			url: `${normalizedBase}/responses`,

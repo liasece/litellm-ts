@@ -14,8 +14,15 @@
  *   - 中国 region 部署：model = "mimo-v2.5-pro" → 走 MiMoProvider（Anthropic 协议）
  *   - 国际 region 部署：model = "mimo-global" 或 model = "mimo-international" → 走 MiMoOpenAIProvider
  */
+import type { Message } from "../types/openai";
 import type { ProviderRequest } from "../types/provider";
+import type { UpstreamRequestCompatibility } from "../types/upstreamCompatibility";
 import { OpenAICompatProvider } from "./OpenAICompatProvider";
+import { applyChatCompletionsCompatibility } from "./compatibility/ChatCompletionsCompatibility";
+
+const MIMO_OPENAI_REQUEST_COMPATIBILITY: UpstreamRequestCompatibility = {
+	chatCompletions: { mapMaxCompletionTokensToMaxTokens: true },
+};
 
 /**
  * MiMo 国际 region 提供商（OpenAI 兼容协议）
@@ -25,6 +32,11 @@ export class MiMoOpenAIProvider extends OpenAICompatProvider {
 		super(apiKey, apiBase);
 	}
 
+	/** MiMo 国际区只启用 max_completion_tokens 的参数名兼容。 */
+	upstreamRequestCompatibility(): UpstreamRequestCompatibility {
+		return MIMO_OPENAI_REQUEST_COMPATIBILITY;
+	}
+
 	/**
 	 * 对齐 PY param_mappings: max_completion_tokens -> max_tokens
 	 * 透传前把 max_completion_tokens 改写为 max_tokens（MiMo 国际端点不支持 max_completion_tokens）
@@ -32,22 +44,9 @@ export class MiMoOpenAIProvider extends OpenAICompatProvider {
 	 * @param messages
 	 * @param optionalParams
 	 */
-	override transformRequest(
-		model: string,
-		messages: { role: string; content: string | null }[],
-		optionalParams: Record<string, unknown>,
-	): ProviderRequest {
-		const mapped: Record<string, unknown> = { ...optionalParams };
-		if (typeof mapped["max_completion_tokens"] === "number") {
-			const mct = mapped["max_completion_tokens"] as number;
-			// max_tokens 优先；若调用方已显式设 max_tokens，则取较大者；否则直接覆盖
-			if (typeof mapped["max_tokens"] !== "number") {
-				mapped["max_tokens"] = mct;
-			} else {
-				mapped["max_tokens"] = Math.max(mapped["max_tokens"] as number, mct);
-			}
-			delete mapped["max_completion_tokens"];
-		}
+	override transformRequest(model: string, messages: Message[], optionalParams: Record<string, unknown>): ProviderRequest {
+		const normalized = applyChatCompletionsCompatibility(messages, optionalParams, MIMO_OPENAI_REQUEST_COMPATIBILITY.chatCompletions);
+		const mapped = normalized.optionalParams;
 		// 与 GLMProvider 同步：deployment 上 litellm_params.api_key 优先
 		const apiKey = (mapped["api_key"] as string | undefined) ?? this.apiKey;
 		const prevApiKey = this.apiKey;
@@ -55,7 +54,7 @@ export class MiMoOpenAIProvider extends OpenAICompatProvider {
 			this.apiKey = apiKey;
 		}
 		try {
-			return super.transformRequest(model, messages, mapped);
+			return super.transformRequest(model, normalized.messages, mapped);
 		} finally {
 			this.apiKey = prevApiKey;
 		}

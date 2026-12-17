@@ -29,6 +29,7 @@
 | [Codex API 兼容入口](codex-api.md)                  | Codex 默认 slug 到模型组的映射、目录/推理端点、授权与客户端配置                     |
 | [Provider 账户额度](provider-account-quota.md)      | DeepSeek / MiniMax 账户额度卡片的数据来源与 Key 类型识别                            |
 | [上游对齐记录](upstream-alignment.md)               | 与 BerriAI/litellm 的 BUG 与能力对齐状态、发布记录、维护规则；对齐状态以这里为准    |
+| [上游请求兼容层](upstream-compatibility.md)         | 按上游能力缺口临时改写请求体的集中层、开关、证据与清理条件                          |
 | [上游功能索引](upstream-features.md)                | 逐条 PR 的功能清单与采用建议；已退役的核对入口指向清理记录或接替它的专题            |
 | [无用功能清理记录](cleanup-candidates.md)           | 2026-11-08 删除页面、桩接口与表的判定依据与保留清单                                 |
 | [前端 Vue 重写记录](frontend-vue-migration.md)      | 迁移范围、截图证据、发布门禁与手机端排版专项                                        |

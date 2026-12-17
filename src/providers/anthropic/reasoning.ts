@@ -6,7 +6,7 @@
  * 与思考预算映射、provider 前缀剥离一起放在这里，避免请求组装里散落字符串比较。
  */
 
-import { anthropicModelCapabilities } from "../AnthropicThinkingCompatibility";
+import { anthropicModelCapabilities } from "../compatibility/AnthropicThinkingCompatibility";
 import {
 	DEFAULT_REASONING_EFFORT_HIGH_THINKING_BUDGET,
 	DEFAULT_REASONING_EFFORT_LOW_THINKING_BUDGET,

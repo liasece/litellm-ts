@@ -1,6 +1,7 @@
 /** MiniMax 原生 OpenAI 与 Anthropic 双协议出口测试。 */
 
 import { MiniMaxProvider } from "./MiniMaxProvider";
+import { applyAnthropicMessagesCompatibility } from "./compatibility/AnthropicMessagesCompatibility";
 
 describe("MiniMaxProvider", () => {
 	const provider = new MiniMaxProvider("minimax-key");
@@ -38,5 +39,28 @@ describe("MiniMaxProvider", () => {
 		});
 
 		expect(result.url).toBe("http://proxy.internal/v1/messages");
+	});
+
+	it("Anthropic 出口声明 strip：删除对话中途工具变更块并提前提供新工具", () => {
+		const definition = { name: "suggestSession", description: "Suggest", input_schema: { type: "object", properties: {} } };
+		const result = applyAnthropicMessagesCompatibility(
+			{
+				messages: [
+					{
+						role: "system",
+						content: [
+							{ type: "text", text: "new tools" },
+							{ type: "tool_addition", tool: { type: "tool_definition", definition } },
+						],
+					},
+				],
+				tools: [{ name: "Read", description: "Read", input_schema: { type: "object", properties: {} } }],
+			},
+			model,
+			provider.upstreamRequestCompatibility().anthropicMessages,
+		);
+
+		expect(result.messages).toEqual([{ role: "system", content: [{ type: "text", text: "new tools" }] }]);
+		expect(result.tools).toEqual([{ name: "Read", description: "Read", input_schema: { type: "object", properties: {} } }, definition]);
 	});
 });

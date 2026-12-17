@@ -5,6 +5,7 @@
  */
 
 import type { Message, ModelResponse, ModelResponseStream } from "./openai";
+import type { UpstreamRequestCompatibility } from "./upstreamCompatibility";
 
 /**
  * 支持的 LLM Provider 枚举
@@ -98,13 +99,12 @@ export interface ProviderConfig {
 	transformAnthropicRequest?(model: string, optionalParams: Record<string, unknown>): ProviderRequest | undefined;
 
 	/**
-	 * 该 Provider 的 Anthropic Messages 出口是否要求历史工具调用回显思考块。
+	 * 该 Provider 出口已知的上游请求兼容档案。
 	 *
-	 * 返回 true 时，/v1/messages 会在缺少 thinking/redacted_thinking 的 assistant
-	 * 工具调用消息最前面补一个结构占位块；返回 false 或缺省时请求体保持原样。
-	 * @param model - 本次尝试的上游模型名
+	 * 字段缺省即不开启任何改写；行为由 providers/compatibility 统一实现。
+	 * 这里只声明「需要绕开什么」，不写规则。
 	 */
-	requiresThinkingHistoryEcho?(model: string): boolean;
+	upstreamRequestCompatibility?(): UpstreamRequestCompatibility;
 
 	/**
 	 * 构造原生 OpenAI Responses 请求。

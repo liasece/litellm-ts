@@ -3,7 +3,7 @@ import { applyPrivacyMaskingToUpstream } from "../privacy/PrivacyDispatch";
 import { privacyScopeTargetOf } from "../privacy/PrivacyScope";
 import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
 import { noteUpstreamFirstChunk } from "../observability/RequestTrace";
-import { buildThinkingDowngradedAnthropicBody, isThinkingReplayRejection } from "../router/DeepSeekReasoningReplay";
+import { buildThinkingDowngradedAnthropicBody, isThinkingReplayRejection } from "../providers/compatibility/DeepSeekReasoningReplay";
 import { llmThinkingReplayDowngradesTotal } from "../observability/MetricCatalog";
 import { startSseKeepalive } from "./SseKeepalive";
 import { AnthropicCapabilityStream, hasAnthropicContent } from "./AnthropicCapabilityStream";

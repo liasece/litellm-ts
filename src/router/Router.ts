@@ -50,7 +50,7 @@ import {
 	DEEPSEEK_THINKING_DOWNGRADE_PARAM,
 	buildThinkingDowngradedResponsesBody,
 	isThinkingReplayRejection,
-} from "./DeepSeekReasoningReplay";
+} from "../providers/compatibility/DeepSeekReasoningReplay";
 import { RouterCompletionSyncRemovedError } from "./RouterErrors";
 import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
 import {
@@ -1468,7 +1468,7 @@ export class Router {
 	 * 执行请求，并在 DeepSeek 拒绝推理回显时关闭思考重试一次。
 	 *
 	 * 代理侧已经为停在工具循环里的 Responses 请求补齐占位推理
-	 * （providers/deepseekResponsesHistory.ts）；这里仍被拒绝说明上游校验规则变化，
+	 * （providers/compatibility/deepseekResponsesHistory.ts）；这里仍被拒绝说明上游校验规则变化，
 	 * 此时降级为不思考比直接把 400 抛给客户端更可解释，代价是这一次回答没有思维链。
 	 * @param model - 逻辑模型名
 	 * @param messages - 消息列表

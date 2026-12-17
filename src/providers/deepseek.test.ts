@@ -76,6 +76,33 @@ describe("DeepSeekProvider", () => {
 				tool_choice: { type: "function", function: { name: "required_tool" } },
 			});
 		});
+
+		it("required 字符串也关闭 DeepSeek thinking", () => {
+			const result = provider.transformRequest("deepseek-v4-flash", [{ role: "user", content: "use tool" }], {
+				thinking: { type: "enabled" },
+				tool_choice: "required",
+			});
+
+			expect((result.body as Record<string, unknown>)["thinking"]).toEqual({ type: "disabled" });
+			expect((result.body as Record<string, unknown>)["tool_choice"]).toBe("required");
+		});
+
+		it("auto 与 none 合法，不连带关闭 DeepSeek thinking 或删除 reasoning_effort", () => {
+			for (const toolChoice of ["auto", "none"]) {
+				const optionalParams = {
+					reasoning_effort: "max",
+					thinking: { type: "enabled" },
+					tool_choice: toolChoice,
+				};
+				const result = provider.transformRequest("deepseek-v4-flash", [{ role: "user", content: "use tool" }], optionalParams);
+				const body = result.body as Record<string, unknown>;
+
+				expect(body["thinking"]).toEqual({ type: "enabled" });
+				expect(body["reasoning_effort"]).toBe("max");
+				expect(body["tool_choice"]).toBe(toolChoice);
+				expect(optionalParams["thinking"]).toEqual({ type: "enabled" });
+			}
+		});
 	});
 
 	describe("OpenAI Responses", () => {
