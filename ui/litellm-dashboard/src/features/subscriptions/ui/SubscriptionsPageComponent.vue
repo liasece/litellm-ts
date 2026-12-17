@@ -8,7 +8,6 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
-import UiDrawer from "../../platform/ui/UiDrawer.vue";
 import ProviderLogoComponent from "../../providers/ui/ProviderLogoComponent.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
 import { createCliProxyStore } from "../../cliproxy/stores/CliProxyStore";
@@ -16,7 +15,7 @@ import type { Account } from "../../cliproxy/support/CliProxyModels";
 import type { LogEntry } from "../../logs/support/LogsModels";
 import type { ActiveRequestsTarget } from "../../cliproxy/logic/ActiveRequestLogic";
 import { currentUiBase, requestLogHref } from "../../logs/logic/LogNavigationLogic";
-import SubscriptionKeys from "./SubscriptionKeysComponent.vue";
+import SubscriptionAccountAddDrawer from "./SubscriptionAccountAddDrawerComponent.vue";
 import CliProxyAccounts from "../../cliproxy/ui/CliProxyAccountsComponent.vue";
 import CliProxyDialogs from "../../cliproxy/ui/CliProxyDialogsComponent.vue";
 import CliProxyQuotaCard from "../../cliproxy/ui/CliProxyQuotaCardComponent.vue";
@@ -32,8 +31,6 @@ const route = useRoute(),
 	router = useRouter(),
 	store = createCliProxyStore(),
 	state = store.state;
-/** OpenCode Go and OpenKodo use the encrypted saved-key form; CommandCode manages its own account list. */
-const KEYED_PROVIDER_SLUGS = new Set(["opencode-go", "openkodo"]);
 const providers = SUBSCRIPTION_PROVIDER_SLUGS.map((slug) => {
 	const identity = getProviderLogoAndName(slug);
 	return {
@@ -296,28 +293,7 @@ onBeforeUnmount(store.dispose);
 				</div>
 			</section>
 		</div>
-		<UiDrawer
-			:open="addTarget !== null"
-			:title="addTarget ? t('Add') + ' ' + addTarget.label + ' ' + t('account') : ''"
-			width="clamp(420px, 42vw, 640px)"
-			@close="closeAdd"
-		>
-			<template v-if="addTarget">
-				<SubscriptionKeys
-					v-if="KEYED_PROVIDER_SLUGS.has(addTarget.value)"
-					:provider="addTarget.value"
-					@changed="store.refreshAccounts()"
-				/>
-				<CliProxyAccounts
-					v-else
-					:store="store"
-					:sources="[addTarget.source]"
-					:show-table="false"
-					:show-command-key-form="addTarget.value === 'commandcode'"
-					:show-provider-column="false"
-				/>
-			</template>
-		</UiDrawer>
+		<SubscriptionAccountAddDrawer :store="store" :provider="addTarget" @close="closeAdd" />
 		<CliProxyActiveRequestsDrawer
 			:target="requestsTarget"
 			:requests="state.activeRequests"

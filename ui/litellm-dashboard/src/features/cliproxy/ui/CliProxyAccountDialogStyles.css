@@ -124,10 +124,6 @@
 	height: 24px;
 }
 
-.cp-account-dialog .cp-field {
-	margin-bottom: 0;
-}
-
 /* 手机端：密码可见性按钮与命令式账号表单的触屏尺寸。 */
 @media (max-width: 640px) {
 	.cp-password-eye {
@@ -206,4 +202,227 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* 添加与编辑账号共用的账号抽屉：内容区使用浅底，让字段分组而不是整块白面承担层次。 */
+.cp-account-sheet-drawer > .ui-drawer__body {
+	background: var(--ui-surface-subtle);
+}
+.cp-account-sheet-drawer > .ui-drawer__footer {
+	padding: 12px 24px;
+	background: var(--ui-surface);
+}
+.cp-account-sheet {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+.cp-account-sheet .ui-section-card__body {
+	gap: 14px;
+}
+.cp-account-sheet .ui-form-field {
+	margin-bottom: 0;
+}
+.cp-account-sheet-title {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+.cp-account-sheet-title__text {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+.cp-account-sheet-title__main {
+	font: 600 16px/22px var(--ui-font-sans);
+	color: #111827;
+}
+.cp-account-sheet-title__sub {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font: 400 12px/16px var(--ui-font-sans);
+	color: var(--ui-text-muted);
+}
+.cp-account-sheet-title__logo.provider-logo-image,
+.cp-account-sheet-title__logo.provider-logo-fallback {
+	width: 20px;
+	height: 20px;
+	flex: none;
+	border-radius: 5px;
+}
+.cp-account-sheet__fields {
+	display: grid;
+	gap: 16px;
+	margin: 0;
+}
+.cp-account-sheet__field-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
+}
+.cp-account-sheet__field-grid .ui-input-number {
+	width: 100%;
+}
+.cp-account-sheet__signin-list {
+	display: grid;
+	gap: 10px;
+}
+.cp-account-sheet__signin-option {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	min-height: 64px;
+	padding: 12px 14px;
+	border: 1px solid var(--ui-border);
+	border-radius: 10px;
+	background: var(--ui-surface);
+	color: var(--ui-text-antd);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		background-color 0.15s ease;
+}
+.cp-account-sheet__signin-option:hover:not(:disabled) {
+	border-color: #9db8db;
+	background: #f9fbff;
+}
+.cp-account-sheet__signin-option:focus-visible {
+	outline: 2px solid var(--ui-primary);
+	outline-offset: 2px;
+}
+.cp-account-sheet__signin-option:disabled {
+	cursor: default;
+	opacity: 0.65;
+}
+.cp-account-sheet__signin-option--primary {
+	border-color: #bfdbfe;
+	background: #f8fbff;
+}
+.cp-account-sheet__signin-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	border-radius: 10px;
+	background: var(--ui-surface-subtle);
+	flex: none;
+}
+.cp-account-sheet__signin-logo.provider-logo-image,
+.cp-account-sheet__signin-logo.provider-logo-fallback {
+	width: 22px;
+	height: 22px;
+}
+.cp-account-sheet__signin-copy {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	min-width: 0;
+}
+.cp-account-sheet__signin-name {
+	font: 600 14px/20px var(--ui-font-sans);
+	color: #111827;
+}
+.cp-account-sheet__signin-note {
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: #eff6ff;
+	color: var(--ui-primary);
+	font: 500 11px/16px var(--ui-font-sans);
+}
+.cp-account-sheet__signin-arrow {
+	flex: none;
+	color: var(--ui-text-muted);
+}
+.cp-account-sheet__hint,
+.cp-account-sheet__oauth-note {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	color: var(--ui-text-secondary);
+	font: 400 12px/18px var(--ui-font-sans);
+}
+.cp-account-sheet__hint > .ui-icon,
+.cp-account-sheet__oauth-note > .ui-icon {
+	flex: none;
+	margin-top: 1px;
+	color: var(--ui-text-muted);
+}
+.cp-account-sheet__hint p,
+.cp-account-sheet__oauth-note p {
+	margin: 0;
+}
+.cp-account-sheet__alert {
+	margin-top: 2px;
+}
+.cp-account-sheet__footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+}
+.cp-account-sheet__footer-note {
+	color: var(--ui-text-muted);
+	font: 400 12px/18px var(--ui-font-sans);
+}
+.cp-account-sheet__footer-actions {
+	display: flex;
+	gap: 8px;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	margin-left: auto;
+}
+.cp-oauth-dialog__body {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+.cp-oauth-dialog__status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.cp-oauth-dialog__status-label {
+	color: var(--ui-text-secondary);
+	font: 600 12px/18px var(--ui-font-sans);
+}
+.cp-oauth-dialog__hint {
+	margin: 0;
+	color: var(--ui-text-secondary);
+	font: 400 13px/20px var(--ui-font-sans);
+}
+.cp-oauth-dialog .cp-oauth-output {
+	margin: 0;
+	min-height: 180px;
+	max-height: min(384px, 45vh);
+	padding: 16px;
+	border-radius: 10px;
+	font-size: 12.5px;
+	line-height: 1.65;
+}
+
+@media (max-width: 640px) {
+	.cp-account-sheet-drawer > .ui-drawer__footer {
+		padding: 12px 16px;
+	}
+	.cp-account-sheet__field-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.cp-account-sheet__footer-note {
+		display: none;
+	}
+	.cp-account-sheet__footer-actions {
+		flex: 1;
+	}
+	.cp-account-sheet__footer-actions .ui-button {
+		flex: 1;
+	}
 }

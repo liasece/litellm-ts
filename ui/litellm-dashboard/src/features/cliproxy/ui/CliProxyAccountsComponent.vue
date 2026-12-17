@@ -21,6 +21,7 @@ import CliProxyPasswordInput from "./CliProxyPasswordInputComponent.vue";
 import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityComponent.vue";
 import { accountIdentity } from "../logic/AccountIdentityLogic";
 import { accountHealthBadge } from "../logic/AccountHealthLogic";
+import { SUBSCRIPTION_OAUTH_LOGIN_PROVIDERS } from "../logic/AccountAddLogic";
 import { useRelativeTimeClock } from "../../platform/stores/RelativeTimeClock";
 const props = withDefaults(
 	defineProps<{
@@ -50,60 +51,10 @@ const now = useRelativeTimeClock();
 const identity = (account: Account) => accountIdentity(account, state.quotaStates[account.auth_index]?.data?.email);
 /** 账号当前状态与卡片共用一套判断，表格与卡片不会给出两种说法。 */
 const healthBadge = (account: Account) => accountHealthBadge(account, now.value);
-const allOauthProviders = [
-	{
-		provider: "codex-device",
-		get label() {
-			return t("Codex device login");
-		},
-		primary: true,
-		source: "codex",
-	},
-	{
-		provider: "codex",
-		get label() {
-			return t("Codex browser login");
-		},
-		source: "codex",
-	},
-	{
-		provider: "claude",
-		get label() {
-			return t("Claude login");
-		},
-		source: "claude",
-	},
-	{
-		provider: "antigravity",
-		get label() {
-			return t("Antigravity login");
-		},
-		source: "antigravity",
-	},
-	{
-		provider: "kimi",
-		get label() {
-			return t("Kimi login");
-		},
-		source: "kimi",
-	},
-	{
-		provider: "xai",
-		get label() {
-			return t("xAI login");
-		},
-		source: "xai",
-	},
-	{
-		provider: "deveco",
-		get label() {
-			return t("DevEco Code login");
-		},
-		source: "deveco",
-	},
-];
 const oauthProviders = computed(() =>
-	props.sources ? allOauthProviders.filter((provider) => props.sources!.includes(provider.source)) : allOauthProviders,
+	props.sources
+		? SUBSCRIPTION_OAUTH_LOGIN_PROVIDERS.filter((provider) => props.sources!.includes(provider.source))
+		: SUBSCRIPTION_OAUTH_LOGIN_PROVIDERS,
 );
 const showsCommandCode = computed(() => !props.sources || props.sources.includes("commandcode"));
 const visibleAccounts = computed(() =>

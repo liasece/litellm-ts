@@ -629,5 +629,16 @@
 	"Choose how to sign in to add this account.": "选择用于添加此账号的登录方式。",
 	"Add a CommandCode API key to create an account.": "添加 CommandCode API 密钥以创建账号。",
 	"Add a new account, or choose a saved one to update its name or API key.": "添加新账号，或选择已保存的账号来更新名称或 API 密钥。",
-	"Leave blank to keep the current key.": "留空以保留当前密钥。"
+	"Leave blank to keep the current key.": "留空以保留当前密钥。",
+	"Account information": "账号信息",
+	"Name and email for this account.": "此账号的名称和邮箱。",
+	"New API key": "新 API 密钥",
+	"Allow this account to be selected for new requests.": "允许新请求选择此账号。",
+	"Scheduling": "调度",
+	"Weight 0 pauses routing. Leave blank to use the default.": "权重为 0 时暂停调度；留空使用默认值。",
+	"Lower values are tried first.": "数值越小越优先。",
+	"Save changes": "保存修改",
+	"Only changed fields are saved.": "仅保存修改过的字段。",
+	"Follow the sign-in instructions in the output below.": "请按下方输出中的说明完成登录。",
+	"Waiting for login output...": "正在等待登录输出…"
 }

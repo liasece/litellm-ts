@@ -370,9 +370,6 @@
 .cp-config-fields-grid > .cp-quarter {
 	grid-column: span 2;
 }
-.cp-field > .ui-input-number {
-	width: 100%;
-}
 @media (min-width: 768px) {
 	.cliproxy-page {
 		padding: 24px;
