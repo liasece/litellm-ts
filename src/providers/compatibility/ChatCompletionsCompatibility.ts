@@ -1,27 +1,17 @@
 /**
  * Chat Completions 上游请求兼容的统一入口。
  *
- * 只做 Provider 已声明的最小补偿：角色改名、强制工具选择时关闭思考、tool_call
- * id 前缀、max_completion_tokens 改名。协议转换与普通参数白名单不在这里。
- * 所有规则都由 `ChatCompletionsRequestCompatibility` 的字段逐项开启。
+ * 只做 Provider 已声明的最小补偿：tool_call id 前缀、max_completion_tokens
+ * 改名。协议转换与普通参数白名单不在这里。所有规则都由
+ * `ChatCompletionsRequestCompatibility` 的字段逐项开启。
+ *
+ * 2026-12-17 直接对 DeepSeek Chat 的消融探针均返回 200：developer role、以及
+ * thinking 模式下的 required / 指定 function tool_choice 都不再需要改写，故已删除
+ * 对应字段与实现。不要再凭旧文档把这两个规则加回来。
  */
 
 import type { Message } from "../../types/openai";
 import type { ChatCompletionsRequestCompatibility } from "../../types/upstreamCompatibility";
-
-/**
- * DeepSeek thinking 模式只拒绝 `required` 与指定 function 的 tool_choice；
- * `auto`/`none` 都合法（`none` 只是关闭工具调用），不能连带关闭思考。
- * @param value - tool_choice 的原始值
- */
-function forcesToolChoice(value: unknown): boolean {
-	if (value === "required") {
-		return true;
-	}
-	return (
-		typeof value === "object" && value !== null && !Array.isArray(value) && (value as Record<string, unknown>)["type"] === "function"
-	);
-}
 
 /**
  * 应用已启用的 Chat Completions 兼容改写。输入不修改：需要变更的消息、数组和
@@ -37,19 +27,6 @@ export function applyChatCompletionsCompatibility(
 ): { messages: Message[]; optionalParams: Record<string, unknown> } {
 	let nextMessages = messages;
 	let nextOptionalParams = optionalParams;
-
-	if (compatibility?.developerRoleToSystem === true) {
-		const mapped = nextMessages.map((message) => (message.role === "developer" ? { ...message, role: "system" } : message));
-		if (mapped.some((message, index) => message !== nextMessages[index])) {
-			nextMessages = mapped;
-		}
-	}
-
-	if (compatibility?.disableThinkingForForcedToolChoice === true && forcesToolChoice(nextOptionalParams["tool_choice"])) {
-		// DeepSeek thinking 模式支持自动选择工具，但不接受 required 与指定工具。
-		nextOptionalParams = { ...nextOptionalParams, thinking: { type: "disabled" } };
-		delete nextOptionalParams["reasoning_effort"];
-	}
 
 	if (compatibility?.stripToolUseIdPrefix === true) {
 		let changed = false;

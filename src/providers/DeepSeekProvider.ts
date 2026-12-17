@@ -20,14 +20,9 @@ const DEEPSEEK_RESPONSES_MODELS = new Set(["deepseek-flash", "deepseek-v4-flash"
 const DEEPSEEK_REQUEST_COMPATIBILITY: UpstreamRequestCompatibility = {
 	anthropicMessages: {
 		thinkingHistoryEcho: true,
-		claudeCodePrefixProjection: true,
 		toolChanges: "reference",
 	},
 	responses: { reasoningHistoryEcho: true },
-	chatCompletions: {
-		developerRoleToSystem: true,
-		disableThinkingForForcedToolChoice: true,
-	},
 };
 
 /**

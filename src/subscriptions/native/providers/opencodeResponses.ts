@@ -9,6 +9,7 @@
 
 import { createHash } from "node:crypto";
 import { ApiError } from "../../../core/api/ApiError";
+import { CUSTOM_TOOL_INPUT_SCHEMA, customToolDescription } from "../../../protocol/shared/responsesCustomTool";
 
 /** 一个展开后的工具标识。 */
 export interface ResponseToolIdentity {
@@ -56,13 +57,6 @@ const TRUNCATED_NAME_LENGTH = 50;
 const DIGEST_LENGTH = 12;
 /** custom 工具输入字段的展开顺序。 */
 const CUSTOM_INPUT_KEYS: readonly string[] = ["input", "code", "arguments", "cmd", "command"];
-/** 无参数工具的空对象 schema。 */
-const EMPTY_OBJECT_SCHEMA: Readonly<Record<string, unknown>> = Object.freeze({
-	type: "object",
-	properties: {},
-	additionalProperties: true,
-});
-
 /**
  * 创建空工具登记表。
  * @returns 可写的登记表
@@ -189,7 +183,7 @@ export function restoreResponsesEvent(
 	registry: ResponseToolRegistry,
 	event: Record<string, unknown>,
 	options: RestoreResponsesOptions,
-): Record<string, unknown> {
+): Record<string, unknown> | null {
 	const type = textOf(event["type"]);
 	if (type === "response.output_item.added" || type === "response.output_item.done") {
 		const phase = type === "response.output_item.added" ? "added" : "done";
@@ -198,6 +192,18 @@ export function restoreResponsesEvent(
 	}
 	if (type === "response.function_call_arguments.done") {
 		return restoreArgumentsDone(registry, event, options);
+	}
+	if (type === "response.function_call_arguments.delta") {
+		// custom 的 input 是自由文本，Chat 上游发来的 arguments 是 JSON 分片，不能
+		// 直接当作 input 增量；收尾的 arguments.done 已足够构造 input.done。该工具
+		// 已由 added 事件登记为 custom 时丢弃 delta，否则只剩互相矛盾的事件。
+		const itemId = textOf(event["item_id"]);
+		const wireName = textOf(event["name"]);
+		const custom =
+			options.restoreCustom &&
+			((itemId !== undefined && registry.customItems.has(itemId)) ||
+				(wireName !== undefined && registry.identities.get(wireName)?.isCustom === true));
+		return custom ? null : event;
 	}
 	if (type === "response.completed" || type === "response.incomplete") {
 		const response = asRecord(event["response"]);
@@ -347,10 +353,12 @@ function keepTool(tool: Record<string, unknown>): boolean {
 		return false;
 	}
 	if (type === "custom") {
+		// 不能给模型一个空 schema：它会把自由文本工具当无参函数调用。用带 input 的
+		// function 包装并在说明里讲清整段自由文本放 input，这是 shared 与参考项目一致
+		// 的 custom 语义。
 		tool["type"] = "function";
-		if (!hasContent(tool["parameters"])) {
-			tool["parameters"] = { ...EMPTY_OBJECT_SCHEMA };
-		}
+		tool["parameters"] = structuredClone(CUSTOM_TOOL_INPUT_SCHEMA);
+		tool["description"] = customToolDescription(tool);
 	}
 	return true;
 }
@@ -596,22 +604,6 @@ function cloneJsonValue(value: unknown): unknown {
 		return copy;
 	}
 	return value;
-}
-
-/**
- * 判断字段是否有内容。
- * @param value - 字段值
- * @returns 非空、且不是 JSON `null` 时返回 true
- */
-function hasContent(value: unknown): boolean {
-	if (value === undefined || value === null) {
-		return false;
-	}
-	if (typeof value === "string") {
-		const text = value.trim();
-		return text.length > 0 && text !== "null";
-	}
-	return true;
 }
 
 /**

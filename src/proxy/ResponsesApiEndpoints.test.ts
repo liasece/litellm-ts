@@ -110,6 +110,14 @@ function installBridgeStub(): void {
 	});
 }
 
+function namespaceExtraTool(): Record<string, unknown> {
+	return {
+		type: "namespace",
+		name: "functions",
+		tools: [{ type: "custom", name: "exec", description: "Run JavaScript" }],
+	};
+}
+
 function parseSseEvents(body: string): Array<Record<string, unknown>> {
 	return body
 		.split("\n\n")
@@ -1908,6 +1916,66 @@ describe("Responses API contract matrix", () => {
 			]);
 		});
 
+		test("stream custom tool emits custom input events instead of function_call arguments", async () => {
+			const upstream = [
+				'data: {"id":"chatcmpl-custom-live","object":"chat.completion.chunk","created":1,"model":"provider-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_exec","type":"function","function":{"name":"functions__exec","arguments":"{\\"input\\":\\"text(1)\\"}"}}]},"finish_reason":null}]}\n',
+				'data: {"id":"chatcmpl-custom-live","object":"chat.completion.chunk","created":1,"model":"provider-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n',
+				"data: [DONE]\n",
+			];
+			jest.spyOn(global, "fetch").mockResolvedValue(
+				new Response(
+					new ReadableStream({
+						start: (controller) => {
+							for (const chunk of upstream) {
+								controller.enqueue(new TextEncoder().encode(chunk));
+							}
+							controller.close();
+						},
+					}),
+					{ status: 200, headers: { "content-type": "text/event-stream" } },
+				),
+			);
+			const app = buildApp(buildDeploymentRouter([deployment("responses-model", "https://stream.example/v1")]));
+
+			const response = await request(app)
+				.post("/v1/responses")
+				.send({
+					model: "responses-model",
+					input: "run",
+					stream: true,
+					tools: [namespaceExtraTool()],
+				})
+				.expect(200);
+
+			const events = parseSseEvents(response.text);
+			const eventTypes = events.map((event) => event.type);
+			expect(eventTypes).toContain("response.custom_tool_call_input.done");
+			expect(eventTypes).not.toContain("response.function_call_arguments.delta");
+			expect(eventTypes).not.toContain("response.function_call_arguments.done");
+			const added = events.find((event) => event.type === "response.output_item.added");
+			expect(added?.["item"]).toMatchObject({
+				type: "custom_tool_call",
+				call_id: "call_exec",
+				name: "exec",
+				namespace: "functions",
+				input: "",
+			});
+			const inputDone = events.find((event) => event.type === "response.custom_tool_call_input.done");
+			expect(inputDone).toMatchObject({ input: "text(1)", item_id: (added?.["item"] as Record<string, unknown>).id });
+			const itemDone = events.find((event) => event.type === "response.output_item.done");
+			expect(itemDone?.["item"]).toMatchObject({
+				type: "custom_tool_call",
+				call_id: "call_exec",
+				name: "exec",
+				namespace: "functions",
+				input: "text(1)",
+			});
+			const completed = events.find((event) => event.type === "response.completed");
+			expect((completed?.["response"] as Record<string, unknown>)?.["output"]).toEqual([
+				expect.objectContaining({ type: "custom_tool_call", input: "text(1)" }),
+			]);
+		});
+
 		test("deployment fallback stays inside Router and returns one final response", async () => {
 			const fetchSpy = jest
 				.spyOn(global, "fetch")
@@ -2044,13 +2112,29 @@ describe("Responses API contract matrix", () => {
 		expect(response.body.output.map((item: { type: string }) => item.type)).toEqual(["reasoning", "message", "function_call"]);
 	});
 
-	test("Responses Lite additional_tools 里的工具声明并入 chat 工具，条目本身不进入消息", async () => {
+	test("Responses Lite additional_tools 里的 custom 工具并入 chat 工具并还原 custom_tool_call", async () => {
 		const completion = jest.fn().mockResolvedValue({
 			id: "chatcmpl-lite",
 			object: "chat.completion",
 			created: 1_700_000_020,
 			model: "provider-model",
-			choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "done" } }],
+			choices: [
+				{
+					index: 0,
+					finish_reason: "tool_calls",
+					message: {
+						role: "assistant",
+						content: null,
+						tool_calls: [
+							{
+								id: "call_exec",
+								type: "function",
+								function: { name: "functions__exec", arguments: JSON.stringify({ input: "console.log(1)" }) },
+							},
+						],
+					},
+				},
+			],
 			usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
 		});
 		const app = buildApp(buildRouter(completion));
@@ -2079,31 +2163,92 @@ describe("Responses API contract matrix", () => {
 						],
 					},
 				],
-				tool_choice: { type: "function", namespace: "functions", name: "wait" },
+				tool_choice: { type: "custom", namespace: "functions", name: "exec" },
 			})
 			.expect(200);
 
 		expect(completion.mock.calls[0]?.[1]).toEqual([{ role: "user", content: "run" }]);
-		expect(completion.mock.calls[0]?.[2]).toEqual(
-			expect.objectContaining({
-				tools: [
-					{
-						type: "function",
-						function: {
-							name: "functions__wait",
-							description: "Built-in tools\n\nWait",
-							parameters: { type: "object" },
-						},
+		const providerOptions = completion.mock.calls[0]?.[2] as Record<string, unknown>;
+		expect(providerOptions["tool_choice"]).toEqual({ type: "function", function: { name: "functions__exec" } });
+		expect(providerOptions["tools"]).toEqual([
+			{
+				type: "function",
+				function: {
+					name: "functions__wait",
+					description: "Built-in tools\n\nWait",
+					parameters: { type: "object" },
+				},
+			},
+			{
+				type: "function",
+				function: {
+					name: "functions__exec",
+					description: expect.stringContaining("Run JavaScript"),
+					parameters: {
+						type: "object",
+						properties: { input: expect.objectContaining({ type: "string" }) },
+						required: ["input"],
+						additionalProperties: false,
 					},
-					{ type: "function", function: { name: "clock", description: "Clock", parameters: { type: "object" } } },
-				],
-				tool_choice: { type: "function", function: { name: "functions__wait" } },
-			}),
-		);
+				},
+			},
+			{ type: "function", function: { name: "clock", description: "Clock", parameters: { type: "object" } } },
+		]);
 		expect(response.body).toMatchObject({
 			status: "completed",
-			output: [{ type: "message", content: [{ type: "output_text", text: "done" }] }],
+			output: [
+				expect.objectContaining({
+					type: "custom_tool_call",
+					call_id: "call_exec",
+					name: "exec",
+					namespace: "functions",
+					input: "console.log(1)",
+				}),
+			],
 		});
+	});
+
+	test("Responses Lite custom 历史回放用 input 包装成 Chat 工具参数", async () => {
+		const completion = jest.fn().mockResolvedValue({
+			id: "chatcmpl-lite-history",
+			object: "chat.completion",
+			created: 1_700_000_021,
+			model: "provider-model",
+			choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "done" } }],
+			usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
+		});
+		const app = buildApp(buildRouter(completion));
+
+		await request(app)
+			.post("/v1/responses")
+			.send({
+				model: "responses-model",
+				input: [
+					{ type: "message", role: "user", content: "run" },
+					{ type: "custom_tool_call", call_id: "call_old", namespace: "functions", name: "exec", input: "text(1)" },
+					{ type: "custom_tool_call_output", call_id: "call_old", output: "1" },
+					{ type: "message", role: "user", content: "again" },
+				],
+				tools: [namespaceExtraTool()],
+			})
+			.expect(200);
+
+		expect(completion.mock.calls[0]?.[1]).toEqual([
+			{ role: "user", content: "run" },
+			{
+				role: "assistant",
+				content: null,
+				tool_calls: [
+					{
+						id: "call_old",
+						type: "function",
+						function: { name: "functions__exec", arguments: JSON.stringify({ input: "text(1)" }) },
+					},
+				],
+			},
+			{ role: "tool", tool_call_id: "call_old", content: "1" },
+			{ role: "user", content: "again" },
+		]);
 	});
 
 	test("原生 Responses 转发保留 additional_tools 声明，不复制到顶层 tools", async () => {

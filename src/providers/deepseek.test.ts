@@ -45,7 +45,7 @@ describe("DeepSeekProvider", () => {
 			});
 		});
 
-		it("OpenAI developer role 在 DeepSeek 出口规范化为 system，且不走 Anthropic 端点", () => {
+		it("OpenAI developer role 原样透传（2026-12-17 直连上游探针 200）", () => {
 			const messages = [
 				{ role: "developer", content: "Follow the instructions" },
 				{ role: "user", content: "hello" },
@@ -54,37 +54,31 @@ describe("DeepSeekProvider", () => {
 			const result = provider.transformRequest("deepseek/deepseek-v4-flash", messages, {});
 
 			expect(result.url).toBe("https://api.deepseek.com/chat/completions");
-			expect((result.body as { messages: Message[] }).messages.map((message) => message.role)).toEqual(["system", "user"]);
+			expect((result.body as { messages: Message[] }).messages.map((message) => message.role)).toEqual(["developer", "user"]);
 			expect(messages.map((message) => message.role)).toEqual(["developer", "user"]);
 		});
 
-		it("强制 tool_choice 时关闭 DeepSeek thinking，且不修改调用方参数", () => {
-			const optionalParams = {
-				reasoning_effort: "max",
-				thinking: { type: "enabled" },
-				tool_choice: { type: "function", function: { name: "required_tool" } },
-			};
+		it("thinking 模式原样透传 required 与指定 function tool_choice（2026-12-17 上游均 200）", () => {
+			const choices = ["required", { type: "function", function: { name: "required_tool" } }] as const;
+			for (const tool_choice of choices) {
+				const optionalParams = {
+					reasoning_effort: "max",
+					thinking: { type: "enabled" },
+					tool_choice,
+				};
 
-			const result = provider.transformRequest("deepseek/deepseek-v4-flash", [{ role: "user", content: "use tool" }], optionalParams);
+				const result = provider.transformRequest(
+					"deepseek/deepseek-v4-flash",
+					[{ role: "user", content: "use tool" }],
+					optionalParams,
+				);
+				const body = result.body as Record<string, unknown>;
 
-			expect((result.body as Record<string, unknown>)["tool_choice"]).toEqual(optionalParams.tool_choice);
-			expect((result.body as Record<string, unknown>)["thinking"]).toEqual({ type: "disabled" });
-			expect((result.body as Record<string, unknown>)["reasoning_effort"]).toBeUndefined();
-			expect(optionalParams).toEqual({
-				reasoning_effort: "max",
-				thinking: { type: "enabled" },
-				tool_choice: { type: "function", function: { name: "required_tool" } },
-			});
-		});
-
-		it("required 字符串也关闭 DeepSeek thinking", () => {
-			const result = provider.transformRequest("deepseek-v4-flash", [{ role: "user", content: "use tool" }], {
-				thinking: { type: "enabled" },
-				tool_choice: "required",
-			});
-
-			expect((result.body as Record<string, unknown>)["thinking"]).toEqual({ type: "disabled" });
-			expect((result.body as Record<string, unknown>)["tool_choice"]).toBe("required");
+				expect(body["tool_choice"]).toEqual(tool_choice);
+				expect(body["thinking"]).toEqual({ type: "enabled" });
+				expect(body["reasoning_effort"]).toBe("max");
+				expect(optionalParams.thinking).toEqual({ type: "enabled" });
+			}
 		});
 
 		it("auto 与 none 合法，不连带关闭 DeepSeek thinking 或删除 reasoning_effort", () => {

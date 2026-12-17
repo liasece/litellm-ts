@@ -552,7 +552,13 @@ describe("Responses 路由请求构造", () => {
 		expect(tools[1]).toEqual({
 			type: "function",
 			name: "shell",
-			parameters: { type: "object", properties: {}, additionalProperties: true },
+			description: expect.stringContaining("free-form input"),
+			parameters: {
+				type: "object",
+				properties: { input: expect.objectContaining({ type: "string" }) },
+				required: ["input"],
+				additionalProperties: false,
+			},
 		});
 		expect(tools[2]).toEqual({ type: "web_search" });
 		expect(tools[3]).toEqual({ type: "function", name: "extra", parameters: { type: "object" } });
@@ -739,6 +745,22 @@ describe("Responses 工具标识还原", () => {
 				},
 			}),
 		);
+		expect(
+			transform(context, {
+				type: "response.function_call_arguments.delta",
+				item_id: "item-2",
+				output_index: 0,
+				delta: '{"input":"ls',
+			}),
+		).toBeNull();
+		expect(
+			transform(context, {
+				type: "response.function_call_arguments.delta",
+				item_id: "item-1",
+				output_index: 0,
+				delta: "{}",
+			}),
+		).not.toBeNull();
 		expect(recordAt(record(completed["response"])["output"], 0)).toMatchObject({
 			name: "spawn_agent",
 			namespace: "subagents",

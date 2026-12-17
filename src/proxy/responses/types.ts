@@ -62,6 +62,30 @@ export interface ResponsesFunctionCallOutputItem extends Record<string, unknown>
 	output: unknown;
 }
 
+/** Responses 的 custom 自由文本工具调用 item。 */
+export interface ResponsesCustomToolCallItem extends Record<string, unknown> {
+	/** 固定为 custom_tool_call。 */
+	type: "custom_tool_call";
+	/** 调用 ID。 */
+	call_id: string;
+	/** 工具名；命名空间工具里是裸名。 */
+	name: string;
+	/** 工具所属 namespace；顶层工具没有。 */
+	namespace?: string;
+	/** 完整的自由文本输入。 */
+	input: string;
+}
+
+/** Responses 的 custom 工具调用结果 item。 */
+export interface ResponsesCustomToolCallOutputItem extends Record<string, unknown> {
+	/** 固定为 custom_tool_call_output。 */
+	type: "custom_tool_call_output";
+	/** 被回填结果的调用 ID。 */
+	call_id: string;
+	/** 工具输出。 */
+	output: unknown;
+}
+
 /** Responses 的思考 item，内容字段随上游而异，因此只固定 type。 */
 export interface ResponsesReasoningItem {
 	/** 固定为 reasoning。 */
@@ -79,6 +103,8 @@ export type ResponsesInputItem =
 	| ResponsesMessageItem
 	| ResponsesFunctionCallItem
 	| ResponsesFunctionCallOutputItem
+	| ResponsesCustomToolCallItem
+	| ResponsesCustomToolCallOutputItem
 	| ResponsesReasoningItem
 	| ResponsesAdditionalToolsItem
 	| Record<string, unknown>;
@@ -97,6 +123,20 @@ export interface ResponsesFunctionTool {
 	strict?: boolean;
 }
 
+/** Responses 的 custom 自由文本工具声明，在 Chat 侧需要包装成带 input 参数的 function。 */
+export interface ResponsesCustomTool {
+	/** 固定为 custom。 */
+	type: "custom";
+	/** 工具名，命名空间内为裸名。 */
+	name: string;
+	/** 工具说明。 */
+	description?: string;
+	/** custom 输入约束；text 或带 syntax/definition 的 grammar。 */
+	format?: Record<string, unknown>;
+	/** 其余字段原样保留。 */
+	[key: string]: unknown;
+}
+
 /** Responses 的命名空间工具声明，内部函数在 chat 侧会被加上命名空间前缀。 */
 export interface ResponsesNamespaceTool {
 	/** 固定为 namespace。 */
@@ -105,12 +145,12 @@ export interface ResponsesNamespaceTool {
 	name: string;
 	/** 命名空间说明，会并入其下每个函数的 description。 */
 	description?: string;
-	/** 命名空间内的函数工具。 */
-	tools: ResponsesFunctionTool[];
+	/** 命名空间内的函数或 custom 工具。 */
+	tools: Array<ResponsesFunctionTool | ResponsesCustomTool | Record<string, unknown>>;
 }
 
 /** Responses 请求里的一项工具声明。 */
-export type ResponsesTool = ResponsesFunctionTool | ResponsesNamespaceTool | Record<string, unknown>;
+export type ResponsesTool = ResponsesFunctionTool | ResponsesCustomTool | ResponsesNamespaceTool | Record<string, unknown>;
 
 /**
  * Responses Lite 的工具声明输入项。
@@ -159,6 +199,8 @@ export interface ResponsesToolName {
 	name: string;
 	/** 原始工具所属命名空间；顶层工具没有这个字段。 */
 	namespace?: string;
+	/** 是否由 custom 工具折成 Chat function。 */
+	custom?: boolean;
 }
 
 /**
@@ -219,7 +261,7 @@ export interface ResponseOutputItem extends Record<string, unknown> {
 	/** item ID，通常以响应 ID 为前缀。 */
 	id: string;
 	/** item 类型，决定客户端如何渲染。 */
-	type: "reasoning" | "message" | "function_call" | "image_generation_call";
+	type: "reasoning" | "message" | "function_call" | "custom_tool_call" | "image_generation_call";
 }
 
 /** 非流式路径最终返回给客户端的 Responses 对象。 */
@@ -260,6 +302,8 @@ export interface StreamToolState {
 	itemId: string;
 	/** 该 item 在 output 数组中的下标。 */
 	outputIndex: number;
+	/** 是否由 custom 工具折成 Chat function。 */
+	custom?: boolean;
 }
 
 /** 一条流式 Responses 响应的构建状态。 */

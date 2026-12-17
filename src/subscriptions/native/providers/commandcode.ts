@@ -60,15 +60,20 @@ import {
 	restoreResponsesToolNamespaces,
 	stripMalformedThinking,
 } from "./commandcodeProtocol";
+import { prepareCommandCodeResponsesBody, restoreCommandCodeResponsesBody, restoreCommandCodeResponsesEvent } from "./commandcodeResponses";
 import type { SubscriptionProviderDependencies } from "./types";
 import { JSON_HEADERS, SSE_HEADERS, asBodyRecord, joinUrl, jsonPlan } from "./shared";
 import { providerDialect, type SubscriptionDialectHooks } from "./dialects";
+import type { ResponseToolRegistry } from "./opencodeResponses";
 
 /** 账号来源。 */
 export const COMMANDCODE_SOURCE: SubscriptionSource = "commandcode";
 
 /** 展示名。 */
 export const COMMANDCODE_DISPLAY_NAME = "CommandCode";
+
+/** 已为原生 Responses 请求建档的 CommandCode 工具登记表。 */
+const responseRegistries = new WeakMap<Record<string, unknown>, ResponseToolRegistry>();
 
 /**
  * 把 0..100 的百分比钳到 0..1 的比例。
@@ -305,6 +310,15 @@ class CommandCodeProvider implements SubscriptionProviderAdapter {
 		} else if (upstream === "messages") {
 			// Claude 模型固定走 /messages，而该端点没有 namespace 工具形态。
 			assertMessagesCompatibleTools(context.body);
+		} else if (upstream === "responses" && context.inbound === "responses") {
+			// Codex 的 additional_tools 与 custom 工具会在原生 Responses 路由上被
+			// upstream 拒绝；只对这类请求做最小改写，其他 Responses 请求保持原样。
+			const prepared = prepareCommandCodeResponsesBody(body);
+			body = prepared.body;
+			responseRegistries.set(context.body, prepared.registry);
+		}
+		if (upstream !== "responses") {
+			responseRegistries.delete(context.body);
 		}
 		const path = COMMANDCODE_ENDPOINT_PATHS[upstream];
 		return jsonPlan(
@@ -375,20 +389,30 @@ class CommandCodeProvider implements SubscriptionProviderAdapter {
  */
 const COMMANDCODE_DIALECT_HOOKS: SubscriptionDialectHooks = {
 	/**
-	 * 上游响应与事件：把供应商的思考文本补齐到 `reasoning_content`。
-	 * @param _context - 请求上下文
-	 * @param body - 上游响应体或事件载荷
+	 * 上游响应：把思考文本补齐到 `reasoning_content`，并恢复 custom / namespace。
+	 * @param context - 请求上下文
+	 * @param body - 上游响应体
 	 */
-	unwrapResponse: (_context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> => {
-		return backfillChatReasoning(body) ?? body;
+	unwrapResponse: (context: SubscriptionRequestContext, body: Record<string, unknown>): Record<string, unknown> => {
+		let result = backfillChatReasoning(body) ?? body;
+		const registry = context.inbound === "responses" ? responseRegistries.get(context.body) : undefined;
+		if (registry !== undefined && registry.identities.size > 0) {
+			result = restoreCommandCodeResponsesBody(registry, result);
+		}
+		return result;
 	},
 	/**
-	 * 上游 SSE 事件同样要补思考文本：chat chunk 的 `delta` 走同一套回填。
-	 * @param _context - 请求上下文
+	 * 上游 SSE 事件：补思考文本，并恢复 custom / namespace 形状。
+	 * @param context - 请求上下文
 	 * @param event - 上游事件载荷
 	 */
-	unwrapEvent: (_context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> => {
-		return backfillChatReasoning(event) ?? event;
+	unwrapEvent: (context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> | null => {
+		const result = backfillChatReasoning(event) ?? event;
+		const registry = context.inbound === "responses" ? responseRegistries.get(context.body) : undefined;
+		if (registry !== undefined && registry.identities.size > 0) {
+			return restoreCommandCodeResponsesEvent(registry, result);
+		}
+		return result;
 	},
 	/**
 	 * 入口协议响应：还原被拍平的 namespace 工具，并补齐 chat 的思考字段。

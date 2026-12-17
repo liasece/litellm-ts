@@ -1446,6 +1446,7 @@ export class SubscriptionBridge {
 				: translateResponse(context.inbound, plan.protocol, transformedUpstream, {
 						model: context.model,
 						upstreamModel: plan.model,
+						requestBody: context.body,
 					});
 		const patch = plan.dialect?.patchResponse;
 		const finalBody = patch === undefined ? translated : patch(context, translated);
@@ -1471,6 +1472,7 @@ export class SubscriptionBridge {
 			: createStreamTranslator(context.inbound, plan.protocol, {
 					model: context.model,
 					upstreamModel: plan.model,
+					requestBody: context.body,
 					includeDone: true,
 				});
 		const source = response.body;

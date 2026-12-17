@@ -27,6 +27,8 @@ import { arrayAt, asRecord, asRecordArray, booleanAt, numberAt, recordAt, string
 import { generateId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
 import { reasoningItemText } from "../../codec/responses";
+import { customToolArguments } from "../../shared/responsesCustomTool";
+import { chatToolName, planResponsesChatTools, type ResponsesChatToolPlan } from "./toolPlan";
 
 /** Responses 文本内容在 chat 里的形态。 */
 interface ChatTextPiece {
@@ -303,41 +305,15 @@ function encodeAssistant(draft: AssistantDraft): ChatMessageRecord {
  * 解码 responses 的工具定义并直接写成 chat 的工具定义。
  * @param value - tools 字段
  */
-function convertTools(value: unknown): Record<string, unknown>[] {
-	const tools: Record<string, unknown>[] = [];
-	for (const raw of asRecordArray(value)) {
-		if (stringAt(raw, "type") !== "function") {
-			continue;
-		}
-		const fn = recordAt(raw, "function") ?? raw;
-		const name = stringAt(fn, "name");
-		if (name === undefined || name.length === 0) {
-			continue;
-		}
-		const description = stringAt(fn, "description");
-		const parameters = recordAt(fn, "parameters", "input_schema");
-		const strict = booleanAt(fn, "strict") ?? booleanAt(raw, "strict");
-		tools.push({
-			type: "function",
-			function: {
-				name: name,
-				...(description === undefined ? {} : { description: description }),
-				...(parameters === undefined ? {} : { parameters: parameters }),
-				...(strict === undefined ? {} : { strict: strict }),
-			},
-		});
-	}
-	return tools;
-}
-
 /**
  * 把 responses 的 tool_choice 直接写成 chat 的 tool_choice。
  *
  * 两边都有 auto/none/required 与指定函数；responses 的 allowed_tools 是 chat 没有的扩展，
  * 这里转成 chat 侧同名扩展；指定了不存在的名字时退回 required，避免上游因为缺参拒绝。
  * @param value - tool_choice 字段
+ * @param tools - 本次请求的工具名映射
  */
-function convertToolChoice(value: unknown): unknown {
+function convertToolChoice(value: unknown, tools: ResponsesChatToolPlan): unknown {
 	if (typeof value === "string") {
 		switch (value) {
 			case "auto":
@@ -363,7 +339,11 @@ function convertToolChoice(value: unknown): unknown {
 		case "function":
 		case "tool": {
 			const name = stringAt(record, "name") ?? stringAt(recordAt(record, "function"), "name");
-			return name === undefined ? "required" : { type: "function", function: { name: name } };
+			if (name === undefined) {
+				return "required";
+			}
+			const namespace = stringAt(record, "namespace");
+			return { type: "function", function: { name: chatToolName(tools, name, namespace) } };
 		}
 		case "allowed_tools": {
 			const allowed = recordAt(record, "allowed_tools") ?? record;
@@ -371,7 +351,7 @@ function convertToolChoice(value: unknown): unknown {
 			for (const tool of asRecordArray(arrayAt(allowed, "tools"))) {
 				const name = stringAt(tool, "name") ?? stringAt(recordAt(tool, "function"), "name");
 				if (name !== undefined) {
-					names.push(name);
+					names.push(chatToolName(tools, name, stringAt(tool, "namespace")));
 				}
 			}
 			if (names.length === 0) {
@@ -463,6 +443,7 @@ export const convertRequest: RequestTranslator = (body, context) => {
 	const system: ChatContentPiece[] = [];
 	const messages: ChatMessageRecord[] = [];
 	let assistant: AssistantDraft | undefined;
+	const toolPlan = planResponsesChatTools(body);
 
 	const flushAssistant = (): void => {
 		if (assistant === undefined) {
@@ -493,7 +474,11 @@ export const convertRequest: RequestTranslator = (body, context) => {
 	const knownCallIds = new Set<string>();
 	for (const raw of items) {
 		const item = asRecord(raw);
-		if (item === undefined || stringAt(item, "type") !== "function_call") {
+		if (item === undefined) {
+			continue;
+		}
+		const itemType = stringAt(item, "type") ?? "message";
+		if (itemType !== "function_call" && itemType !== "custom_tool_call") {
 			continue;
 		}
 		const name = stringAt(item, "name");
@@ -554,12 +539,25 @@ export const convertRequest: RequestTranslator = (body, context) => {
 			}
 			ensureAssistant().toolCalls.push({
 				id: stringAt(item, "call_id", "id") ?? generateId("call"),
-				name: name,
+				name: chatToolName(toolPlan, name, stringAt(item, "namespace")),
 				arguments: stringifyArguments(item["arguments"]),
 			});
 			continue;
 		}
-		if (type === "function_call_output") {
+		if (type === "custom_tool_call") {
+			const name = stringAt(item, "name");
+			if (name === undefined || name.length === 0) {
+				continue;
+			}
+			const input = stringAt(item, "input") ?? "";
+			ensureAssistant().toolCalls.push({
+				id: stringAt(item, "call_id", "id") ?? generateId("call"),
+				name: chatToolName(toolPlan, name, stringAt(item, "namespace")),
+				arguments: customToolArguments(input),
+			});
+			continue;
+		}
+		if (type === "function_call_output" || type === "custom_tool_call_output") {
 			flushAssistant();
 			const output = item["output"];
 			const decoded = decodeContent(output);
@@ -599,11 +597,10 @@ export const convertRequest: RequestTranslator = (body, context) => {
 		encoded.push({ role: "user", content: "" });
 	}
 	const result: Record<string, unknown> = { model: context.upstreamModel, messages: encoded };
-	const tools = convertTools(body["tools"]);
-	if (tools.length > 0) {
-		result["tools"] = tools;
+	if (toolPlan.tools.length > 0) {
+		result["tools"] = toolPlan.tools;
 	}
-	const toolChoice = convertToolChoice(body["tool_choice"]);
+	const toolChoice = convertToolChoice(body["tool_choice"], toolPlan);
 	if (toolChoice !== undefined) {
 		result["tool_choice"] = toolChoice;
 	}

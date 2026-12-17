@@ -43,6 +43,13 @@ export interface TranslationContext {
 	readonly model: string;
 	/** 上游模型名；写进上游请求体。 */
 	readonly upstreamModel: string;
+	/**
+	 * 原始入口请求体。
+	 *
+	 * 响应方向有时需要回看请求里没有进入 wire 的映射信息（例如 custom 工具被折成
+	 * 哪个 Chat 函数名）。缺省表示调用方没有提供；转换器必须照常工作。
+	 */
+	readonly requestBody?: Record<string, unknown>;
 	/** chat 流收尾是否补 [DONE]；只有入口是 chat 时使用。 */
 	readonly includeDone?: boolean;
 }

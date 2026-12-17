@@ -27,6 +27,8 @@ import { generateId, toResponsesId } from "../../shared/ids";
 import { stringifyArguments } from "../../shared/json";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
 import { decodeChatUsage, readChatFinish } from "../../codec/chat";
+import { unwrapCustomToolInput } from "../../shared/responsesCustomTool";
+import { planResponsesChatTools } from "./toolPlan";
 
 /** chat 消息内容里能跨协议表达的文本形态。 */
 interface ChatContentTexts {
@@ -179,6 +181,7 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 		baseFinish === "length" || baseFinish === "content_filter" ? baseFinish : toolCalls.length > 0 ? "tool_calls" : baseFinish;
 	const responseId = toResponsesId(stringAt(body, "id") ?? generateId("chatcmpl"));
 	const usage = decodeChatUsage(recordAt(body, "usage"));
+	const toolPlan = planResponsesChatTools(context.requestBody ?? {});
 
 	// Responses 的 output 是有序条目数组：思考、正文/拒答、工具调用各占一项，索引写进条目 ID。
 	const output: Record<string, unknown>[] = [];
@@ -212,14 +215,29 @@ export const convertResponse: ResponseTranslator = (body, context) => {
 		index++;
 	}
 	for (const call of toolCalls) {
-		output.push({
-			id: `${responseId}_function_${index}`,
-			type: "function_call",
-			status: "completed",
-			call_id: call.id,
-			name: call.name,
-			arguments: call.arguments,
-		});
+		const identity = toolPlan.byChatName.get(call.name);
+		const name = identity?.name ?? call.name;
+		if (identity?.custom === true) {
+			output.push({
+				id: `${responseId}_custom_${index}`,
+				type: "custom_tool_call",
+				status: "completed",
+				call_id: call.id,
+				name: name,
+				...(identity.namespace === undefined ? {} : { namespace: identity.namespace }),
+				input: unwrapCustomToolInput(call.arguments),
+			});
+		} else {
+			output.push({
+				id: `${responseId}_function_${index}`,
+				type: "function_call",
+				status: "completed",
+				call_id: call.id,
+				name: name,
+				...(identity?.namespace === undefined ? {} : { namespace: identity.namespace }),
+				arguments: call.arguments,
+			});
+		}
 		index++;
 	}
 

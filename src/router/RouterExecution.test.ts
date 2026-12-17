@@ -216,7 +216,7 @@ describe("Router execution chain", () => {
 					body: {
 						model: "deepseek-v4-flash",
 						messages: [
-							{ role: "system", content: "Follow instructions" },
+							{ role: "developer", content: "Follow instructions" },
 							{ role: "user", content: "hello" },
 						],
 					},

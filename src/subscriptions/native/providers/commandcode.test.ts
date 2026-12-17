@@ -753,6 +753,219 @@ describe("CommandCode namespace 工具还原", () => {
 	});
 });
 
+describe("CommandCode native Responses custom 工具兼容", () => {
+	function customRequest(): Record<string, unknown> {
+		return {
+			model: "deepseek/deepseek-v4.1-flash",
+			input: [
+				{ type: "message", role: "user", content: "run" },
+				{
+					type: "additional_tools",
+					tools: [
+						{
+							type: "namespace",
+							name: "functions",
+							description: "runner",
+							tools: [
+								{ type: "function", name: "wait", description: "wait", parameters: { type: "object" } },
+								{
+									type: "custom",
+									name: "exec",
+									description: "run shell",
+									format: { type: "grammar", syntax: "lark", definition: "start: TEXT" },
+								},
+							],
+						},
+						{ type: "custom", name: "apply_patch", description: "patch files" },
+					],
+				},
+				{ type: "custom_tool_call", call_id: "call_1", name: "exec", namespace: "functions", input: "text(1)" },
+				{ type: "custom_tool_call_output", call_id: "call_1", output: "ok" },
+			],
+		};
+	}
+
+	it("提升 additional_tools，并把 namespace custom 改成带 input 的扁平 function，保留普通 namespace function", async () => {
+		const provider = makeProvider();
+		const body = customRequest();
+		const context = makeContext({ operation: "responses", inbound: "responses", body: body });
+		const plan = await provider.build(makeUpstream(context, "responses", structuredClone(body)));
+
+		const planBody = plan.body as Record<string, unknown>;
+		const tools = planBody["tools"] as Record<string, unknown>[];
+		expect(tools.map((tool) => (tool["type"] === "namespace" ? `namespace:${String(tool["name"])}` : String(tool["name"])))).toEqual([
+			"namespace:functions",
+			"functions__exec",
+			"apply_patch",
+		]);
+		const keptNamespace = tools[0]!;
+		expect((keptNamespace["tools"] as Record<string, unknown>[]).map((tool) => tool["name"])).toEqual(["wait"]);
+		const exec = tools[1]!;
+		expect(exec).toMatchObject({
+			type: "function",
+			name: "functions__exec",
+			parameters: {
+				type: "object",
+				properties: { input: expect.objectContaining({ type: "string" }) },
+				required: ["input"],
+				additionalProperties: false,
+			},
+		});
+		expect(String(exec["description"])).toContain("run shell");
+		expect(String(exec["description"])).toContain("start: TEXT");
+		expect(tools[2]).toMatchObject({ type: "function", name: "apply_patch" });
+		expect(tools[2]).not.toHaveProperty("format");
+
+		const input = planBody["input"] as Record<string, unknown>[];
+		expect(input.some((item) => item["type"] === "additional_tools")).toBe(false);
+		expect(input[1]).toEqual({
+			type: "function_call",
+			call_id: "call_1",
+			name: "functions__exec",
+			arguments: JSON.stringify({ input: "text(1)" }),
+		});
+		expect(input[2]).toEqual({ type: "function_call_output", call_id: "call_1", output: "ok" });
+		expect(body["tools"]).toBeUndefined();
+		expect((body["input"] as Record<string, unknown>[]).some((item) => item["type"] === "additional_tools")).toBe(true);
+	});
+
+	it("additional_tools 提升后的普通 namespace 函数也按 CommandCode 名字还原", async () => {
+		const provider = makeProvider();
+		const body = customRequest();
+		const context = makeContext({ operation: "responses", inbound: "responses", body: body });
+		await provider.build(makeUpstream(context, "responses", structuredClone(body)));
+		const hooks = provider.route(context);
+		const upstream = {
+			output: [
+				{
+					type: "function_call",
+					id: "item_wait",
+					call_id: "call_wait",
+					name: "functions__wait",
+					arguments: "{}",
+				},
+			],
+		};
+
+		const restored = hooks.unwrapResponse?.(context, upstream) as Record<string, unknown>;
+		expect(restored["output"]).toEqual([
+			{
+				type: "function_call",
+				id: "item_wait",
+				call_id: "call_wait",
+				name: "wait",
+				namespace: "functions",
+				arguments: "{}",
+			},
+		]);
+	});
+
+	it("非流式响应把 function_call 还原成 custom_tool_call + input", async () => {
+		const provider = makeProvider();
+		const body = customRequest();
+		const context = makeContext({ operation: "responses", inbound: "responses", body: body });
+		await provider.build(makeUpstream(context, "responses", structuredClone(body)));
+		const hooks = provider.route(context);
+		const upstream = {
+			id: "resp_1",
+			output: [
+				{
+					type: "function_call",
+					id: "item_1",
+					call_id: "call_1",
+					name: "functions__exec",
+					arguments: '{"input":"text(1)"}',
+				},
+				{ type: "message", role: "assistant", content: [] },
+			],
+		};
+
+		const restored = hooks.unwrapResponse?.(context, upstream) as Record<string, unknown>;
+		const final = hooks.patchResponse?.(context, restored) ?? restored;
+		expect(final["output"]).toEqual([
+			{
+				type: "custom_tool_call",
+				id: "item_1",
+				call_id: "call_1",
+				name: "exec",
+				namespace: "functions",
+				input: "text(1)",
+			},
+			{ type: "message", role: "assistant", content: [] },
+		]);
+	});
+
+	it("流式事件丢弃 custom arguments.delta，并还原 input.done、custom item 与 completed output", async () => {
+		const provider = makeProvider();
+		const body = customRequest();
+		const context = makeContext({ operation: "responses", inbound: "responses", body: body });
+		await provider.build(makeUpstream(context, "responses", structuredClone(body)));
+		const hooks = provider.route(context);
+		const added = hooks.unwrapEvent?.(context, {
+			type: "response.output_item.added",
+			item: { type: "function_call", id: "item_1", call_id: "call_1", name: "functions__exec", arguments: "" },
+		}) as Record<string, unknown>;
+		expect(added["item"]).toEqual({
+			type: "custom_tool_call",
+			id: "item_1",
+			call_id: "call_1",
+			name: "exec",
+			namespace: "functions",
+			input: "",
+		});
+		const delta = hooks.unwrapEvent?.(context, {
+			type: "response.function_call_arguments.delta",
+			item_id: "item_1",
+			output_index: 0,
+			delta: '{"input":"text(',
+		});
+		expect(delta).toBeNull();
+		const inputDone = hooks.unwrapEvent?.(context, {
+			type: "response.function_call_arguments.done",
+			item_id: "item_1",
+			output_index: 0,
+			name: "functions__exec",
+			arguments: '{"input":"text(1)"}',
+		});
+		expect(inputDone).toEqual({
+			type: "response.custom_tool_call_input.done",
+			input: "text(1)",
+			item_id: "item_1",
+			output_index: 0,
+		});
+		const done = hooks.unwrapEvent?.(context, {
+			type: "response.output_item.done",
+			item: { type: "function_call", id: "item_1", call_id: "call_1", name: "functions__exec", arguments: '{"input":"text(1)"}' },
+		}) as Record<string, unknown>;
+		expect(done["item"]).toEqual({
+			type: "custom_tool_call",
+			id: "item_1",
+			call_id: "call_1",
+			name: "exec",
+			namespace: "functions",
+			input: "text(1)",
+		});
+		const completed = hooks.unwrapEvent?.(context, {
+			type: "response.completed",
+			response: {
+				id: "resp_1",
+				output: [
+					{
+						type: "function_call",
+						id: "item_1",
+						call_id: "call_1",
+						name: "functions__exec",
+						arguments: '{"input":"text(1)"}',
+					},
+				],
+			},
+		}) as Record<string, unknown>;
+		expect((completed["response"] as Record<string, unknown>)["output"]).toEqual([
+			expect.objectContaining({ type: "custom_tool_call", name: "exec", namespace: "functions", input: "text(1)" }),
+		]);
+	});
+});
+
 describe("CommandCode 模型目录", () => {
 	it("没有可用账号时回退内置目录且不发请求", async () => {
 		const fetch = mockFetch(() => ({ status: 200, body: { data: [] } }));

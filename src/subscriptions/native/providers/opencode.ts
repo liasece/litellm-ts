@@ -173,7 +173,7 @@ export function createOpenCodeProvider(dependencies: SubscriptionProviderDepende
 	 * @param event - 上游事件数据
 	 * @returns 原事件或改写后的事件
 	 */
-	function unwrapEvent(context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> {
+	function unwrapEvent(context: SubscriptionRequestContext, event: Record<string, unknown>): Record<string, unknown> | null {
 		const registry = registries.get(context.body);
 		if (!registry || registry.identities.size === 0 || routeOfModel(context.model) !== "responses") {
 			return event;

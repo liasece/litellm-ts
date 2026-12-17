@@ -10,12 +10,15 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { projectHistoricalResponseImages } from "../ResponsesImageHistory";
 import { ApiError } from "../../core/api/ApiError";
+import { customToolArguments } from "../../protocol/shared/responsesCustomTool";
 import { chatContentToResponsesContent, chatMessagesToResponsesInput } from "./responseConversion";
 import { mergeResponsesToolDeclarations, normalizeResponsesToolChoice } from "./toolRegistry";
 import type {
 	ChatMessage,
 	NativeCapabilityWindow,
 	ResponsesCreateRequest,
+	ResponsesCustomToolCallItem,
+	ResponsesCustomToolCallOutputItem,
 	ResponsesFunctionCallItem,
 	ResponsesFunctionCallOutputItem,
 	ResponsesInputItem,
@@ -63,13 +66,11 @@ export function collectResponsesToolDeclarations(body: ResponsesCreateRequest): 
 /**
  * chat 消息无法承载的 Responses 原生条目。
  *
- * Codex 一类客户端会把工具执行轨迹（自定义工具、托管搜索、工具检索）与上下文胶囊原样
- * 放进历史 input。原生 Responses 请求体仍保留这些条目，chat 转换只能跳过，避免把已知
- * 历史当成未知 item 直接拒绝。
+ * Codex 一类客户端会把托管搜索、工具检索执行轨迹与上下文胶囊原样放进历史 input。
+ * 原生 Responses 请求体仍保留这些条目，chat 转换只能跳过，避免把已知历史当成未知
+ * item 直接拒绝。custom 工具调用有等价的 function 参数包装，单独转换而不是跳过。
  */
 const CHAT_UNREPRESENTABLE_INPUT_ITEM_TYPES: ReadonlySet<string> = new Set([
-	"custom_tool_call",
-	"custom_tool_call_output",
 	"web_search_call",
 	"tool_search_call",
 	"tool_search_output",
@@ -105,6 +106,7 @@ export function buildResponsesMessages(
 	if (!Array.isArray(input)) {
 		throw ApiError.badRequest("input 必须是字符串或 item 数组");
 	}
+	const customCallIds = new Set<string>();
 	for (const item of projectHistoricalResponseImages(input as Record<string, unknown>[], false, nativeImages)) {
 		if (!item || typeof item !== "object") {
 			throw ApiError.badRequest("input item 格式无效");
@@ -123,8 +125,12 @@ export function buildResponsesMessages(
 			// adjacent assistant message or function call that carries conversation state.
 			continue;
 		}
-		if (item.type === "function_call_output") {
-			const output = item as ResponsesFunctionCallOutputItem;
+		if (item.type === "function_call_output" || item.type === "custom_tool_call_output") {
+			const output = item as ResponsesFunctionCallOutputItem | ResponsesCustomToolCallOutputItem;
+			if (item.type === "custom_tool_call_output" && !customCallIds.has(output.call_id)) {
+				// 未声明或未配对的 custom 输出仍无法用 chat 的 tool 角色表达。
+				continue;
+			}
 			messages.push({ role: "tool", tool_call_id: output.call_id, content: responseContentToChatContent(output.output) });
 			continue;
 		}
@@ -138,6 +144,29 @@ export function buildResponsesMessages(
 						id: call.call_id ?? call.id ?? `call_${randomUUID()}`,
 						type: "function",
 						function: { name: toolRegistry.toChatName(call.name, call.namespace), arguments: call.arguments },
+					},
+				],
+			});
+			continue;
+		}
+		if (item.type === "custom_tool_call") {
+			const call = item as ResponsesCustomToolCallItem;
+			const mapped = toolRegistry.fromChatName(toolRegistry.toChatName(call.name, call.namespace));
+			if (mapped.custom !== true) {
+				continue;
+			}
+			customCallIds.add(call.call_id ?? call.id ?? "");
+			appendResponsesChatMessage(messages, {
+				role: "assistant",
+				content: null,
+				tool_calls: [
+					{
+						id: call.call_id ?? call.id ?? `call_${randomUUID()}`,
+						type: "function",
+						function: {
+							name: toolRegistry.toChatName(call.name, call.namespace),
+							arguments: customToolArguments(typeof call.input === "string" ? call.input : ""),
+						},
 					},
 				],
 			});

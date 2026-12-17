@@ -12,6 +12,7 @@ import { ApiError } from "../../core/api/ApiError";
 import { classifyClientError } from "../../core/api/ClientErrorCode";
 import { isForwardableUpstreamHeader } from "../../core/api/upstreamHeaders";
 import { markFirstContentFrame } from "../../spend/FirstContentFrame";
+import { unwrapCustomToolInput } from "../../protocol/shared/responsesCustomTool";
 import type { BuiltinGeneratedImage } from "../../capabilities/ImageGenerationCapability";
 import type { Usage } from "../../types/openai";
 import type { UpstreamLogContext } from "../../types/upstreamLog";
@@ -389,15 +390,27 @@ function consumeToolDelta(delta: Record<string, unknown>, state: ResponsesStream
 		state.tools.set(index, tool);
 		const initialChatName = typeof fn["name"] === "string" ? fn["name"] : "";
 		const initialToolName = state.toolRegistry.fromChatName(initialChatName);
-		const item: ResponseOutputItem = {
-			id: itemId,
-			type: "function_call",
-			status: "in_progress",
-			call_id: callId,
-			name: initialToolName.name,
-			...(initialToolName.namespace !== undefined ? { namespace: initialToolName.namespace } : {}),
-			arguments: "",
-		};
+		const custom = initialToolName.custom === true;
+		tool.custom = custom;
+		const item: ResponseOutputItem = custom
+			? {
+					id: itemId,
+					type: "custom_tool_call",
+					status: "in_progress",
+					call_id: callId,
+					name: initialToolName.name,
+					...(initialToolName.namespace !== undefined ? { namespace: initialToolName.namespace } : {}),
+					input: "",
+				}
+			: {
+					id: itemId,
+					type: "function_call",
+					status: "in_progress",
+					call_id: callId,
+					name: initialToolName.name,
+					...(initialToolName.namespace !== undefined ? { namespace: initialToolName.namespace } : {}),
+					arguments: "",
+				};
 		state.output.push(item);
 		writeEvent(res, state, "response.output_item.added", { output_index: tool.outputIndex, item: item });
 	}
@@ -406,6 +419,10 @@ function consumeToolDelta(delta: Record<string, unknown>, state: ResponsesStream
 	}
 	if (typeof fn["arguments"] === "string" && fn["arguments"].length > 0) {
 		tool.arguments += fn["arguments"];
+		if (tool.custom === true) {
+			// Chat 的 JSON 分片不能当作 custom 自由文本的增量；收尾时一次性给出 input.done。
+			return;
+		}
 		writeEvent(res, state, "response.function_call_arguments.delta", {
 			item_id: tool.itemId,
 			output_index: tool.outputIndex,
@@ -471,7 +488,7 @@ export function writeCompletedEvents(res: Response, state: ResponsesStreamState)
 					part: part,
 				});
 			}
-		} else if (item.type === "function_call") {
+		} else if (item.type === "function_call" || item.type === "custom_tool_call") {
 			const tool = [...state.tools.values()].find((candidate) => candidate.itemId === item.id);
 			if (tool !== undefined) {
 				const toolName = state.toolRegistry.fromChatName(tool.name);
@@ -481,14 +498,24 @@ export function writeCompletedEvents(res: Response, state: ResponsesStreamState)
 				} else {
 					delete item.namespace;
 				}
-				item.arguments = tool.arguments;
-				writeEvent(res, state, "response.function_call_arguments.done", {
-					item_id: item.id,
-					output_index: outputIndex,
-					arguments: tool.arguments,
-					name: toolName.name,
-					...(toolName.namespace !== undefined ? { namespace: toolName.namespace } : {}),
-				});
+				if (item.type === "custom_tool_call") {
+					item.input = unwrapCustomToolInput(tool.arguments);
+					delete item.arguments;
+					writeEvent(res, state, "response.custom_tool_call_input.done", {
+						item_id: item.id,
+						output_index: outputIndex,
+						input: item.input,
+					});
+				} else {
+					item.arguments = tool.arguments;
+					writeEvent(res, state, "response.function_call_arguments.done", {
+						item_id: item.id,
+						output_index: outputIndex,
+						arguments: tool.arguments,
+						name: toolName.name,
+						...(toolName.namespace !== undefined ? { namespace: toolName.namespace } : {}),
+					});
+				}
 			}
 		}
 		// Image items were closed when their bytes were delivered. Codex persists one

@@ -9,7 +9,6 @@
 import type { AnthropicMessagesRequestCompatibility } from "../../types/upstreamCompatibility";
 import { applyAnthropicToolChangeCompatibility } from "./AnthropicToolChanges";
 import { normalizeAnthropicThinking } from "./AnthropicThinkingCompatibility";
-import { projectDeepSeekClaudeCodePrefix } from "./DeepSeekAnthropicCache";
 import { backfillAnthropicThinkingHistory } from "./deepseekAnthropicHistory";
 
 /**
@@ -25,9 +24,6 @@ export function applyAnthropicMessagesCompatibility(
 	compatibility: AnthropicMessagesRequestCompatibility | undefined,
 ): Record<string, unknown> {
 	let next = body;
-	if (compatibility?.claudeCodePrefixProjection === true) {
-		next = projectDeepSeekClaudeCodePrefix(next, model);
-	}
 	next = normalizeAnthropicThinking(next, model);
 	if (compatibility?.toolChanges !== undefined) {
 		next = applyAnthropicToolChangeCompatibility(next, compatibility.toolChanges);

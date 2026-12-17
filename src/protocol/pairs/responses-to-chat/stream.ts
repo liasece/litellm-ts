@@ -28,6 +28,8 @@ import { asRecord, asRecordArray, numberAt, recordAt, stringAt } from "../../sha
 import { generateId, toResponsesId } from "../../shared/ids";
 import { splitThoughtSignature } from "../../shared/thoughtSignature";
 import { chatReasoningText, decodeChatUsage, readChatFinish } from "../../codec/chat";
+import { unwrapCustomToolInput } from "../../shared/responsesCustomTool";
+import { planResponsesChatTools, type ResponsesChatToolPlan } from "./toolPlan";
 
 /** chat 流里工具调用分片的累计状态。 */
 interface ChatToolState {
@@ -75,6 +77,10 @@ interface ToolItemState {
 	name: string;
 	/** 已累计参数。 */
 	arguments: string;
+	/** 是否由 custom 工具折成 function。 */
+	readonly custom: boolean;
+	/** 原始 namespace；顶层工具或上游直接给出的名字时为 undefined。 */
+	readonly namespace?: string;
 }
 
 /** chat 用量归一化后的数字，缺失字段留 undefined。 */
@@ -161,9 +167,11 @@ class ChatToResponsesStream implements StreamTranslator {
 	private _usage: ChatUsageNumbers | undefined;
 	private _nextOutputIndex = 0;
 	private _finishReason: StreamFinishReason | undefined;
+	private readonly _toolPlan: ResponsesChatToolPlan;
 
 	constructor(context: TranslationContext) {
 		this._context = context;
+		this._toolPlan = planResponsesChatTools(context.requestBody ?? {});
 	}
 
 	/**
@@ -388,21 +396,37 @@ class ChatToResponsesStream implements StreamTranslator {
 	private _startToolItem(index: number, callId: string, name: string): ProtocolEvent[] {
 		const frames = [...this._startFrames(), ...this._closeReasoningItem(), ...this._closeTextItem()];
 		const outputIndex = this._nextOutputIndex++;
-		const itemId = `${this._responseId}_function_${outputIndex}`;
-		const item: Record<string, unknown> = {
-			id: itemId,
-			type: "function_call",
-			status: "in_progress",
-			call_id: callId,
-			name: name,
-			arguments: "",
-		};
+		const identity = this._toolPlan.byChatName.get(name);
+		const custom = identity?.custom === true;
+		const displayName = identity?.name ?? name;
+		const itemId = `${this._responseId}_${custom ? "custom" : "function"}_${outputIndex}`;
+		const item: Record<string, unknown> = custom
+			? {
+					id: itemId,
+					type: "custom_tool_call",
+					status: "in_progress",
+					call_id: callId,
+					name: displayName,
+					...(identity?.namespace === undefined ? {} : { namespace: identity.namespace }),
+					input: "",
+				}
+			: {
+					id: itemId,
+					type: "function_call",
+					status: "in_progress",
+					call_id: callId,
+					name: displayName,
+					...(identity?.namespace === undefined ? {} : { namespace: identity.namespace }),
+					arguments: "",
+				};
 		this._toolItems.set(index, {
 			itemId: itemId,
 			outputIndex: outputIndex,
 			callId: callId,
-			name: name,
+			name: displayName,
+			...(identity?.namespace === undefined ? {} : { namespace: identity.namespace }),
 			arguments: "",
+			custom: custom,
 		});
 		this._outputItems.set(outputIndex, item);
 		frames.push(this._event("response.output_item.added", { output_index: outputIndex, item: item }));
@@ -415,6 +439,11 @@ class ChatToResponsesStream implements StreamTranslator {
 			return [];
 		}
 		state.arguments += delta;
+		if (state.custom) {
+			// Chat 的 function arguments 是 JSON 分片，custom 的 input 是自由文本；
+			// 分片阶段无法安全解码，等收尾时一次性给出完整 input.done 即可。
+			return [];
+		}
 		return [
 			this._event("response.function_call_arguments.delta", {
 				item_id: state.itemId,
@@ -576,15 +605,36 @@ class ChatToResponsesStream implements StreamTranslator {
 			return [];
 		}
 		this._closedToolIndexes.add(index);
-		const item: Record<string, unknown> = {
-			id: state.itemId,
-			type: "function_call",
-			status: "completed",
-			call_id: state.callId,
-			name: state.name,
-			arguments: state.arguments,
-		};
+		const item: Record<string, unknown> = state.custom
+			? {
+					id: state.itemId,
+					type: "custom_tool_call",
+					status: "completed",
+					call_id: state.callId,
+					name: state.name,
+					...(state.namespace === undefined ? {} : { namespace: state.namespace }),
+					input: unwrapCustomToolInput(state.arguments),
+				}
+			: {
+					id: state.itemId,
+					type: "function_call",
+					status: "completed",
+					call_id: state.callId,
+					name: state.name,
+					...(state.namespace === undefined ? {} : { namespace: state.namespace }),
+					arguments: state.arguments,
+				};
 		this._outputItems.set(state.outputIndex, item);
+		if (state.custom) {
+			return [
+				this._event("response.custom_tool_call_input.done", {
+					item_id: state.itemId,
+					output_index: state.outputIndex,
+					input: item["input"],
+				}),
+				this._event("response.output_item.done", { output_index: state.outputIndex, item: item }),
+			];
+		}
 		return [
 			this._event("response.function_call_arguments.done", {
 				item_id: state.itemId,

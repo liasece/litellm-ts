@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import type { BuiltinGeneratedImage } from "../../capabilities/ImageGenerationCapability";
 import { reasoningTextFromBlock } from "../../core/utils/contentFields";
 import { toChatUsage } from "../../core/utils/usage";
+import { customToolArguments, unwrapCustomToolInput } from "../../protocol/shared/responsesCustomTool";
 import type { ThinkingBlock, ToolCall } from "../../types/openai";
 import { restoreNativeFunctionCallItem } from "./toolRegistry";
 import type {
@@ -31,12 +32,14 @@ export function chatMessagesToResponsesInput(
 	toolRegistry: ResponsesToolRegistry,
 ): Record<string, unknown>[] {
 	const input: Record<string, unknown>[] = [];
+	const customCallIds = new Set<string>();
 	for (const message of messages) {
 		const role = typeof message["role"] === "string" ? message["role"] : "user";
 		if (role === "tool" && typeof message["tool_call_id"] === "string") {
+			const callId = message["tool_call_id"];
 			input.push({
-				type: "function_call_output",
-				call_id: message["tool_call_id"],
+				type: customCallIds.has(callId) ? "custom_tool_call_output" : "function_call_output",
+				call_id: callId,
 				output: typeof message["content"] === "string" ? message["content"] : JSON.stringify(message["content"] ?? ""),
 			});
 			continue;
@@ -51,13 +54,24 @@ export function chatMessagesToResponsesInput(
 		const toolCalls = Array.isArray(message["tool_calls"]) ? (message["tool_calls"] as ToolCall[]) : [];
 		for (const toolCall of toolCalls) {
 			const mapped = toolRegistry.fromChatName(toolCall.function.name);
-			input.push({
-				type: "function_call",
-				call_id: toolCall.id,
-				name: mapped.name,
-				...(mapped.namespace ? { namespace: mapped.namespace } : {}),
-				arguments: toolCall.function.arguments,
-			});
+			if (mapped.custom === true) {
+				customCallIds.add(toolCall.id);
+				input.push({
+					type: "custom_tool_call",
+					call_id: toolCall.id,
+					name: mapped.name,
+					...(mapped.namespace ? { namespace: mapped.namespace } : {}),
+					input: unwrapCustomToolInput(toolCall.function.arguments),
+				});
+			} else {
+				input.push({
+					type: "function_call",
+					call_id: toolCall.id,
+					name: mapped.name,
+					...(mapped.namespace ? { namespace: mapped.namespace } : {}),
+					arguments: toolCall.function.arguments,
+				});
+			}
 		}
 	}
 	return input;
@@ -124,14 +138,19 @@ export function mapNativeResponsesToChatCompletion(
 	const refusal: string[] = [];
 	const reasoning: string[] = [];
 	for (const item of output) {
-		if (item["type"] === "function_call" && typeof item["name"] === "string") {
+		if ((item["type"] === "function_call" || item["type"] === "custom_tool_call") && typeof item["name"] === "string") {
 			const namespace = typeof item["namespace"] === "string" ? item["namespace"] : undefined;
+			const custom = item["type"] === "custom_tool_call";
 			toolCalls.push({
 				id: typeof item["call_id"] === "string" ? item["call_id"] : String(item["id"] ?? `call_${randomUUID()}`),
 				type: "function",
 				function: {
 					name: toolRegistry.toChatName(item["name"], namespace),
-					arguments: typeof item["arguments"] === "string" ? item["arguments"] : JSON.stringify(item["arguments"] ?? {}),
+					arguments: custom
+						? customToolArguments(typeof item["input"] === "string" ? item["input"] : "")
+						: typeof item["arguments"] === "string"
+							? item["arguments"]
+							: JSON.stringify(item["arguments"] ?? {}),
 				},
 			});
 			continue;
@@ -427,6 +446,17 @@ function buildFunctionCallItem(
 	toolRegistry: ResponsesToolRegistry,
 ): ResponseOutputItem {
 	const toolName = toolRegistry.fromChatName(toolCall.function.name);
+	if (toolName.custom === true) {
+		return {
+			id: `${responseId}_custom_${index}`,
+			type: "custom_tool_call",
+			status: "completed",
+			call_id: toolCall.id,
+			name: toolName.name,
+			...(toolName.namespace !== undefined ? { namespace: toolName.namespace } : {}),
+			input: unwrapCustomToolInput(toolCall.function.arguments),
+		};
+	}
 	return {
 		id: `${responseId}_function_${index}`,
 		type: "function_call",

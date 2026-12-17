@@ -7,7 +7,9 @@
  */
 
 import { createHash } from "node:crypto";
+import { CUSTOM_TOOL_INPUT_SCHEMA, customToolDescription } from "../../protocol/shared/responsesCustomTool";
 import type {
+	ResponsesCustomTool,
 	ResponsesFunctionTool,
 	ResponsesNamespaceTool,
 	ResponsesTool,
@@ -33,6 +35,30 @@ function buildChatFunctionTool(tool: ResponsesFunctionTool, name: string, namesp
 			...(description.length > 0 ? { description: description.join("\n\n") } : {}),
 			...(tool.parameters !== undefined ? { parameters: tool.parameters } : {}),
 			...(tool.strict !== undefined ? { strict: tool.strict } : {}),
+		},
+	};
+}
+
+/**
+ * 把 custom 自由文本工具包装成 Chat function。
+ *
+ * function 的参数 schema 故意只有 `input: string`，并在说明中讲清整段自由文本放这里；
+ * 上游模型才会按 Chat 函数调用它，而不是把原描述当成普通 JSON schema 工具。响应路径
+ * 再按登记表还原 custom_tool_call。
+ * @param tool - custom 工具声明
+ * @param name - 分配的 Chat 函数名
+ * @param namespaceDescription - namespace 的公共说明
+ */
+function buildChatCustomTool(tool: ResponsesCustomTool, name: string, namespaceDescription?: string): Record<string, unknown> {
+	const description = [namespaceDescription?.trim(), customToolDescription(tool as unknown as Record<string, unknown>)]
+		.filter((value): value is string => value !== undefined && value.length > 0)
+		.join("\n\n");
+	return {
+		type: "function",
+		function: {
+			name: name,
+			description: description,
+			parameters: structuredClone(CUSTOM_TOOL_INPUT_SCHEMA),
 		},
 	};
 }
@@ -147,13 +173,12 @@ export function buildResponsesToolRegistry(declarations: ResponsesToolDeclaratio
 	const sourceTools = declarations.effective;
 
 	for (const value of sourceTools) {
-		if (value?.type !== "function" || typeof value.name !== "string") {
+		if ((value?.type !== "function" && value?.type !== "custom") || typeof value.name !== "string") {
 			continue;
 		}
-		const tool = value as ResponsesFunctionTool;
-		usedNames.add(tool.name);
-		chatNameByResponsesName.set(responsesToolKey(tool.name), tool.name);
-		responsesNameByChatName.set(tool.name, { name: tool.name });
+		usedNames.add(value.name);
+		chatNameByResponsesName.set(responsesToolKey(value.name), value.name);
+		responsesNameByChatName.set(value.name, { name: value.name, ...(value.type === "custom" ? { custom: true } : {}) });
 	}
 
 	for (const value of sourceTools) {
@@ -162,17 +187,29 @@ export function buildResponsesToolRegistry(declarations: ResponsesToolDeclaratio
 			chatTools.push(buildChatFunctionTool(tool, tool.name));
 			continue;
 		}
+		if (value?.type === "custom" && typeof value.name === "string") {
+			chatTools.push(buildChatCustomTool(value as ResponsesCustomTool, value.name));
+			continue;
+		}
 		if (value?.type === "namespace" && typeof value.name === "string" && Array.isArray((value as ResponsesNamespaceTool).tools)) {
 			const namespaceTool = value as ResponsesNamespaceTool;
 			for (const nestedValue of namespaceTool.tools) {
-				if (nestedValue?.type !== "function" || typeof nestedValue.name !== "string") {
+				if ((nestedValue?.type !== "function" && nestedValue?.type !== "custom") || typeof nestedValue.name !== "string") {
 					continue;
 				}
 				const chatName = createNamespacedChatToolName(namespaceTool.name, nestedValue.name, usedNames);
 				usedNames.add(chatName);
 				chatNameByResponsesName.set(responsesToolKey(nestedValue.name, namespaceTool.name), chatName);
-				responsesNameByChatName.set(chatName, { name: nestedValue.name, namespace: namespaceTool.name });
-				chatTools.push(buildChatFunctionTool(nestedValue, chatName, namespaceTool.description));
+				responsesNameByChatName.set(chatName, {
+					name: nestedValue.name,
+					namespace: namespaceTool.name,
+					...(nestedValue.type === "custom" ? { custom: true } : {}),
+				});
+				chatTools.push(
+					nestedValue.type === "custom"
+						? buildChatCustomTool(nestedValue as ResponsesCustomTool, chatName, namespaceTool.description)
+						: buildChatFunctionTool(nestedValue as ResponsesFunctionTool, chatName, namespaceTool.description),
+				);
 			}
 		}
 	}
@@ -252,7 +289,7 @@ export function normalizeResponsesToolChoice(value: unknown, toolRegistry: Respo
 		return undefined;
 	}
 	const choice = value as Record<string, unknown>;
-	if (choice["type"] === "function" && typeof choice["name"] === "string") {
+	if ((choice["type"] === "function" || choice["type"] === "custom") && typeof choice["name"] === "string") {
 		const namespace = typeof choice["namespace"] === "string" ? choice["namespace"] : undefined;
 		return {
 			type: "function",
