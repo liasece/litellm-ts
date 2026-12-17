@@ -624,5 +624,10 @@
 	"Priority": "优先级",
 	"Subscription account updated": "订阅账号已更新",
 	"· Rates refresh hourly and expire after 10 days.": "· 每小时刷新；超过 10 天的汇率不用于显示。",
-	"🚅 Loading accounts...": "正在加载账号…"
+	"🚅 Loading accounts...": "正在加载账号…",
+	"Sign-in method": "登录方式",
+	"Choose how to sign in to add this account.": "选择用于添加此账号的登录方式。",
+	"Add a CommandCode API key to create an account.": "添加 CommandCode API 密钥以创建账号。",
+	"Add a new account, or choose a saved one to update its name or API key.": "添加新账号，或选择已保存的账号来更新名称或 API 密钥。",
+	"Leave blank to keep the current key.": "留空以保留当前密钥。"
 }
