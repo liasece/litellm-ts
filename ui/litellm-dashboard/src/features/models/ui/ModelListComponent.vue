@@ -583,15 +583,6 @@ async function all() {
 				@remove="removeModelFilter"
 				@clear="clearAllFilters"
 			/>
-			<UiPagination
-				compact
-				show-total
-				:loading="store.state.loading"
-				:model-value="store.state.page"
-				:page-size="store.state.size"
-				:total="store.state.total"
-				@change="store.page($event)"
-			/>
 		</div>
 		<UiTable
 			class="model-desktop-table"
@@ -841,6 +832,17 @@ async function all() {
 				@delete="emit('delete', $event)"
 				@credential="emit('credential', $event)"
 				@toggle-compare="toggleCompare"
+			/>
+		</div>
+		<div class="model-list-pagination">
+			<UiPagination
+				compact
+				show-total
+				:loading="store.state.loading"
+				:model-value="store.state.page"
+				:page-size="store.state.size"
+				:total="store.state.total"
+				@change="store.page($event)"
 			/>
 		</div>
 		<ModelCompareDialog

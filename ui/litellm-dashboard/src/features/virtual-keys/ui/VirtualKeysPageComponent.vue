@@ -267,15 +267,6 @@ onBeforeUnmount(() => {
 				@keydown.enter="commitSearch"
 				><template #prefix><UiIcon name="SearchOutlined" :size="14" /></template
 			></UiInput>
-			<UiPagination
-				compact
-				show-total
-				:model-value="state.page"
-				:page-size="state.pageSize"
-				:loading="state.loading"
-				:total="state.total"
-				@change="store.page($event)"
-			/>
 		</div>
 		<div class="vk-mobile-only">
 			<div class="vk-mobile-controls">
@@ -334,6 +325,15 @@ onBeforeUnmount(() => {
 			@time-range="applyKeyTimeRange"
 			@toggle-enabled="store.toggleEnabled"
 			@create="createOpen = true"
+		/>
+		<UiPagination
+			compact
+			show-total
+			:model-value="state.page"
+			:page-size="state.pageSize"
+			:loading="state.loading"
+			:total="state.total"
+			@change="store.page($event)"
 		/>
 		<KeyCreateDialog v-model:open="createOpen" :catalog="state.catalog" :rows="state.rows" :prefill="prefill" @created="created" />
 		<KeyDetailDrawer

@@ -45,13 +45,6 @@
 	flex: 1 1 220px;
 	max-width: 340px;
 }
-.vk-toolbar .ui-pagination {
-	justify-content: flex-start;
-	margin-left: auto;
-}
-.vk-toolbar .ui-pagination__total {
-	margin-right: auto;
-}
 .vk-fetch-icon {
 	width: 14px;
 	height: 14px;
@@ -419,9 +412,6 @@
 	}
 	.vk-actions .ui-button--icon-only {
 		min-width: 40px;
-	}
-	.vk-toolbar .ui-pagination {
-		justify-content: space-between;
 	}
 }
 @media (max-width: 640px) {

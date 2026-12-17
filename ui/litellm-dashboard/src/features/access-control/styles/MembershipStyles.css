@@ -8,6 +8,11 @@
 	gap: 0;
 	line-height: 22px;
 }
+.access-list-pagination {
+	padding: 10px 16px;
+	border-top: 1px solid var(--ui-border-subtle);
+	justify-content: space-between;
+}
 .access-pagination .ui-pagination__item {
 	min-width: 24px;
 	height: 24px;

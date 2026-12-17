@@ -179,8 +179,10 @@
 	border-bottom: 1px solid var(--model-panel-border);
 	background: var(--ui-surface);
 }
-.model-toolbar-meta > .ui-pagination {
-	margin-left: auto;
+.model-list-pagination {
+	padding: 8px 16px;
+	border-top: 1px solid var(--model-panel-border);
+	background: var(--ui-surface);
 }
 .model-toolbar-meta > .ui-active-filters {
 	flex-basis: 100%;

@@ -440,15 +440,6 @@ watch(
 										@refresh="list.refresh"
 									/>
 								</div>
-								<LogsPaginationComponent
-									:current-page="list.state.currentPage"
-									:page-size="list.state.pageSize"
-									:total="list.page.value.total"
-									:total-pages="list.page.value.total_pages"
-									:loading="list.state.loading"
-									@page="list.setPage"
-									@size="list.setPageSize"
-								/>
 							</div>
 						</div>
 						<LogsTableComponent
@@ -478,6 +469,17 @@ watch(
 							@clear-filters="clearLogFilters"
 							@refresh="list.refresh"
 						/>
+						<div class="logs-pagination">
+							<LogsPaginationComponent
+								:current-page="list.state.currentPage"
+								:page-size="list.state.pageSize"
+								:total="list.page.value.total"
+								:total-pages="list.page.value.total_pages"
+								:loading="list.state.loading"
+								@page="list.setPage"
+								@size="list.setPageSize"
+							/>
+						</div>
 					</div>
 				</div>
 				<KeyDetailDrawerComponent

@@ -270,7 +270,8 @@ function clearFilters(): void {
 </template>
 <style>
 .deleted-records-scroll {
-	height: 75vh;
+	/* 用上限而不是固定高度：记录不足一屏时表格保持自然高度，底部分页紧跟表尾。 */
+	max-height: 75vh;
 	overflow: auto;
 }
 .deleted-model-label {

@@ -46,8 +46,12 @@
 }
 .access-user-list .ui-table-frame {
 	border-width: 1px 0 0;
-	border-radius: 0 0 var(--ui-panel-radius) var(--ui-panel-radius);
+	border-radius: 0;
 	box-shadow: none;
+}
+.access-user-pagination {
+	padding: 8px 14px;
+	border-top: 1px solid var(--ui-border-subtle);
 }
 .access-user-id-cell {
 	display: flex;

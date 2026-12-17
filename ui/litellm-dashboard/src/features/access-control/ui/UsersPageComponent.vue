@@ -166,16 +166,6 @@ onBeforeUnmount(store.dispose);
 					</UiInput>
 					<UiButton type="submit" :loading="state.loading">{{ t("Search") }}</UiButton>
 				</form>
-				<UiPagination
-					compact
-					show-total
-					:loading="state.loading"
-					:model-value="state.page"
-					:page-count="state.totalPages"
-					:page-size="25"
-					:total="state.total"
-					@change="page($event)"
-				/>
 			</div>
 			<UsersTableComponent
 				:rows="rows"
@@ -194,6 +184,18 @@ onBeforeUnmount(store.dispose);
 				@time-range="applyUserTimeRange"
 				@clear-filters="clearFilters"
 			/>
+			<div class="access-user-pagination">
+				<UiPagination
+					compact
+					show-total
+					:loading="state.loading"
+					:model-value="state.page"
+					:page-count="state.totalPages"
+					:page-size="25"
+					:total="state.total"
+					@change="page($event)"
+				/>
+			</div>
 		</section>
 		<UserDetailsComponent
 			v-if="state.detailId"

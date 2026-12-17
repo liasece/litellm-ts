@@ -92,16 +92,6 @@ onBeforeUnmount(store.dispose);
 </script>
 <template>
 	<div class="deleted-log-section">
-		<UiPagination
-			compact
-			show-total
-			:loading="store.state.loading || store.state.fetching"
-			:model-value="store.state.page"
-			:page-count="store.pages.value"
-			:page-size="50"
-			:total="store.state.total"
-			@change="store.page($event)"
-		/>
 		<DeletedRecordsTableComponent
 			:rows="store.rows.value"
 			:columns="deletedKeyColumns"
@@ -115,5 +105,17 @@ onBeforeUnmount(store.dispose);
 			@remove-filter="removeFilter"
 			@clear-filters="store.clearFilters"
 		/>
+		<div class="deleted-log-pagination">
+			<UiPagination
+				compact
+				show-total
+				:loading="store.state.loading || store.state.fetching"
+				:model-value="store.state.page"
+				:page-count="store.pages.value"
+				:page-size="50"
+				:total="store.state.total"
+				@change="store.page($event)"
+			/>
+		</div>
 	</div>
 </template>

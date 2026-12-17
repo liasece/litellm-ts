@@ -145,6 +145,10 @@
 	min-width: 0;
 	flex: 1 1 auto;
 }
+.logs-pagination {
+	padding: 8px 12px;
+	border-top: 1px solid var(--ui-border-subtle);
+}
 .logs-toolbar {
 	width: 100%;
 	min-width: 0;
@@ -375,9 +379,6 @@
 		min-width: 66px;
 		padding-top: 0;
 		padding-bottom: 0;
-	}
-	.logs-controls-row .ui-pagination {
-		width: 100%;
 	}
 	/* 手机筛选面板铺满底部弹层，避免 288px 固定宽度在 320px 屏里留下空隙。 */
 	.logs-filter-panel {

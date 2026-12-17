@@ -180,20 +180,7 @@ onBeforeUnmount(store.dispose);
 					><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Create Team") }}</UiButton
 				>
 			</header>
-			<UiCard appearance="antd" :padding="0"
-				><div class="access-list-toolbar access-team-toolbar">
-					<div class="access-pagination">
-						<span>{{ state.total }} {{ t("teams") }}</span
-						><UiPagination
-							v-model="state.page"
-							v-model:page-size="state.pageSize"
-							:total="state.total"
-							show-size-changer
-							:page-size-options="[10, 20, 50]"
-							@change="store.refresh"
-						/>
-					</div>
-				</div>
+			<UiCard appearance="antd" :padding="0">
 				<UiTable
 					:columns="columns"
 					:rows="rows"
@@ -310,7 +297,19 @@ onBeforeUnmount(store.dispose);
 									danger
 									@click="state.deleting = team(row)"
 							/></template></div
-					></template> </UiTable></UiCard></template
+					></template>
+				</UiTable>
+				<div class="access-pagination access-list-pagination">
+					<span>{{ state.total }} {{ t("teams") }}</span
+					><UiPagination
+						v-model="state.page"
+						v-model:page-size="state.pageSize"
+						:total="state.total"
+						show-size-changer
+						:page-size-options="[10, 20, 50]"
+						@change="store.refresh"
+					/>
+				</div> </UiCard></template
 		><TeamDetailsComponent
 			v-else
 			:key="state.detailId"

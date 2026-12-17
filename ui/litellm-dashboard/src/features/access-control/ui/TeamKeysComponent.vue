@@ -68,12 +68,7 @@ onBeforeUnmount(() => {
 <template>
 	<section class="access-team-keys">
 		<AccessNoticeComponent :error="state.error" :message="state.message" />
-		<UiPagination
-			:model-value="state.page"
-			:total="state.total"
-			:page-size="50"
-			@change="store.page($event)"
-		/><VirtualKeysTableComponent
+		<VirtualKeysTableComponent
 			:rows="state.rows"
 			:catalog="catalog"
 			:loading="state.loading"
@@ -96,5 +91,6 @@ onBeforeUnmount(() => {
 			@updated="store.refresh"
 			@deleted="store.refresh"
 		/>
+		<UiPagination :model-value="state.page" :total="state.total" :page-size="50" @change="store.page($event)" />
 	</section>
 </template>
