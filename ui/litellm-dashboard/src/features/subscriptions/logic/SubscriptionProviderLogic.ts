@@ -28,6 +28,15 @@ export const SUBSCRIPTION_PROVIDER_ACCOUNT_SOURCES: Readonly<Record<string, stri
 	[subscription_provider_slugs.xai]: "xai",
 };
 
+/**
+ * 账号行保存的是来源名（例如 codex），名称和图标要回到公开 slug 才能从 Provider 目录查询。
+ * 未登记的来源返回空串，由调用方按原始值兜底。
+ */
+export function subscriptionProviderSlugForSource(source: string): string {
+	const normalized = source.trim().toLowerCase();
+	return Object.entries(SUBSCRIPTION_PROVIDER_ACCOUNT_SOURCES).find(([, value]) => value === normalized)?.[0] ?? "";
+}
+
 /** 是否第一方订阅 Provider（公开 slug）。 */
 export function isSubscriptionProviderSlug(value: unknown): boolean {
 	return typeof value === "string" && subscriptionSlugs.has(value.trim().toLowerCase());

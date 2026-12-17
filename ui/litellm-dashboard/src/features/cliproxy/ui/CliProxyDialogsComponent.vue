@@ -18,6 +18,7 @@ import CliProxyPasswordInput from "./CliProxyPasswordInputComponent.vue";
 import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityComponent.vue";
 import ProviderLogoComponent from "../../providers/ui/ProviderLogoComponent.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
+import { subscriptionProviderSlugForSource } from "../../subscriptions/logic/SubscriptionProviderLogic";
 
 const props = defineProps<{ store: CliProxyStore }>();
 const state = props.store.state;
@@ -28,7 +29,7 @@ const editsApiKey = computed(() => state.editingAccount !== null && canEditSubsc
 const editProvider = computed(() => {
 	const account = state.editingAccount;
 	if (!account) return null;
-	const provider = getProviderLogoAndName(account.provider);
+	const provider = getProviderLogoAndName(subscriptionProviderSlugForSource(account.provider) || account.provider);
 	const name = provider.displayName;
 	return {
 		logo: provider.logo,
