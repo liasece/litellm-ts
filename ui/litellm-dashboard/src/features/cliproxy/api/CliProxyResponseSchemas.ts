@@ -48,9 +48,11 @@ const account = z
 		trashed_at: z.string().nullable().optional(),
 		provider: z.string(),
 		email: z.string().nullable(),
+		display_name: z.string().nullable().optional(),
 		label: z.string().nullable().optional(),
 		disabled: z.boolean(),
 		weight: z.number().nullable(),
+		priority: z.number().optional(),
 		health: accountHealth,
 		modified_at: z.string(),
 	})

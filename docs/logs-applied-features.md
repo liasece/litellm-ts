@@ -34,7 +34,7 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 | `reasoning_effort:default` | 调用方没有指定档位时补默认值 | 同上 |
 | `output_limit:clamped` | 请求声明的输出上限超过上游上限，发往上游的值被压到上限 | `src/subscriptions/native/bridge.ts` |
 | `tag_routing` | 按 `metadata.tags` 过滤候选 deployment | `src/router/TagRouting.ts` |
-| `subscription_account` | 本次请求实际由哪个订阅账号执行，`detail` 是账号展示名（邮箱 → label → auth 文件名，带 Provider 前缀） | `src/subscriptions/native/bridge.ts` |
+| `subscription_account` | 本次请求实际由哪个订阅账号执行，`detail` 是账号展示名（display_name → 邮箱 → label → auth 文件名，带 Provider 前缀） | `src/subscriptions/native/bridge.ts` |
 
 ## 采集方式
 

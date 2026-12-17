@@ -4,8 +4,11 @@ import { t } from "@/features/platform/i18n/Locale";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
+import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
+import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
 import type { CliProxyStore } from "../stores/CliProxyStore";
+import { canEditSubscriptionApiKey } from "../logic/AccountEditLogic";
 import CliProxyPasswordInput from "./CliProxyPasswordInputComponent.vue";
 import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityComponent.vue";
 const props = defineProps<{ store: CliProxyStore }>();
@@ -13,6 +16,7 @@ const state = props.store.state;
 // 登录命令里的 {origin} 必须换成当前页面来源：生产与开发的前端基路径不同，后端
 // 不知道用户是从哪个地址打开 Dashboard 的。
 const oauthOutput = computed(() => (state.oauthSession?.output ?? []).join("\n").replaceAll("{origin}", window.location.origin));
+const editsApiKey = computed(() => state.editingAccount !== null && canEditSubscriptionApiKey(state.editingAccount.provider));
 </script>
 <template>
 	<UiDialog
@@ -43,23 +47,69 @@ const oauthOutput = computed(() => (state.oauthSession?.output ?? []).join("\n")
 		></UiDialog
 	>
 	<UiDialog
-		:open="state.editingCommandCode !== null"
-		:title="t('Edit CommandCode account')"
+		:open="state.editingAccount !== null"
+		:title="t('Edit subscription account')"
 		class="cp-account-dialog"
 		scroll-mode="overlay"
-		@update:open="!$event && (state.editingCommandCode = null)"
-		><div class="cp-stack cp-gap-16">
+		:width="560"
+		@update:open="!$event && store.closeAccountEdit()"
+	>
+		<div v-if="state.editingAccount" class="cp-stack cp-gap-16">
 			<label class="cp-field"
-				><span class="cp-secondary">{{ t("Label") }}</span
-				><UiInput v-model="state.editingCommandCodeLabel" /></label
+				><span class="cp-secondary">{{ t("Display name") }}</span
+				><UiInput
+					v-model="state.editingAccountName"
+					:aria-label="t('Display name')"
+					:placeholder="t('Leave blank to use the account email or label')" /></label
 			><label class="cp-field"
+				><span class="cp-secondary">{{ t("Account email") }}</span
+				><UiInput
+					v-model="state.editingAccountEmail"
+					type="email"
+					autocomplete="off"
+					:aria-label="t('Account email')"
+					:placeholder="t('Account email')" /></label
+			><label v-if="editsApiKey" class="cp-field"
 				><span class="cp-secondary">{{ t("New API key (leave blank to keep the current key)") }}</span
-				><CliProxyPasswordInput v-model="state.editingCommandCodeKey"
+				><CliProxyPasswordInput v-model="state.editingAccountApiKey"
 			/></label>
+			<p v-else class="cp-secondary cp-no-margin-bottom">
+				{{ t("OAuth accounts replace their credentials by signing in again.") }}
+			</p>
+			<div class="cp-inline cp-gap-16 cp-wrap">
+				<label class="cp-field">
+					<span class="cp-secondary">{{ t("Weight") }}</span>
+					<UiInputNumber
+						v-model="state.editingAccountWeight"
+						:min="0"
+						:max="1000000"
+						:aria-label="t('Weight')"
+						:placeholder="t('default')"
+					/>
+				</label>
+				<label class="cp-field">
+					<span class="cp-secondary">{{ t("Priority") }}</span>
+					<UiInputNumber
+						v-model="state.editingAccountPriority"
+						:min="-1000000"
+						:max="1000000"
+						:aria-label="t('Priority')"
+						:placeholder="t('default')"
+					/>
+				</label>
+				<label class="cp-inline cp-gap-8 cp-field">
+					<UiSwitch
+						:model-value="state.editingAccountEnabled"
+						:label="t('Enabled')"
+						@update:model-value="state.editingAccountEnabled = $event"
+					/>
+					<span>{{ t("Enabled") }}</span>
+				</label>
+			</div>
 		</div>
 		<template #footer
-			><UiButton @click="state.editingCommandCode = null">{{ t("Cancel") }}</UiButton
-			><UiButton variant="primary" :loading="state.busy === 'edit commandcode account'" @click="store.saveCommandCodeAccount">{{
+			><UiButton @click="store.closeAccountEdit()">{{ t("Cancel") }}</UiButton
+			><UiButton variant="primary" :loading="state.busy === 'edit subscription account'" @click="store.saveAccountEdit">{{
 				t("Save")
 			}}</UiButton></template
 		></UiDialog

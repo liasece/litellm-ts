@@ -372,3 +372,85 @@ describe("SubscriptionRuntimeManager account health", () => {
 		runtime.shutdown();
 	});
 });
+
+describe("SubscriptionRuntimeManager account editing", () => {
+	it("updates the display name, email, weight and priority and clears the display name with null", async () => {
+		const { runtime, accounts } = createRuntime({ authDir: root });
+		await accounts.writeRaw("codex-edit.json", { type: "codex", access_token: "stale-token" });
+		const [account] = await runtime.listAccounts();
+		expect(account?.display_name).toBeNull();
+
+		await runtime.updateAccount(account!.auth_index, {
+			displayName: "  主账号  ",
+			email: "owner@example.com",
+			weight: 3,
+			priority: 2,
+		});
+
+		const [updated] = await runtime.listAccounts();
+		expect(updated).toMatchObject({
+			display_name: "主账号",
+			email: "owner@example.com",
+			weight: 3,
+			priority: 2,
+		});
+
+		await runtime.updateAccount(account!.auth_index, { displayName: null });
+		expect((await runtime.listAccounts())[0]?.display_name).toBeNull();
+		runtime.shutdown();
+	});
+
+	it("rotates an OpenCode Go API key through the encrypted record and keeps the account identity", async () => {
+		const { runtime, accounts } = createRuntime({ authDir: root });
+		await runtime.saveSubscriptionKey("opencode-go", undefined, "Round", "sk-round-old");
+		const [account] = await runtime.listAccounts();
+		await runtime.updateAccount(account!.auth_index, { displayName: "Round main", apiKey: "sk-round-new" });
+
+		const [updated] = await runtime.listAccounts();
+		expect(updated?.auth_index).toBe(account!.auth_index);
+		expect(updated?.key).toBe(account!.key);
+		expect(updated?.display_name).toBe("Round main");
+		expect((await accounts.findById(account!.auth_index))?.raw["api_key"]).toBe("sk-round-new");
+		expect(await runtime.listSavedKeys("opencode-go")).toEqual([expect.objectContaining({ label: "Round" })]);
+		runtime.shutdown();
+	});
+
+	it("rotates a managed CommandCode key, carries admin fields to the new account and trashes the old row", async () => {
+		const { runtime } = createRuntime({ authDir: root });
+		await runtime.addCommandCodeAccount("cc-old-key", "CommandCode Original");
+		const [original] = await runtime.listAccounts();
+
+		await runtime.updateAccount(original!.auth_index, {
+			displayName: "主号",
+			email: "owner@example.com",
+			weight: 4,
+			priority: 2,
+			apiKey: "cc-new-key",
+		});
+
+		const [updated] = await runtime.listAccounts();
+		expect(updated?.auth_index).not.toBe(original!.auth_index);
+		expect(updated).toMatchObject({
+			provider: "commandcode",
+			display_name: "主号",
+			email: "owner@example.com",
+			weight: 4,
+			priority: 2,
+		});
+		expect(updated?.label).toBe("CommandCode Original");
+		expect((await runtime.listAccounts({ includeTrashed: true })).filter((row) => row.trashed)).toHaveLength(1);
+		expect((await runtime.listCommandCodeAccounts())[0]?.label).toBe("CommandCode Original");
+		runtime.shutdown();
+	});
+
+	it("rejects API key changes for OAuth accounts", async () => {
+		const { runtime, accounts } = createRuntime({ authDir: root });
+		await accounts.writeRaw("codex-no-key-edit.json", { type: "codex", access_token: "stale-token" });
+		const [account] = await runtime.listAccounts();
+		await expect(runtime.updateAccount(account!.auth_index, { apiKey: "sk-not-oauth" })).rejects.toThrow(
+			"OAuth 订阅账号的凭据需通过重新登录更新",
+		);
+		expect((await accounts.findById(account!.auth_index))?.raw["api_key"]).toBeUndefined();
+		runtime.shutdown();
+	});
+});

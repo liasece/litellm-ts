@@ -61,6 +61,8 @@ export interface Account {
 	trashed_at?: string | null;
 	provider: string;
 	email: string | null;
+	/** 管理员设置的显示名；展示时优先于邮箱与 label。 */
+	display_name?: string | null;
 	label?: string | null;
 	disabled: boolean;
 	weight: number | null;

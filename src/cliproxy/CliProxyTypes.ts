@@ -202,6 +202,10 @@ export interface CliProxyAccountSummary {
 	 */
 	readonly email: string | null;
 	/**
+	 * 管理员设置的账号显示名；展示时优先于邮箱与 label。
+	 */
+	readonly display_name: string | null;
+	/**
 	 * 管理面自定义的账号标签；Key 型账号通常只有标签没有邮箱。
 	 */
 	readonly label: string | null;

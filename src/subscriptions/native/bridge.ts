@@ -896,6 +896,7 @@ export class SubscriptionBridge {
 				id: "subscription_account",
 				replaceDetail: true,
 				detail: subscriptionAccountDisplayName({
+					displayName: latest.displayName,
 					email: latest.email,
 					label: latest.label,
 					accountKey: latest.key,

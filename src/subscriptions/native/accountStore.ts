@@ -143,6 +143,7 @@ function toAccount(row: StoredSubscriptionAccount): SubscriptionAccount {
 		lastError: typeof raw["last_error"] === "string" ? raw["last_error"] : undefined,
 		refreshFailures: typeof raw["refresh_failures"] === "number" ? raw["refresh_failures"] : undefined,
 		email: typeof raw["email"] === "string" ? raw["email"] : undefined,
+		displayName: typeof raw["display_name"] === "string" ? raw["display_name"] : undefined,
 		label: typeof raw["label"] === "string" ? raw["label"] : undefined,
 		expiresAt: expiresAtOf(raw),
 		updatedAt: row.updatedAt.toISOString(),
@@ -364,6 +365,15 @@ export class SubscriptionAccountStore {
 	 */
 	async setEmail(ref: string, email: string | null): Promise<void> {
 		await this.patchRaw(ref, { email: email });
+	}
+
+	/**
+	 * 设置账号显示名；null 删除该字段，回到邮箱 / label 的展示顺序。
+	 * @param ref - 账号 ID 或账号键
+	 * @param displayName - 显示名或 null
+	 */
+	async setDisplayName(ref: string, displayName: string | null): Promise<void> {
+		await this.patchRaw(ref, { display_name: displayName });
 	}
 
 	/**

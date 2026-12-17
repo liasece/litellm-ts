@@ -3,6 +3,7 @@ import { logsApi } from "../../logs/api/LogsApi";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import type { LogEntry } from "../../logs/support/LogsModels";
 import { cliProxyApi } from "../api/CliProxyApi";
+import { subscriptionAccountUpdatePayload } from "../logic/AccountEditLogic";
 import type {
 	Account,
 	AccountQuota,
@@ -20,9 +21,13 @@ export function createCliProxyStore() {
 		commandCodeAccounts: [] as CommandCodeAccount[],
 		commandCodeLabel: "",
 		commandCodeKey: "",
-		editingCommandCode: null as CommandCodeAccount | null,
-		editingCommandCodeLabel: "",
-		editingCommandCodeKey: "",
+		editingAccount: null as Account | null,
+		editingAccountName: "",
+		editingAccountEmail: "",
+		editingAccountApiKey: "",
+		editingAccountWeight: null as number | null,
+		editingAccountPriority: null as number | null,
+		editingAccountEnabled: true,
 		logs: [] as CliProxyLogEntry[],
 		logCursor: 0,
 		/**
@@ -202,25 +207,40 @@ export function createCliProxyStore() {
 			state.busy = null;
 		}
 	};
-	const editCommandCodeAccount = (account: CommandCodeAccount) => {
-		state.editingCommandCode = account;
-		state.editingCommandCodeLabel = account.label;
-		state.editingCommandCodeKey = "";
+	const openAccountEdit = (account: Account) => {
+		state.editingAccount = account;
+		state.editingAccountName = account.display_name ?? "";
+		state.editingAccountEmail = account.email ?? "";
+		state.editingAccountApiKey = "";
+		state.editingAccountWeight = account.weight;
+		state.editingAccountPriority = account.priority ?? 0;
+		state.editingAccountEnabled = !account.disabled;
 	};
-	const saveCommandCodeAccount = async () => {
-		if (!state.editingCommandCode) return;
-		state.busy = "edit commandcode account";
+	const closeAccountEdit = () => {
+		state.editingAccount = null;
+		state.editingAccountApiKey = "";
+	};
+	const saveAccountEdit = async () => {
+		if (!state.editingAccount) return;
+		state.busy = "edit subscription account";
 		try {
-			const payload: Record<string, string> = { label: state.editingCommandCodeLabel };
-			if (state.editingCommandCodeKey.trim()) payload.api_key = state.editingCommandCodeKey;
-			await cliProxyApi("/subscriptions/commandcode/accounts/" + state.editingCommandCode.index, {
+			await cliProxyApi("/subscriptions/accounts/" + encodeURIComponent(state.editingAccount.auth_index), {
 				method: "PATCH",
-				body: JSON.stringify(payload),
+				body: JSON.stringify(
+					subscriptionAccountUpdatePayload({
+						displayName: state.editingAccountName,
+						email: state.editingAccountEmail,
+						apiKey: state.editingAccountApiKey,
+						weight: state.editingAccountWeight,
+						priority: state.editingAccountPriority,
+						enabled: state.editingAccountEnabled,
+					}),
+				),
 			});
-			state.editingCommandCode = null;
-			state.editingCommandCodeKey = "";
+			state.editingAccount = null;
+			state.editingAccountApiKey = "";
 			await Promise.all([refreshAccounts(), refreshCommandCodeAccounts()]);
-			notify("success", "CommandCode account updated");
+			notify("success", "Subscription account updated");
 		} catch (error) {
 			fail(error);
 		} finally {
@@ -308,8 +328,9 @@ export function createCliProxyStore() {
 		startOAuth,
 		sendOAuthInput,
 		addCommandCodeAccount,
-		editCommandCodeAccount,
-		saveCommandCodeAccount,
+		openAccountEdit,
+		closeAccountEdit,
+		saveAccountEdit,
 		updateAccount,
 		removeAccount,
 		purgeAccount,

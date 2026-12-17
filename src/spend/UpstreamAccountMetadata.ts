@@ -100,6 +100,7 @@ export async function loadUpstreamAccountIdentities(
 		string,
 		{
 			readonly email: string | null;
+			readonly displayName: string | null;
 			readonly label: string | null;
 			readonly accountKey: string;
 			readonly provider: string;
@@ -114,6 +115,7 @@ export async function loadUpstreamAccountIdentities(
 			for (const row of rows) {
 				subscriptions.set(row.id, {
 					email: row.email,
+					displayName: row.displayName,
 					label: row.label,
 					accountKey: row.accountKey,
 					provider: row.provider,
@@ -149,6 +151,7 @@ export async function loadUpstreamAccountIdentities(
 				kind: "subscription",
 				id: ref.id,
 				label: subscriptionAccountDisplayName({
+					displayName: account?.displayName,
 					email: account?.email,
 					label: account?.label,
 					accountKey: account?.accountKey,

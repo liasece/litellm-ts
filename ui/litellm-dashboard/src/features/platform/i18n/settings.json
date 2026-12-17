@@ -617,6 +617,12 @@
 	"worker output token limit": "工作模型输出 Token 上限",
 	"xAI login": "xAI 登录",
 	"DevEco Code login": "DevEco Code 登录",
+	"Edit subscription account": "编辑订阅账号",
+	"Display name": "显示名称",
+	"Leave blank to use the account email or label": "留空时使用账号邮箱或标签",
+	"OAuth accounts replace their credentials by signing in again.": "OAuth 账号需重新登录以更新凭据。",
+	"Priority": "优先级",
+	"Subscription account updated": "订阅账号已更新",
 	"· Rates refresh hourly and expire after 10 days.": "· 每小时刷新；超过 10 天的汇率不用于显示。",
 	"🚅 Loading accounts...": "正在加载账号…"
 }

@@ -172,17 +172,49 @@ export function registerCliProxyManagementRoutes(parent: Router, runtime: Subscr
 
 	registerRoute(router, { method: "patch", path: "/accounts/:account" }, async (req) => {
 		const body = bodyRecord(req);
-		const disabled = typeof body["disabled"] === "boolean" ? body["disabled"] : undefined;
-		const weight = body["weight"] === null || typeof body["weight"] === "number" ? body["weight"] : undefined;
-		// 邮箱是账号展示身份：null 表示清除，缺失表示不改；格式校验交给账号仓库。
-		const email = body["email"] === null || typeof body["email"] === "string" ? (body["email"] as string | null) : undefined;
-		if (body["email"] !== undefined && email === undefined) {
+		const disabled = body["disabled"];
+		if (disabled !== undefined && typeof disabled !== "boolean") {
+			throw ApiError.badRequest("账号启用状态必须是布尔值");
+		}
+		const weight = body["weight"];
+		if (weight !== undefined && weight !== null && typeof weight !== "number") {
+			throw ApiError.badRequest("账号权重必须是数字或 null");
+		}
+		const priority = body["priority"];
+		if (priority !== undefined && priority !== null && typeof priority !== "number") {
+			throw ApiError.badRequest("账号优先级必须是数字或 null");
+		}
+		// 邮箱、显示名是展示身份：null 表示清除，缺失表示不改；格式校验交给账号仓库。
+		const email = body["email"];
+		if (email !== undefined && email !== null && typeof email !== "string") {
 			throw ApiError.badRequest("账号邮箱必须是字符串或 null");
 		}
-		if (disabled === undefined && weight === undefined && email === undefined) {
-			throw ApiError.badRequest("必须提供 disabled、weight 或 email");
+		const displayName = body["display_name"];
+		if (displayName !== undefined && displayName !== null && typeof displayName !== "string") {
+			throw ApiError.badRequest("账号名称必须是字符串或 null");
 		}
-		await runtime.updateAccount(routeParam(req, "account"), { disabled: disabled, weight: weight, email: email });
+		const apiKey = body["api_key"];
+		if (apiKey !== undefined && typeof apiKey !== "string") {
+			throw ApiError.badRequest("订阅 API key 必须是字符串");
+		}
+		if (
+			disabled === undefined &&
+			weight === undefined &&
+			priority === undefined &&
+			email === undefined &&
+			displayName === undefined &&
+			apiKey === undefined
+		) {
+			throw ApiError.badRequest("必须提供 disabled、weight、priority、email、display_name 或 api_key");
+		}
+		await runtime.updateAccount(routeParam(req, "account"), {
+			disabled: disabled,
+			weight: weight,
+			priority: priority,
+			email: email,
+			displayName: displayName,
+			apiKey: apiKey,
+		});
 		return { status: "ok" };
 	});
 

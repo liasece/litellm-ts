@@ -249,6 +249,7 @@ export class WebUiSupportRepository extends BaseRepository {
 			readonly accountKey: string;
 			readonly provider: string;
 			readonly email: string | null;
+			readonly displayName: string | null;
 			readonly label: string | null;
 			readonly trashedAt: Date | null;
 		}>
@@ -259,6 +260,7 @@ export class WebUiSupportRepository extends BaseRepository {
 				accountKey: LiteLLM_SubscriptionAccount.account_key,
 				provider: LiteLLM_SubscriptionAccount.provider,
 				email: sql<string | null>`${LiteLLM_SubscriptionAccount.payload}->>'email'`,
+				displayName: sql<string | null>`${LiteLLM_SubscriptionAccount.payload}->>'display_name'`,
 				label: sql<string | null>`${LiteLLM_SubscriptionAccount.payload}->>'label'`,
 				trashedAt: LiteLLM_SubscriptionAccount.trashed_at,
 			})
@@ -268,6 +270,7 @@ export class WebUiSupportRepository extends BaseRepository {
 			readonly accountKey: string;
 			readonly provider: string;
 			readonly email: string | null;
+			readonly displayName: string | null;
 			readonly label: string | null;
 			readonly trashedAt: Date | null;
 		}>;

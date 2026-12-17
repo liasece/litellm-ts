@@ -58,6 +58,8 @@ export interface SubscriptionAccount {
 	readonly refreshFailures?: number;
 	/** 展示用邮箱。 */
 	readonly email?: string;
+	/** 管理员设置的显示名；展示时优先于邮箱与 label。 */
+	readonly displayName?: string;
 	/** 展示用标签。 */
 	readonly label?: string;
 	/** access token 到期时间（毫秒时间戳）。 */

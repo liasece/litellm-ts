@@ -14,7 +14,7 @@ import {
 	type SubscriptionProvider as SubscriptionProviderId,
 } from "../../types/providerName";
 import { SubscriptionAccountKeys, type KeySubscription, type SavedSubscriptionKey } from "../SubscriptionAccountKeys";
-import { normalizeAccountEmail } from "../accountEmail";
+import { normalizeAccountDisplayName, normalizeAccountEmail } from "../accountEmail";
 import { LEGACY_ACCOUNT_IMPORT_STATE_PARAM, SubscriptionAccountStore, defaultSubscriptionAuthDir } from "./accountStore";
 import { codexExpiryMs } from "./auth/codexOAuth";
 import { disableInvalidAccount, isTerminalRefreshFailure } from "./auth/refreshFailure";
@@ -329,14 +329,55 @@ export class SubscriptionRuntimeManager {
 	}
 
 	/**
-	 * 更新账号禁用/权重/展示邮箱。
+	 * 更新订阅账号。
+	 *
+	 * 所有字段先校验再落盘，避免一次请求里的非法字段让其他字段只写了一半。API key
+	 * 属于各来源的配置事实源：OpenCode Go / OpenKodo 在加密保存的密钥记录里，托管的
+	 * CommandCode 账号在 config_yaml 里，只有找不到来源记录的历史账号才直接写账号正文。
+	 * CommandCode 的账号 ID 由 API key 派生，换 key 会生成新账号并把旧行移入回收站，
+	 * 因此其它管理字段要在换号之后应用到新账号上。
 	 * @param ref - 账号 ID 或账号键
 	 * @param patch - 变更
 	 */
-	async updateAccount(ref: string, patch: { disabled?: boolean; weight?: number | null; email?: string | null }): Promise<void> {
-		const account = await this._accountByRef(ref);
-		// 先校验邮箱再落盘，避免非法邮箱让同一次请求里的 disabled/weight 只写了一半。
+	async updateAccount(
+		ref: string,
+		patch: {
+			disabled?: boolean;
+			weight?: number | null;
+			priority?: number | null;
+			email?: string | null;
+			displayName?: string | null;
+			apiKey?: string;
+		},
+	): Promise<void> {
+		let account = await this._accountByRef(ref);
+		// 先校验所有字段再落盘：非法字段不能让同一次请求里的其他字段只写了一半。
 		const email = patch.email === undefined ? undefined : normalizeAccountEmail(patch.email);
+		const displayName = patch.displayName === undefined ? undefined : normalizeAccountDisplayName(patch.displayName);
+		if (
+			patch.weight !== undefined &&
+			patch.weight !== null &&
+			(!Number.isFinite(patch.weight) || patch.weight < 0 || patch.weight > 1_000_000)
+		) {
+			throw ApiError.badRequest("订阅账号权重必须在 0-1000000 之间");
+		}
+		if (
+			patch.priority !== undefined &&
+			patch.priority !== null &&
+			(!Number.isInteger(patch.priority) || patch.priority < -1_000_000 || patch.priority > 1_000_000)
+		) {
+			throw ApiError.badRequest("订阅账号优先级必须是 -1000000 到 1000000 之间的整数");
+		}
+		const apiKey = patch.apiKey === undefined ? undefined : normalizeSubscriptionApiKey(patch.apiKey);
+		if (apiKey !== undefined && !KEYED_ACCOUNT_SOURCES.has(account.source)) {
+			throw ApiError.badRequest("OAuth 订阅账号的凭据需通过重新登录更新");
+		}
+		if (apiKey !== undefined) {
+			account = await this._rotateSubscriptionKey(account, apiKey);
+		}
+		if (displayName !== undefined) {
+			await this._accounts.setDisplayName(account.id, displayName);
+		}
 		if (patch.disabled !== undefined) {
 			await this._accounts.setDisabled(account.id, patch.disabled);
 			if (!patch.disabled) {
@@ -348,16 +389,60 @@ export class SubscriptionRuntimeManager {
 			}
 		}
 		if (patch.weight !== undefined) {
-			if (patch.weight !== null && (!Number.isFinite(patch.weight) || patch.weight < 0 || patch.weight > 1_000_000)) {
-				throw ApiError.badRequest("订阅账号权重必须在 0-1000000 之间");
-			}
 			await this._accounts.setWeight(account.id, patch.weight);
+		}
+		if (patch.priority !== undefined) {
+			await this._accounts.patchRaw(account.id, { priority: patch.priority });
 		}
 		if (email !== undefined) {
 			await this._accounts.setEmail(account.id, email);
 		}
 		this._scheduler.reset();
 		this.appendSystemLog(`订阅账号 ${account.key} 已更新`);
+	}
+
+	/**
+	 * 轮换 API key 型账号的凭据。
+	 *
+	 * 返回值可能是换号后的新账号（CommandCode 的账号 ID 由 key 派生）。调用方随后把
+	 * 其它管理字段写到返回的账号上，不能继续用旧快照。
+	 * @param account - 轮换前的账号
+	 * @param apiKey - 已校验的新 key
+	 */
+	private async _rotateSubscriptionKey(account: SubscriptionAccount, apiKey: string): Promise<SubscriptionAccount> {
+		if (await this._accounts.hasApiKey(account.source, apiKey, account.key)) {
+			throw ApiError.conflict("该订阅账号已存在");
+		}
+		await this._accountKeys.load();
+		const saved = this._accountKeys
+			.list()
+			.find((entry) => entry.provider === account.source && savedKeyAccountFilename(entry.provider, entry.id) === account.key);
+		if (saved) {
+			await this.saveSubscriptionKey(account.source as KeySubscription, saved.id, saved.label, apiKey);
+			const updated = await this._accounts.findById(account.id);
+			if (!updated) {
+				throw ApiError.notFound("订阅账号不存在");
+			}
+			return updated;
+		}
+		if (account.source === "commandcode") {
+			const entries = commandCodeEntries(this.userConfig);
+			const index = entries.findIndex(
+				(entry) => typeof entry["api-key"] === "string" && commandCodeAccountFilename(entry["api-key"] as string) === account.key,
+			);
+			if (index >= 0) {
+				const metadata = accountMetadataForKeyRotation(account);
+				await this.updateCommandCodeAccount(index, { apiKey: apiKey });
+				const next = await this._accounts.findByKey(commandCodeAccountFilename(apiKey), "commandcode");
+				if (!next) {
+					throw ApiError.unavailable("CommandCode 账号更新后未找到新账号");
+				}
+				await this._accounts.patchRaw(next.id, metadata);
+				return (await this._accounts.findById(next.id)) ?? next;
+			}
+		}
+		await this._accounts.patchRaw(account.id, { api_key: apiKey });
+		return (await this._accounts.findById(account.id)) ?? account;
 	}
 
 	/**
@@ -745,6 +830,7 @@ export class SubscriptionRuntimeManager {
 			trashed_at: account.trashedAt ?? null,
 			provider: account.source,
 			email: account.email ?? null,
+			display_name: account.displayName ?? null,
 			label: account.label ?? null,
 			disabled: account.disabled,
 			weight: account.raw["weight"] === undefined ? null : account.weight,
@@ -1142,6 +1228,36 @@ export class SubscriptionRuntimeManager {
 /** 带设备码登录的扩展鉴权接口。 */
 interface SubscriptionAuthHandlerWithDevice {
 	startDeviceLogin?: () => Promise<SubscriptionLoginSession>;
+}
+
+/** 使用 API key 凭据的订阅来源；只有这些来源允许在管理面轮换 key。 */
+const KEYED_ACCOUNT_SOURCES = new Set<SubscriptionSource>(["commandcode", "opencode-go", "openkodo"]);
+
+/**
+ * 校验新的订阅 API key。
+ * @param value - 请求里的 key
+ * @throws {ApiError} key 为空、过长或包含控制字符时抛出
+ */
+function normalizeSubscriptionApiKey(value: string): string {
+	const apiKey = typeof value === "string" ? value.trim() : "";
+	if (!apiKey || apiKey.length > 8_192 || [...apiKey].some((character) => character.charCodeAt(0) < 0x20)) {
+		throw ApiError.badRequest("请填写有效的订阅 API key");
+	}
+	return apiKey;
+}
+
+/**
+ * CommandCode 换 key 会把账号行换成新的派生 ID，换号前把管理员设置带过去。
+ * @param account - 换号前的账号
+ */
+function accountMetadataForKeyRotation(account: SubscriptionAccount): Record<string, unknown | null> {
+	return {
+		display_name: account.displayName ?? null,
+		email: account.email ?? null,
+		weight: Object.hasOwn(account.raw, "weight") ? account.weight : null,
+		priority: Object.hasOwn(account.raw, "priority") ? account.priority : null,
+		disabled: account.disabled ? true : null,
+	};
 }
 
 /**

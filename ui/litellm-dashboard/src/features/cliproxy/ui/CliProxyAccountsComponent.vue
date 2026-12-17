@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, nextTick, ref } from "vue";
+import { computed, ref } from "vue";
 import UiTable from "../../platform/ui/UiTable.vue";
 import { filterRowsByFields } from "../../platform/ui/UiTableFilterLogic";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
@@ -50,39 +50,6 @@ const now = useRelativeTimeClock();
 const identity = (account: Account) => accountIdentity(account, state.quotaStates[account.auth_index]?.data?.email);
 /** 账号当前状态与卡片共用一套判断，表格与卡片不会给出两种说法。 */
 const healthBadge = (account: Account) => accountHealthBadge(account, now.value);
-/**
- * 上游不返回账号身份的来源。
- *
- * OpenCode Go 只按 API key 识别订阅，`/usage` 没有邮箱字段；账号表允许登记展示邮箱，
- * 其余来源的邮箱由登录流程或额度响应提供，不在这里改写。
- */
-const MANUAL_IDENTITY_SOURCES = new Set(["opencode-go"]);
-const editingEmail = ref<string | null>(null);
-const emailDraft = ref("");
-let emailInput: HTMLInputElement | null = null;
-/** UiInput 的根节点是包装层，焦点要落到里面的原生输入框。 */
-function bindEmailInput(element: unknown) {
-	const root = element instanceof HTMLElement ? element : (element as { $el?: unknown } | null)?.$el;
-	emailInput = root instanceof HTMLInputElement ? root : root instanceof HTMLElement ? root.querySelector("input") : null;
-}
-const canEditEmail = (account: Account) => MANUAL_IDENTITY_SOURCES.has(account.provider.trim().toLowerCase()) && !isTrashed(account);
-function beginEmailEdit(account: Account) {
-	editingEmail.value = account.auth_index;
-	emailDraft.value = account.email?.trim() ?? "";
-	void nextTick(() => emailInput?.focus());
-}
-function cancelEmailEdit() {
-	editingEmail.value = null;
-	emailDraft.value = "";
-}
-function submitEmail(account: Account) {
-	if (editingEmail.value !== account.auth_index) return;
-	editingEmail.value = null;
-	const next = emailDraft.value.trim();
-	emailDraft.value = "";
-	if (next === (account.email?.trim() ?? "")) return;
-	void props.store.updateAccount(account, { email: next || null });
-}
 const allOauthProviders = [
 	{
 		provider: "codex-device",
@@ -270,10 +237,8 @@ function saveWeight(account: Account, event: FocusEvent) {
 	const raw = (event.target as HTMLInputElement).value;
 	void props.store.updateAccount(account, { weight: raw === "" ? null : Number(raw) });
 }
-/** auth 文件里的 status 是自由文本（active / expired / ...），按含义着色，未知值用提示色。 */
 function edit(account: Account) {
-	const managed = managedAccount(account);
-	if (managed) props.store.editCommandCodeAccount(managed);
+	props.store.openAccountEdit(account);
 }
 </script>
 <template>
@@ -377,31 +342,11 @@ function edit(account: Account) {
 					<td
 						:data-label="t('Account')"
 						:title="identity(account) ?? undefined"
-						:class="{ 'ui-table__cell--empty': !identity(account) && editingEmail !== account.auth_index }"
+						:class="{ 'ui-table__cell--empty': !identity(account) }"
 					>
-						<UiInput
-							v-if="editingEmail === account.auth_index"
-							:ref="bindEmailInput"
-							v-model="emailDraft"
-							type="email"
-							autocomplete="off"
-							:aria-label="t('Account email')"
-							:placeholder="t('Account email')"
-							@keydown.enter.prevent="submitEmail(account)"
-							@keydown.esc.prevent="cancelEmailEdit"
-							@blur="submitEmail(account)"
-						/>
-						<div v-else class="cp-inline cp-gap-8">
+						<div class="cp-inline cp-gap-8">
 							<span class="cp-account-identity-text">{{ identity(account) ?? account.label ?? "—" }}</span>
 							<UiTag v-if="isTrashed(account)" color="orange">{{ t("trashed") }}</UiTag>
-							<UiButton
-								v-if="canEditEmail(account)"
-								size="small"
-								:aria-label="t('Edit account email')"
-								:title="t('Set the email shown for this account')"
-								@click="beginEmailEdit(account)"
-								><template #icon><UiIcon name="EditOutlined" /></template
-							></UiButton>
 						</div>
 					</td>
 					<td
@@ -458,9 +403,10 @@ function edit(account: Account) {
 									><UiButton size="small" danger>{{ t("Delete") }}</UiButton></CliProxyConfirm
 								>
 							</template>
-							<template v-else-if="managedAccount(account)">
+							<template v-else>
 								<UiButton size="small" @click="edit(account)">{{ t("Edit") }}</UiButton
 								><CliProxyConfirm
+									v-if="managedAccount(account)"
 									:title="t('Delete this CommandCode account?')"
 									:description="
 										t('It will be removed from the LiteLLM config and its subscription account will be trashed.')
@@ -468,14 +414,14 @@ function edit(account: Account) {
 									@confirm="store.removeAccount(account)"
 									><UiButton size="small" danger>{{ t("Delete") }}</UiButton></CliProxyConfirm
 								>
+								<CliProxyConfirm
+									v-else
+									:title="t('Move this account to trash?')"
+									:description="t('The account is kept in the trash and can be restored.')"
+									@confirm="store.removeAccount(account)"
+									><UiButton size="small" danger>{{ t("Trash") }}</UiButton></CliProxyConfirm
+								>
 							</template>
-							<CliProxyConfirm
-								v-else
-								:title="t('Move this account to trash?')"
-								:description="t('The account is kept in the trash and can be restored.')"
-								@confirm="store.removeAccount(account)"
-								><UiButton size="small" danger>{{ t("Trash") }}</UiButton></CliProxyConfirm
-							>
 						</div>
 					</td>
 				</tr>
