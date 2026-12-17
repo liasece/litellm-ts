@@ -1,6 +1,7 @@
 import { hostedProvider } from "../subscriptions/SubscriptionProviders";
 import { trackIteratorLifetime } from "../router/TrackedStream";
 import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
+import { ForwardedAnthropicStreamError } from "./anthropic/nativeStream";
 /**
  * AnthropicUpstreamDispatch — Anthropic Messages 端点的上游派发与 fallback 链执行
  *
@@ -228,6 +229,8 @@ export function requireUpstreamAttempt(
  *   真实的 429/503 而不是笼统的 500，冷却决策也能从消息里的状态码按 RateLimit 语义判定。
  *   生产回归：commandcode 账号全部冷却时 /v1/messages 客户端收到 500 internal_server_error，
  *   日志与客户端都无法区分「稍后重试」与「服务端 bug」。
+ * - `ForwardedAnthropicStreamError` 是上游 HTTP 200 后流内 error 事件的语义失败，
+ *   原样保留才会让冷却按它自己的类别判定；包成连接错误会被 Timeout 豁免绕过冷却。
  * - 其余异常（fetch 网络错误 / 响应解析失败）包装为 `APIConnectionError`。它在冷却判定中
  *   豁免（对齐 PY：连接错误触发 fallback 但不计冷却），且错误类别归 TimeoutError。
  * @param err - execute 抛出的原始异常
@@ -238,6 +241,9 @@ function normalizeProviderFailure(err: unknown): Error {
 	}
 	if (err instanceof ApiError) {
 		return new ProviderUpstreamError(err.statusCode, err.message);
+	}
+	if (err instanceof ForwardedAnthropicStreamError) {
+		return err;
 	}
 	const message = err instanceof Error ? err.message : String(err);
 	return new APIConnectionError(message);

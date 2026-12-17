@@ -70,7 +70,7 @@
 
 脱敏挂在鉴权之后、端点之前，但真正的请求体改写发生在 Router 选完 deployment、即将发往上游的最后一层（`Router._executeRequest`），因为判定对象是最终去向（见[隐私脱敏](privacy-redaction.md)）。
 
-**路由与记账**：`DatabaseRuntimeConfigService` 每请求建立一致快照 → `Router` 选 deployment、执行 retry / cooldown / fallback（`RouterExecution`、`FallbackHandler`、`CooldownManager`）→ `ProviderRequestExecutor` → Provider `build()` 出上游请求体 → 上游响应经协议 translator 回到入口协议。流式 fallback 的判据是「客户端是否已拿到答案内容」，实现见 `src/router/StreamOutputVisibility.ts`：包络块、思考增量与错误透传不算「已给出答案」，正文、拒绝文本与工具调用增量才算。
+**路由与记账**：`DatabaseRuntimeConfigService` 每请求建立一致快照 → `Router` 选 deployment、执行 retry / cooldown / fallback（`RouterExecution`、`FallbackHandler`、`CooldownManager`）→ `ProviderRequestExecutor` → Provider `build()` 出上游请求体 → 上游响应经协议 translator 回到入口协议。流式 fallback 的判据是「客户端是否已拿到答案内容」，实现见 `src/router/StreamOutputVisibility.ts`：包络块、思考增量与错误透传不算「已给出答案」，正文、拒绝文本与工具调用增量才算。Anthropic Messages 直连路径用 `hasAnthropicContent` 判断何时提交并暂存包络帧：首个实际内容之前收到的流内 error 事件可沿 fallback 链重播，之后不能再换候选。
 
 协议翻译层对单帧的态度是「跳过并计数」，不是「失败」：流式响应头一旦下发，任何在转换过程中抛出的错误都只能变成一个终结事件，客户端的整段等待就白费了。所以上游夹进心跳、注释或半截 JSON 时，翻译层丢掉那一帧继续；而「整条流一帧都解释不出来」和「上游在帧里显式报错」仍然必须失败，否则会把「上游什么都没给」伪装成成功并照常计费。这条边界由 `consumeChatStreamChunk` 与 `assertStreamReadable` 成对实现，Provider 层的 `streamResponse` 不走这条策略，它继续对坏 SSE 抛错。响应对象的 `model` 归属同理要分清：普通链路按上游 chunk 采纳（中途换候选时最后作答的才是事实），能力分支固定用客户端请求的模型名（它的 chunk 来自多个内部 worker），见[复盘](investigations/2026-12-06-responses-stream-malformed-frame.html)。
 

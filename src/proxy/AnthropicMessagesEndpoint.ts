@@ -96,6 +96,7 @@ import {
 	_isWebSearchTool,
 	accumulateNativeStreamEvent,
 	buildForwardedAnthropicStreamError,
+	ForwardedAnthropicStreamError,
 	buildNativeStreamResponse,
 	formatAnthropicPingEvent,
 	formatSSE,
@@ -633,23 +634,66 @@ export function registerAnthropicMessagesEndpoints(
 					}
 				}
 
-				// 先经 fallback 链建立上游连接：失败时响应头未发送，
-				// 由 registerRoute 返回标准 HTTP 错误（对齐 PY 全部 deployment 失败时的行为）；
-				// body.model 逐次替换为当前 deployment 剥离 provider 前缀后的上游 model 名。
-				let anthropicStream: AsyncGenerator<string>;
+				// fallback 不只覆盖「建立连接失败」：上游也可能在 HTTP 200 的 SSE 里
+				// 用 error 事件报错。客户端尚未收到答案内容时，这类失败与连接失败
+				// 一样可以换下一个候选；因此 message_start 等包络帧先暂存，直到
+				// 第一段答案内容（或正常结束的整条空响应）才真正写出。
+				// 内容一旦写出，后续失败只能以流内 error 事件收尾，不能再重播。
+				let messageStarted = false;
+				let streamStarted = false;
+				let streamCommitted = false;
+				let pendingStreamChunks: string[] = [];
+				let stopKeepalive: (() => void) | undefined;
+				// 对外保留上游 message_start 的完整 usage，只改写 id/model，避免泄露
+				// deployment model，同时保证客户端看到真实 input_tokens。
+				const syntheticMsgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+				const startStreamOutput = async (attempt: UpstreamAttempt): Promise<void> => {
+					// Patch 12: SSE keep-alive
+					if (!res.headersSent) {
+						res.writeHead(200, {
+							"Content-Type": "text/event-stream",
+							"Cache-Control": "no-cache",
+							Connection: "keep-alive",
+							"X-Accel-Buffering": "no",
+						});
+					}
+					streamStarted = true;
+					stopKeepalive?.();
+					stopKeepalive = await startSseKeepalive(req, res, attempt.deployment, "anthropic", KEEPALIVE_INTERVAL_MS / 1000);
+				};
+
+				const resetStreamAttempt = (): void => {
+					messageStarted = false;
+					pendingStreamChunks = [];
+					streamAccumulator.id = syntheticMsgId;
+					streamAccumulator.type = undefined;
+					streamAccumulator.role = undefined;
+					streamAccumulator.model = undefined;
+					streamAccumulator.stopReason = undefined;
+					streamAccumulator.stopSequence = undefined;
+					streamAccumulator.content.clear();
+					streamAccumulator.toolInputJson.clear();
+					streamAccumulator.usage = {};
+				};
+
 				try {
-					anthropicStream = await executeWithFallbackChain(
+					await executeWithFallbackChain(
 						litellmRouter,
 						model,
 						requestApiKey,
 						requestAnthropicVersion,
-						(attempt) =>
-							executeAnthropicAttemptWithThinkingDowngrade(
+						async (attempt) => {
+							// 每一跳都从干净的流状态开始；建连失败时保留 fallback 链自己的错误。
+							streamError = undefined;
+							// 批次 9: 记录实际尝试的上游 attempt（spend 归因用）。
+							executedAttempt = attempt;
+							const opened = await executeAnthropicAttemptWithThinkingDowngrade(
 								attempt,
 								buildAnthropicUpstreamBody(cleanBody, attempt.upstreamModel, attempt.deployment, attempt.provider),
 								async (upstreamBody) => {
 									const upstreamHeaders = buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req);
-									const opened = _openAnthropicStream(
+									return await _openAnthropicStream(
 										{ ...attempt, upstreamHeaders: upstreamHeaders },
 										{ ...upstreamBody },
 										webSearchAbortController.signal,
@@ -657,166 +701,180 @@ export function registerAnthropicMessagesEndpoints(
 											upstreamLogContext = context;
 										},
 									);
-									executedAttempt = attempt;
-									return opened;
 								},
 								{ requestId: spendRequestId, model: model, route: "/v1/messages" },
-							),
-						{ stats: streamFallbackStats },
+							);
+							await startStreamOutput(attempt);
+							resetStreamAttempt();
+							try {
+								for await (let sseChunk of opened) {
+									const payload = parseSsePayload(sseChunk);
+									if (payload?.["type"] === "error") {
+										const forwardedError = buildForwardedAnthropicStreamError(payload);
+										if (!streamCommitted) {
+											// 尚未向客户端写出答案内容：作为可重试的上游失败交回
+											// fallback 链，不能在此时把 error 帧当成终态下发。
+											throw forwardedError;
+										}
+										// 原始 error 事件已经是客户端可观察到的终态。记录请求失败，
+										// 但不调用 recordDeploymentFailure：客户端可重试的流内错误
+										// 不应把 deployment 放入全局 cooldown。
+										streamError = forwardedError;
+										logger.warn("上游返回 Anthropic 流式错误，已原样转发且未触发 deployment 冷却", {
+											errorType: forwardedError.errorType,
+										});
+									} else if (payload?.["type"] === "message_start") {
+										if (messageStarted) {
+											throw new Error("Provider stream emitted duplicate message_start");
+										}
+										const message = payload["message"];
+										if (typeof message !== "object" || message === null) {
+											throw new Error("Provider 返回 malformed message_start event");
+										}
+										const messageRecord = message as Record<string, unknown>;
+										messageRecord["id"] = syntheticMsgId;
+										messageRecord["model"] = requestedModel;
+										sseChunk = formatSSE("message_start", JSON.stringify(payload));
+										messageStarted = true;
+									} else if (!messageStarted && payload?.["type"] === "ping") {
+										continue;
+									} else if (!messageStarted) {
+										throw new Error("Provider stream did not begin with message_start");
+									}
+									if (payload) {
+										accumulateNativeStreamEvent(streamAccumulator, payload);
+										streamingCheckpointScheduler?.onChunk();
+									}
+									const hasContent = payload !== undefined && hasAnthropicContent(payload);
+									if (!streamCommitted && !hasContent) {
+										// message_start、空块和 ping 都不构成答案；先攒着，允许重播。
+										pendingStreamChunks.push(sseChunk);
+										noteUpstreamFirstChunk();
+										continue;
+									}
+									if (!streamCommitted) {
+										// 第一条答案内容到达：把同一跳的包络一并写出，之后不能再重播。
+										streamCommitted = true;
+										for (const pending of pendingStreamChunks) {
+											res.write(pending);
+										}
+										pendingStreamChunks = [];
+									}
+									noteUpstreamFirstChunk();
+									res.write(sseChunk);
+									if (hasContent && !res.destroyed) {
+										completionStartTime ??= markFirstContentFrame(req);
+									}
+								}
+								// 正常结束的空白响应（只有包络或终态）也要把这些帧交给客户端。
+								if (!streamCommitted && pendingStreamChunks.length > 0) {
+									streamCommitted = true;
+									for (const pending of pendingStreamChunks) {
+										res.write(pending);
+									}
+									pendingStreamChunks = [];
+								}
+							} catch (error) {
+								streamError = error;
+								throw error;
+							}
+						},
+						{ stats: streamFallbackStats, canReplay: () => !streamCommitted },
 					);
 				} catch (error) {
-					await spend?.fail({
-						model: requestedModel,
-						modelGroup: requestedModel,
-						endTime: new Date(),
-						messages: originalMessages,
-						proxyServerRequestBody: originalRequestBody,
-						error: error,
-						upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
-						...failureSpendOutcome(error),
-						modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-						routingTrace: copyRoutingTrace(modelResolutionTrace),
-						attemptedRetries: streamFallbackStats.fallbackDepth,
-						maxRetries: litellmRouter.maxFallbacks,
-						fallbackModels: streamFallbackStats.fallbackModels,
-					});
-					throw error;
-				}
-
-				// Patch 12: SSE keep-alive
-				if (!res.headersSent) {
-					res.writeHead(200, {
-						"Content-Type": "text/event-stream",
-						"Cache-Control": "no-cache",
-						Connection: "keep-alive",
-						"X-Accel-Buffering": "no",
-					});
-				}
-
-				let messageStarted = false;
-				const stopKeepalive = await startSseKeepalive(
-					req,
-					res,
-					executedAttempt?.deployment,
-					"anthropic",
-					KEEPALIVE_INTERVAL_MS / 1000,
-				);
-
-				try {
-					// 对外保留上游 message_start 的完整 usage，只改写 id/model，避免泄露
-					// deployment model，同时保证客户端看到真实 input_tokens。
-					const syntheticMsgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-					streamAccumulator.id = syntheticMsgId;
-					for await (let sseChunk of anthropicStream) {
-						const payload = parseSsePayload(sseChunk);
-						if (payload?.["type"] === "error") {
-							// 原始 error 事件已经是客户端可观察到的终态。记录请求失败，
-							// 但不调用 recordDeploymentFailure：客户端可重试的流内错误
-							// 不应把 deployment 放入全局 cooldown。
-							const forwardedError = buildForwardedAnthropicStreamError(payload);
-							streamError = forwardedError;
-							logger.warn("上游返回 Anthropic 流式错误，已原样转发且未触发 deployment 冷却", {
-								errorType: forwardedError.errorType,
-							});
-						} else if (payload?.["type"] === "message_start") {
-							if (messageStarted) {
-								throw new Error("Provider stream emitted duplicate message_start");
-							}
-							const message = payload["message"];
-							if (typeof message !== "object" || message === null) {
-								throw new Error("Provider 返回 malformed message_start event");
-							}
-							const messageRecord = message as Record<string, unknown>;
-							messageRecord["id"] = syntheticMsgId;
-							messageRecord["model"] = requestedModel;
-							sseChunk = formatSSE("message_start", JSON.stringify(payload));
-							messageStarted = true;
-						} else if (!messageStarted && payload?.["type"] === "ping") {
-							continue;
-						} else if (!messageStarted) {
-							throw new Error("Provider stream did not begin with message_start");
-						}
-						if (payload) {
-							accumulateNativeStreamEvent(streamAccumulator, payload);
-							streamingCheckpointScheduler?.onChunk();
-						}
-						noteUpstreamFirstChunk();
-						res.write(sseChunk);
-						if (payload && hasAnthropicContent(payload) && !res.destroyed) {
-							completionStartTime ??= markFirstContentFrame(req);
-						}
+					if (!streamStarted) {
+						await spend?.fail({
+							model: requestedModel,
+							modelGroup: requestedModel,
+							endTime: new Date(),
+							messages: originalMessages,
+							proxyServerRequestBody: originalRequestBody,
+							error: error,
+							upstreamLogContext: getUpstreamLogContext(error) ?? upstreamLogContext,
+							...failureSpendOutcome(error),
+							modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+							routingTrace: copyRoutingTrace(modelResolutionTrace),
+							attemptedRetries: streamFallbackStats.fallbackDepth,
+							maxRetries: litellmRouter.maxFallbacks,
+							fallbackModels: streamFallbackStats.fallbackModels,
+						});
+						throw error;
 					}
-				} catch (err) {
-					streamError = err;
-					// SSE 已开始后失败只能以 error 事件收尾，type 是下游判断可重试性（尤其 429
-					// 限流退避）的唯一依据，按真实错误分类而不是统一 api_error。
+					// 已进入流式阶段（响应头已写）：连 fallback 链也耗尽时，错误只能以
+					// 协议内 error 事件收尾；若最后一跳是上游 error 事件，保留其 error.type。
+					const reported = streamError ?? error;
+					streamError = reported;
 					res.write(
 						formatSSE(
 							"error",
 							JSON.stringify({
 								type: "error",
-								error: { type: classifyClientError(err).anthropicType, message: String(err) },
+								error: {
+									type:
+										reported instanceof ForwardedAnthropicStreamError
+											? reported.errorType
+											: classifyClientError(reported).anthropicType,
+									message: String(reported),
+								},
 							}),
 						),
 					);
-					// 客户端主动断开（取消、关页、超时）不是本服务的逻辑错误，降到 info；
-					// 其余（上游流损坏、SSE 协议异常）仍按 error 记录。
-					if (isClientAbortError(err)) {
-						logger.info("客户端在响应完成前断开连接，流式响应提前结束", { error: String(err) });
+					if (isClientAbortError(reported)) {
+						logger.info("客户端在响应完成前断开连接，流式响应提前结束", { error: String(reported) });
 					} else {
-						logger.error("流式响应错误", { error: String(err) });
+						logger.error("流式响应错误", { error: String(reported) });
 					}
-				} finally {
-					stopKeepalive();
-					res.end();
-					const streamEndTime = new Date();
-					await streamingCheckpointScheduler?.dispose();
+				}
 
-					// 即使无 usage 也提交零费用失败/成功日志，确保 reservation 不会遗留。
-					if (spend !== undefined) {
-						const response = buildNativeStreamResponse(streamAccumulator, requestedModel);
-						// 批次 9: 实际执行 deployment 的 spend 归因（provider/api_base/model_id/model_info 价格）
-						const spendInfo: DeploymentSpendInfo | undefined = executedAttempt
-							? buildDeploymentSpendInfo(executedAttempt.deployment, executedAttempt.upstreamUrl)
-							: undefined;
-						try {
-							await spend.settle({
-								model: requestedModel,
-								// PY: model_group=原请求逻辑模型名（fallback 时仍为原请求名）
-								modelGroup: requestedModel,
-								modelId: spendInfo?.modelId,
-								customLlmProvider: spendInfo?.customLlmProvider,
-								apiBase: spendInfo?.apiBase,
-								customCostPerToken: spendInfo?.customCostPerToken,
-								deploymentModel: spendInfo?.deploymentModel,
-								litellmOverheadTimeMs: streamOverheadTimeMs,
-								litellmBodyReceivedMs: bodyReceivedMs,
-								attemptedRetries: streamFallbackStats.fallbackDepth,
-								maxRetries: litellmRouter.maxFallbacks,
-								fallbackModels: streamFallbackStats.fallbackModels,
-								modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-								routingTrace: copyRoutingTrace(modelResolutionTrace),
-								endTime: streamEndTime,
-								completionStartTime: completionStartTime ?? null,
-								messages: originalMessages,
-								proxyServerRequestBody: originalRequestBody,
-								response: response,
-								upstreamLogContext: upstreamLogContext,
-								usage: streamAccumulator.usage,
-								error: streamError,
-								...(streamError === undefined ? { status: SpendLogStatus.Success } : failureSpendOutcome(streamError)),
-							});
-						} catch (accountingError) {
-							// SSE headers 已发送，无法改写为 503；记录错误供账务补偿处理。
-							logger.error("Anthropic 流式花费账务提交失败", {
-								error: accountingError,
-								requestId: spendRequestId,
-							});
-							// Provider 已失败时这条请求不会再有成功账务，预留必须立刻释放，
-							// 否则预算槽位要占到租约过期。
-							if (streamError !== undefined) {
-								await spend.release();
-							}
+				stopKeepalive?.();
+				res.end();
+				const streamEndTime = new Date();
+				await streamingCheckpointScheduler?.dispose();
+
+				// 即使无 usage 也提交零费用失败/成功日志，确保 reservation 不会遗留。
+				if (spend !== undefined) {
+					const response = buildNativeStreamResponse(streamAccumulator, requestedModel);
+					// 批次 9: 实际执行 deployment 的 spend 归因（provider/api_base/model_id/model_info 价格）
+					const spendInfo: DeploymentSpendInfo | undefined = executedAttempt
+						? buildDeploymentSpendInfo(executedAttempt.deployment, executedAttempt.upstreamUrl)
+						: undefined;
+					try {
+						await spend.settle({
+							model: requestedModel,
+							// PY: model_group=原请求逻辑模型名（fallback 时仍为原请求名）
+							modelGroup: requestedModel,
+							modelId: spendInfo?.modelId,
+							customLlmProvider: spendInfo?.customLlmProvider,
+							apiBase: spendInfo?.apiBase,
+							customCostPerToken: spendInfo?.customCostPerToken,
+							deploymentModel: spendInfo?.deploymentModel,
+							litellmOverheadTimeMs: streamOverheadTimeMs,
+							litellmBodyReceivedMs: bodyReceivedMs,
+							attemptedRetries: streamFallbackStats.fallbackDepth,
+							maxRetries: litellmRouter.maxFallbacks,
+							fallbackModels: streamFallbackStats.fallbackModels,
+							modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+							routingTrace: copyRoutingTrace(modelResolutionTrace),
+							endTime: streamEndTime,
+							completionStartTime: completionStartTime ?? null,
+							messages: originalMessages,
+							proxyServerRequestBody: originalRequestBody,
+							response: response,
+							upstreamLogContext: upstreamLogContext,
+							usage: streamAccumulator.usage,
+							error: streamError,
+							...(streamError === undefined ? { status: SpendLogStatus.Success } : failureSpendOutcome(streamError)),
+						});
+					} catch (accountingError) {
+						// SSE headers 已发送，无法改写为 503；记录错误供账务补偿处理。
+						logger.error("Anthropic 流式花费账务提交失败", {
+							error: accountingError,
+							requestId: spendRequestId,
+						});
+						// Provider 已失败时这条请求不会再有成功账务，预留必须立刻释放，
+						// 否则预算槽位要占到租约过期。
+						if (streamError !== undefined) {
+							await spend.release();
 						}
 					}
 				}

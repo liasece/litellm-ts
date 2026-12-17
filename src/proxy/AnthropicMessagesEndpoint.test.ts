@@ -854,7 +854,7 @@ describe("native Anthropic streaming SpendLog", () => {
 		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({ status: SpendLogStatus.Success });
 	});
 
-	it("可重试的上游 error 是唯一终态，转发后不追加 EOF 错误也不冷却 deployment", async () => {
+	it("答案前没有可换候选时，流内 error 原样收尾并登记 deployment 失败", async () => {
 		jest.spyOn(global, "fetch").mockResolvedValue(
 			sseResponse([
 				{
@@ -889,7 +889,10 @@ describe("native Anthropic streaming SpendLog", () => {
 		expect(response.text).toContain('"type":"service_unavailable_error"');
 		expect(response.text).not.toContain("Provider stream ended before message_stop");
 		expect(response.text).not.toContain("event: message_stop");
-		expect(router.recordDeploymentFailure).not.toHaveBeenCalled();
+		expect(router.recordDeploymentFailure).toHaveBeenCalledWith(
+			expect.objectContaining({ model_name: "native-group" }),
+			expect.objectContaining({ name: "ForwardedAnthropicStreamError" }),
+		);
 		expect(spendSpy).toHaveBeenCalledTimes(1);
 		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
 			status: SpendLogStatus.Failure,
@@ -897,6 +900,116 @@ describe("native Anthropic streaming SpendLog", () => {
 				error_type: "ForwardedAnthropicStreamError",
 				error_message: "service_unavailable_error: Upstream temporarily unavailable",
 			},
+		});
+	});
+
+	it("首页答案内容之前的上游流内 error 会换 fallback 候选重播，不把错误帧发给客户端", async () => {
+		const app = buildApp();
+		const router = (
+			app as unknown as {
+				__router: {
+					getAvailableDeployment: jest.Mock;
+					getNextFallback: jest.Mock;
+					recordDeploymentFailure: jest.Mock;
+				};
+			}
+		).__router;
+		const first = router.getAvailableDeployment("native-group");
+		const fallbackDeployment = {
+			model_name: "fallback-group",
+			litellm_params: { model: "anthropic/fallback-model", api_key: "fallback-key", custom_llm_provider: "anthropic" },
+			model_info: { id: "dep-fallback" },
+		};
+		router.getAvailableDeployment.mockImplementation((model: string) =>
+			model === "native-group" ? first : { deployment: fallbackDeployment, provider: first.provider },
+		);
+		router.getNextFallback.mockImplementation((model: string) => (model === "native-group" ? "fallback-group" : null));
+		const fetchMock = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(
+				sseResponse([
+					firstMessage,
+					{
+						type: "error",
+						error: {
+							type: "UserSessionLimitExceeded",
+							message: "New session request rate exceeded. Please retry later or set up a custom model.",
+						},
+					},
+				]),
+			)
+			.mockResolvedValueOnce(
+				sseResponse([
+					firstMessage,
+					textStart,
+					{
+						type: "content_block_delta",
+						index: 0,
+						delta: { type: "text_delta", text: "fallback ok" },
+					},
+					{ type: "content_block_stop", index: 0 },
+					messageEnd,
+				]),
+			);
+
+		const response = await request(app)
+			.post("/v1/messages")
+			.send({ model: "native-group", messages: [{ role: "user", content: "hello" }], stream: true })
+			.expect(200);
+
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		const events = eventsFrom(response.text);
+		expect(events.some((event) => event.type === "error")).toBe(false);
+		expect(events.filter((event) => event.type === "message_start")).toHaveLength(1);
+		expect(response.text).toContain("fallback ok");
+		expect(router.recordDeploymentFailure).toHaveBeenCalledWith(
+			expect.objectContaining({ model_name: "native-group" }),
+			expect.objectContaining({ name: "ForwardedAnthropicStreamError", errorType: "UserSessionLimitExceeded" }),
+		);
+		expect(spendSpy).toHaveBeenCalledTimes(1);
+		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
+			status: SpendLogStatus.Success,
+			metadata: {
+				attempted_retries: 1,
+				fallback_models: ["native-group", "fallback-group"],
+			},
+		});
+	});
+
+	it("答案内容已下发后收到流内 error 不再 fallback，保留已写内容并原样透传错误", async () => {
+		const app = buildApp();
+		const router = (app as unknown as { __router: { getNextFallback: jest.Mock } }).__router;
+		router.getNextFallback.mockReturnValue("fallback-group");
+		const fetchMock = jest.spyOn(global, "fetch").mockResolvedValueOnce(
+			sseResponse([
+				firstMessage,
+				textStart,
+				{
+					type: "content_block_delta",
+					index: 0,
+					delta: { type: "text_delta", text: "partial" },
+				},
+				{
+					type: "error",
+					error: { type: "UserSessionLimitExceeded", message: "limited after content" },
+				},
+			]),
+		);
+
+		const response = await request(app)
+			.post("/v1/messages")
+			.send({ model: "native-group", messages: [{ role: "user", content: "hello" }], stream: true })
+			.expect(200);
+
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(router.getNextFallback).not.toHaveBeenCalled();
+		const events = eventsFrom(response.text);
+		expect(events.filter((event) => event.type === "content_block_delta").map((event) => event.delta?.text)).toEqual(["partial"]);
+		expect(events.at(-1)?.type).toBe("error");
+		expect(response.text).toContain('"type":"UserSessionLimitExceeded"');
+		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
+			status: SpendLogStatus.Failure,
+			response: { content: [{ type: "text", text: "partial" }] },
 		});
 	});
 
@@ -1412,6 +1525,66 @@ describe("Anthropic private web tool call recovery", () => {
 		const assistant = upstreamBody.messages[1]!;
 		expect(assistant.content[0]).toEqual({ type: "thinking", thinking: "", signature: "" });
 		expect(assistant.content[1]).toEqual({ type: "tool_use", id: "tool-1", name: "lookup", input: {} });
+	});
+
+	it("DeepSeek 出口把内联 tool_definition 提升到顶层并用 tool_reference 保持时点语义", async () => {
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
+			new globalThis.Response(
+				JSON.stringify({
+					id: "msg-deepseek-tool-addition",
+					type: "message",
+					role: "assistant",
+					model: "deepseek-v4-flash",
+					content: [{ type: "text", text: "ok" }],
+					stop_reason: "end_turn",
+					usage: { input_tokens: 1, output_tokens: 1 },
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			),
+		);
+		const app = buildApp();
+		const router = (app as unknown as { __router: { getAvailableDeployment: jest.Mock } }).__router;
+		router.getAvailableDeployment.mockReturnValue({
+			deployment: {
+				model_name: "deepseek-group",
+				litellm_params: { model: "deepseek/deepseek-v4-flash", api_key: "deepseek-key", custom_llm_provider: "deepseek" },
+				model_info: { id: "dep-deepseek" },
+			},
+			provider: new DeepSeekProvider("deepseek-key"),
+		});
+		const definition = {
+			name: "mcp__claude-vscode__suggestSession",
+			description: "Suggest a session",
+			input_schema: { type: "object", properties: {} },
+		};
+		const introduced = { type: "text", text: "The following tools just became available." };
+
+		await request(app)
+			.post("/v1/messages")
+			.send({
+				model: "native-group",
+				max_tokens: 100,
+				tools: [{ name: "Read", description: "Read files", input_schema: { type: "object", properties: {} } }],
+				messages: [
+					{ role: "user", content: "hi" },
+					{
+						role: "system",
+						content: [introduced, { type: "tool_addition", tool: { type: "tool_definition", definition } }],
+					},
+				],
+			})
+			.expect(200);
+
+		const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+		const upstreamBody = JSON.parse(String(init?.body)) as {
+			tools: Array<Record<string, unknown>>;
+			messages: Array<{ role: string; content: Array<Record<string, unknown>> }>;
+		};
+		expect(upstreamBody.tools[1]).toEqual({ ...definition, defer_loading: true });
+		expect(upstreamBody.messages[1]?.content).toEqual([
+			introduced,
+			{ type: "tool_addition", tool: { type: "tool_reference", name: definition.name } },
+		]);
 	});
 
 	it("上游仍拒绝思考回显时关闭 thinking 重试一次并记录指标", async () => {

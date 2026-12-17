@@ -438,6 +438,38 @@ Google 于 2026-11-12 发布 `gemini-4-hydrogen`（[公告](https://blog.google/
 
 机制固化（用户要求「改名必须级联修复所有引用方」）：新增 `src/management/ModelReferences.ts` 集中引用清单，三个入口共用——`/model/update` 改 `model_name` 自动级联；`POST /model/rename` 按三种语义（别名改名 / 组名善后 / 死名善后）重写引用；`GET /model/references/audit` 报告悬空。`/model/delete` 对组内最后一行设引用守卫（`force=true` 放行），`/config/update` 拦截新引入的悬空引用（既有悬空不拦，由审计端点暴露）。守卫后来收窄为「删完之后会不会悬空」：Dashboard 的「转成别名」先写同名 alias 再删部署行，旧公共名仍然解析到原目标，这种删除按设计放行，不再要求 `force=true`。表边界约束保持：模型与配置仍只经 ModelRepository / ConfigRepository 读写，审计前强制失效缓存保证看到外部直改后的真实状态。规范写入 `docs/development.md` 的改名级联条目。
 
+## 2026-12-17 /v1/messages 流内 error 参与 fallback
+
+生产请求 `896947a5-12f7-4a6e-b954-9bf0bead5c93`（`/v1/messages`，请求 `cheap`）在
+`commandcode/beam-contributor:free` 返回 400 后按 alias 的 fallback 计划换到
+`deveco/deepseek-v4.1-flash`。DevEco 上游在 HTTP 200 的 SSE 中先给 `message_start`，随后
+`error` 事件报 `UserSessionLimitExceeded: New session request rate exceeded. Please retry later or set up a custom model.`。
+Anthropic Messages 直连端点此前只在 `executeWithFallbackChain` 的建连阶段参与 fallback，
+读流发生在它之外：`error` 事件被原样转发成终态，链上剩余的
+`opencode-go/deepseek-v4.1-flash` 等候选没有再试。`normalizeProviderFailure` 还把它包成
+`APIConnectionError`，于是按 Timeout 类别被冷却豁免。
+
+修复：
+
+- `AnthropicMessagesEndpoint` 把「打开并读到首个可见内容」的整段流式消费移入
+  `executeWithFallbackChain` 的 attempt。`message_start` 等不含 `hasAnthropicContent` 的包络帧在
+  首次可见内容前暂存；客户端可见内容前收到流内 `error` 事件（及断流、协议失败）按失败交回链，
+  沿同一 fallback 计划换下一候选，不把错误帧发给客户端。可见内容一旦写出，`canReplay()` 返回
+  false，后续错误只能以流内 `error` 帧收尾。
+- `normalizeProviderFailure` 原样保留 `ForwardedAnthropicStreamError`；它属于上游 200 后的
+  语义失败，不是连接错误，冷却按 upstream failure 判定（而不是因 `APIConnectionError` 豁免）。
+- 回归在 `AnthropicMessagesEndpoint.test.ts`：`message_start` + `UserSessionLimitExceeded`
+  error 且无内容时，第二次 fetch 沿 fallback 拿到答案，客户端只看到 1 个 `message_start` 与成功内容；
+  已写内容后同样的 error 不再 fallback、保留已写内容并原样透传错误；无候选时原样收尾并登记 deployment 失败。
+
+验证：`npx jest src/proxy/AnthropicMessagesEndpoint.test.ts --runInBand`、
+`src/proxy/AnthropicUpstreamDispatch.test.ts`、`src/proxy/SseKeepalive.test.ts`、
+`src/proxy/AnthropicSubscriptionStream.integration.test.ts` 共 66 项通过；`make ci`、`make ci-full`、
+`git diff --check` 通过。2026-12-17 12:17 CST 经标准 `restart-litellm.sh` 部署，`litellm-prod`
+healthy、restarts=0、oom=false，`/health/liveliness` 与 `/ui/?page=logs` 均 200；线上镜像
+`dist/proxy/AnthropicMessagesEndpoint.js` 已含新路径，`/v1/messages` 的 `cheap`、`free` SSE smoke 正常。
+部署后尚无新的 `UserSessionLimitExceeded` 自然流量，该 error 触发 fallback 的线上路径由回放测试覆盖。
+
 ## 后续维护规则
 
 1. 先读本文件，核实当前 TS commit/工作区，再读取对应源码和上游最终 PR/固定版本。不得覆盖用户未提交改动。
