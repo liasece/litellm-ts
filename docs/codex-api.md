@@ -68,6 +68,9 @@ general_settings:
 model = "gpt-6.3-astra"
 model_provider = "litellm-codex-api"
 
+[features]
+api_key_model_discovery = true
+
 [model_providers.litellm-codex-api]
 name = "LiteLLM Codex API"
 base_url = "https://<gateway>/codex-api/v1"
@@ -77,6 +80,8 @@ env_key = "LITELLM_API_KEY"
 ```
 
 `model_catalog_url` 必须和 `base_url` 同 scheme、host、port；如果省略，Codex 会从 `base_url` 推导目录地址。`env_key` 的值是虚拟密钥的变量名，实际请求以 `Authorization: Bearer <key>` 发出。
+
+Codex 只有在 API-key model discovery 开启时才会采用这个远端目录。请在顶层 `[features]` 中显式设置 `api_key_model_discovery = true`；关闭时，即使 `model_catalog_url` 正确且网关能返回目录，客户端也会忽略它（模型列表为空或只剩内置模型）。修改配置后请完全重启 Codex 客户端。
 
 ## 维护默认模型快照
 

@@ -10,6 +10,7 @@ import UiTag from "../../platform/ui/UiTag.vue";
 import type { UiSelectOption } from "../../platform/ui/UiTypes";
 import notification from "../../notifications/logic/NotificationManager";
 import { fetchCodexApiConfig, saveCodexApiConfig, type CodexApiConfigView, type CodexApiModel } from "../api/CodexApi";
+import { buildCodexApiClientConfig } from "../logic/CodexApiClientConfigLogic";
 import type { ModelCatalog } from "../support/ModelModels";
 
 const props = defineProps<{ catalog: ModelCatalog; modelGroups: readonly string[] }>();
@@ -84,10 +85,7 @@ function effectiveTarget(model: CodexApiModel): string | null {
 
 const codexBaseUrl = computed(() => `${getApiBaseUrl().replace(/\/+$/, "")}/codex-api/v1`);
 const codexModelsUrl = computed(() => `${codexBaseUrl.value}/models`);
-const configSnippet = computed(
-	() =>
-		`model = "gpt-6.3-astra"\nmodel_provider = "litellm-codex-api"\n\n[model_providers.litellm-codex-api]\nname = "LiteLLM Codex API"\nbase_url = "${codexBaseUrl.value}"\nmodel_catalog_url = "${codexModelsUrl.value}"\nwire_api = "responses"\nenv_key = "LITELLM_API_KEY"\n`,
-);
+const configSnippet = computed(() => buildCodexApiClientConfig(codexBaseUrl.value, codexModelsUrl.value));
 
 async function copy(value: string): Promise<void> {
 	try {
