@@ -314,9 +314,24 @@ export function collectModelReferences(state: ModelReferenceState): ModelNameRef
 			references.push({ surface: "ObjectPermissionTable.models", path: permission.permissionId, name: name });
 		}
 	}
-	const websearch = asRecord(state.generalSettings)["websearch_override_target_model"];
+	const general = asRecord(state.generalSettings);
+	const websearch = general["websearch_override_target_model"];
 	if (typeof websearch === "string" && websearch.length > 0) {
 		references.push({ surface: "general_settings", path: "websearch_override_target_model", name: websearch });
+	}
+	const codexApi = asRecord(general["codex_api"]);
+	const codexDefaultModel = codexApi["default_model"];
+	if (typeof codexDefaultModel === "string" && codexDefaultModel.length > 0) {
+		references.push({
+			surface: "general_settings.codex_api.default_model",
+			path: "default_model",
+			name: codexDefaultModel,
+		});
+	}
+	for (const [slug, target] of Object.entries(asRecord(codexApi["aliases"]))) {
+		if (typeof target === "string" && target.length > 0) {
+			references.push({ surface: "general_settings.codex_api.aliases", path: slug, name: target });
+		}
 	}
 	for (const [capability, config] of Object.entries(state.capabilities)) {
 		const executors = asRecord(config)["executors"];
@@ -536,9 +551,37 @@ export function planModelReferenceRename(
 	const general = asRecord(state.generalSettings);
 	const websearch = general["websearch_override_target_model"];
 	let generalSettings: Record<string, unknown> | undefined;
+	let generalRewritten = 0;
 	if (websearch === from) {
-		counts.push({ surface: "general_settings", rewritten: 1 });
+		generalRewritten += 1;
 		generalSettings = { ...general, websearch_override_target_model: to };
+	}
+	const codexApi = asRecord(general["codex_api"]);
+	let nextCodexApi: Record<string, unknown> | undefined;
+	if (Object.keys(codexApi).length > 0) {
+		const aliases = asRecord(codexApi["aliases"]);
+		let nextAliases: Record<string, unknown> | undefined;
+		let aliasesChanged = 0;
+		for (const [slug, target] of Object.entries(aliases)) {
+			if (target === from) {
+				nextAliases = { ...(nextAliases ?? aliases), [slug]: to };
+				aliasesChanged += 1;
+			}
+		}
+		if (aliasesChanged > 0) {
+			nextCodexApi = { ...(nextCodexApi ?? codexApi), aliases: nextAliases };
+			generalRewritten += aliasesChanged;
+		}
+		if (codexApi["default_model"] === from) {
+			nextCodexApi = { ...(nextCodexApi ?? codexApi), default_model: to };
+			generalRewritten += 1;
+		}
+	}
+	if (nextCodexApi !== undefined) {
+		generalSettings = { ...(generalSettings ?? general), codex_api: nextCodexApi };
+	}
+	if (generalRewritten > 0) {
+		counts.push({ surface: "general_settings", rewritten: generalRewritten });
 	}
 	const capabilities = asRecord(state.capabilities);
 	let capabilitiesChanged = 0;

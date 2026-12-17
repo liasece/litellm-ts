@@ -23,19 +23,7 @@ import {
 import { buildEnrichedModelInfo } from "./modelGroupBuilder";
 import { canAuthAccessModel } from "../auth/AuthChecks";
 import { claudeCodeModelId, isClaudeCodeClient, isCodexClient } from "./CodingClientModels";
-import codexModelDefaults from "../data/codex_model_defaults.json";
-import { isGeminiThinkingLevelModel } from "../protocol/shared/effort";
-
-/** 网关认识的思考档位，从弱到强。 */
-const REASONING_EFFORT_LADDER = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
-
-/**
- * Gemini 3/4 对外声明的完整档位。
- *
- * `xhigh` 只有 Hydrogen 真收，`max` 一律收敛到该模型最强的一档；网关用收敛代替报错，
- * 所以对外可以照实声明，客户端也就不会在发请求之前把用户的选择砍掉。
- */
-const GEMINI_REASONING_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+import { buildCodexModelInfo, codexDisplayName, codexSupportedReasoningLevels, type CodexModelInfo } from "./CodexModelCatalog";
 
 /** OpenAI 兼容的模型对象定义 */
 interface OpenAIModel {
@@ -86,42 +74,6 @@ interface AnthropicModelListResponse {
 	last_id: string | null;
 }
 type ModelListResponse = OpenAIModelListResponse | AnthropicModelListResponse;
-
-/** Rich model metadata consumed by Codex's remote `/models` catalog. */
-interface CodexModelInfo {
-	slug: string;
-	display_name: string;
-	description: string | null;
-	supported_reasoning_levels: Array<{ effort: string; description: string }>;
-	shell_type: "unified_exec";
-	visibility: "list";
-	supported_in_api: boolean;
-	priority: number;
-	additional_speed_tiers: string[];
-	service_tiers: Array<{ id: string; name: string; description: string }>;
-	availability_nux: null;
-	upgrade: null;
-	base_instructions: string;
-	include_skills_usage_instructions: boolean;
-	include_plugin_usage_instructions: boolean;
-	include_apps_usage_instructions: boolean;
-	supports_reasoning_summary_parameter: boolean;
-	default_reasoning_summary: "none";
-	support_verbosity: boolean;
-	default_verbosity: null;
-	apply_patch_tool_type: null;
-	web_search_tool_type: "text";
-	truncation_policy: { mode: "bytes"; limit: number };
-	supports_parallel_tool_calls: boolean;
-	supports_image_detail_original: boolean;
-	context_window: number | null;
-	max_context_window: number | null;
-	effective_context_window_percent: number;
-	experimental_supported_tools: string[];
-	input_modalities: Array<"text" | "image">;
-	supports_search_tool: boolean;
-	use_responses_lite: boolean;
-}
 
 /** 单个模型详细信息 */
 interface ModelDetailResponse {
@@ -284,7 +236,7 @@ export class ModelsController {
 			const enrichedGroup = group.map((candidate) => this._enrichedModelInfo(candidate, builtinCapabilities));
 			const supportsVision = enrichedGroup.some((info) => info["supports_vision"] === true);
 			const inputModalities: Array<"text" | "image"> = supportsVision ? ["text", "image"] : ["text"];
-			const reasoningLevels = this._supportedReasoningLevels(dep, enrichedGroup[0] ?? {});
+			const reasoningLevels = codexSupportedReasoningLevels(dep, enrichedGroup[0] ?? {});
 			data.push({
 				id: modelName,
 				object: "model",
@@ -298,9 +250,20 @@ export class ModelsController {
 				supports_reasoning: reasoningLevels.length > 0,
 				supported_reasoning_levels: reasoningLevels,
 			});
-			displayNames.set(modelName, this._displayName(enrichedGroup, modelName));
+			displayNames.set(modelName, codexDisplayName(enrichedGroup, modelName));
 			if (wantsCodexCatalog) {
-				models.push(this._buildCodexModelInfo(modelName, enrichedGroup, inputModalities, models.length, reasoningLevels));
+				models.push(
+					buildCodexModelInfo({
+						slug: modelName,
+						displayName: codexDisplayName(enrichedGroup, modelName),
+						description: `LiteLLM logical model ${modelName}`,
+						visibility: "list",
+						priority: models.length,
+						enrichedGroup: enrichedGroup,
+						inputModalities: inputModalities,
+						reasoningLevels: reasoningLevels,
+					}),
+				);
 			}
 		}
 
@@ -424,127 +387,5 @@ export class ModelsController {
 			}
 		}
 		return max;
-	}
-
-	/**
-	 * 模型对外展示名：配置或价目表给了 display_name 就用它，否则用模型组名。
-	 *
-	 * 单独抽出来是因为它同时服务 Codex 目录条目和 Anthropic 协商列表，
-	 * 后者原先从目录里反查，目录改成按需构造后那条隐式依赖就断了。
-	 * @param enrichedGroup - 同组 enriched model_info
-	 * @param modelName - 模型组名
-	 */
-	private _displayName(enrichedGroup: Record<string, unknown>[], modelName: string): string {
-		const value = enrichedGroup[0]?.["display_name"];
-		return typeof value === "string" ? value : modelName;
-	}
-
-	/**
-	 * 模型对外声明的思考档位。
-	 *
-	 * 越接近部署配置的来源越可信：先看部署自己写的 `supported_reasoning_levels`，再看
-	 * Dashboard 里按档位分开的 `supports_<effort>_reasoning_effort` 开关，最后才按
-	 * `supports_reasoning` 推断。只有能力开关时按模型族推断：Gemini 3/4 把不认的档位
-	 * 收敛到最接近的一档而不是报错，所以完整声明；其它模型只声明通用的三档，因为它们的
-	 * 上游多半会直接拒绝更高的档位。部署强制指定的档位一并列出，网关自己强制的东西不
-	 * 可能不被支持。
-	 * @param dep - 部署；用上游模型名判断模型族
-	 * @param info - 该部署 enriched 后的 model_info
-	 */
-	private _supportedReasoningLevels(dep: Deployment, info: Record<string, unknown>): Array<{ effort: string; description: string }> {
-		const explicit = info["supported_reasoning_levels"];
-		if (Array.isArray(explicit) && explicit.length > 0) {
-			return explicit.flatMap((entry: unknown) => {
-				if (typeof entry === "string") {
-					return [{ effort: entry, description: entry }];
-				}
-				const row = typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>) : undefined;
-				const effort = row?.["effort"];
-				if (typeof effort !== "string") {
-					return [];
-				}
-				const description = row?.["description"];
-				return [{ effort: effort, description: typeof description === "string" ? description : effort }];
-			});
-		}
-		const flagged = REASONING_EFFORT_LADDER.filter((effort) => info[`supports_${effort}_reasoning_effort`] === true);
-		if (flagged.length > 0) {
-			return flagged.map((effort) => ({ effort: effort, description: effort }));
-		}
-		if (info["supports_reasoning"] !== true) {
-			return [];
-		}
-		const model = typeof dep.litellm_params?.model === "string" ? dep.litellm_params.model : "";
-		const levels: string[] = [...(isGeminiThinkingLevelModel(model) ? GEMINI_REASONING_LEVELS : ["low", "medium", "high"])];
-		const forced = info["force_reasoning_effort"];
-		if (typeof forced === "string" && !levels.includes(forced)) {
-			levels.push(forced);
-		}
-		return levels.map((effort) => ({ effort: effort, description: effort }));
-	}
-
-	private _buildCodexModelInfo(
-		modelName: string,
-		enrichedGroup: Record<string, unknown>[],
-		inputModalities: Array<"text" | "image">,
-		priority: number,
-		reasoningLevels: Array<{ effort: string; description: string }>,
-	): CodexModelInfo {
-		const contextWindows = enrichedGroup
-			.map((info) => info["max_input_tokens"])
-			.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
-		const contextWindow = contextWindows.length > 0 ? Math.max(...contextWindows) : null;
-		const info = enrichedGroup[0] ?? {};
-		const tiers = Array.isArray(info["service_tiers"]) ? info["service_tiers"] : [];
-		const serviceTiers = tiers.flatMap((tier: unknown) => {
-			if (typeof tier === "string") {
-				return [{ id: tier, name: tier, description: "" }];
-			}
-			if (typeof tier !== "object" || tier === null || typeof (tier as Record<string, unknown>)["id"] !== "string") {
-				return [];
-			}
-			const row = tier as Record<string, unknown>;
-			return [
-				{
-					id: row["id"] as string,
-					name: typeof row["name"] === "string" ? row["name"] : (row["id"] as string),
-					description: typeof row["description"] === "string" ? row["description"] : "",
-				},
-			];
-		});
-		return {
-			slug: modelName,
-			display_name: this._displayName(enrichedGroup, modelName),
-			description: `LiteLLM logical model ${modelName}`,
-			supported_reasoning_levels: reasoningLevels,
-			shell_type: "unified_exec",
-			visibility: "list",
-			supported_in_api: true,
-			priority: priority,
-			additional_speed_tiers: [],
-			service_tiers: serviceTiers,
-			availability_nux: null,
-			upgrade: null,
-			base_instructions: codexModelDefaults.base_instructions,
-			include_skills_usage_instructions: false,
-			include_plugin_usage_instructions: false,
-			include_apps_usage_instructions: false,
-			supports_reasoning_summary_parameter: false,
-			default_reasoning_summary: "none",
-			support_verbosity: false,
-			default_verbosity: null,
-			apply_patch_tool_type: null,
-			web_search_tool_type: "text",
-			truncation_policy: { mode: "bytes", limit: 10_000 },
-			supports_parallel_tool_calls: enrichedGroup.some((info) => info["supports_parallel_function_calling"] === true),
-			supports_image_detail_original: false,
-			context_window: contextWindow,
-			max_context_window: contextWindow,
-			effective_context_window_percent: 95,
-			experimental_supported_tools: [],
-			input_modalities: inputModalities,
-			supports_search_tool: false,
-			use_responses_lite: false,
-		};
 	}
 }

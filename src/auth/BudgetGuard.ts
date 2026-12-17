@@ -34,6 +34,7 @@ const GUARDED_ROUTE_PREFIXES = [
 	"/v1/completions",
 	"/v1/responses",
 	"/responses",
+	"/codex-api/v1/responses",
 	"/v1/embeddings",
 	"/v1/images",
 	"/v1/audio",

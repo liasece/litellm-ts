@@ -1,0 +1,223 @@
+{
+  "source": "openai/codex models-manager/models.json bundled catalogs v0.120.0–v0.178.0, plus known retired and live-only slugs",
+  "codex_version": "0.178.0",
+  "models": [
+    {
+      "slug": "gpt-6.3-astra",
+      "display_name": "GPT-6.3-Astra",
+      "description": "Our most capable and intuitive model.",
+      "visibility": "list",
+      "priority": 1
+    },
+    {
+      "slug": "gpt-6.2-sol",
+      "display_name": "GPT-6.2-Sol",
+      "description": "Fast, go-to model for coding and everyday work.",
+      "visibility": "list",
+      "priority": 2
+    },
+    {
+      "slug": "gpt-6.2-astra",
+      "display_name": "GPT-6.2-Astra",
+      "description": "Previous generation model for complex coding and professional work.",
+      "visibility": "list",
+      "priority": 3
+    },
+    {
+      "slug": "gpt-6-astra",
+      "display_name": "GPT-6-Astra",
+      "description": "Previous generation model for complex coding and professional work.",
+      "visibility": "list",
+      "priority": 6
+    },
+    {
+      "slug": "gpt-6.1-sol",
+      "display_name": "GPT-6.1-Sol",
+      "description": "Previous generation model for coding and everyday work.",
+      "visibility": "list",
+      "priority": 5
+    },
+    {
+      "slug": "gpt-6.1-terra",
+      "display_name": "GPT-6.1 Terra",
+      "description": "Efficient model that excels at visual understanding and computer use.",
+      "visibility": "list",
+      "priority": 4
+    },
+    {
+      "slug": "gpt-6-sol",
+      "display_name": "GPT-6-Sol",
+      "description": "Legacy model for coding and everyday work.",
+      "visibility": "list",
+      "priority": 7
+    },
+    {
+      "slug": "gpt-6-luna",
+      "display_name": "GPT-6-Luna",
+      "description": "Fast and affordable model for easier tasks.",
+      "visibility": "list",
+      "priority": 8
+    },
+    {
+      "slug": "gpt-5.6-sol",
+      "display_name": "GPT-5.6-Sol",
+      "description": "Legacy model for coding and everyday work.",
+      "visibility": "list",
+      "priority": 9
+    },
+    {
+      "slug": "gpt-5.6-terra",
+      "display_name": "GPT-5.6-Terra",
+      "description": "Legacy balanced model for agentic coding.",
+      "visibility": "list",
+      "priority": 10
+    },
+    {
+      "slug": "gpt-5.6-luna",
+      "display_name": "GPT-5.6-Luna",
+      "description": "Legacy fast model for simpler tasks.",
+      "visibility": "list",
+      "priority": 11
+    },
+    {
+      "slug": "gpt-daybreak-blue-latest",
+      "display_name": "Daybreak Blue",
+      "description": "Latest frontier agentic coding model for broad defensive cybersecurity work.",
+      "visibility": "hide",
+      "priority": 12
+    },
+    {
+      "slug": "gpt-daybreak-red-latest",
+      "display_name": "Daybreak Red",
+      "description": "Cyber-permissive variant of our latest frontier agentic coding model for advanced, authorized cybersecurity research.",
+      "visibility": "hide",
+      "priority": 13
+    },
+    {
+      "slug": "gpt-5.5",
+      "display_name": "GPT-5.5",
+      "description": "Legacy coding model.",
+      "visibility": "list",
+      "priority": 14
+    },
+    {
+      "slug": "codex-auto-review",
+      "display_name": "Codex Auto Review",
+      "description": "Automatic approval review model for Codex.",
+      "visibility": "hide",
+      "priority": 43
+    },
+    {
+      "slug": "gpt-5.4",
+      "display_name": "GPT-5.4",
+      "description": "Strong model for everyday coding.",
+      "visibility": "hide",
+      "priority": 16
+    },
+    {
+      "slug": "gpt-5.4-mini",
+      "display_name": "GPT-5.4-Mini",
+      "description": "Small, fast, and cost-efficient model for simpler coding tasks.",
+      "visibility": "hide",
+      "priority": 17
+    },
+    {
+      "slug": "gpt-5.2",
+      "display_name": "GPT-5.2",
+      "description": "Optimized for professional work and long-running agents.",
+      "visibility": "list",
+      "priority": 18
+    },
+    {
+      "slug": "gpt-5.3-codex",
+      "display_name": "gpt-5.3-codex",
+      "description": "Coding-optimized model.",
+      "visibility": "list",
+      "priority": 19
+    },
+    {
+      "slug": "gpt-5.2-codex",
+      "display_name": "gpt-5.2-codex",
+      "description": "Frontier agentic coding model.",
+      "visibility": "list",
+      "priority": 20
+    },
+    {
+      "slug": "gpt-5.1-codex-max",
+      "display_name": "gpt-5.1-codex-max",
+      "description": "Codex-optimized flagship for deep and fast reasoning.",
+      "visibility": "list",
+      "priority": 21
+    },
+    {
+      "slug": "gpt-5.1-codex",
+      "display_name": "gpt-5.1-codex",
+      "description": "Optimized for codex.",
+      "visibility": "hide",
+      "priority": 22
+    },
+    {
+      "slug": "gpt-5.1",
+      "display_name": "gpt-5.1",
+      "description": "Broad world knowledge with strong general reasoning.",
+      "visibility": "hide",
+      "priority": 23
+    },
+    {
+      "slug": "gpt-5-codex",
+      "display_name": "gpt-5-codex",
+      "description": "Optimized for codex.",
+      "visibility": "hide",
+      "priority": 24
+    },
+    {
+      "slug": "gpt-5",
+      "display_name": "gpt-5",
+      "description": "Broad world knowledge with strong general reasoning.",
+      "visibility": "hide",
+      "priority": 25
+    },
+    {
+      "slug": "gpt-oss-120b",
+      "display_name": "gpt-oss-120b",
+      "description": "OpenAI OSS model, 120B parameters.",
+      "visibility": "hide",
+      "priority": 26
+    },
+    {
+      "slug": "gpt-oss-20b",
+      "display_name": "gpt-oss-20b",
+      "description": "OpenAI OSS model, 20B parameters.",
+      "visibility": "hide",
+      "priority": 27
+    },
+    {
+      "slug": "gpt-5.1-codex-mini",
+      "display_name": "gpt-5.1-codex-mini",
+      "description": "Optimized for codex. Cheaper, faster, but less capable.",
+      "visibility": "list",
+      "priority": 28
+    },
+    {
+      "slug": "gpt-5-codex-mini",
+      "display_name": "gpt-5-codex-mini",
+      "description": "Optimized for codex. Cheaper, faster, but less capable.",
+      "visibility": "hide",
+      "priority": 29
+    },
+    {
+      "slug": "gpt-reserve",
+      "display_name": "GPT-Reserve",
+      "description": "Reserved Codex capacity model.",
+      "visibility": "hide",
+      "priority": 30
+    },
+    {
+      "slug": "gpt-5.3-codex-spark",
+      "display_name": "GPT-5.3 Codex Spark",
+      "description": "Legacy fast Codex model.",
+      "visibility": "hide",
+      "priority": 31
+    }
+  ]
+}

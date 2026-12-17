@@ -1,6 +1,7 @@
 import { hostedProvider } from "../subscriptions/SubscriptionProviders";
 import type { Request, Response, RequestHandler } from "express";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
+import { codexApiTargetFor, isCodexDefaultModel, readCodexApiSettings } from "./codex/CodexApiSettings";
 import type { Router } from "../router/Router";
 import type { Deployment } from "../types/router";
 
@@ -144,17 +145,23 @@ export function sseKeepaliveMiddleware(router: Router): RequestHandler {
 		"/v1/messages",
 		"/v1/responses",
 		"/responses",
+		"/codex-api/v1/responses",
 	]);
 	return async (req, res, next) => {
 		try {
-			if (
-				req.method === "POST" &&
-				paths.has(req.path) &&
-				req.body?.stream === true &&
-				typeof req.body.model === "string" &&
-				router.hasModel(req.body.model)
-			) {
-				const deployment = getKeepaliveDeployment(router, req.body.model);
+			if (req.method !== "POST" || !paths.has(req.path) || req.body?.stream !== true || typeof req.body.model !== "string") {
+				next();
+				return;
+			}
+			let model = req.body.model;
+			// Codex 默认 slug 在鉴权后才由路由解析成目标组；心跳也按实际部署的
+			// keepalive 策略启动，不能因为公开别名不是 Router 里的模型组而漏掉。
+			if (req.path === "/codex-api/v1/responses" && isCodexDefaultModel(model)) {
+				const settings = readCodexApiSettings(await dbConfigProvider.getParam("general_settings"));
+				model = codexApiTargetFor(model, settings, (candidate) => router.hasModel(candidate)) ?? "";
+			}
+			if (model && router.hasModel(model)) {
+				const deployment = getKeepaliveDeployment(router, model);
 				if (!deployment || !hostedProvider(deployment.litellm_params)) {
 					await startSseKeepalive(
 						req,

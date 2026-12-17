@@ -52,15 +52,36 @@ import { handleResponsesStream } from "./responses/streamRelay";
 import { buildResponsesToolRegistry } from "./responses/toolRegistry";
 import type { ResponsesCreateRequest } from "./responses/types";
 
+/** `/codex-api/v1` 等入口按与 `/v1/responses` 相同的处理器工作；只有路径与模型解析不同。 */
+export interface ResponsesApiRouteOptions {
+	/** 非空时只注册该前缀下的 /responses 路由（供 Codex API 入口使用）。 */
+	readonly basePath?: string;
+	/** 请求模型到实际路由模型的转换；缺省原样使用请求模型。 */
+	readonly resolveModel?: (model: string, request: Request) => string | Promise<string>;
+}
+
 /**
  * 注册 Responses API 路由。
  * @param router
  * @param litellmRouter
  * @param db
+ * @param options - 入口路径与模型解析覆盖
  */
-export function registerResponsesApiRoutes(router: Router, litellmRouter?: LiteLLMRouter, db?: DrizzleDb): void {
-	const createHandler = createResponsesHandler(litellmRouter, db);
-	for (const path of ["/v1/responses/input_tokens", "/responses/input_tokens", "/openai/v1/responses/input_tokens"]) {
+export function registerResponsesApiRoutes(
+	router: Router,
+	litellmRouter?: LiteLLMRouter,
+	db?: DrizzleDb,
+	options: ResponsesApiRouteOptions = {},
+): void {
+	const resolveModel = async (req: Request, model: string): Promise<string> => {
+		return options.resolveModel ? await options.resolveModel(model, req) : model;
+	};
+	const createHandler = createResponsesHandler(litellmRouter, db, resolveModel);
+	const prefixed = options.basePath !== undefined;
+	const inputTokenPaths = prefixed
+		? [`${options.basePath}/responses/input_tokens`]
+		: ["/v1/responses/input_tokens", "/responses/input_tokens", "/openai/v1/responses/input_tokens"];
+	for (const path of inputTokenPaths) {
 		registerRoute(router, { method: "post", path: path }, async (req) => {
 			const body = req.body as ResponsesCreateRequest;
 			if (!body?.model || typeof body.model !== "string") {
@@ -72,37 +93,46 @@ export function registerResponsesApiRoutes(router: Router, litellmRouter?: LiteL
 			if (body.previous_response_id || body["conversation"] || body["prompt"]) {
 				throw ApiError.badRequest("Stored Responses context is not supported for token counting.");
 			}
-			if (req.auth && !canAuthAccessModel(req.auth, body.model)) {
+			const requestedModel = body.model;
+			if (req.auth && !canAuthAccessModel(req.auth, requestedModel)) {
 				throw ApiError.forbidden("API key cannot access this model");
 			}
+			const model = await resolveModel(req, requestedModel);
 			const registry = buildResponsesToolRegistry(collectResponsesToolDeclarations(body));
 			const { body: upstream } = await restoreResponsesInput(db, req, body);
 			const messages = buildResponsesMessages(
 				upstream.input,
 				upstream.instructions,
 				registry,
-				litellmRouter?.supportsNativeResponses?.(body.model) ?? false,
+				litellmRouter?.supportsNativeResponses?.(model) ?? false,
 			);
 			return { object: "response.input_tokens", input_tokens: countInputTokens(messages, registry.chatTools) };
 		});
 	}
-	registerRoute(router, { method: "post", path: "/cursor/chat/completions" }, async (req, res) => {
-		if (req.body && "input" in req.body) {
-			if (litellmRouter) {
-				req.body = resolveCodingClientModel(req.body, litellmRouter, true);
+	if (!prefixed) {
+		registerRoute(router, { method: "post", path: "/cursor/chat/completions" }, async (req, res) => {
+			if (req.body && "input" in req.body) {
+				if (litellmRouter) {
+					req.body = resolveCodingClientModel(req.body, litellmRouter, true);
+				}
+				return createHandler(req, res);
 			}
-			return createHandler(req, res);
-		}
-		throw ApiError.badRequest("Cursor request must include input or messages");
-	});
-	registerRoute(router, { method: "post", path: "/v1/responses" }, createHandler);
-	registerRoute(router, { method: "post", path: "/responses" }, createHandler);
-	registerRoute(router, { method: "get", path: "/v1/responses/:id" }, responseStorageNotImplemented);
-	registerRoute(router, { method: "get", path: "/responses/:id" }, responseStorageNotImplemented);
-	registerRoute(router, { method: "delete", path: "/v1/responses/:id" }, responseStorageNotImplemented);
-	registerRoute(router, { method: "delete", path: "/responses/:id" }, responseStorageNotImplemented);
+			throw ApiError.badRequest("Cursor request must include input or messages");
+		});
+	}
+	if (prefixed) {
+		registerRoute(router, { method: "post", path: `${options.basePath}/responses` }, createHandler);
+		registerRoute(router, { method: "get", path: `${options.basePath}/responses/:id` }, responseStorageNotImplemented);
+		registerRoute(router, { method: "delete", path: `${options.basePath}/responses/:id` }, responseStorageNotImplemented);
+	} else {
+		registerRoute(router, { method: "post", path: "/v1/responses" }, createHandler);
+		registerRoute(router, { method: "post", path: "/responses" }, createHandler);
+		registerRoute(router, { method: "get", path: "/v1/responses/:id" }, responseStorageNotImplemented);
+		registerRoute(router, { method: "get", path: "/responses/:id" }, responseStorageNotImplemented);
+		registerRoute(router, { method: "delete", path: "/v1/responses/:id" }, responseStorageNotImplemented);
+		registerRoute(router, { method: "delete", path: "/responses/:id" }, responseStorageNotImplemented);
+	}
 }
-
 /**
  * Restore only the upstream copy; public request logging and client output retain the original input.
  * @param db - Router database.
@@ -125,23 +155,30 @@ async function restoreResponsesInput(db: DrizzleDb | undefined, req: Request, bo
 	return { body: projected === items ? body : { ...body, input: projected }, imageHistory: imageHistory };
 }
 
-function createResponsesHandler(litellmRouter: LiteLLMRouter | undefined, db: DrizzleDb | undefined) {
+function createResponsesHandler(
+	litellmRouter: LiteLLMRouter | undefined,
+	db: DrizzleDb | undefined,
+	resolveModel?: (req: Request, model: string) => Promise<string>,
+) {
 	return async (req: Request, res: Response): Promise<Record<string, unknown> | undefined> => {
 		if (!litellmRouter) {
 			throw ApiError.unavailable("Responses 创建暂未实现");
 		}
 		const reqBody = req.body as ResponsesCreateRequest;
-		const model = reqBody.model;
-		if (!model || typeof model !== "string") {
+		const requestedModel = reqBody.model;
+		if (!requestedModel || typeof requestedModel !== "string") {
 			throw ApiError.badRequest("model 字段缺失");
 		}
 		if (reqBody.input === undefined) {
 			throw ApiError.badRequest("input 字段缺失");
 		}
 		validateResponsesPersistenceOptions(reqBody);
+		// 授权对象是客户端请求的公开模型名（对 /codex-api/v1 即 Codex 默认 slug）；
+		// 路由、能力判断与计费归因使用解析后的实际模型组。
 		if (req.auth) {
-			runCommonChecks(req.auth, model);
+			runCommonChecks(req.auth, requestedModel);
 		}
+		const model = resolveModel ? await resolveModel(req, requestedModel) : requestedModel;
 
 		const toolDeclarations = collectResponsesToolDeclarations(reqBody);
 		const toolRegistry = buildResponsesToolRegistry(toolDeclarations);

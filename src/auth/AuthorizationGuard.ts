@@ -43,6 +43,9 @@ const ROUTE_GROUPS: Readonly<Record<string, readonly string[]>> = {
 		"/backend-api/codex/responses",
 		"/backend-api/codex/responses/*",
 		"/backend-api/codex/alpha/search",
+		"/codex-api/v1/models",
+		"/codex-api/v1/responses",
+		"/codex-api/v1/responses/*",
 		"/v1/alpha/search",
 		"/v1/live",
 		"/v1/live/*",
@@ -61,6 +64,7 @@ const ROUTE_GROUPS: Readonly<Record<string, readonly string[]>> = {
 	spend_read_routes: ["/spend/cost/request", "/spend/cost/summary", "/spend/cost/sessions", "/spend/cost/session"],
 	info_routes: [
 		"/utils/model_info",
+		"/codex-api/v1/models",
 		"/key/info",
 		"/v2/key/info",
 		"/key/list",
@@ -71,7 +75,17 @@ const ROUTE_GROUPS: Readonly<Record<string, readonly string[]>> = {
 		"/v1/models",
 	],
 	key_management_routes: ["/key/*", "/v2/key/info"],
-	management_routes: ["/v2/organization/*", "/key/*", "/v2/key/info", "/team/*", "/organization/*", "/user/*", "/customer/*", "/model/*"],
+	management_routes: [
+		"/v2/organization/*",
+		"/key/*",
+		"/v2/key/info",
+		"/team/*",
+		"/organization/*",
+		"/user/*",
+		"/customer/*",
+		"/model/*",
+		"/codex-api/config",
+	],
 };
 
 /**

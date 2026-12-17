@@ -16,6 +16,7 @@ import ModelAdd from "./ModelAddComponent.vue";
 import ModelCredentials from "./ModelCredentialsComponent.vue";
 import ModelRetrySettings from "./ModelRetrySettingsComponent.vue";
 import ModelAliases from "./ModelAliasesComponent.vue";
+import ModelCodexApi from "./ModelCodexApiComponent.vue";
 import ModelPriceData from "./ModelPriceDataComponent.vue";
 import ModelActionsDialog from "./ModelActionsDialogComponent.vue";
 import ModelAliasConvertDialog from "./ModelAliasConvertDialogComponent.vue";
@@ -204,6 +205,7 @@ onBeforeUnmount(() => {
 				<ModelCredentials v-else-if="section === 'credentials' && ready" :catalog="catalog" @changed="credentials" />
 				<ModelRetrySettings v-else-if="section === 'retries' && ready" :catalog="catalog" :model-groups="modelGroups" />
 				<ModelAliases v-else-if="section === 'aliases' && ready" :catalog="catalog" @changed="aliasesChanged" />
+				<ModelCodexApi v-else-if="section === 'codex-api' && ready" :catalog="catalog" :model-groups="modelGroups" />
 				<ModelPriceData v-else-if="section === 'prices'" @reloaded="refresh" />
 			</div>
 			<!-- 表单自带「Add Model」提交按钮；弹窗默认页脚的 OK 没有绑定任何动作，点了不会提交也不会关闭，所以整条页脚关掉。 -->

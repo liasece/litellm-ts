@@ -47,6 +47,7 @@ import { createTeamRoutes } from "./management/TeamEndpoint";
 import { createOrganizationRoutes } from "./management/OrganizationEndpoint";
 import { createCustomerRoutes } from "./management/CustomerEndpoint";
 import { createModelManagementRoutes } from "./management/ModelManagementEndpoint";
+import { createCodexApiManagementRoutes } from "./management/CodexApiEndpoint";
 
 // 消费端点
 import { registerSpendManagementEndpoints } from "./spend/SpendManagementEndpoint";
@@ -70,6 +71,7 @@ import { privacyMaskingMiddleware } from "./privacy/PrivacyMiddleware";
 import { abortOrphanedActiveRequests, reapExpiredActiveRequests } from "./spend/ActiveRequestRecovery";
 import { registerCliProxyManagementRoutes } from "./cliproxy/CliProxyEndpoints";
 import { registerSubscriptionSpecialRoutes } from "./subscriptions/native/SubscriptionSpecialEndpoints";
+import { registerCodexApiRoutes } from "./proxy/codex/CodexApiEndpoints";
 import { resolveSessionKey } from "./subscriptions/native/session";
 import { registerProviderQuotaRoutes } from "./proxy/ProviderQuotaEndpoints";
 import { registerSpendLogStreamWebSocket } from "./spend/logStreamWebSocket";
@@ -374,6 +376,8 @@ export class LiteLLMServer {
 		registerAnthropicMessagesEndpoints(proxyRouter, container.router, undefined, container.db.db);
 		// 订阅特殊端点（Responses compact / alpha search / 视频 / 语音 / live）；先于通用 Audio 注册
 		registerSubscriptionSpecialRoutes(proxyRouter, container.router, container.db.db);
+		// Codex 默认模型别名入口：与 /v1 共用 Responses 处理器，但目录与模型映射独立
+		registerCodexApiRoutes(proxyRouter, container.router, container.db.db);
 		// Models (decorator controller)
 		registerController(proxyRouter, new ModelsController(container.router));
 		// Moderations
@@ -415,6 +419,7 @@ export class LiteLLMServer {
 		createOrganizationRoutes(managementRouter, container.db.db, null);
 		createCustomerRoutes(managementRouter, container.db.db, null);
 		createModelManagementRoutes(managementRouter, container.db.db, null);
+		createCodexApiManagementRoutes(managementRouter, container.db.db, container.router);
 		registerCliProxyManagementRoutes(managementRouter, container.cliProxyRuntime);
 
 		app.use(managementRouter);

@@ -26,6 +26,7 @@
 | [启动链路](startup.md)                              | 启动关键路径与预热划分、一次冷启动的时间线；其中 CLIProxy 子进程段落已过期          |
 | [Fallback 与 Alias 候选树](fallback-routing.md)     | fallback / alias 的有序目标、`recurse` 开关、目标分配规则、展开顺序与请求级计划     |
 | [Model Group Alias](model-group-alias.md)           | 每日时段路由的配置格式、时间边界与校验规则                                          |
+| [Codex API 兼容入口](codex-api.md)                  | Codex 默认 slug 到模型组的映射、目录/推理端点、授权与客户端配置                     |
 | [Provider 账户额度](provider-account-quota.md)      | DeepSeek / MiniMax 账户额度卡片的数据来源与 Key 类型识别                            |
 | [上游对齐记录](upstream-alignment.md)               | 与 BerriAI/litellm 的 BUG 与能力对齐状态、发布记录、维护规则；对齐状态以这里为准    |
 | [上游功能索引](upstream-features.md)                | 逐条 PR 的功能清单与采用建议；已退役的核对入口指向清理记录或接替它的专题            |

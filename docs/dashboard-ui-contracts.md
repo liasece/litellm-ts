@@ -111,6 +111,8 @@
 
 工作台的画布、面板、边框、蓝色强调和间距由 `platform/ui/styles/Tokens.css` 统一定义。列表应优先展示用来定位和比较记录的字段。宽表溢出时，`UiColumnScroll` 在表头上方提供与原生横向滚动同步的滑块和左右翻列按钮。宽度足够时，`sticky: "left"` 保持识别列可见。使用自定义行的表格需要为对应单元格加上 `ui-table__cell--sticky-left`。虚拟列表沿用已有的滚动测量来定位表头，行高必须与虚拟窗口配置一致。
 
+Models 区新增 `Codex API` 页（`/ui/models/codex-api`，页面 id `models-codex-api`）时，页面与 `All Models` 共用 `ModelsPageComponent`，数据来自 `GET /codex-api/config`，保存走 `POST /codex-api/config`；它展示 Codex 基础地址、目录地址、默认目标与每个 Codex 默认 slug 的覆盖项，默认模型的可用目标来自当前模型组与运行时解析结果。新增这类页面仍按上面的四处接线：`PageRegistry`、`NavigationData`、`ModelManagementSections` 与 `src/shared/WebUiPaths.ts`。
+
 模型名检索由服务端执行，健康状态只筛选已加载的本页部署。对照框在同一个团队和视图中保留选择，切换范围时清空。日志的快捷筛选和列筛选共用列表状态。虚拟密钥检索按别名或完整的密钥 ID 查询。浏览器遇到明文密钥时先在本地计算哈希，无法计算时提示改用别名或 ID，不能把明文写进查询地址或筛选标签。
 
 列宽只设下限，不设权重。`UiTableColumn` 给一个 `minWidth`，要求是表头单行放得下、常规内容不被截断；`UiTable` 在出现 `minWidth` 时切到 `computeUiTableColumnWidths`：容器更宽就按各列下限等比放大填满，更窄就保持下限、由外层横向滚动。要让某列更宽只调它的 `minWidth`，不要再加每列权重。

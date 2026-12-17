@@ -277,6 +277,55 @@ describe("planModelReferenceRename", () => {
 		expect(changes.counts).toContainEqual({ surface: "builtin_capabilities", rewritten: 1 });
 	});
 
+	it("Codex API 的默认目标与逐 slug 映射都参与改名级联", () => {
+		const before = state({
+			groups: ["old-name", "target-group"],
+			rows: [{ modelId: "m", modelName: "old-name", modelInfo: {} }],
+			generalSettings: {
+				codex_api: {
+					default_model: "old-name",
+					aliases: { "gpt-6.3-astra": "old-name", "gpt-6.2-sol": "target-group" },
+				},
+				keep: true,
+			},
+			routerSettings: {},
+			tokens: [],
+			teams: [],
+			permissions: [],
+		});
+		const audit = auditModelReferences(before);
+		expect(audit.dangling).toEqual([]);
+		const changes = planModelReferenceRename(before, "old-name", "target-group");
+		expect(changes.generalSettings).toEqual({
+			keep: true,
+			codex_api: {
+				default_model: "target-group",
+				aliases: { "gpt-6.3-astra": "target-group", "gpt-6.2-sol": "target-group" },
+			},
+		});
+		expect(changes.counts).toContainEqual({ surface: "general_settings", rewritten: 2 });
+	});
+
+	it("Codex API 指向不存在模型时审计报告悬空引用", () => {
+		const audit = auditModelReferences(
+			state({
+				groups: ["target-group"],
+				rows: [{ modelId: "m", modelName: "target-group", modelInfo: {} }],
+				generalSettings: {
+					codex_api: { default_model: "gone-default", aliases: { "gpt-6.3-astra": "gone-alias" } },
+				},
+				routerSettings: {},
+				tokens: [],
+				teams: [],
+				permissions: [],
+			}),
+		);
+		expect(audit.dangling).toEqual([
+			{ surface: "general_settings.codex_api.default_model", path: "default_model", name: "gone-default" },
+			{ surface: "general_settings.codex_api.aliases", path: "gpt-6.3-astra", name: "gone-alias" },
+		]);
+	});
+
 	it("没有引用时不产生任何变更", () => {
 		const before = state();
 		const changes = planModelReferenceRename(before, "unreferenced-old", "opencode-go/deepseek-v4.1-flash");

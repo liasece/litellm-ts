@@ -58,4 +58,26 @@ describe("SSE keepalive policy and lifetime", () => {
 		expect(response.text.indexOf(": keepalive")).toBeLessThan(response.text.indexOf("late provider error"));
 		expect(response.text).toContain("late provider error");
 	});
+	it("resolves a Codex default slug to its target deployment before applying keepalive policy", async () => {
+		jest.spyOn(dbConfigProvider, "getEffectiveParam").mockResolvedValue({ sse_keepalive_ping_interval_seconds: 1 });
+		jest.spyOn(dbConfigProvider, "getParam").mockResolvedValue({
+			codex_api: { aliases: { "gpt-6.3-astra": "target-model" } },
+		});
+		const deployment = { model_name: "target-model", litellm_params: { model: "openai/target-model" }, model_info: { id: "a" } };
+		const router = {
+			hasModel: (model: string) => model === "target-model",
+			getDeploymentIdsForModel: (model: string) => (model === "target-model" ? ["a"] : []),
+			getDeployment: () => deployment,
+		};
+		const app = express();
+		app.use(express.json());
+		app.use(sseKeepaliveMiddleware(router as never));
+		registerRoute(app, { method: "post", path: "/codex-api/v1/responses" }, async () => {
+			await new Promise((resolve) => setTimeout(resolve, 1100));
+			throw ApiError.unavailable("late provider error");
+		});
+		const response = await request(app).post("/codex-api/v1/responses").send({ model: "gpt-6.3-astra", stream: true });
+		expect(response.status).toBe(200);
+		expect(response.text.indexOf(": keepalive")).toBeLessThan(response.text.indexOf("late provider error"));
+	});
 });

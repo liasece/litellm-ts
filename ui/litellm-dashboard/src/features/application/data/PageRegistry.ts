@@ -10,6 +10,7 @@ const views: Readonly<Record<string, string>> = {
 	"models-credentials": "../../models/ui/ModelsPageComponent.vue",
 	"models-retries": "../../models/ui/ModelsPageComponent.vue",
 	"models-aliases": "../../models/ui/ModelsPageComponent.vue",
+	"models-codex-api": "../../models/ui/ModelsPageComponent.vue",
 	"models-prices": "../../models/ui/ModelsPageComponent.vue",
 	new_usage: "../../usage/ui/UsagePageComponent.vue",
 	"usage-models": "../../usage/ui/UsagePageComponent.vue",

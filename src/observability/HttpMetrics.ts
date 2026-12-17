@@ -84,7 +84,14 @@ interface InstrumentedResponse {
  * 推理路由前缀：CLIProxy 透传直接 pipe 上游字节，没有「上游尝试」记录，
  * 仅靠 attempts 判空会把这类流量漏在 LLM 指标之外——它恰好是当前最大的流量来源。
  */
-const INFERENCE_ROUTE_PREFIXES = ["/v1/chat/completions", "/v1/messages", "/v1/completions", "/v1/responses", "/responses"] as const;
+const INFERENCE_ROUTE_PREFIXES = [
+	"/v1/chat/completions",
+	"/v1/messages",
+	"/v1/completions",
+	"/v1/responses",
+	"/responses",
+	"/codex-api/v1/responses",
+] as const;
 
 /**
  * 是否为推理路由。
