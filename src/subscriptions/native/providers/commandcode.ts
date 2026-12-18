@@ -131,7 +131,7 @@ function quotaSnapshotOf(quota: CliProxyAccountQuota): SubscriptionQuotaSnapshot
  *
  * 鉴权方式随路由不同（插件 `upstreamAuthHeaders`）：`/messages` 是 Anthropic 风格
  * 的 `x-api-key` + `anthropic-version`，`/chat/completions` 与 `/responses` 是
- * OpenAI 风格的 `Authorization: Bearer`。三条路由都带会话亲和头。
+ * OpenAI 风格的 `Authorization: Bearer`。三条路由都带 Provider API 必需的会话 ID 头。
  * @param route - 上游协议
  * @param credential - API key
  * @param sessionKey - bridge 计算的会话亲和键

@@ -28,6 +28,7 @@ import {
 	COMMANDCODE_ENDPOINT_PATHS,
 	COMMANDCODE_MAX_TOOL_NAME_LENGTH,
 	COMMANDCODE_SESSION_HEADER,
+	COMMANDCODE_SESSION_ID_MAX_LENGTH,
 	commandCodeNamespacedToolName,
 	commandCodeSessionValue,
 	commandCodeToolNamespaces,
@@ -332,7 +333,7 @@ describe("CommandCode 上游请求构造", () => {
 		expect(plan.headers).toEqual({
 			"Content-Type": "application/json",
 			Accept: "application/json",
-			[COMMANDCODE_SESSION_HEADER]: "abc-123",
+			"CommandCode-Session-Id": "abc-123",
 			"x-api-key": "cc-test-key",
 			"anthropic-version": COMMANDCODE_ANTHROPIC_VERSION,
 		});
@@ -358,7 +359,7 @@ describe("CommandCode 上游请求构造", () => {
 		expect(plan.headers).toEqual({
 			"Content-Type": "application/json",
 			Accept: "application/json",
-			[COMMANDCODE_SESSION_HEADER]: "sess-9",
+			"CommandCode-Session-Id": "sess-9",
 			Authorization: "Bearer cc-test-key",
 		});
 		expect(plan.body).toEqual(body);
@@ -410,6 +411,21 @@ describe("CommandCode 上游请求构造", () => {
 		expect(commandCodeSessionValue("canonical-session")).toBe("canonical-session");
 	});
 
+	it("会话 ID 是可打印 ASCII 且最长 256 字符；非法或超长值按会话稳定摘要", () => {
+		expect(COMMANDCODE_SESSION_HEADER).toBe("CommandCode-Session-Id");
+		const longest = "x".repeat(COMMANDCODE_SESSION_ID_MAX_LENGTH);
+		expect(commandCodeSessionValue(longest)).toBe(longest);
+		expect(commandCodeSessionValue("a b")).toBe("a b");
+
+		for (const invalid of ["会话-1", "line\nbreak", "x".repeat(COMMANDCODE_SESSION_ID_MAX_LENGTH + 1)]) {
+			const hashed = commandCodeSessionValue(invalid);
+			expect(hashed).toMatch(/^[\x20-\x7e]{1,256}$/);
+			expect(hashed).toMatch(/^[0-9a-f]{64}$/);
+			expect(commandCodeSessionValue(invalid)).toBe(hashed);
+		}
+		expect(commandCodeSessionValue("会话-1")).not.toBe(commandCodeSessionValue("会话-2"));
+	});
+
 	it("显式落到 /chat/completions 时从客户端请求体补齐 namespace 工具并清洗 thinking", async () => {
 		const provider = makeProvider();
 		const clientBody = {
@@ -436,6 +452,7 @@ describe("CommandCode 上游请求构造", () => {
 
 		expect(plan.url).toBe("https://api.commandcode.ai/provider/v1/chat/completions");
 		expect(headerOf(plan.headers, "Accept")).toBe("text/event-stream");
+		expect(headerOf(plan.headers, "CommandCode-Session-Id")).toBe(COMMANDCODE_EMPTY_SESSION_ID);
 		expect(headerOf(plan.headers, "anthropic-version")).toBeUndefined();
 		expect(sent["thinking"]).toBeUndefined();
 		expect(sent["tools"]).toEqual([

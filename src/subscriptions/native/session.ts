@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 
 /** 会话头优先级；越靠前越可信。 */
 export const SESSION_HEADER_NAMES = [
+	"commandcode-session-id",
 	"x-commandcode-session",
 	"x-opencode-session",
 	"x-deveco-session",
@@ -21,6 +22,9 @@ export const SESSION_HEADER_NAMES = [
 	"x-codex-session-id",
 	"conversation_id",
 	"x-conversation-id",
+	"x-session-affinity",
+	"x-deepseek-harness-session-id",
+	"agent-session-id",
 ] as const;
 
 /** 会话体字段优先级。 */

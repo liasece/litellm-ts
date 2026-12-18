@@ -17,6 +17,7 @@
 
 import { createHash } from "node:crypto";
 import { ApiError } from "../../../core/api/ApiError";
+import { sessionKeyValue } from "../session";
 import { COMMANDCODE_API_BASE } from "../catalog/dynamicCatalog";
 import type { SubscriptionWireProtocol } from "../types";
 
@@ -46,8 +47,19 @@ export function isCommandCodeRoute(protocol: SubscriptionWireProtocol): protocol
 	return Object.hasOwn(COMMANDCODE_ENDPOINT_PATHS, protocol);
 }
 
-/** 会话亲和请求头。 */
-export const COMMANDCODE_SESSION_HEADER = "x-commandcode-session";
+/**
+ * Provider API 的会话 ID 请求头。
+ *
+ * 2026-12-23 00:00 UTC 起，GOAT/Pro/Max 套餐的 Provider API 对话请求缺少该头会
+ * 返回 400 `session_id_required`，且不扣费。请求必须带同一会话复用的稳定值。
+ */
+export const COMMANDCODE_SESSION_HEADER = "CommandCode-Session-Id";
+
+/** Provider API 接受的会话 ID 上限（字符数）。 */
+export const COMMANDCODE_SESSION_ID_MAX_LENGTH = 256;
+
+/** 会话 ID 必须是 1..256 个可打印 ASCII 字符（空格到 `~`）。 */
+const COMMANDCODE_SESSION_ID_PATTERN = new RegExp(`^[\\x20-\\x7e]{1,${COMMANDCODE_SESSION_ID_MAX_LENGTH}}$`);
 
 /**
  * 没有任何用户输入时的会话标识（空串的 SHA-256）。
@@ -70,19 +82,6 @@ export const COMMANDCODE_MAX_TOOL_NAME_LENGTH = 64;
 
 /** namespace 拍平索引：线上函数名 → 客户端声明的 namespace。 */
 export type CommandCodeToolNamespaces = ReadonlyMap<string, string>;
-
-/** 会话键前缀：bridge 取值时会给来源加前缀，这里还原成插件认识的裸值。 */
-const SESSION_KEY_PREFIXES: ReadonlySet<string> = new Set([
-	"x-commandcode-session",
-	"x-opencode-session",
-	"x-litellm-session",
-	"x-session-id",
-	"conversation_id",
-	"x-conversation-id",
-	"prompt_cache_key",
-	"session_id",
-	"content",
-]);
 
 /** 缺失参数时的函数工具 schema：Chat Completions 的校验要求 `type: object`。 */
 const EMPTY_PARAMETERS: Readonly<Record<string, unknown>> = Object.freeze({ type: "object", properties: {} });
@@ -130,27 +129,27 @@ export function commandCodeRouteForModel(model: string): SubscriptionWireProtoco
 }
 
 /**
- * 把 bridge 的会话键还原成 `x-commandcode-session` 的取值。
+ * 把 bridge 的会话键还原成 Provider API 的会话 ID。
  *
- * bridge 的键形如 `<来源>:<值>`（`x-commandcode-session:abc`、`content:<摘要>`、
- * `metadata.user_id:<值>`）或空串。插件发送的是裸会话 ID；没有会话信息时用空输入
- * 摘要占位，让同一批无会话请求仍能落在同一上游会话里。
- * @param sessionKey - bridge 计算的会话亲和键
+ * bridge 的键形如 `<来源>:<值>`（`commandcode-session-id:abc`、`content:<摘要>`、
+ * `metadata.user_id:<值>`）或空串。没有会话信息时继续用空输入摘要占位，让同一批
+ * 无会话请求仍能落在同一上游会话里。
+ *
+ * Provider API 只接受 1..256 个可打印 ASCII 字符；客户端提供的会话值可能带
+ * 非 ASCII 字符、控制字符或超长。这类值不原样发出，改成完整会话键的 SHA-256：
+ * 仍然按会话稳定，同时不会产生非法头值。
+ * @param sessionKey - bridge 计算的会话键
  */
 export function commandCodeSessionValue(sessionKey: string): string {
 	const trimmed = sessionKey.trim();
 	if (trimmed.length === 0) {
 		return COMMANDCODE_EMPTY_SESSION_ID;
 	}
-	const separator = trimmed.indexOf(":");
-	if (separator > 0) {
-		const prefix = trimmed.slice(0, separator);
-		const value = trimmed.slice(separator + 1).trim();
-		if (value.length > 0 && (SESSION_KEY_PREFIXES.has(prefix) || prefix.startsWith("metadata."))) {
-			return value;
-		}
+	const candidate = sessionKeyValue(trimmed);
+	if (COMMANDCODE_SESSION_ID_PATTERN.test(candidate)) {
+		return candidate;
 	}
-	return trimmed;
+	return createHash("sha256").update(trimmed).digest("hex");
 }
 
 /**
