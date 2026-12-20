@@ -23,6 +23,14 @@ describe("isThinkingReplayRejection", () => {
 		expect(isThinkingReplayRejection(error)).toBe(true);
 	});
 
+	it("识别模板拒绝 thinking 内容片段的 tokenization 400", () => {
+		const error = new Error(
+			'Provider 返回错误 (400): {"error":{"message":"Tokenization failed: Unexpected content part type thinking. Supported types are text, image, image_url, video, video_url, audio and audio_url. at row 31, column 36"}}',
+		);
+
+		expect(isThinkingReplayRejection(error)).toBe(true);
+	});
+
 	it("其它上游错误不触发降级", () => {
 		expect(isThinkingReplayRejection(new Error("Connection error."))).toBe(false);
 		expect(isThinkingReplayRejection(new Error("No tool output found for tool call call_1"))).toBe(false);

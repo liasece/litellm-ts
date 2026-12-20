@@ -85,6 +85,14 @@ export interface UpstreamAttempt {
 	readonly upstreamModel: string;
 	/** 本次尝试实际使用的 Provider；请求改写按它的能力标记决定是否生效。 */
 	readonly provider: ProviderConfig;
+	/**
+	 * 该出口实际说哪种线协议。
+	 *
+	 * `messages` 表示上游原生接受 Anthropic Messages（含订阅桥与声明了
+	 * supported_endpoints=/v1/messages 的 OpenAI 兼容出口）；`chat` 表示上游只有
+	 * OpenAI Chat Completions，端点必须先用协议层翻译请求、再翻译响应。
+	 */
+	readonly messagesProtocol: "messages" | "chat";
 }
 
 /**
@@ -166,12 +174,16 @@ export function buildUpstreamAttempt(
 	const providerReq =
 		provider.transformAnthropicRequest?.(deploymentModel, requestParams) ??
 		provider.transformRequest(deploymentModel, [], requestParams);
+	// URL 是两条出口唯一的共同事实源：原生 Messages（含订阅桥）的最后一段是 /messages，
+	// 其余（OpenAI 兼容、Gemini 等）由 transformRequest 返回各自 Chat 协议的地址。
+	const messagesProtocol = isAnthropicMessagesUrl(providerReq.url) ? "messages" : "chat";
 	return {
 		upstreamUrl: providerReq.url,
 		upstreamHeaders: providerReq.headers,
 		deployment: deployment,
 		deploymentKey: getDeploymentKey(deployment),
 		provider: provider,
+		messagesProtocol: messagesProtocol,
 		upstreamModel:
 			hostedProvider(deployment.litellm_params) &&
 			providerReq.body &&
@@ -181,6 +193,21 @@ export function buildUpstreamAttempt(
 				? providerReq.body.model
 				: stripProviderPrefix(deploymentModel),
 	};
+}
+
+/**
+ * 判断 provider 生成的 URL 是否指向原生 Anthropic Messages 出口。
+ *
+ * 订阅桥用自定义 scheme（`litellm-subscription://<source>/messages`），普通上游是
+ * `.../v1/messages`；URL 解析失败时退回路径片段判断，不因不透明地址误判成原生出口。
+ * @param url - provider 生成的 URL
+ */
+function isAnthropicMessagesUrl(url: string): boolean {
+	try {
+		return new URL(url).pathname.replace(/\/+$/, "").endsWith("/messages");
+	} catch {
+		return /\/messages(?:[?#]|$)/.test(url);
+	}
 }
 
 /**

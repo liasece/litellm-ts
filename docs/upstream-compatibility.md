@@ -28,7 +28,7 @@ Provider 可选实现 `ProviderConfig.upstreamRequestCompatibility()`（类型�
 | `applyAnthropicMessagesCompatibility` | `buildAnthropicUpstreamBody` | 对 Anthropic Messages 请求体统一执行 thinking 归一化，再按 `anthropicMessages` 档案依次启用对话中途工具变更降级、thinking 历史回显。 |
 | `applyResponsesCompatibility` | `DeepSeekProvider.transformResponsesRequest` | 按 `responses.reasoningHistoryEcho` 决定是否给当前轮补 reasoning 占位。 |
 | `applyChatCompletionsCompatibility` | `DeepSeekProvider`、`MiMoProvider`、`MiMoOpenAIProvider` 的 `transformRequest` | 按 `chatCompletions` 档案启用 `toolu_` id 前缀剥离、`max_completion_tokens` 改名。 |
-| `DeepSeekReasoningReplay.ts` | Router / `/v1/messages` 的错误重试 | 收到「thinking/reasoning 必须回显」的 400 时关闭思考重试一次；由错误内容触发，不是配置开关。 |
+| `DeepSeekReasoningReplay.ts` | Router / `/v1/messages` 的错误重试 | 收到「thinking/reasoning 必须回显」或上游模板拒绝 `thinking` 内容片段（如 `Unexpected content part type thinking`）的 400 时关闭思考重试一次；由错误内容触发，不是配置开关。 |
 
 `normalizeAnthropicThinking` 不依赖 Provider 档案：它按模型目录的 `supports_adaptive_thinking`、
 `supports_output_config`、`supports_reasoning` 等能力决定是否为旧 Claude 模型改写 thinking/effort。
@@ -45,7 +45,7 @@ Provider 可选实现 `ProviderConfig.upstreamRequestCompatibility()`（类型�
 | 对话中途工具变更 — DeepSeek（`AnthropicToolChanges.ts`） | `deepseek.anthropicMessages.toolChanges = "reference"` | 2026-12-17 生产 `7ad8bf47` 的 `/v1/messages`：`messages[662]` 内联 `tool_definition` 在 DeepSeek 返回 422 `unknown variant tool_definition, expected tool_reference`。同日再探：内联定义仍 422（`c57ce00f-e4b1-4e8e-9d66-6ccedddb8a3e`），`tool_removal` 仍 422（`18a47529-7fc6-4543-913e-6b39ad3030be`）。DeepSeek 文档只接受引用顶层 `tools` 的 `tool_reference`，不接受内联定义与 `tool_removal`；`deepseek-flash` 支持 `defer_loading`。提升的定义带 `defer_loading` 时去掉 `cache_control`，避免两者不能同时使用。 | DeepSeek 端点接受内联 `tool_definition` 后删除；`tool_removal` 被支持后单独恢复。 |
 | 对话中途工具变更 — MiniMax（`AnthropicToolChanges.ts`） | `minimax.anthropicMessages.toolChanges = "strip"` | 同一生产请求在 MiniMax 返回 400 `unsupported content type 'tool_addition'`，该端点完全不接受变更块；2026-12-17 再探 `tool_addition` / `tool_removal` 仍为 400（错误码 2013），未取得对照 200（账号配额当时已 429）。 | MiniMax 文档与探针确认支持 `tool_addition` 后删除。 |
 | DeepSeek Responses reasoning 回显（`deepseekResponsesHistory.ts`） | `deepseek.responses.reasoningHistoryEcho` | 2026-11-05/06 生产请求与 31 次探针确认：停在工具循环里的 Responses 请求，当前轮缺非空 reasoning item 会 400；2026-12-17 再探原样仍 400（`c0a01c2e-de32-468f-9f31-45159ada4f57`），在正确位置补占位后 200。 | 上游不再校验回显，或去掉占位后探针 200。 |
-| 回显拒绝后的 thinking 降级重试（`DeepSeekReasoningReplay.ts`） | 错误文本命中且请求仍有 thinking/reasoning 可关闭 | 2026-12-04 探针确认 `thinking: disabled` 可接受；作为占位之外的最后兜底，代价是这一次回答没有思考。 | 上游不再以 「must be passed back」拒绝，或占位已保证全部合法历史通过且线上不再出现该 400。 |
+| thinking 拒绝后的降级重试（`DeepSeekReasoningReplay.ts`） | 错误文本命中回显拒绝或 `content part type thinking`，且请求仍有 thinking/reasoning 可关闭 | 2026-12-04 探针确认 `thinking: disabled` 可接受；2026-12-20 生产 `local` 的 amperegen 模板以 `Tokenization failed: Unexpected content part type thinking` 拒绝旧路径原样透传的 Anthropic 请求体，加入同一降级触发。作为协议翻译与占位之外的最后兜底，代价是这一次回答没有思考。 | 上游不再以「must be passed back」或 thinking 内容片段类型拒绝，或协议翻译与占位已覆盖全部合法请求且线上不再出现这两类 400。 |
 | MiMo 去掉 tool_call id 的 `toolu_` 前缀 | `mimo.chatCompletions.stripToolUseIdPrefix` | 只有本地经验注释，无公开文档或生产探针；2026-12-17 试图用现有中国区 MiMo 凭据直连国际区 OpenAI 端点返回 401，无法做有效对照，保留。 | 用 MiMo 端点做带/不带 `toolu_` 前缀的对照探针均 200，或拿到官方说明后删除。 |
 | MiMo 国际区 `max_completion_tokens` → `max_tokens` | `mimo_global.chatCompletions.mapMaxCompletionTokensToMaxTokens` | Provider 注释称上游不支持前者；该改名是参数名等价替换（两者同时存在时保留较大值）。2026-12-17 国际区端点凭据不可用（401），未完成有效对照，保留。 | MiMo 端点接受 `max_completion_tokens` 后删除。 |
 
