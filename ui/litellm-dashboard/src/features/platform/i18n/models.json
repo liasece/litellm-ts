@@ -626,5 +626,6 @@
 	"Inherit default target": "继承默认目标",
 	"Not served": "未启用",
 	"Codex configuration example": "Codex 配置示例",
-	"Add this provider to ~/.codex/config.toml, then select any Codex default model slug.": "把此提供方加入 ~/.codex/config.toml，然后选择任意 Codex 默认模型 slug。"
+	"Add this provider to ~/.codex/config.toml, then select any Codex default model slug.": "把此提供方加入 ~/.codex/config.toml，然后选择任意 Codex 默认模型 slug。",
+	"Unknown brand": "未知品牌"
 }

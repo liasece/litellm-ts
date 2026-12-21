@@ -5,6 +5,7 @@ import UiInput from "../../platform/ui/UiInput.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import { routerRecord, routerString, routerStrings, inputText, type RouterValues } from "../support/RouterSettingsModels";
+import { routerFieldDescription, routerFieldLabel, routingStrategyDescription, routingStrategyLabel } from "../logic/RouterSettingsLabels";
 const props = defineProps<{
 	values: RouterValues;
 	errors: Record<string, "json" | "number">;
@@ -27,6 +28,14 @@ const latency = computed(() =>
 		props.values.routing_strategy_args ? routerRecord(props.values.routing_strategy_args) : { ttl: 3600, lowest_latency_buffer: 0 },
 	),
 );
+const latencyNames: Record<string, string> = {
+	get ttl() {
+		return t("ttl");
+	},
+	get lowest_latency_buffer() {
+		return t("lowest_latency_buffer");
+	},
+};
 const explanation: Record<string, string> = {
 	get ttl() {
 		return t("Sliding window to look back over when calculating the average latency of a deployment. Default - 1 hour (in seconds).");
@@ -44,31 +53,55 @@ const explanation: Record<string, string> = {
 				<p>{{ t("Configure how requests are routed to deployments") }}</p>
 			</header>
 			<div v-if="strategies.length" class="routing-strategy">
-				<label> {{ metadata.routing_strategy?.ui_field_name || t("Routing Strategy") }}</label>
-				<p>{{ metadata.routing_strategy?.field_description }}</p>
+				<label>
+					{{
+						routerFieldLabel(
+							"routing_strategy",
+							routerString(metadata.routing_strategy?.ui_field_name) || t("Routing Strategy"),
+						)
+					}}</label
+				>
+				<p>{{ routerFieldDescription("routing_strategy", routerString(metadata.routing_strategy?.field_description)) }}</p>
 				<UiSelect
 					v-model="strategy"
 					:aria-label="t('Routing Strategy')"
 					size="large"
-					:options="strategies.map((value) => ({ value, label: value, description: routerString(descriptions[value]) }))"
+					:options="
+						strategies.map((value) => ({
+							value,
+							label: routingStrategyLabel(value, value),
+							description: routingStrategyDescription(value, routerString(descriptions[value])),
+						}))
+					"
 					><template #value="{ option }"
 						><span class="routing-strategy-option"
 							><strong>{{ option.label }}</strong
-							><small v-if="descriptions[option.label]">{{ descriptions[option.label] }}</small></span
+							><small v-if="descriptions[option.value]">{{
+								routingStrategyDescription(routerString(option.value), routerString(descriptions[option.value]))
+							}}</small></span
 						></template
 					><template #option="{ option }"
 						><span class="routing-strategy-option"
 							><strong>{{ option.label }}</strong
-							><small v-if="descriptions[option.label]">{{ descriptions[option.label] }}</small></span
+							><small v-if="descriptions[option.value]">{{
+								routingStrategyDescription(routerString(option.value), routerString(descriptions[option.value]))
+							}}</small></span
 						></template
 					></UiSelect
 				>
 			</div>
 			<div class="routing-tag-filter">
 				<div>
-					<label>{{ metadata.enable_tag_filtering?.ui_field_name || t("Enable Tag Filtering") }}</label>
+					<label>{{
+						routerFieldLabel(
+							"enable_tag_filtering",
+							routerString(metadata.enable_tag_filtering?.ui_field_name) || t("Enable Tag Filtering"),
+						)
+					}}</label>
 					<p>
-						{{ metadata.enable_tag_filtering?.field_description }}&nbsp;<template v-if="metadata.enable_tag_filtering?.link">
+						{{
+							routerFieldDescription("enable_tag_filtering", routerString(metadata.enable_tag_filtering?.field_description))
+						}}&nbsp;<template v-if="metadata.enable_tag_filtering?.link">
 							<a :href="routerString(metadata.enable_tag_filtering.link)" target="_blank" rel="noopener noreferrer">{{
 								t("Learn more")
 							}}</a></template
@@ -87,7 +120,7 @@ const explanation: Record<string, string> = {
 				</header>
 				<div class="routing-grid">
 					<label v-for="[name, value] in latency" :key="name"
-						><span>{{ name.replaceAll("_", " ") }}</span>
+						><span>{{ latencyNames[name] || name }}</span>
 						<p>{{ explanation[name] || "" }}</p>
 						<UiInput
 							:model-value="inputs[name] ?? inputText(value)"
@@ -112,8 +145,8 @@ const explanation: Record<string, string> = {
 			</header>
 			<div class="routing-grid">
 				<label v-for="[name, value] in reliability" :key="name"
-					><span>{{ metadata[name]?.ui_field_name || name }}</span>
-					<p>{{ metadata[name]?.field_description }}</p>
+					><span>{{ routerFieldLabel(name, routerString(metadata[name]?.ui_field_name) || name) }}</span>
+					<p>{{ routerFieldDescription(name, routerString(metadata[name]?.field_description)) }}</p>
 					<UiInput
 						:model-value="inputs[name] ?? inputText(value)"
 						:name="name"

@@ -69,8 +69,8 @@ const fieldId = useKeyFieldIdentity();
 			><div class="vk-owner-radios">
 				<label
 					v-for="owner in [
-						{ value: 'you', label: 'You' },
-						...(role === 'Admin' ? [{ value: 'another_user', label: 'Another User' }] : []),
+						{ value: 'you', label: t('Me') },
+						...(role === 'Admin' ? [{ value: 'another_user', label: t('Another User') }] : []),
 					]"
 					:key="owner.value"
 					><input v-model="draft.owner" type="radio" name="key-owner" :value="owner.value" /><span class="vk-owner-radio-text">{{

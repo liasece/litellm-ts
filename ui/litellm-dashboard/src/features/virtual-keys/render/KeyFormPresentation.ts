@@ -33,9 +33,24 @@ export const keyTypeOptions = [
 	},
 ];
 export const budgetDurationOptions = [
-	{ value: "24h", label: "daily" },
-	{ value: "7d", label: "weekly" },
-	{ value: "30d", label: "monthly" },
+	{
+		value: "24h",
+		get label() {
+			return t("Daily");
+		},
+	},
+	{
+		value: "7d",
+		get label() {
+			return t("Weekly");
+		},
+	},
+	{
+		value: "30d",
+		get label() {
+			return t("Monthly");
+		},
+	},
 ];
 const rateTypeOptions = [
 	{
@@ -65,9 +80,9 @@ export function detailsFields(draft: KeyDraft, models: readonly string[], custom
 		{
 			name: "key_alias",
 			kind: "text",
-			label: ["you", "another_user"].includes(draft.owner) ? "Key Name" : "Service Account ID",
+			label: ["you", "another_user"].includes(draft.owner) ? t("Key Alias") : t("Service Account ID"),
 			required: true,
-			help: "required",
+			help: t("Required"),
 			tremor: true,
 			tooltip: ["you", "another_user"].includes(draft.owner)
 				? t("A descriptive name to identify this key")
@@ -94,7 +109,7 @@ export function detailsFields(draft: KeyDraft, models: readonly string[], custom
 			disabled: ["management", "read_only"].includes(draft.key_type),
 			help: ["management", "read_only"].includes(draft.key_type)
 				? t("Models field is disabled for this key type")
-				: "optional - leave empty to allow access to all models",
+				: t("optional - leave empty to allow access to all models"),
 			tooltip: t(
 				"Select which models this key can access. Choose 'All Team Models' to grant access to all models available to the team. Leave empty to allow access to all models.",
 			),
@@ -122,7 +137,9 @@ export function budgetFields(
 			precision: 2,
 			width: creating ? 200 : undefined,
 			tremor: true,
-			help: creating ? t("Budget cannot exceed team max budget:") + " " + formatMoney(team?.max_budget ?? "unlimited", 4) : undefined,
+			help: creating
+				? t("Budget cannot exceed team max budget:") + " " + formatMoney(team?.max_budget ?? t("Unlimited"), 4)
+				: undefined,
 			tooltip: creating
 				? t("Maximum amount in USD this key can spend. When reached, the key will be blocked from making further requests")
 				: undefined,
@@ -139,8 +156,8 @@ export function budgetFields(
 						{ value: "monthly", label: t("Monthly") },
 					],
 			clearable: true,
-			placeholder: "n/a",
-			help: creating ? t("Team Reset Budget:") + " " + (team?.budget_duration ?? "None") : undefined,
+			placeholder: t("n/a"),
+			help: creating ? t("Team Reset Budget:") + " " + (team?.budget_duration ?? t("None")) : undefined,
 		},
 		{
 			name: "tpm_limit",
@@ -149,7 +166,7 @@ export function budgetFields(
 			step: 1,
 			width: creating ? 400 : undefined,
 			tremor: true,
-			help: creating ? t("TPM cannot exceed team TPM limit:") + " " + (team?.tpm_limit ?? "unlimited") : undefined,
+			help: creating ? t("TPM cannot exceed team TPM limit:") + " " + (team?.tpm_limit ?? t("Unlimited")) : undefined,
 		},
 		{
 			name: "tpm_limit_type",
@@ -166,7 +183,7 @@ export function budgetFields(
 			step: 1,
 			width: creating ? 400 : undefined,
 			tremor: true,
-			help: creating ? t("RPM cannot exceed team RPM limit:") + " " + (team?.rpm_limit ?? "unlimited") : undefined,
+			help: creating ? t("RPM cannot exceed team RPM limit:") + " " + (team?.rpm_limit ?? t("Unlimited")) : undefined,
 		},
 		{
 			name: "rpm_limit_type",

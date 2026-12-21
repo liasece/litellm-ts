@@ -10,7 +10,7 @@ const props = defineProps<{
 	/** 该组条目数，显示在家族名后面便于估量分组规模。 */
 	count: number;
 }>();
-const label = computed(() => props.family ?? "Unknown brand");
+const label = computed(() => props.family ?? t("Unknown brand"));
 </script>
 <template>
 	<span class="model-family-label">

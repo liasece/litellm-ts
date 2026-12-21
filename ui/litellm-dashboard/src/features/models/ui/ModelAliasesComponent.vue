@@ -765,7 +765,17 @@ onBeforeUnmount(() => {
 															? 'blue'
 															: 'gray'
 											"
-											>{{ checked(name).status === "none" ? t("not checked") : checked(name).status }}</UiTag
+											>{{
+												checked(name).status === "none"
+													? t("not checked")
+													: checked(name).status === "healthy"
+														? t("Healthy")
+														: checked(name).status === "unhealthy"
+															? t("Unhealthy")
+															: checked(name).status === "checking"
+																? t("Checking")
+																: checked(name).status
+											}}</UiTag
 										><UiIcon
 											v-if="checked(name).status === 'healthy' || checked(name).status === 'unhealthy'"
 											:name="checked(name).status === 'healthy' ? 'CheckCircleOutlined' : 'CloseCircleOutlined'"

@@ -319,7 +319,7 @@
 	"Playground": "模型调试",
 	"Please enter your password": "请输入密码",
 	"Please enter your username": "请输入用户名",
-	"Please input a key name": "请输入密钥名称",
+	"Please input a key name": "请输入密钥别名",
 	"Please input the user ID of the user you are assigning the key to": "请输入要分配密钥的用户 ID",
 	"Please provide both alias name and target model": "请填写别名和目标模型",
 	"Please select": "请选择",

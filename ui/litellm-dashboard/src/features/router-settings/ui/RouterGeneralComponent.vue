@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { configFieldDescription, configFieldLabel } from "../logic/RouterSettingsLabels";
 import { t } from "@/features/platform/i18n/Locale";
 import { onMounted, reactive, ref } from "vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
@@ -86,8 +87,8 @@ async function reset(field: ProxyConfigField) {
 				<tbody>
 					<tr v-for="field in fields.filter((field) => field.field_type !== 'TypedDictionary')" :key="field.field_name">
 						<td :data-label="t('Setting')">
-							<p>{{ field.field_name }}</p>
-							<small>{{ field.field_description }}</small>
+							<p>{{ configFieldLabel(field.field_name, field.field_name) }}</p>
+							<small>{{ configFieldDescription(field.field_name, field.field_description ?? "") }}</small>
 						</td>
 						<td :data-label="t('Value')" :inert="pending.has(field.field_name) || undefined">
 							<UiInputNumber
@@ -99,7 +100,7 @@ async function reset(field: ProxyConfigField) {
 								v-else-if="field.field_type === 'Boolean'"
 								appearance="tremor"
 								:model-value="field.field_value === true || field.field_value === 'true'"
-								:label="field.field_name"
+								:label="configFieldLabel(field.field_name, field.field_name)"
 								@update:model-value="field.field_value = $event"
 							/><UiSelect
 								v-else-if="field.field_type === 'String' && field.field_name === 'websearch_override_target_model'"

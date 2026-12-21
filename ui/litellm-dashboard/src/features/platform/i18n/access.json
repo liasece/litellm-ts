@@ -430,5 +430,9 @@
 	"＋ Add Alias": "＋ 添加别名",
 	"＋ Add Fallback Group": "＋ 添加回退组",
 	"🚅 Loading keys...": "🚅 正在加载密钥…",
-	"🚅 Loading users...": "🚅 正在加载用户…"
+	"🚅 Loading users...": "🚅 正在加载用户…",
+	"Me": "我",
+	"Another User": "其他用户",
+	"Service Account ID": "服务账号 ID",
+	"optional - leave empty to allow access to all models": "可选 · 不选择则允许访问全部模型"
 }
