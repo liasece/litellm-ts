@@ -392,6 +392,12 @@ Google 于 2026-11-12 发布 `gemini-4-hydrogen`（[公告](https://blog.google/
 
 改动位于协议转换层：严格形态判定与截断在 `src/protocol/shared/json.ts`，Responses 的格式编码在 `src/protocol/pairs/chat-to-responses/request.ts` 与 `messages-to-responses/request.ts`，`strict` 保留与会话标识提取在 `src/protocol/pairs/chat-to-messages/request.ts`；回归用例见各 pair 目录下的 `index.test.ts`。生产核验（`claude-opus` → Codex `/messages`）：严格形态 schema 探针返回 200 且输出符合 schema；同形宽松 schema 探针也返回 200（修复前该请求被上游以 `Invalid schema for response_format` 拒绝），两行 SpendLog 均为 `success`、无 `upstream_errors`。边界：`strict: false` 时不再有强约束保证；工具 schema 的同类严格校验未纳入本次范围。
 
+## 2026-12-18 Messages/Gemini → Chat 结构化输出补 `name`
+
+生产请求 `fa0cb65a-914e-4447-b144-e1a223d088cb`（`deepseek-flash` 的 Claude Code 标题生成，`/v1/messages?beta=true`，带 `output_config.format.type=json_schema`）返回 400。链路上的 `commandcode/deepseek-v4.1-flash` 先被 `/provider/v1/responses` 以 `param: text.format` 拒绝，回退到 `opencode-go/deepseek-v4.1-flash` 的 Chat Completions 后又被 400 拒绝；紧邻两条同形请求的上游原文是 `missing field \`name\``。`messages-to-chat`的`chatResponseFormat()`只写`response_format.json_schema.schema`（及可选的 `strict`），漏了 Chat Completions 必填的 `name`；同样漏写的还有 `gemini-to-chat`的`chatResponseFormatOf()`。Responses 方向的等价编码器此前已补默认 `structured_output`，Chat 方向遗漏。
+
+修复：两个 Chat 编码器在缺省时都补 `name: "structured_output"`，调用方 schema 原样保留；新增/更新 `messages-to-chat` 与 `gemini-to-chat` 的请求转换回归用例。`make ci`、`make ci-full`、`npm run build` 与 `git diff --check` 通过。2026-12-18 15:03 UTC 经标准 `restart-litellm.sh` 部署（新镜像 `0553cf547aa7`），容器 healthy、restarts=0、oom=false，外部 health 与 Dashboard 均 200；直接向 `opencode-go/deepseek-v4.1-flash` 发同形结构化输出请求，非流式与流式均返回 200，非流式返回合法 `{"title": ...}`，两行 SpendLog 为 `success` 且无 `upstream_errors`。边界：CommandCode 对 `text.format` 的拒绝与 MiniMax 的 Token Plan 冷却属于另外两项上游可用性问题，不在本次修复范围。
+
 ## 2026-11-18 上游价计费空窗与历史补记
 
 「Spend Over Time by Model」里 `glm-5.3` 长期只显示 $1.24，用户怀疑它被算进了 Other。查下来不是图表算术问题（Other = 当日总量 − 已单独着色部分，逐日可对上），而是这批请求当时真的按 $0 记账：`glm-5.3` 部署没有配置价，价格来自 `opencode-go` 上游目录，而目录快照在进程启动后异步预热（`UpstreamModelInfoService.initialize()` 与监听并行）。2026-11-18 09:21:22Z–10:34:54Z 的 380 条 `success` 请求落在这个空窗里，`spend = 0`；10:35:09Z 才有第一条按上游价记账的行，目录抓取时间为 09:53:18Z 与 13:53:58Z。

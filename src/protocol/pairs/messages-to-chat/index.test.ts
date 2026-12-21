@@ -284,6 +284,46 @@ describe("messages 请求转 chat 请求", () => {
 				stream: false,
 			},
 		},
+		{
+			name: "结构化输出补 response_format.json_schema.name",
+			body: {
+				model: "claude-sonnet-4",
+				max_tokens: 1024,
+				messages: [{ role: "user", content: "给个标题" }],
+				output_config: {
+					effort: "high",
+					format: {
+						type: "json_schema",
+						schema: {
+							type: "object",
+							required: ["title"],
+							properties: { title: { type: "string" } },
+							additionalProperties: false,
+						},
+					},
+				},
+				stream: false,
+			},
+			expected: {
+				model: "upstream-model",
+				messages: [{ role: "user", content: "给个标题" }],
+				max_tokens: 1024,
+				stream: false,
+				response_format: {
+					type: "json_schema",
+					json_schema: {
+						name: "structured_output",
+						schema: {
+							type: "object",
+							required: ["title"],
+							properties: { title: { type: "string" } },
+							additionalProperties: false,
+						},
+					},
+				},
+				reasoning_effort: "high",
+			},
+		},
 	];
 
 	for (const item of cases) {

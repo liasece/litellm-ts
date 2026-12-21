@@ -399,6 +399,7 @@ describe("request: Gemini → chat", () => {
 			response_format: {
 				type: "json_schema",
 				json_schema: {
+					name: "structured_output",
 					schema: {
 						type: "object",
 						properties: {

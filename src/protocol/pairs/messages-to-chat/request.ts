@@ -28,6 +28,12 @@ import { budgetToEffort } from "../../shared/effort";
 import { stopSequences } from "../../shared/sampling";
 import { anthropicContentParts } from "../../codec/anthropic";
 
+/**
+ * Chat Completions 的 `response_format.json_schema.name` 必填；
+ * Anthropic 的 `output_config.format` 没有对应字段，缺省补一个稳定名称。
+ */
+const DEFAULT_FORMAT_NAME = "structured_output";
+
 /** Anthropic 的 cache_control；chat 主要靠消息形态表达缓存点，这里只在文本块上原样搬运。 */
 interface CacheControl {
 	/** 缓存类型，Anthropic 目前只接受 ephemeral。 */
@@ -488,6 +494,7 @@ function chatResponseFormat(value: unknown): Record<string, unknown> | undefined
 		return {
 			type: "json_schema",
 			json_schema: {
+				name: DEFAULT_FORMAT_NAME,
 				...(schema === undefined ? {} : { schema: schema }),
 				...(strict === undefined ? {} : { strict: strict }),
 			},

@@ -34,6 +34,12 @@ import { stringifyArguments } from "../../shared/json";
 import { embedThoughtSignature } from "../../shared/thoughtSignature";
 import { budgetToEffort } from "../../shared/effort";
 
+/**
+ * Chat Completions 的 `response_format.json_schema.name` 必填；
+ * Gemini 的 `responseSchema` 没有对应字段，缺省补一个稳定名称。
+ */
+const DEFAULT_FORMAT_NAME = "structured_output";
+
 /** chat 内容块：text、image_url 或 file；与 chat 线上字段同形。 */
 type ChatContentBlock = Record<string, unknown>;
 
@@ -465,7 +471,7 @@ function chatResponseFormatOf(config: Record<string, unknown> | undefined): Reco
 	if (schema === undefined) {
 		return { type: "json_object" };
 	}
-	return { type: "json_schema", json_schema: { schema: schema } };
+	return { type: "json_schema", json_schema: { name: DEFAULT_FORMAT_NAME, schema: schema } };
 }
 
 /**
