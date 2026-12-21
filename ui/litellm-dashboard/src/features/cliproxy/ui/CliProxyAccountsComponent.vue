@@ -61,7 +61,6 @@ const visibleAccounts = computed(() =>
 	props.sources ? state.accounts.filter((account) => props.sources!.includes(account.provider.trim().toLowerCase())) : state.accounts,
 );
 const brandFor = (provider: string) => getProviderBrand(provider);
-const managedAccount = (account: Account) => state.commandCodeAccounts.find((item) => item.key === account.key);
 const isTrashed = (account: Account) => account.trashed === true;
 const rateLimitTitle = (account: Account): string => {
 	const snapshot = account.rate_limit;
@@ -355,18 +354,8 @@ function edit(account: Account) {
 								>
 							</template>
 							<template v-else>
-								<UiButton size="small" @click="edit(account)">{{ t("Edit") }}</UiButton
-								><CliProxyConfirm
-									v-if="managedAccount(account)"
-									:title="t('Delete this CommandCode account?')"
-									:description="
-										t('It will be removed from the LiteLLM config and its subscription account will be trashed.')
-									"
-									@confirm="store.removeAccount(account)"
-									><UiButton size="small" danger>{{ t("Delete") }}</UiButton></CliProxyConfirm
-								>
+								<UiButton size="small" @click="edit(account)">{{ t("Edit") }}</UiButton>
 								<CliProxyConfirm
-									v-else
 									:title="t('Move this account to trash?')"
 									:description="t('The account is kept in the trash and can be restored.')"
 									@confirm="store.removeAccount(account)"

@@ -1,6 +1,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { ConfigRepository } from "../../repositories/ConfigRepository";
+import { SubscriptionAccountKeys } from "../SubscriptionAccountKeys";
 import { SubscriptionAccountStore } from "./accountStore";
 import {
 	commandCodeAccountFilename,
@@ -8,6 +10,8 @@ import {
 	importLegacyManagedConfig,
 	parseUserConfig,
 	projectCommandCodeAccounts,
+	projectSavedKeyAccounts,
+	savedKeyAccountFilename,
 	serializeUserConfig,
 	setManagedCommandCodeAccounts,
 } from "./managedAccounts";
@@ -94,4 +98,37 @@ it("投影不会把已撤销的托管账号复活", async () => {
 	await projectCommandCodeAccounts(store, [{ apiKey: "cc_live_key", label: "Primary" }]);
 	// 配置里仍保留该 key：投影只更新正文，恢复要人工确认。
 	expect(await store.findByKey(key)).toBeUndefined();
+});
+
+it("已回收的保存密钥账号在投影改标签时保留订阅状态等 payload 字段", async () => {
+	let stored: Record<string, unknown> | undefined;
+	const repository = {
+		getParam: async () => stored,
+		upsertParam: async (_name: string, value: Record<string, unknown>) => {
+			stored = structuredClone(value);
+		},
+	} as unknown as ConfigRepository;
+	const keys = new SubscriptionAccountKeys(repository, "fixture-vault-key");
+	const record = await keys.save("opencode-go", undefined, "Round", "sk-round");
+	const store = new SubscriptionAccountStore({ authDir: root });
+	const key = savedKeyAccountFilename(record.provider, record.id);
+	await store.writeRaw(key, {
+		type: "opencode-go",
+		api_key: "sk-round",
+		label: "Old label",
+		display_name: "My account",
+		subscription_state: "canceling",
+	});
+	const active = await store.findByKey(key);
+	await store.archive(active!.id);
+
+	await keys.save("opencode-go", record.id, "Renamed");
+	await projectSavedKeyAccounts(store, keys);
+
+	const [trashed] = await store.listTrashed();
+	expect(trashed?.raw).toMatchObject({
+		label: "Renamed",
+		display_name: "My account",
+		subscription_state: "canceling",
+	});
 });

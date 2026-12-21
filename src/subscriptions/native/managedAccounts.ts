@@ -194,7 +194,9 @@ export async function projectCommandCodeAccounts(
  * 把加密保存的 API key 记录投影为账号行。
  *
  * 已撤销的 key 在回收站里，投影只更新正文、不改变有效性，因此保存设置不会把撤销过的
- * key 复活（旧实现写文件时会把 .trash 里的同名账号重新生成一份有效副本）。
+ * key 复活（旧实现写文件时会把 .trash 里的同名账号重新生成一份有效副本）。查找时
+ * 必须带上回收站里的行，否则会把它的 payload 当成不存在而只写回 key 字段，丢掉
+ * disabled、订阅状态等已有事实。
  * @param accounts - 账号仓库
  * @param keys - key 仓库
  */
@@ -202,7 +204,7 @@ export async function projectSavedKeyAccounts(accounts: SubscriptionAccountStore
 	await keys.load();
 	for (const record of keys.records) {
 		const key = savedKeyAccountFilename(record.provider, record.id);
-		const existing = (await accounts.list())?.find((account) => account.key === key);
+		const existing = (await accounts.list(undefined, true)).find((account) => account.key === key);
 		const previous = existing?.raw ?? {};
 		if (previous["api_key"] === record.key && previous["label"] === record.label && previous["type"] === record.provider) {
 			continue;

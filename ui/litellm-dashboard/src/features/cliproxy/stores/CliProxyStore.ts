@@ -269,20 +269,15 @@ export function createCliProxyStore() {
 	};
 	const accountName = (account: Account) => account.display_name?.trim() || account.email?.trim() || account.label?.trim() || account.key;
 	const removeAccount = async (account: Account) => {
-		const managed = state.commandCodeAccounts.find((item) => item.key === account.key);
 		try {
-			if (managed) {
-				await cliProxyApi("/subscriptions/commandcode/accounts/" + managed.index, { method: "DELETE" });
-				notify("success", "CommandCode account " + managed.label + " deleted");
-				await Promise.all([refreshAccounts(), refreshCommandCodeAccounts()]);
-			} else {
-				const trashed = account.trashed === true;
-				await cliProxyApi("/subscriptions/accounts/" + encodeURIComponent(account.auth_index) + (trashed ? "/restore" : ""), {
-					method: trashed ? "POST" : "DELETE",
-				});
-				notify("success", "Account " + accountName(account) + (trashed ? " restored" : " moved to trash"));
-				await refreshAccounts();
-			}
+			// 托管 CommandCode 账号与其它来源走同一条两步删除：先回收（保留配置来源，
+			// 可恢复），再从回收站彻底删除（purge 才会移除配置里的条目）。
+			const trashed = account.trashed === true;
+			await cliProxyApi("/subscriptions/accounts/" + encodeURIComponent(account.auth_index) + (trashed ? "/restore" : ""), {
+				method: trashed ? "POST" : "DELETE",
+			});
+			notify("success", "Account " + accountName(account) + (trashed ? " restored" : " moved to trash"));
+			await refreshAccounts();
 		} catch (error) {
 			fail(error);
 		}
