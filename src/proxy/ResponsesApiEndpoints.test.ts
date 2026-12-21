@@ -364,6 +364,86 @@ describe("Responses API contract matrix", () => {
 			});
 		});
 
+		test("Responses 上游终态 usage 为 null 时仍按 completed 结算，不因计费读取 prompt_tokens 而失败", async () => {
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+				status: "reserved",
+				requestId: "request-responses-null-usage",
+				reserved: 1,
+				actual: null,
+			});
+			const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
+				status: "committed",
+				requestId: "request-responses-null-usage",
+				spend: 0,
+			});
+			jest.spyOn(global, "fetch").mockImplementation(async () => {
+				const terminalResponse = {
+					id: "resp_deveco_no_usage",
+					object: "response",
+					created_at: 1,
+					completed_at: 1,
+					status: "completed",
+					error: null,
+					incomplete_details: null,
+					model: "DeepSeek-V4.1-Flash-1017",
+					output: [
+						{
+							id: "msg_deveco_no_usage",
+							type: "message",
+							status: "completed",
+							role: "assistant",
+							content: [{ type: "output_text", text: "OK", annotations: [] }],
+						},
+					],
+					usage: null,
+				};
+				const event = (type: string, payload: Record<string, unknown>): string =>
+					`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`;
+				return new Response(
+					event("response.created", {
+						sequence_number: 0,
+						response: { ...terminalResponse, status: "in_progress", completed_at: null, output: [] },
+					}) +
+						event("response.output_text.delta", {
+							sequence_number: 1,
+							item_id: "msg_deveco_no_usage",
+							output_index: 0,
+							content_index: 0,
+							delta: "OK",
+						}) +
+						event("response.completed", { sequence_number: 2, response: terminalResponse }),
+					{ headers: { "content-type": "text/event-stream" } },
+				);
+			});
+			const model: Deployment = {
+				model_name: "deveco-deepseek",
+				litellm_params: {
+					model: "deveco/DeepSeek-V4.1-Flash-1017",
+					custom_llm_provider: "deveco",
+					input_cost_per_token: 0,
+					output_cost_per_token: 0,
+				},
+				model_info: { id: "deveco-deepseek-deployment" },
+			};
+			const app = buildApp(buildDeploymentRouter([model]), true);
+			const response = await request(app)
+				.post("/v1/responses")
+				.send({ model: "deveco-deepseek", input: "Return OK", stream: true })
+				.expect(200);
+			const terminal = parseSseEvents(response.text).at(-1);
+			expect(terminal).toMatchObject({
+				type: "response.completed",
+				response: { status: "completed", usage: null },
+			});
+			expect(trackSpy).toHaveBeenCalledTimes(1);
+			expect(trackSpy.mock.calls[0]?.[1]).toMatchObject({
+				status: "success",
+				prompt_tokens: 0,
+				completion_tokens: 0,
+				total_tokens: 0,
+			});
+		});
+
 		test.each([false, true])(
 			"CLIProxy builtin Responses preserves cache usage in client output and accounting (stream=%s)",
 			async (stream) => {

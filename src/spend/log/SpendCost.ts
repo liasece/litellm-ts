@@ -36,8 +36,9 @@ export function calculateAndSetCost(
 		  }
 		| undefined,
 ): void {
-	const usage = (response as ModelResponse).usage as Usage | undefined;
-	if (usage === undefined) {
+	const usage = (response as ModelResponse).usage as Usage | null | undefined;
+	// Responses 的终态对象在上游未给出 usage 时是 null（不是 undefined），两者都表示没有用量可算。
+	if (usage === undefined || usage === null) {
 		return;
 	}
 
