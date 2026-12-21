@@ -134,6 +134,19 @@ describe("OpenAICompatProvider", () => {
 	});
 
 	describe("transformResponse", () => {
+		it("把 vLLM 的 reasoning 归入兼容字段，保留上游已有的推理正文", () => {
+			const response = provider.transformResponse("qwen4", {
+				choices: [
+					{ message: { content: "42", reasoning: "计算" } },
+					{ message: { reasoning_content: "已有内容", reasoning: "别名" } },
+					{ message: { reasoning: { effort: "low" } } },
+				],
+			});
+
+			expect(response.choices.map((c) => c.message.reasoning_content)).toEqual(["计算", "已有内容", undefined]);
+			expect(response.choices[0]!.message.content).toBe("42");
+		});
+
 		it("parses a standard chat completion response to ModelResponse", () => {
 			const rawResponse = {
 				id: "chatcmpl-123",
@@ -267,6 +280,20 @@ describe("OpenAICompatProvider", () => {
 				{ headers: { "Content-Type": "text/event-stream" } },
 			);
 		}
+
+		it("把流式 reasoning 增量交给 Chat 聚合，保留空白和末尾没有换行的帧", async () => {
+			const response = createMockResponse([
+				'data: {"choices":[{"delta":{"reasoning":"A"}}]}\n',
+				'data: {"choices":[{"delta":{"reasoning":" "}}]}\n',
+				'data: {"choices":[{"delta":{"reasoning_content":"B","reasoning":"B"}}]}\n',
+				'data: {"choices":[{"delta":{"reasoning_content":"","reasoning":"C"}}]}',
+			]);
+			const parts: string[] = [];
+			for await (const chunk of provider.streamResponse(response)) {
+				parts.push(chunk.choices[0]!.delta.reasoning_content ?? "");
+			}
+			expect(parts.join("")).toBe("A BC");
+		});
 
 		it("parses SSE stream chunks", async () => {
 			const chunks = [

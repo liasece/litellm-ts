@@ -50,6 +50,15 @@ const SUPPORTED_PARAMS = [
 	"web_search_options",
 ] as const;
 
+// vLLM 的 reasoning 在 Chat 聚合前就要归一化。单独的空格也可能是有效流式增量。
+function chatReasoning(message?: { reasoning_content?: unknown; reasoning?: unknown }): string | undefined {
+	const text = message?.reasoning_content;
+	if (typeof text === "string" && text.length > 0) {
+		return text;
+	}
+	return typeof message?.reasoning === "string" ? message.reasoning : undefined;
+}
+
 /** OpenAI 兼容 Provider 基类实现 */
 export class OpenAICompatProvider implements ProviderConfig {
 	protected apiKey: string;
@@ -269,7 +278,7 @@ export class OpenAICompatProvider implements ProviderConfig {
 							? { function_call: msg.function_call as ModelResponse["choices"][number]["message"]["function_call"] }
 							: {}),
 						tool_calls: msg?.tool_calls as ToolCall[] | undefined,
-						reasoning_content: msg?.reasoning_content as string | undefined,
+						reasoning_content: chatReasoning(msg),
 						thinking_blocks: msg?.thinking_blocks as ModelResponse["choices"][number]["message"]["thinking_blocks"],
 						provider_specific_fields: msg?.provider_specific_fields as Record<string, unknown> | undefined,
 					},
@@ -330,34 +339,10 @@ export class OpenAICompatProvider implements ProviderConfig {
 		try {
 			while (true) {
 				const { done, value } = await reader.read();
-				if (done) {
-					buffer += decoder.decode();
-					const residual = buffer.trim();
-					if (!residual.startsWith("data: ")) {
-						break;
-					}
-					const payload = residual.slice(6);
-					if (payload === "[DONE]") {
-						return;
-					}
-					let parsed: ModelResponseStream;
-					try {
-						parsed = JSON.parse(payload) as ModelResponseStream;
-					} catch {
-						throw new Error("Provider 返回 malformed SSE event");
-					}
-					if (!parsed.id) {
-						parsed.id = generateChatCompletionId();
-					}
-					yield parsed;
-					break;
-				}
-
-				buffer += decoder.decode(value, { stream: true });
-
+				buffer += decoder.decode(value, { stream: !done });
 				const lines = buffer.split("\n");
-				// 保留最后一个不完整的行到下次迭代
-				buffer = lines.pop() ?? "";
+				// 流结束时，末帧可能没有换行符。
+				buffer = done ? "" : (lines.pop() ?? "");
 
 				for (const line of lines) {
 					const trimmed = line.trim();
@@ -380,7 +365,16 @@ export class OpenAICompatProvider implements ProviderConfig {
 					if (!parsed.id) {
 						parsed.id = generateChatCompletionId();
 					}
+					for (const { delta } of parsed.choices ?? []) {
+						const text = chatReasoning(delta);
+						if (text !== undefined) {
+							delta.reasoning_content = text;
+						}
+					}
 					yield parsed;
+				}
+				if (done) {
+					break;
 				}
 			}
 		} finally {
