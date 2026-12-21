@@ -127,6 +127,9 @@ export function createCliProxyStore() {
 				if (target) target.email = email;
 			}
 			if (!disposed) state.quotaStates[account.auth_index] = { status: "success", data: value };
+			// 供应商确认订阅已取消时后端会把账号禁用；立即重取账号列表，让状态列和
+			// 启用开关与卡片上的结论一致，不必等下一次整页加载。
+			if (value.subscription_state === "canceled" || value.subscription_state === "canceling") void refreshAccounts();
 		} catch (error) {
 			if (!disposed)
 				state.quotaStates[account.auth_index] = {

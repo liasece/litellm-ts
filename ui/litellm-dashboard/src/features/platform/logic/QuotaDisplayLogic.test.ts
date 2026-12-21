@@ -151,3 +151,22 @@ describe("quota display logic", () => {
 		});
 	});
 });
+
+describe("quota countdown localization", () => {
+	it("keeps the same time semantics in Chinese and uses localized templates for compact and full forms", async () => {
+		const { setLocale } = await import("@/features/platform/i18n/Locale");
+		const now = Date.parse("2026-11-18T12:00:00Z");
+		setLocale("zh-CN");
+		try {
+			expect(formatResetCountdown("2026-11-22T00:00:00Z", now)).toBe("3 天 12 小时后");
+			expect(formatResetCountdown("2026-11-18T12:01:00Z", now)).toBe("1 分钟后");
+			expect(formatResetCountdown("2026-11-18T13:05:00Z", now)).toBe("1 小时 5 分钟后");
+			expect(formatResetCountdown("2026-11-18T11:59:00Z", now)).toBe("现在");
+			expect(formatShortResetCountdown("2026-11-22T00:00:00Z", now)).toBe("3 天 12 小时后");
+			expect(formatShortResetCountdown("2026-11-18T13:05:00Z", now)).toBe("1 小时 5 分钟后");
+			expect(formatShortResetCountdown("2026-11-18T12:00:45Z", now)).toBe("不到 1 分钟后");
+		} finally {
+			setLocale("en-US");
+		}
+	});
+});

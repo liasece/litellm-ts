@@ -312,6 +312,110 @@ describe("SubscriptionRuntimeManager account purge", () => {
 			runtime.shutdown();
 		}
 	});
+
+	it("额度刷新识别 CommandCode 订阅已取消并禁用账号，续订恢复后重新启用", async () => {
+		let subscriptionState: "canceled" | "active" = "canceled";
+		const adapter = {
+			source: "commandcode",
+			displayName: "CommandCode",
+			auth: { source: "commandcode", ensureCredential: async () => "cc-cancel-key", refresh: async () => undefined },
+			quota: async () => ({
+				fetchedAt: new Date().toISOString(),
+				windows: [],
+				balances: {},
+				subscriptionState: subscriptionState,
+			}),
+		} as unknown as SubscriptionProviderAdapter;
+		const { runtime } = createRuntime({
+			authDir: root,
+			providers: { get: (source) => (source === "commandcode" ? adapter : undefined), list: () => [adapter] },
+		});
+		await runtime.addCommandCodeAccount("cc-cancel-key", "Canceled");
+		const refreshQuota = () => (runtime as unknown as { _refreshQuotaSnapshots(): Promise<void> })._refreshQuotaSnapshots();
+
+		await refreshQuota();
+		const [canceled] = await runtime.listAccounts();
+		expect(canceled).toMatchObject({ disabled: true, status: "disabled (subscription canceled)" });
+		expect(canceled?.subscription_state).toBe("canceled");
+		expect(runtime.logs().entries.some((entry) => entry.message.includes("订阅已取消"))).toBe(true);
+
+		// 续订成功后供应商状态回到 active；自动禁用的账号要能恢复调度，不能永久停着。
+		subscriptionState = "active";
+		await refreshQuota();
+		const [renewed] = await runtime.listAccounts();
+		expect(renewed).toMatchObject({ disabled: false, status: null, subscription_state: null });
+		expect(renewed?.health.last_error).toBeNull();
+		runtime.shutdown();
+	});
+
+	it("OpenCode 取消续订时只显示未订阅（仍可调度），到期结束后才禁用，续订后恢复", async () => {
+		let subscriptionState: "canceling" | "canceled" | "active" = "canceling";
+		const adapter = {
+			source: "opencode-go",
+			displayName: "OpenCode Go",
+			auth: { source: "opencode-go", ensureCredential: async () => "sk-opencode", refresh: async () => undefined },
+			quota: async () => ({
+				fetchedAt: new Date().toISOString(),
+				windows: [],
+				balances: {},
+				subscriptionState: subscriptionState,
+			}),
+		} as unknown as SubscriptionProviderAdapter;
+		const { runtime } = createRuntime({
+			authDir: root,
+			providers: { get: (source) => (source === "opencode-go" ? adapter : undefined), list: () => [adapter] },
+		});
+		await runtime.saveSubscriptionKey("opencode-go", undefined, "Round", "sk-opencode");
+		const refreshQuota = () => (runtime as unknown as { _refreshQuotaSnapshots(): Promise<void> })._refreshQuotaSnapshots();
+
+		await refreshQuota();
+		const [canceling] = await runtime.listAccounts();
+		expect(canceling).toMatchObject({ disabled: false, status: null, subscription_state: "canceling" });
+
+		subscriptionState = "canceled";
+		await refreshQuota();
+		const [canceled] = await runtime.listAccounts();
+		expect(canceled).toMatchObject({
+			disabled: true,
+			status: "disabled (subscription canceled)",
+			subscription_state: "canceled",
+		});
+
+		subscriptionState = "active";
+		await refreshQuota();
+		const [renewed] = await runtime.listAccounts();
+		expect(renewed).toMatchObject({ disabled: false, status: null, subscription_state: null });
+		runtime.shutdown();
+	});
+
+	it("点开号卡查额度时发现订阅已取消，同样更新账号状态", async () => {
+		const adapter = {
+			source: "commandcode",
+			displayName: "CommandCode",
+			auth: { source: "commandcode", ensureCredential: async () => "cc-card-key", refresh: async () => undefined },
+			quota: async () => ({ fetchedAt: new Date().toISOString() }),
+		} as unknown as SubscriptionProviderAdapter;
+		const { runtime } = createRuntime({
+			authDir: root,
+			providers: { get: (source) => (source === "commandcode" ? adapter : undefined), list: () => [adapter] },
+		});
+		await runtime.addCommandCodeAccount("cc-card-key", "Card");
+		const [account] = await runtime.listAccounts();
+		const restore = stubUpstream([
+			{ status: 200, body: { credits: { monthlyCredits: 0, purchasedCredits: 0 }, windowLimits: {} } },
+			{ status: 200, body: { success: true, data: null } },
+			{ status: 200, body: { success: true, user: { email: "ops@example.com" }, org: null } },
+		]);
+		try {
+			const quota = await runtime.getAccountQuota(account!.auth_index);
+			expect(quota.subscription_state).toBe("canceled");
+		} finally {
+			restore();
+		}
+		const [canceled] = await runtime.listAccounts();
+		expect(canceled).toMatchObject({ disabled: true, status: "disabled (subscription canceled)" });
+		runtime.shutdown();
+	});
 });
 
 describe("SubscriptionRuntimeManager account health", () => {

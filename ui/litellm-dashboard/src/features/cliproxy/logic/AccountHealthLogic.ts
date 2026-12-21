@@ -78,6 +78,17 @@ function failureTone(kind: SubscriptionFailureKind): AccountHealthTone {
  * @param now - 当前时间（毫秒时间戳）
  */
 export function accountHealthBadge(account: Account, now = Date.now()): AccountHealthBadge | null {
+	if (account.subscription_state === "canceled" || account.subscription_state === "canceling") {
+		const canceling = account.subscription_state === "canceling";
+		return {
+			tone: canceling ? "warning" : "danger",
+			label: t("Unsubscribed"),
+			detail: canceling ? t("Cancels at period end") : t("No active subscription"),
+			hint: canceling
+				? t("Renewal is canceled; the subscription stays active until the end of the current period.")
+				: t("The provider reports no active subscription for this account. Renew it before using this account again."),
+		};
+	}
 	if (account.disabled) {
 		return {
 			tone: "danger",
@@ -93,13 +104,13 @@ export function accountHealthBadge(account: Account, now = Date.now()): AccountH
 		return {
 			tone: "warning",
 			label: t("Quota exhausted"),
-			detail: `resets ${formatShortResetCountdown(health.exhausted_until, now) ?? "later"}`,
+			detail: t("resets {countdown}", { countdown: formatShortResetCountdown(health.exhausted_until, now) ?? t("later") }),
 			hint: health.exhausted_reason ?? "",
 		};
 	}
 	const cooldownUntil = health.cooldown_until ? Date.parse(health.cooldown_until) : Number.NaN;
 	if (Number.isFinite(cooldownUntil) && cooldownUntil > now) {
-		const detail = `retrying ${formatShortResetCountdown(health.cooldown_until, now) ?? "soon"}`;
+		const detail = t("retrying {countdown}", { countdown: formatShortResetCountdown(health.cooldown_until, now) ?? t("soon") });
 		// 旧载荷没有 cooldown_kind，额度耗尽的冷却也没有状态码；两者都从 quota 分支兜底。
 		const kind = health.cooldown_kind ?? (health.cooldown_status === null ? "quota" : legacyFailureKind(health.cooldown_status));
 		if (kind === "quota") {
@@ -109,7 +120,9 @@ export function accountHealthBadge(account: Account, now = Date.now()): AccountH
 			tone: failureTone(kind),
 			label: failureLabel(kind, health.cooldown_status),
 			detail: detail,
-			hint: [health.cooldown_reason, health.cooldown_model ? `model ${health.cooldown_model}` : null].filter(Boolean).join(" · "),
+			hint: [health.cooldown_reason, health.cooldown_model ? t("model {model}", { model: health.cooldown_model }) : null]
+				.filter(Boolean)
+				.join(" · "),
 		};
 	}
 	const error = health.last_error;

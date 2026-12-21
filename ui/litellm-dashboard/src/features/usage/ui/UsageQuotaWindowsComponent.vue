@@ -25,7 +25,7 @@ function valueText(value: number | null) {
 }
 /** 读屏与悬停仍读到完整语义，界面上不占宽度。 */
 function valueDescription(value: number | null) {
-	return value === null ? t("No remaining quota reported") : Math.round(value) + "% remaining";
+	return value === null ? t("No remaining quota reported") : t("{percent}% remaining", { percent: Math.round(value) });
 }
 function valueNow(value: number | null) {
 	const rounded = roundedRemainingPercent(value);

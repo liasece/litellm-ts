@@ -35,6 +35,17 @@ describe("账号卡片的当前状态行", () => {
 		expect(accountHealthBadge(account(), NOW)).toBeNull();
 	});
 
+	it("供应商确认未订阅时显示未订阅状态，取消续订与订阅结束用不同语气", () => {
+		const canceling = accountHealthBadge(account({}, { subscription_state: "canceling" }), NOW);
+		expect(canceling).toMatchObject({ tone: "warning", label: "Unsubscribed", detail: "Cancels at period end" });
+
+		const canceled = accountHealthBadge(
+			account({}, { disabled: true, status: "disabled (subscription canceled)", subscription_state: "canceled" }),
+			NOW,
+		);
+		expect(canceled).toMatchObject({ tone: "danger", label: "Unsubscribed", detail: "No active subscription" });
+	});
+
 	it("被禁用的账号排在最前，说明原因并保留刷新错误", () => {
 		const badge = accountHealthBadge(
 			account(

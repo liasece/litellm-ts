@@ -858,13 +858,14 @@ describe("额度查询", () => {
 					},
 				},
 			},
+			{ body: { product: "go", cancelAtPeriodEnd: false, access: { cancelAtPeriodEnd: false } } },
 		]);
 		const adapter = createOpenCodeProvider({ accounts: fakeStore([fakeAccount()]), fetch: fetchImpl });
 		const snapshot = await adapter.quota(fakeAccount());
-		expect(calls).toHaveLength(1);
-		expect(calls[0]?.url).toBe("https://opencode.ai/zen/go/v1/usage");
+		expect(calls.map((call) => call.url)).toEqual(["https://opencode.ai/zen/go/v1/usage", "https://opencode.ai/console/api/go/status"]);
 		expect(calls[0]?.headers["Authorization"]).toBe("Bearer oc_sk_test");
 		expect(snapshot.plan).toBe("Go");
+		expect(snapshot.subscriptionState).toBe("active");
 		expect(snapshot.windows?.map((window) => window.name)).toEqual(["5 小时", "周", "月"]);
 		expect(snapshot.windows?.[0]?.remainingFraction).toBe(0.75);
 		expect(snapshot.windows?.[1]?.remainingFraction).toBe(0);

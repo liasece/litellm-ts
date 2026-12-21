@@ -39,7 +39,8 @@ const groups = computed(() => groupQuotaAccountRows(rows.value));
 // 红=有窗口真正用完，黄=有窗口不高于 33%，绿=全部高于 33%。
 function urgencyLabel(row: QuotaAccountRow): string {
 	if (row.urgency === "critical") return t("Quota exhausted · a window is used up");
-	const lowest = row.lowestPercent === null ? "" : ` · lowest window ${Math.round(row.lowestPercent)}% remaining`;
+	const lowest =
+		row.lowestPercent === null ? "" : " · " + t("lowest window {percent}% remaining", { percent: Math.round(row.lowestPercent) });
 	if (row.urgency === "warning") return t("Quota low") + lowest;
 	return t("Quota healthy · all windows above 33%");
 }
@@ -137,7 +138,12 @@ function urgencyLabel(row: QuotaAccountRow): string {
 							<td class="usage-quota-cell--type">
 								<div class="usage-quota-type">
 									<UiTag>{{ row.kind }}</UiTag>
-									<UiTag v-if="row.plan" color="blue">{{ row.plan }}</UiTag>
+									<UiTag
+										v-if="row.subscriptionState === 'canceling' || row.subscriptionState === 'canceled'"
+										color="orange"
+										>{{ t("Unsubscribed") }}</UiTag
+									>
+									<UiTag v-else-if="row.plan" color="blue">{{ row.plan }}</UiTag>
 									<small v-if="row.expires">{{ t("Expires") }} {{ new Date(row.expires).toLocaleDateString() }}</small>
 								</div>
 							</td>

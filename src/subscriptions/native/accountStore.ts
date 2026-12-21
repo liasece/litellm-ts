@@ -14,6 +14,7 @@ import type { Dirent } from "node:fs";
 import { readFile, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import { ApiError } from "../../core/api/ApiError";
+import type { SubscriptionBillingState } from "../../types/subscriptionSource";
 import {
 	MemorySubscriptionAccountPersistence,
 	type StoredSubscriptionAccount,
@@ -69,6 +70,14 @@ function sourceOf(raw: Record<string, unknown>): SubscriptionSource | undefined 
 		}
 	}
 	return undefined;
+}
+
+/**
+ * 读取账号行上保存的订阅状态；不认识的值按没有状态处理。
+ * @param value - payload 中的 subscription_state
+ */
+function subscriptionStateOf(value: unknown): SubscriptionBillingState | undefined {
+	return value === "active" || value === "canceling" || value === "canceled" ? value : undefined;
 }
 
 /**
@@ -140,6 +149,7 @@ function toAccount(row: StoredSubscriptionAccount): SubscriptionAccount {
 		weight: weight,
 		priority: priority,
 		status: typeof raw["status"] === "string" ? raw["status"] : undefined,
+		subscriptionState: subscriptionStateOf(raw["subscription_state"]),
 		lastError: typeof raw["last_error"] === "string" ? raw["last_error"] : undefined,
 		refreshFailures: typeof raw["refresh_failures"] === "number" ? raw["refresh_failures"] : undefined,
 		email: typeof raw["email"] === "string" ? raw["email"] : undefined,

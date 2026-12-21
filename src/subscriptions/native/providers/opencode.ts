@@ -243,6 +243,7 @@ export function createOpenCodeProvider(dependencies: SubscriptionProviderDepende
 		return {
 			...(snapshot.plan === null ? {} : { plan: snapshot.plan }),
 			...(snapshot.subscription_expires_at === null ? {} : { expiresAt: snapshot.subscription_expires_at }),
+			...(snapshot.subscription_state === undefined ? {} : { subscriptionState: snapshot.subscription_state }),
 			...(snapshot.balances.length === 0 ? {} : { balances: balances }),
 			windows: windows,
 			fetchedAt: snapshot.fetched_at,

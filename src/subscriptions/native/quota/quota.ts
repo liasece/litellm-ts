@@ -24,6 +24,7 @@ import {
 } from "../../../cliproxy/CliProxyQuota";
 import type { CliProxyAccountQuota } from "../../../cliproxy/CliProxyTypes";
 import { ApiError } from "../../../core/api/ApiError";
+import type { SubscriptionBillingState } from "../../../types/subscriptionSource";
 import { COMMANDCODE_API_BASE, OPENCODE_API_BASE, OPENKODO_API_ORIGIN } from "../catalog/dynamicCatalog";
 import { fetchDevecoQuotaSnapshot } from "../providers/deveco";
 import type { SubscriptionAccount, SubscriptionSource } from "../types";
@@ -81,6 +82,9 @@ const COMMANDCODE_ACCOUNT_PATHS = {
 /** OpenCode Go 额度路径（相对 `…/zen/go/v1`）。 */
 const OPENCODE_USAGE_PATH = "/usage";
 
+/** OpenCode Console 的 Go 订阅状态路径；与 Console Go 页面读取的是同一接口。 */
+const OPENCODE_GO_STATUS_PATH = "/console/api/go/status";
+
 /** OpenCode Go 的额度窗口名，顺序即展示顺序。 */
 const OPENCODE_USAGE_WINDOWS: readonly string[] = ["rolling", "weekly", "monthly"];
 
@@ -135,6 +139,8 @@ interface CommandCodeSnapshot {
 	readonly label?: string;
 	/** 邮箱。 */
 	readonly email?: string;
+	/** 账单接口明确给出的订阅状态；接口缺失、失败或不可判定时缺省。 */
+	readonly subscriptionState?: SubscriptionBillingState;
 }
 
 /**
@@ -183,6 +189,7 @@ export async function executeQuotaRequests(
 	}
 	const payloads: QuotaPayload[] = [];
 	const satisfied = new Set<string>();
+	const failures = new Map<string, unknown>();
 	for (const call of buildQuotaCalls(name, authFile)) {
 		const group = call.fallback_group;
 		if (group !== undefined && satisfied.has(group)) {
@@ -195,12 +202,13 @@ export async function executeQuotaRequests(
 				satisfied.add(group);
 			}
 		} catch (error) {
+			failures.set(call.id, error);
 			if (call.optional !== true && group === undefined) {
 				throw error;
 			}
 		}
 	}
-	return normalizeQuotaPayloads(name, payloads, authFile);
+	return normalizeQuotaPayloads(name, payloads, authFile, failures);
 }
 
 /**
@@ -284,7 +292,18 @@ function buildQuotaCalls(provider: string, authFile: Record<string, unknown>): Q
 		];
 	}
 	if (provider === "opencode-go") {
-		return [{ id: "usage", method: "GET", url: `${openCodeBase()}${OPENCODE_USAGE_PATH}`, header: bearer }];
+		// 两个请求都要允许失败后继续：订阅已结束时 /usage 会返回 403，只有拿到 Console
+		// 的 status 才能确认「没有有效订阅」，而不是把 403 当成额度查询失败。
+		return [
+			{ id: "usage", method: "GET", url: `${openCodeBase()}${OPENCODE_USAGE_PATH}`, header: bearer, optional: true },
+			{
+				id: "go-status",
+				method: "GET",
+				url: `${new URL(OPENCODE_API_BASE).origin}${OPENCODE_GO_STATUS_PATH}`,
+				header: bearer,
+				optional: true,
+			},
+		];
 	}
 	if (provider === "openkodo") {
 		return [{ id: "usage", method: "GET", url: `${OPENKODO_API_ORIGIN}${OPENKODO_USAGE_PATH}`, header: bearer }];
@@ -385,15 +404,21 @@ function withCredential(header: Record<string, string>, token: string): Record<s
  * @param provider - provider 名
  * @param payloads - 已收集的响应
  * @param authFile - 账号 auth JSON
+ * @param failures - 没有进入 payloads 的请求错误；归一化时需要据此保留原始失败原因
  * @returns 归一化后的额度
  * @throws ApiError 响应无法归一化或该来源不支持时抛出
  */
-function normalizeQuotaPayloads(provider: string, payloads: QuotaPayload[], authFile: Record<string, unknown>): CliProxyAccountQuota {
+function normalizeQuotaPayloads(
+	provider: string,
+	payloads: QuotaPayload[],
+	authFile: Record<string, unknown>,
+	failures: ReadonlyMap<string, unknown> = new Map(),
+): CliProxyAccountQuota {
 	if (provider === "commandcode") {
 		return normalizeCommandCodeQuota(payloads, authFile);
 	}
 	if (provider === "opencode-go") {
-		return normalizeOpenCodeQuota(payloads);
+		return normalizeOpenCodeQuota(payloads, failures);
 	}
 	if (provider === "openkodo") {
 		return normalizeOpenKodoQuota(payloads);
@@ -430,10 +455,58 @@ function normalizeCommandCodeQuota(payloads: QuotaPayload[], authFile: Record<st
 		card["email"] = snapshot.email;
 	}
 	const normalized = normalizeCliProxyCommandCodeQuota(card, authIndex);
-	if (!normalized || (normalized.windows.length === 0 && normalized.balances.length === 0 && normalized.plan === null)) {
+	if (!normalized) {
 		throw ApiError.unavailable("CommandCode 未返回可展示的订阅额度");
 	}
-	return { provider: "commandcode", ...normalized, fetched_at: new Date().toISOString() };
+	// 已取消订阅的账号本来就没有套餐、窗口与余额：这是供应商确认的事实，不是没读到
+	// 额度。继续按 503 处理会让卡片一直报错，也看不出账号状态已经变化。
+	if (
+		snapshot.subscriptionState !== "canceled" &&
+		normalized.windows.length === 0 &&
+		normalized.balances.length === 0 &&
+		normalized.plan === null
+	) {
+		throw ApiError.unavailable("CommandCode 未返回可展示的订阅额度");
+	}
+	return {
+		provider: "commandcode",
+		...normalized,
+		...(snapshot.subscriptionState === undefined ? {} : { subscription_state: snapshot.subscriptionState }),
+		fetched_at: new Date().toISOString(),
+	};
+}
+
+/**
+ * 判定 CommandCode 账单接口给出的订阅状态。
+ *
+ * 只认 `success: true` 且带 `data` 字段的成功响应：
+ * - `data: null`（取消后生产实测返回）或 `status` 为 `canceled` / `incomplete_expired`
+ *   表示没有有效订阅；
+ * - `cancelAtPeriodEnd: true` 表示当前周期仍有效、到期不续订（`canceling`）；
+ * - 其余带 `planId` 的订阅按有效处理。
+ * `success: false` 或订阅请求失败时返回 undefined，不把它们当成已取消。
+ * @param subscription - `/alpha/billing/subscriptions` 响应；请求失败时缺省
+ * @returns 可判定的订阅状态；无法判断时为 undefined
+ */
+function commandCodeSubscriptionState(subscription: Record<string, unknown> | null): SubscriptionBillingState | undefined {
+	if (!subscription || subscription["success"] === false || !Object.hasOwn(subscription, "data")) {
+		return undefined;
+	}
+	const data = recordOf(subscription["data"]);
+	if (data === null) {
+		return "canceled";
+	}
+	const status = textOf(data["status"])?.toLowerCase();
+	if (status === "canceled" || status === "incomplete_expired") {
+		return "canceled";
+	}
+	if (textOf(data["planId"]) === undefined) {
+		return undefined;
+	}
+	if (data["cancelAtPeriodEnd"] === true) {
+		return "canceling";
+	}
+	return "active";
 }
 
 /**
@@ -450,12 +523,14 @@ function commandCodeSnapshot(
 ): CommandCodeSnapshot {
 	const credit = recordOf(credits["credits"]);
 	const windowLimits = recordOf(credits["windowLimits"]);
+	const subscriptionState = commandCodeSubscriptionState(subscription);
 	const subscriptionData = recordOf(subscription?.["data"]);
-	const plan = commandCodePlan(textOf(subscriptionData?.["planId"]));
+	const subscriptionActive = subscriptionState !== "canceled";
+	const plan = subscriptionActive ? commandCodePlan(textOf(subscriptionData?.["planId"])) : { allowance: 0 };
 	const creditsLeft = numberValue(credit?.["monthlyCredits"]) ?? 0;
 	const purchased = numberValue(credit?.["purchasedCredits"]) ?? 0;
-	const periodEnd = isoTimestamp(textOf(subscriptionData?.["currentPeriodEnd"]));
-	const month = commandCodeMonthWindow(plan.allowance, creditsLeft, purchased, periodEnd);
+	const periodEnd = subscriptionActive ? isoTimestamp(textOf(subscriptionData?.["currentPeriodEnd"])) : undefined;
+	const month = subscriptionActive ? commandCodeMonthWindow(plan.allowance, creditsLeft, purchased, periodEnd) : undefined;
 	const usage: Record<string, unknown> = {
 		credits_left: creditsLeft,
 		purchased_credits: purchased,
@@ -480,6 +555,7 @@ function commandCodeSnapshot(
 		usage: usage,
 		...(label === undefined ? {} : { label: label }),
 		...(email === undefined ? {} : { email: email }),
+		...(subscriptionState === undefined ? {} : { subscriptionState: subscriptionState }),
 	};
 }
 
@@ -578,14 +654,64 @@ function commandCodeAuthIndex(authFile: Record<string, unknown>): string {
 }
 
 /**
+ * 判定 OpenCode Console 响应里的 Go 订阅状态。
+ *
+ * Console 的 `/console/api/go/status` 是 Go 页面自己读的接口：订阅结束后 `product`
+ * 仍是 go，但 `access` 为 null；取消续订时 `cancelAtPeriodEnd` 为 true，当前周期
+ * 结束前仍有效。响应不完整或形状不认识时返回 undefined，不据此认定已取消。
+ * @param payload - `/console/api/go/status` 响应体
+ */
+function openCodeSubscriptionState(payload: unknown): SubscriptionBillingState | undefined {
+	const body = recordOf(payload);
+	if (!body) {
+		return undefined;
+	}
+	const product = textOf(body["product"])?.toLowerCase();
+	if (product === undefined) {
+		return undefined;
+	}
+	if (product !== "go" && product !== "go-plus" && product !== "go-teams") {
+		return "canceled";
+	}
+	const access = recordOf(body["access"]);
+	if (!access) {
+		return "canceled";
+	}
+	if (body["cancelAtPeriodEnd"] === true || access["cancelAtPeriodEnd"] === true) {
+		return "canceling";
+	}
+	return "active";
+}
+
+/**
  * OpenCode Go：`/usage` 响应 → 插件格式的 quota 结构 → 现有归一化函数。
+ *
+ * `/console/api/go/status` 的订阅状态决定「没有有效订阅」与「到期不续订」；没有这个
+ * 状态时沿用原有的窗口校验。订阅结束后 `/usage` 会返回 403，这时状态请求的结论优先。
  * @param payloads - 已收集的响应
+ * @param failures - 可选请求的失败，用于没有订阅状态时保留上游错误
  * @returns 归一化后的额度
  * @throws ApiError 响应缺少窗口或无法归一化时抛出
  */
-function normalizeOpenCodeQuota(payloads: QuotaPayload[]): CliProxyAccountQuota {
+function normalizeOpenCodeQuota(payloads: QuotaPayload[], failures: ReadonlyMap<string, unknown> = new Map()): CliProxyAccountQuota {
+	const subscriptionState = openCodeSubscriptionState(payloadById(payloads, "go-status"));
+	if (subscriptionState === "canceled") {
+		return {
+			provider: "opencode-go",
+			plan: null,
+			subscription_expires_at: null,
+			windows: [],
+			balances: [],
+			subscription_state: "canceled",
+			fetched_at: new Date().toISOString(),
+		};
+	}
 	const usage = recordOf(recordOf(payloadById(payloads, "usage"))?.["usage"]);
 	if (!usage) {
+		const failure = failures.get("usage");
+		if (failure !== undefined) {
+			throw failure;
+		}
 		throw ApiError.unavailable("OpenCode Go 额度响应无效");
 	}
 	const buckets: Record<string, unknown>[] = [];
@@ -612,7 +738,12 @@ function normalizeOpenCodeQuota(payloads: QuotaPayload[]): CliProxyAccountQuota 
 	if (!normalized) {
 		throw ApiError.unavailable("OpenCode Go 未返回可展示的订阅额度");
 	}
-	return { provider: "opencode-go", ...normalized, fetched_at: new Date().toISOString() };
+	return {
+		provider: "opencode-go",
+		...normalized,
+		...(subscriptionState === undefined ? {} : { subscription_state: subscriptionState }),
+		fetched_at: new Date().toISOString(),
+	};
 }
 
 /**

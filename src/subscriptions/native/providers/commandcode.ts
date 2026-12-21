@@ -117,6 +117,7 @@ function quotaSnapshotOf(quota: CliProxyAccountQuota): SubscriptionQuotaSnapshot
 	return {
 		...(quota.plan !== null && quota.plan.length > 0 ? { plan: quota.plan } : {}),
 		...(quota.subscription_expires_at ? { expiresAt: quota.subscription_expires_at } : {}),
+		...(quota.subscription_state ? { subscriptionState: quota.subscription_state } : {}),
 		...(Object.keys(balances).length > 0 ? { balances: balances } : {}),
 		...(windows.length > 0 ? { windows: windows } : {}),
 		// whoami 是 CommandCode 唯一能给出账号身份的地方；丢掉它，Usage 只能显示

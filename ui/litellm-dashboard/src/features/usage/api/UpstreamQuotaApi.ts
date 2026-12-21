@@ -8,8 +8,15 @@ export const quotaWindowSchema = z.object({
 	resets_at: z.string().nullable(),
 });
 const balance = z.object({ label: z.string(), used: z.number(), limit: z.number(), unit: z.string() });
+const subscriptionStateSchema = z.enum(["active", "canceling", "canceled"]);
 export const upstreamAccountSchema = z
-	.object({ auth_index: z.string(), key: z.string(), provider: z.string(), email: z.string().nullable() })
+	.object({
+		auth_index: z.string(),
+		key: z.string(),
+		provider: z.string(),
+		email: z.string().nullable(),
+		subscription_state: subscriptionStateSchema.nullable().optional(),
+	})
 	.passthrough();
 export const accountQuotaSchema = z
 	.object({
@@ -19,6 +26,7 @@ export const accountQuotaSchema = z
 		windows: z.array(quotaWindowSchema),
 		balances: z.array(balance),
 		email: z.string().nullable().optional(),
+		subscription_state: subscriptionStateSchema.optional(),
 		fetched_at: z.string(),
 	})
 	.passthrough();

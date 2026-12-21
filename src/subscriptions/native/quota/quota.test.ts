@@ -164,11 +164,92 @@ describe("原生订阅额度查询", () => {
 		expect(quota.provider).toBe("commandcode");
 		expect(quota.email).toBe("ops@example.com");
 		expect(quota.plan).toBe("GOAT");
+		expect(quota.subscription_state).toBe("active");
 		expect(quota.windows.map((window) => window.label)).toEqual(["5 小时", "周", "月"]);
 		expect(quota.windows[0]).toMatchObject({ used_percent: 10, remaining_percent: 90, resets_at: "2026-11-01T10:00:00.000Z" });
 		expect(quota.windows[2]).toMatchObject({ used_percent: 25, remaining_percent: 75 });
 		expect(quota.balances[0]).toMatchObject({ label: "剩余计划额度", used: 17.5, limit: 70, unit: "$" });
 		expect(quota.subscription_expires_at).toBe("2026-12-01T00:00:00.000Z");
+	});
+
+	it("CommandCode：订阅取消后账单接口返回 data: null，识别为已取消而不是额度查询失败", async () => {
+		const { fetchImpl } = stubFetch([
+			{
+				body: {
+					credits: { monthlyCredits: 0, purchasedCredits: 0 },
+					windowLimits: { limited: false, exceeded: null, fiveHour: null, weekly: null },
+				},
+			},
+			{ body: { success: true, data: null } },
+			{ body: { success: true, user: { email: "ops@example.com" }, org: null } },
+		]);
+		const quota = await executeQuotaRequests("commandcode", {}, "cc-key", fetchImpl);
+
+		expect(quota.provider).toBe("commandcode");
+		expect(quota.subscription_state).toBe("canceled");
+		expect(quota.plan).toBeNull();
+		expect(quota.windows).toEqual([]);
+		expect(quota.balances).toEqual([]);
+		expect(quota.subscription_expires_at).toBeNull();
+		expect(quota.email).toBe("ops@example.com");
+	});
+
+	it("CommandCode：status 为 canceled 时即使响应还带 planId 也不再展示套餐与月度窗口", async () => {
+		const { fetchImpl } = stubFetch([
+			{
+				body: {
+					credits: { monthlyCredits: 52.5, purchasedCredits: 0 },
+					windowLimits: { fiveHour: { used: 1, cap: 10 }, weekly: { used: 1, cap: 10 } },
+				},
+			},
+			{
+				body: {
+					success: true,
+					data: {
+						planId: "individual-goat",
+						status: "canceled",
+						cancelAtPeriodEnd: false,
+						currentPeriodEnd: "2026-12-01T00:00:00.000Z",
+					},
+				},
+			},
+			{ body: { success: true, user: { email: "ops@example.com" }, org: null } },
+		]);
+		const quota = await executeQuotaRequests("commandcode", {}, "cc-key", fetchImpl);
+
+		expect(quota.subscription_state).toBe("canceled");
+		expect(quota.plan).toBeNull();
+		expect(quota.windows.map((window) => window.id)).toEqual(["commandcode:five_hour", "commandcode:weekly"]);
+		expect(quota.balances.every((balance) => balance.label !== "剩余计划额度")).toBe(true);
+	});
+
+	it("CommandCode：cancelAtPeriodEnd 时当前周期仍有效，标记为 canceling 并保留套餐", async () => {
+		const { fetchImpl } = stubFetch([
+			{
+				body: {
+					credits: { monthlyCredits: 52.5, purchasedCredits: 0 },
+					windowLimits: { fiveHour: { used: 1, cap: 10 }, weekly: { used: 1, cap: 10 } },
+				},
+			},
+			{
+				body: {
+					success: true,
+					data: {
+						planId: "individual-goat",
+						status: "active",
+						cancelAtPeriodEnd: true,
+						currentPeriodEnd: "2026-12-01T00:00:00.000Z",
+					},
+				},
+			},
+			{ body: { success: true, user: { email: "ops@example.com" }, org: null } },
+		]);
+		const quota = await executeQuotaRequests("commandcode", {}, "cc-key", fetchImpl);
+
+		expect(quota.subscription_state).toBe("canceling");
+		expect(quota.plan).toBe("GOAT");
+		expect(quota.subscription_expires_at).toBe("2026-12-01T00:00:00.000Z");
+		expect(quota.windows.map((window) => window.id)).toContain("commandcode:month");
 	});
 
 	it("CommandCode：套餐与身份接口失败时仍返回窗口数据", async () => {
@@ -249,13 +330,15 @@ describe("原生订阅额度查询", () => {
 					},
 				},
 			},
+			{ body: { product: "go", cancelAtPeriodEnd: false, access: { cancelAtPeriodEnd: false } } },
 		]);
 		const quota = await executeQuotaRequests("opencode-go", {}, "oc-key", fetchImpl);
 
-		expect(calls.map((call) => call.url)).toEqual(["https://opencode.ai/zen/go/v1/usage"]);
+		expect(calls.map((call) => call.url)).toEqual(["https://opencode.ai/zen/go/v1/usage", "https://opencode.ai/console/api/go/status"]);
 		expectSubstituted(calls[0]!, "oc-key");
 		expect(quota.provider).toBe("opencode-go");
 		expect(quota.plan).toBe("Go");
+		expect(quota.subscription_state).toBe("active");
 		expect(quota.windows.map((window) => window.id)).toEqual(["opencode-go:rolling", "opencode-go:weekly", "opencode-go:monthly"]);
 		expect(quota.windows[0]).toMatchObject({
 			label: "5 小时",
@@ -264,6 +347,39 @@ describe("原生订阅额度查询", () => {
 			resets_at: "2026-11-10T09:00:00.000Z",
 		});
 		expect(quota.windows[1]).toMatchObject({ label: "周", used_percent: 40.5, remaining_percent: 59.5 });
+	});
+
+	it("OpenCode Go：取消续订时保留当前周期窗口并标记 canceling", async () => {
+		const { fetchImpl } = stubFetch([
+			{
+				body: {
+					usage: {
+						rolling: { percent: 0 },
+						weekly: { percent: 0 },
+						monthly: { percent: 100 },
+					},
+				},
+			},
+			{ body: { product: "go", cancelAtPeriodEnd: true, access: { cancelAtPeriodEnd: true, endsAt: "2026-12-19T06:00:11.000Z" } } },
+		]);
+		const quota = await executeQuotaRequests("opencode-go", {}, "oc-key", fetchImpl);
+
+		expect(quota.subscription_state).toBe("canceling");
+		expect(quota.plan).toBe("Go");
+		expect(quota.windows.map((window) => window.id)).toEqual(["opencode-go:rolling", "opencode-go:weekly", "opencode-go:monthly"]);
+	});
+
+	it("OpenCode Go：订阅结束后 /usage 的 403 不再报错，识别为 canceled 未订阅", async () => {
+		const { fetchImpl } = stubFetch([
+			{ status: 403, body: { error: "no Go subscription" } },
+			{ body: { product: "go", cancelAtPeriodEnd: false, access: null } },
+		]);
+		const quota = await executeQuotaRequests("opencode-go", {}, "oc-key", fetchImpl);
+
+		expect(quota.subscription_state).toBe("canceled");
+		expect(quota.plan).toBeNull();
+		expect(quota.windows).toEqual([]);
+		expect(quota.balances).toEqual([]);
 	});
 
 	it("OpenCode Go：没有可读窗口或比例越界时归一化为 503", async () => {

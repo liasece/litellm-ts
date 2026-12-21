@@ -10,7 +10,7 @@ import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
 
 /** 订阅账号来源；与公开的 custom_llm_provider 分开保存。 */
 // 名字集合在叶子 types/subscriptionSource：元信息、记账与路由都要用，不能反向依赖运行时。
-import type { SubscriptionSource } from "../../types/subscriptionSource";
+import type { SubscriptionBillingState, SubscriptionSource } from "../../types/subscriptionSource";
 export type { SubscriptionSource };
 
 /** 客户端入口协议。 */
@@ -52,6 +52,8 @@ export interface SubscriptionAccount {
 	readonly priority?: number;
 	/** 管理面展示的状态，例如 disabled (invalid grant)。 */
 	readonly status?: string;
+	/** 供应商最近一次确认的订阅状态；仅取消或到期不续订时写入，正常订阅保持缺省。 */
+	readonly subscriptionState?: SubscriptionBillingState;
 	/** 最近一次刷新/上游错误。 */
 	readonly lastError?: string;
 	/** 连续刷新失败次数。 */
@@ -238,6 +240,8 @@ export interface SubscriptionQuotaSnapshot {
 	readonly plan?: string;
 	/** 到期时间（ISO 8601）。 */
 	readonly expiresAt?: string;
+	/** 供应商明确给出的订阅状态；缺省表示该来源没有提供或本次没有读到。 */
+	readonly subscriptionState?: SubscriptionBillingState;
 	/** 余额/积分等键值。 */
 	readonly balances?: Record<string, number>;
 	/** 窗口列表。 */

@@ -1,3 +1,4 @@
+import { t } from "@/features/platform/i18n/Locale";
 /** 配额的展示状态；颜色与耗尽文案都由同一套归一化结果决定。 */
 export type QuotaTone = "danger" | "warning" | "ok";
 
@@ -175,18 +176,29 @@ export function formatResetCountdown(resetsAt: string | null | undefined, now = 
 	const resetAt = Date.parse(resetsAt);
 	if (!Number.isFinite(resetAt)) return null;
 	const remaining = resetAt - now;
-	if (remaining <= 0) return "now";
-	if (remaining < MINUTE_MS) return "in less than a minute";
+	if (remaining <= 0) return t("now");
+	if (remaining < MINUTE_MS) return t("in less than a minute");
 	const minutes = Math.ceil(remaining / MINUTE_MS);
-	if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? "" : "s"}`;
+	if (minutes < 60) return t("in {duration}", { duration: durationPart(minutes, "minute") });
 	const hours = Math.floor(minutes / 60);
 	if (hours < 24) {
 		const rest = minutes % 60;
-		return `in ${hours} hour${hours === 1 ? "" : "s"}${rest ? ` ${rest} minute${rest === 1 ? "" : "s"}` : ""}`;
+		return t("in {duration}", {
+			duration: [durationPart(hours, "hour"), rest ? durationPart(rest, "minute") : null].filter(Boolean).join(" "),
+		});
 	}
 	const days = Math.floor(hours / 24);
 	const restHours = hours % 24;
-	return `in ${days} day${days === 1 ? "" : "s"}${restHours ? ` ${restHours} hour${restHours === 1 ? "" : "s"}` : ""}`;
+	return t("in {duration}", {
+		duration: [durationPart(days, "day"), restHours ? durationPart(restHours, "hour") : null].filter(Boolean).join(" "),
+	});
+}
+
+function durationPart(count: number, unit: "minute" | "hour" | "day"): string {
+	// 单复数与语序都交给词典；逐段拼接后由 in {duration} 决定“in …”或“…后”。
+	if (unit === "day") return t(count === 1 ? "{count} day" : "{count} days", { count });
+	if (unit === "hour") return t(count === 1 ? "{count} hour" : "{count} hours", { count });
+	return t(count === 1 ? "{count} minute" : "{count} minutes", { count });
 }
 
 /**
@@ -200,16 +212,26 @@ export function formatShortResetCountdown(resetsAt: string | null | undefined, n
 	const resetAt = Date.parse(resetsAt);
 	if (!Number.isFinite(resetAt)) return null;
 	const remaining = resetAt - now;
-	if (remaining <= 0) return "now";
-	if (remaining < MINUTE_MS) return "in <1m";
+	if (remaining <= 0) return t("now");
+	if (remaining < MINUTE_MS) return t("in <1m");
 	const minutes = Math.ceil(remaining / MINUTE_MS);
-	if (minutes < 60) return `in ${minutes}m`;
+	if (minutes < 60) return t("in {duration}", { duration: shortDurationPart(minutes, "m") });
 	const hours = Math.floor(minutes / 60);
 	if (hours < 24) {
 		const rest = minutes % 60;
-		return `in ${hours}h${rest ? ` ${rest}m` : ""}`;
+		return t("in {duration}", {
+			duration: [shortDurationPart(hours, "h"), rest ? shortDurationPart(rest, "m") : null].filter(Boolean).join(" "),
+		});
 	}
 	const days = Math.floor(hours / 24);
 	const restHours = hours % 24;
-	return `in ${days}d${restHours ? ` ${restHours}h` : ""}`;
+	return t("in {duration}", {
+		duration: [shortDurationPart(days, "d"), restHours ? shortDurationPart(restHours, "h") : null].filter(Boolean).join(" "),
+	});
+}
+
+function shortDurationPart(count: number, unit: "d" | "h" | "m"): string {
+	if (unit === "d") return t("{count}d", { count });
+	if (unit === "h") return t("{count}h", { count });
+	return t("{count}m", { count });
 }

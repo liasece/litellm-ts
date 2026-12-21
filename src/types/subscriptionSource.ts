@@ -30,3 +30,11 @@ export const SUBSCRIPTION_SOURCES: readonly SubscriptionSource[] = [
 	"deveco",
 	"openkodo",
 ];
+
+/**
+ * 订阅账单状态。
+ *
+ * `canceling` 是供应商明确「当前周期仍有效、到期不再续订」；`canceled` 是没有任何
+ * 有效订阅。缺省表示接口没有给出可判定的状态，不能当成已取消。
+ */
+export type SubscriptionBillingState = "active" | "canceling" | "canceled";

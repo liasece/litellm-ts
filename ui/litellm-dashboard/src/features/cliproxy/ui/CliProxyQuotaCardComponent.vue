@@ -38,12 +38,27 @@ const now = useRelativeTimeClock();
  * 排序与文案在 AccountHealthLogic 里，卡片只负责摆位置。
  */
 const healthBadge = computed(() => accountHealthBadge(props.account, now.value));
+/** 供应商确认未订阅（取消续订或订阅结束）时，套餐名位置不再显示旧套餐。 */
+const unsubscribed = computed(() => {
+	const state = props.quotaState.data?.subscription_state;
+	return state === "canceled" || state === "canceling";
+});
+const subscriptionNotice = computed(() => {
+	switch (props.quotaState.data?.subscription_state) {
+		case "canceled":
+			return t("The provider reports no active subscription for this account. Renew it before using this account again.");
+		case "canceling":
+			return t("Renewal is canceled; the subscription stays active until the end of the current period.");
+		default:
+			return "";
+	}
+});
 const quotaColor = (remaining: number | null) => QUOTA_TONE_COLORS[remainingTone(remaining)];
 const date = (value: string | null) => (value ? new Date(value).toLocaleString() : undefined);
 const exhaustedClass = (remaining: number | null) => (isRemainingExhausted(remaining) ? "cp-quota-window-name--exhausted" : "");
 const resetLabel = (value: string | null) => {
 	const countdown = formatResetCountdown(value, now.value);
-	return countdown === null ? null : `Resets ${countdown}`;
+	return countdown === null ? null : t("Resets {countdown}", { countdown });
 };
 /** 与 Usage 表格共用同一套倒计时颜色：时间底色 + 消耗超支的红色渐变。 */
 const resetStyle = (window: { label: string; resets_at: string | null; remaining_percent: number | null }) => {
@@ -99,13 +114,18 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 			<div class="cp-inset">
 				<div class="cp-between">
 					<span class="cp-secondary">{{ t("Subscription plan") }}</span
-					><strong>{{ quotaState.data.plan ?? "—" }}</strong>
+					><strong>{{ unsubscribed ? t("Unsubscribed") : (quotaState.data.plan ?? "—") }}</strong>
 				</div>
 				<div v-if="quotaState.data.subscription_expires_at" class="cp-between cp-mt-4">
 					<span class="cp-secondary">{{ t("Expires") }}</span
 					><span>{{ date(quotaState.data.subscription_expires_at) }}</span>
 				</div>
+				<div v-if="quotaState.data.subscription_state === 'canceling'" class="cp-between cp-mt-4">
+					<span class="cp-secondary">{{ t("Renewal") }}</span
+					><strong>{{ t("Cancels at period end") }}</strong>
+				</div>
 			</div>
+			<UiAlert v-if="unsubscribed" type="warning" :title="t('Unsubscribed')">{{ subscriptionNotice }}</UiAlert>
 			<div v-for="window in quotaState.data.windows" :key="window.id">
 				<div class="cp-between cp-mb-4">
 					<strong :class="exhaustedClass(window.remaining_percent)">{{ window.label }}</strong
@@ -147,7 +167,11 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 				}}</span>
 			</div>
 			<UiAlert
-				v-if="quotaState.data.windows.length === 0 && quotaState.data.balances.length === 0"
+				v-if="
+					quotaState.data.subscription_state !== 'canceled' &&
+					quotaState.data.windows.length === 0 &&
+					quotaState.data.balances.length === 0
+				"
 				:title="t('This provider returned no quota windows or balances.')"
 			/>
 			<UiAlert

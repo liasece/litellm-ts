@@ -28,6 +28,8 @@ export interface QuotaAccountRow {
 	models: readonly string[];
 	kind: string;
 	plan: string | null;
+	/** 订阅状态：canceling / canceled 在表格里显示为未订阅；内置 key 为 null。 */
+	subscriptionState: "active" | "canceling" | "canceled" | null;
 	expires: string | null;
 	windows: QuotaWindow[];
 	/** 没有可比较的窗口时为空，表示不给判断，页面上不画点。 */
@@ -90,7 +92,9 @@ export function subscriptionBalance(
 	const remaining = Math.max(0, balance.limit - balance.used);
 	return {
 		label: balance.label,
-		remaining: balance.unit === "USD" ? formatUsd(remaining) + " remaining" : remaining.toFixed(2) + " " + balance.unit + " remaining",
+		remaining: t("{amount} remaining", {
+			amount: balance.unit === "USD" ? formatUsd(remaining) : remaining.toFixed(2) + " " + balance.unit,
+		}),
 	};
 }
 
@@ -115,6 +119,7 @@ export function quotaAccountRows(input: {
 			models: account.models,
 			kind: builtInAccountKind(account.account_kind),
 			plan: account.plan,
+			subscriptionState: null,
 			expires: account.subscription_expires_at,
 			windows: account.windows,
 			urgency: quotaUrgency(account.windows),
@@ -141,8 +146,9 @@ export function quotaAccountRows(input: {
 			// 认证文件只有 slug 时退回账号键，至少能让人对上账号。
 			name: accountIdentity(account, quota?.data?.email) ?? account.key,
 			models: [],
-			kind: "Subscription account",
+			kind: t("Subscription account"),
 			plan: quota?.data?.plan ?? null,
+			subscriptionState: quota?.data?.subscription_state ?? account.subscription_state ?? null,
 			expires: quota?.data?.subscription_expires_at ?? null,
 			windows: quota?.data?.windows ?? [],
 			urgency: quotaUrgency(quota?.data?.windows ?? []),

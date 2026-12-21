@@ -54,6 +54,7 @@ import type {
 	CliProxyRuntimeStatus,
 	CliProxyStoredSettings,
 } from "../../cliproxy/CliProxyTypes";
+import type { SubscriptionBillingState } from "../../types/subscriptionSource";
 
 /** 运行时构造依赖。 */
 export interface SubscriptionRuntimeOptions {
@@ -94,6 +95,8 @@ const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const QUOTA_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 /** 调度状态落盘延迟：把同一批失败合并成一次写入。 */
 const STATE_FLUSH_DELAY_MS = 1_000;
+/** 供应商确认订阅已结束时的账号状态文案（与 disabled 一起展示）。 */
+const SUBSCRIPTION_CANCELED_STATUS = "disabled (subscription canceled)";
 
 /**
  * 原生订阅运行时。
@@ -500,8 +503,61 @@ export class SubscriptionRuntimeManager {
 			const credential = await this._adapter(current.source).auth.ensureCredential(current);
 			return await quotaForAccount(current.source, current, credential);
 		});
+		await this._applySubscriptionState(account, quota.subscription_state);
 		await this._rememberQuotaEmail(account, quota.email);
 		return quota;
+	}
+
+	/**
+	 * 按供应商确认的订阅状态更新账号。
+	 *
+	 * 订阅已结束（CommandCode 取消后账单接口返回 data: null）时，账号已经没有可用
+	 * 套餐；不禁用会继续被调度，每个请求都先撞一次上游的余额错误。反过来，如果
+	 * 用户续订成功而账号仍是这条自动禁用状态，要恢复调度，不能让它永久停着。
+	 * 其他原因造成的 disabled 不动，管理员显式禁用也不会被这里覆盖。
+	 * @param account - 查询额度前的账号快照
+	 * @param state - 供应商明确给出的订阅状态；无法判定时缺省
+	 */
+	private async _applySubscriptionState(account: SubscriptionAccount, state: SubscriptionBillingState | undefined): Promise<void> {
+		if (state === undefined) {
+			return;
+		}
+		const autoDisabled = account.disabled && account.status === SUBSCRIPTION_CANCELED_STATUS;
+		const patch: Record<string, unknown> = {};
+		let log: string | undefined;
+		if (state === "active") {
+			if (account.subscriptionState !== undefined) {
+				patch["subscription_state"] = null;
+			}
+			if (autoDisabled) {
+				Object.assign(patch, { disabled: false, status: null, last_error: null });
+				log = `订阅账号 ${account.key} 的订阅已恢复，重新参与调度`;
+			}
+		} else if (state === "canceling") {
+			if (account.subscriptionState !== "canceling") {
+				patch["subscription_state"] = "canceling";
+				log = `订阅账号 ${account.key} 已取消续订，当前周期内仍可使用`;
+			}
+			if (autoDisabled) {
+				Object.assign(patch, { disabled: false, status: null, last_error: null });
+			}
+		} else {
+			if (account.subscriptionState !== "canceled") {
+				patch["subscription_state"] = "canceled";
+			}
+			if (!account.disabled) {
+				Object.assign(patch, { disabled: true, status: SUBSCRIPTION_CANCELED_STATUS, last_error: "subscription canceled" });
+				log = `订阅账号 ${account.key} 的订阅已取消，已禁用并停止调度`;
+			}
+		}
+		if (Object.keys(patch).length === 0) {
+			return;
+		}
+		await this._accounts.patchRaw(account.id, patch);
+		this._scheduler.reset();
+		if (log !== undefined) {
+			this.appendSystemLog(log);
+		}
 	}
 
 	/**
@@ -836,6 +892,7 @@ export class SubscriptionRuntimeManager {
 			weight: account.raw["weight"] === undefined ? null : account.weight,
 			priority: account.priority ?? 0,
 			status: account.status ?? null,
+			subscription_state: account.subscriptionState ?? null,
 			last_error: account.lastError ?? null,
 			refresh_failures: account.refreshFailures ?? 0,
 			rate_limit: this._bridge.rateLimit(account.id) ?? null,
@@ -1058,12 +1115,13 @@ export class SubscriptionRuntimeManager {
 					continue;
 				}
 				for (const account of accounts) {
-					if (account.disabled) {
+					if (account.disabled && account.status !== SUBSCRIPTION_CANCELED_STATUS) {
 						continue;
 					}
 					try {
 						const snapshot = await this._withQuotaCredentialRetry(account, (current) => adapter.quota(current));
 						await this._rememberQuotaEmail(account, snapshot.email);
+						await this._applySubscriptionState(account, snapshot.subscriptionState);
 						const before = this._quota.state(adapter.source, account.id) !== undefined;
 						const after = this._quota.applySnapshot(adapter.source, account.id, snapshot) !== undefined;
 						if (before !== after) {

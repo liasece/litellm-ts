@@ -1,6 +1,7 @@
 import { hostedProvider } from "../subscriptions/SubscriptionProviders";
 import type { SubscriptionRateLimitSnapshot } from "../subscriptions/native/types";
 import type { SubscriptionFailureKind } from "../shared/SubscriptionFailure";
+import type { SubscriptionBillingState } from "../types/subscriptionSource";
 
 /**
  * 判断部署是否由托管订阅运行时承载。
@@ -230,6 +231,10 @@ export interface CliProxyAccountSummary {
 	 */
 	readonly last_error: string | null;
 	/**
+	 * 供应商最近一次确认的订阅状态；正常订阅与未知状态为 null。
+	 */
+	readonly subscription_state?: SubscriptionBillingState | null;
+	/**
 	 *
 	 */
 	readonly refresh_failures: number;
@@ -321,6 +326,10 @@ export interface CliProxyAccountQuota {
 	 * 额度接口返回的账号邮箱；仅部分 Key 型 Provider（当前为 CommandCode）提供。
 	 */
 	readonly email?: string | null;
+	/**
+	 * 供应商明确给出的订阅状态；仅 CommandCode 的账单接口提供。
+	 */
+	readonly subscription_state?: SubscriptionBillingState;
 	/**
 	 *
 	 */
