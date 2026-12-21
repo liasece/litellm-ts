@@ -119,3 +119,12 @@ LiteLLM TS 是公司内部的统一模型网关与管理面板。所有 AI 客�
 ## 专用工作流
 
 - 生产检查、部署或部署故障：使用 `$deploy-litellm-ts`，先区分只读诊断与已授权部署。
+- 免费模型盘点、增删与能力评测：使用 `$manage-free-models`，先只读盘点并让用户勾选，再写生产。
+
+## 实现参考
+
+有些开源项目和我们的产品定位一致，当遇到什么问题时，可以看看它们是如何解决类似问题的。
+
+- https://github.com/yetone/magpie
+- https://github.com/BerriAI/litellm
+- https://github.com/router-for-me/CLIProxyAPI

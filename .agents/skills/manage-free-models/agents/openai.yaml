@@ -1,0 +1,4 @@
+interface:
+  display_name: "整理与评测免费模型"
+  short_description: "盘点各上游免费模型，确认过期删除与新增，更新生产模型组并用 ai-bench 出能力报告"
+  default_prompt: "使用 $manage-free-models 先只读盘点免费模型与过期项，把删除/新增候选交给我确认，再更新生产模型组并评测。"
