@@ -202,7 +202,11 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 						const bufferedFinalResponse = bufferedAccumulator.finalResponse();
 						const bufferedSnapshot = bufferedAccumulator.snapshot();
 						if (bufferedSnapshot !== null) {
-							const mapped = mapNativeResponsesToChatCompletion(bufferedSnapshot, toolRegistry);
+							const mapped = mapNativeResponsesToChatCompletion(
+								bufferedSnapshot,
+								toolRegistry,
+								bufferedFinalResponse?.["status"],
+							);
 							if (bufferedFinalResponse !== undefined) {
 								mapped[UPSTREAM_STREAM_RESPONSE_KEY] = bufferedFinalResponse;
 							}
@@ -235,7 +239,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 					if (snapshot === null) {
 						return streamed;
 					}
-					const mapped = mapNativeResponsesToChatCompletion(snapshot, toolRegistry);
+					const mapped = mapNativeResponsesToChatCompletion(snapshot, toolRegistry, finalResponse?.["status"]);
 					if (finalResponse !== undefined) {
 						mapped[UPSTREAM_STREAM_RESPONSE_KEY] = finalResponse;
 					}

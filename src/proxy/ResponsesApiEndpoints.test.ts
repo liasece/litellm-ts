@@ -1024,6 +1024,66 @@ describe("Responses API contract matrix", () => {
 			},
 		);
 
+		test.each([
+			{ stream: true, partial: false },
+			{ stream: true, partial: true },
+			{ stream: false, partial: true },
+		])("preserves native truncation through the builtin tool loop %o", async ({ stream, partial }) => {
+			jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
+				param === "builtin_capabilities" ? { web: { enabled: true, handler_model: "web-worker" } } : {},
+			);
+			const main = deployment("local", "http://inference.test/v1");
+			main.litellm_params["supported_endpoints"] = ["/v1/responses"];
+			main.model_info = { ...main.model_info, enabled_builtin_capabilities: ["web"] };
+			const worker = deployment("web-worker", "http://worker.test/v1");
+			const response = {
+				id: "resp_incomplete",
+				object: "response",
+				model: "local",
+				status: "incomplete",
+				incomplete_details: { reason: "max_output_tokens" },
+				output: partial
+					? [{ type: "function_call", status: "incomplete", name: "read_note", call_id: "call_partial", arguments: '{"id":' }]
+					: [{ type: "reasoning", content: [{ type: "reasoning_text", text: "start" }] }],
+				usage: { input_tokens: 42, output_tokens: 1, total_tokens: 43 },
+			};
+			const event = JSON.stringify({ type: "response.incomplete", response: response });
+			const upstream = jest.spyOn(global, "fetch").mockImplementation(async () =>
+				stream
+					? new Response("event: response.incomplete\ndata: " + event + "\n\ndata: [DONE]\n\n", {
+							headers: { "content-type": "text/event-stream" },
+						})
+					: Response.json(response),
+			);
+			const result = await request(buildApp(buildDeploymentRouter([main, worker]), false, null))
+				.post("/v1/responses")
+				.send({
+					model: "local",
+					input: "Check note",
+					tools: [{ type: "function", name: "read_note", parameters: { type: "object" } }],
+					max_output_tokens: 1,
+					stream: stream,
+				})
+				.expect(200);
+			expect(upstream).toHaveBeenCalledTimes(1);
+			const events = stream ? parseSseEvents(result.text) : [];
+			if (stream) {
+				expect(
+					events
+						.filter((e) => ["response.incomplete", "response.completed", "response.failed"].includes(String(e["type"])))
+						.map((e) => e["type"]),
+				).toEqual(["response.incomplete"]);
+				expect(events.some((e) => e["type"] === "response.function_call_arguments.done")).toBe(false);
+			}
+			const final = stream ? events.at(-1)?.["response"] : result.body;
+			expect(final).toMatchObject({
+				status: "incomplete",
+				incomplete_details: { reason: "max_output_tokens" },
+				usage: { output_tokens: 1 },
+			});
+			expect(final.output.some((item: Record<string, unknown>) => item["type"] === "function_call")).toBe(false);
+		});
+
 		test("gateway web tool completes once and returns its result to the native upstream", async () => {
 			jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
 				param === "builtin_capabilities" ? { web: { enabled: true, handler_model: "web-worker" } } : {},

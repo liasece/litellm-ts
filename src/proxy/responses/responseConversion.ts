@@ -126,11 +126,13 @@ export function chatContentToResponsesContent(content: unknown, role: string): u
  * 不进入公开字段。
  * @param result - 原生 Responses 结果
  * @param toolRegistry - 工具名映射表
+ * @param status - 流式快照只表示接收进度，结束状态取自上游终态事件
  * @returns chat completion 形态的结果
  */
 export function mapNativeResponsesToChatCompletion(
 	result: Record<string, unknown>,
 	toolRegistry: ResponsesToolRegistry,
+	status: unknown = result["status"],
 ): Record<string, unknown> {
 	const output = Array.isArray(result["output"]) ? (result["output"] as Array<Record<string, unknown>>) : [];
 	const toolCalls: ToolCall[] = [];
@@ -139,6 +141,10 @@ export function mapNativeResponsesToChatCompletion(
 	const reasoning: string[] = [];
 	for (const item of output) {
 		if ((item["type"] === "function_call" || item["type"] === "custom_tool_call") && typeof item["name"] === "string") {
+			// 能力循环会执行返回的函数。截断时即使参数前缀恰好是合法 JSON，也不能当成完整指令。
+			if (status === "incomplete" || item["status"] === "incomplete") {
+				continue;
+			}
 			const namespace = typeof item["namespace"] === "string" ? item["namespace"] : undefined;
 			const custom = item["type"] === "custom_tool_call";
 			toolCalls.push({
@@ -188,7 +194,7 @@ export function mapNativeResponsesToChatCompletion(
 		choices: [
 			{
 				index: 0,
-				finish_reason: toolCalls.length > 0 ? "tool_calls" : result["status"] === "incomplete" ? "length" : "stop",
+				finish_reason: status === "incomplete" ? "length" : toolCalls.length > 0 ? "tool_calls" : "stop",
 				message: message,
 			},
 		],
