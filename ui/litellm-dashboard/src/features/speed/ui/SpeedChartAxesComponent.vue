@@ -1,148 +1,132 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { SPEED_TTFT_COLOR, formatTps, formatTtft } from "../logic/ModelSpeedLogic";
-import type { SpeedChartGeometry } from "../support/SpeedChartModels";
+import { computed, ref, getCurrentInstance, watchPostEffect } from "vue";
+import { buildSpeedStrokeStops, formatTps, formatTtft, type SpeedChartRow } from "../logic/ModelSpeedLogic";
+import { metricGeometry } from "../logic/SpeedChartGeometryLogic";
+import { paintSpeedDensity } from "../render/SpeedDensityRender";
+import type { SpeedChartGeometry, SpeedMetric, SpeedScale } from "../support/SpeedChartModels";
+
 const props = defineProps<{
 	geometry: SpeedChartGeometry;
-	/** 鼠标所在的十字准线位置（已夹在绘图区内）；没有悬停时为 undefined。 */
-	cursor?: { x: number; y: number };
-	/** 鼠标处在两条纵轴上对应的取值；右轴不可用时 ttft 为 null。 */
-	cursorValues?: { tps: number; ttft: number | null };
-	/** 准线所在时段的标签：纵向准线对齐到数据点，横轴读数就该是该点的时段。 */
-	cursorLabel?: string;
+	rows: readonly SpeedChartRow[];
+	metric: SpeedMetric;
+	scale: SpeedScale;
+	bands: boolean;
+	activated: boolean;
+	saturationTps: number;
+	selected?: number;
+	cursorY?: number;
 }>();
-const coordinate = (value: number) => String(Math.round(value * 1000) / 1000);
-function clamp(value: number, min: number, max: number): number {
-	return Math.min(Math.max(value, min), Math.max(min, max));
-}
-// 读数框的定位：纵向贴住准线并与两条纵轴同高，横向贴着各自的轴。位置全部夹在画布内，
-// 鼠标靠近边缘时框不会溢出被 viewBox 裁掉。
-const boxes = computed(() => {
-	const cursor = props.cursor;
-	if (!cursor) return undefined;
-	const layout = props.geometry;
-	const y = clamp(cursor.y, layout.top + 8, layout.height - layout.bottom - 8);
-	return {
-		y: y - 8,
-		tpsX: layout.left + 2,
-		ttftX: layout.width - layout.right - 46,
-		timeX: clamp(cursor.x - 40, 0, layout.width - 80),
-		timeY: layout.height - layout.bottom + 2,
-	};
+const canvas = ref<HTMLCanvasElement>();
+const gradientId = "speed-" + getCurrentInstance()?.uid;
+const series = computed(() => metricGeometry(props.rows, props.geometry, props.metric, props.scale));
+const color = computed(() => (props.metric === "tps" ? "#b5363e" : "#2457b6"));
+const stops = computed(() =>
+	!props.bands && props.metric === "tps" ? buildSpeedStrokeStops(0, props.scale.maximum, props.saturationTps) : [],
+);
+const marker = computed(() => (props.selected === undefined ? null : series.value.points[props.selected]));
+const cursorValue = computed(() => {
+	if (props.cursorY === undefined) return "";
+	const { top, height, bottom } = props.geometry;
+	const value = props.scale.unproject((props.scale.maximum * (height - bottom - props.cursorY)) / (height - bottom - top));
+	return props.metric === "tps" ? formatTps(value) : formatTtft(value) + "s";
+});
+watchPostEffect(() => {
+	if (!canvas.value) return;
+	const { maximum, project, unproject } = props.scale;
+	paintSpeedDensity(canvas.value, {
+		...props.geometry,
+		metric: props.metric,
+		maximum,
+		project,
+		unproject,
+		quantiles: series.value.quantiles,
+	});
 });
 </script>
 <template>
-	<svg
-		class="speed-chart-axes"
-		:width="geometry.width"
-		:height="geometry.height"
-		:viewBox="'0 0 ' + geometry.width + ' ' + geometry.height"
-		:style="'--speed-axis-font:' + geometry.labelSize + 'px'"
-		aria-hidden="true"
-	>
-		<g stroke="#9ca3af" fill="none">
-			<line
-				:x1="geometry.left"
-				:y1="geometry.height - geometry.bottom"
-				:x2="geometry.width - geometry.right"
-				:y2="geometry.height - geometry.bottom"
+	<div class="speed-plot" :style="{ height: geometry.height + 'px' }" aria-hidden="true">
+		<canvas v-if="bands && activated" ref="canvas" class="speed-chart-density" :data-metric="metric" />
+		<svg
+			class="speed-chart-axes"
+			:viewBox="[0, 0, geometry.width, geometry.height].join(' ')"
+			:style="{ '--speed-axis-font': geometry.labelSize + 'px' }"
+		>
+			<defs v-if="stops.length">
+				<linearGradient
+					:id="gradientId"
+					gradientUnits="userSpaceOnUse"
+					x1="0"
+					x2="0"
+					:y1="geometry.top"
+					:y2="geometry.height - geometry.bottom"
+				>
+					<stop v-for="stop in stops" :key="stop.offset" :offset="stop.offset" :stop-color="stop.color" />
+				</linearGradient>
+			</defs>
+			<rect
+				v-for="gap in geometry.gaps"
+				:key="gap.x"
+				:x="gap.x"
+				:width="gap.width"
+				:y="geometry.top"
+				:height="geometry.height - geometry.bottom - geometry.top"
+				fill="#f6f8fb"
 			/>
-			<line :x1="geometry.left" :y1="geometry.top" :x2="geometry.left" :y2="geometry.height - geometry.bottom" />
-			<line
-				v-for="tick in geometry.xTicks"
-				:key="'x-' + tick.value"
-				:x1="tick.coordinate"
-				:x2="tick.coordinate"
-				:y1="geometry.height - geometry.bottom + 6"
-				:y2="geometry.height - geometry.bottom"
-			/>
-			<line
-				v-for="tick in geometry.yTicks"
-				:key="'y-' + tick.value"
-				:x1="geometry.left - 6"
-				:x2="geometry.left"
-				:y1="tick.coordinate"
-				:y2="tick.coordinate"
-			/>
-		</g>
-		<g v-if="geometry.ttftMaximum > 0" :stroke="SPEED_TTFT_COLOR" fill="none" opacity="0.75">
-			<line
-				:x1="geometry.width - geometry.right"
-				:y1="geometry.top"
-				:x2="geometry.width - geometry.right"
-				:y2="geometry.height - geometry.bottom"
-			/>
-			<line
-				v-for="tick in geometry.ttftTicks"
-				:key="'ttft-' + tick.value"
-				:x1="geometry.width - geometry.right"
-				:x2="geometry.width - geometry.right + 6"
-				:y1="tick.coordinate"
-				:y2="tick.coordinate"
-			/>
-		</g>
-		<g fill="#9ca3af" stroke="none">
+			<g v-for="tick in series.ticks" :key="tick.value">
+				<line
+					:x1="geometry.left"
+					:x2="geometry.width - geometry.right"
+					:y1="tick.y"
+					:y2="tick.y"
+					stroke="#ced6e2"
+					stroke-opacity=".54"
+					:stroke-dasharray="tick.value ? '3 3' : undefined"
+				/>
+				<text :x="geometry.left - 7" :y="tick.y" dominant-baseline="central" text-anchor="end" fill="#637186">
+					{{ tick.value }}
+				</text>
+			</g>
 			<text
 				v-for="tick in geometry.xTicks"
-				:key="'x-label-' + tick.value"
+				:key="tick.value"
 				:x="tick.labelCoordinate"
-				:y="geometry.height - geometry.bottom + 8"
+				:y="geometry.height - 4"
 				text-anchor="middle"
+				fill="#637186"
 			>
-				<tspan :x="tick.labelCoordinate" dy="0.71em">{{ tick.label }}</tspan>
+				{{ tick.label }}
 			</text>
-			<text
-				v-for="tick in geometry.yTicks"
-				:key="'y-label-' + tick.value"
-				:x="geometry.left - 8"
-				:y="tick.labelCoordinate"
-				text-anchor="end"
-			>
-				<tspan :x="geometry.left - 8" dy="0.355em">{{ tick.label }}</tspan>
-			</text>
-		</g>
-		<g :fill="SPEED_TTFT_COLOR" stroke="none">
-			<text
-				v-for="tick in geometry.ttftTicks"
-				:key="'ttft-label-' + tick.value"
-				:x="geometry.width - geometry.right + 8"
-				:y="tick.labelCoordinate"
-				text-anchor="start"
-			>
-				<tspan :x="geometry.width - geometry.right + 8" dy="0.355em">{{ tick.label }}</tspan>
-			</text>
-		</g>
-		<g v-if="cursor" class="speed-chart-crosshair" stroke="#9ca3af" fill="none" stroke-dasharray="3 3">
 			<path
-				:d="
-					'M' + coordinate(cursor.x) + ',' + geometry.top + 'L' + coordinate(cursor.x) + ',' + (geometry.height - geometry.bottom)
-				"
+				:d="series.path"
+				fill="none"
+				:stroke="stops.length ? 'url(#' + gradientId + ')' : color"
+				stroke-width="1.7"
+				stroke-linecap="round"
 			/>
-			<path
-				:d="'M' + geometry.left + ',' + coordinate(cursor.y) + 'L' + (geometry.width - geometry.right) + ',' + coordinate(cursor.y)"
-			/>
-		</g>
-		<template v-if="cursor && cursorValues && boxes">
-			<!-- 纵向取值：左轴是 TPS，右轴是 TTFT，读数框与横线同高，直接对得上刻度。 -->
-			<g stroke="none" class="speed-chart-cursor-labels">
-				<rect :x="boxes.tpsX" :y="boxes.y" width="42" height="16" rx="3" fill="#374151" />
-				<text :x="boxes.tpsX + 21" :y="boxes.y + 8" text-anchor="middle" fill="#fff" dominant-baseline="central">
-					{{ formatTps(cursorValues.tps) }}
-				</text>
-				<template v-if="cursorValues.ttft !== null">
-					<rect :x="boxes.ttftX" :y="boxes.y" width="44" height="16" rx="3" :fill="SPEED_TTFT_COLOR" />
-					<text :x="boxes.ttftX + 22" :y="boxes.y + 8" text-anchor="middle" fill="#fff" dominant-baseline="central">
-						{{ formatTtft(cursorValues.ttft) }}s
-					</text>
-				</template>
+			<circle v-for="dot in series.isolated" :key="dot.x" :cx="dot.x" :cy="dot.y" r="2.5" :fill="color" />
+			<g v-if="selected !== undefined">
+				<line
+					:x1="geometry.coordinates[selected]"
+					:x2="geometry.coordinates[selected]"
+					:y1="geometry.top"
+					:y2="geometry.height - geometry.bottom"
+					stroke="#64748b"
+					stroke-dasharray="3 3"
+				/>
+				<g v-if="cursorY !== undefined">
+					<line
+						:y1="cursorY"
+						:y2="cursorY"
+						:x1="geometry.left"
+						:x2="geometry.width - geometry.right"
+						stroke="#64748b"
+						stroke-dasharray="3 3"
+					/>
+					<rect x="0" :y="cursorY - 8" width="47" height="16" rx="3" fill="#334155" />
+					<text x="23.5" :y="cursorY" dominant-baseline="central" text-anchor="middle" fill="white">{{ cursorValue }}</text>
+				</g>
+				<circle v-if="marker" :cx="marker.x" :cy="marker.y" r="4" fill="#fff" :stroke="color" stroke-width="2" />
 			</g>
-			<!-- 横向取值：贴底轴显示当前时段。 -->
-			<g stroke="none" class="speed-chart-cursor-labels">
-				<rect :x="boxes.timeX" :y="boxes.timeY" width="80" height="16" rx="3" fill="#374151" />
-				<text :x="boxes.timeX + 40" :y="boxes.timeY + 8" text-anchor="middle" fill="#fff" dominant-baseline="central">
-					{{ cursorLabel ?? "" }}
-				</text>
-			</g>
-		</template>
-	</svg>
+		</svg>
+	</div>
 </template>

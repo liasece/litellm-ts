@@ -2,8 +2,22 @@ import { z } from "zod";
 import { requestJson } from "../../platform/api/HttpApiClient";
 // avg_ttft / p50_ttft 是后加的字段：旧服务端或缓存响应里没有它们，用 nullish 归一成 null，
 // 图表据此只画 TPS 曲线，而不是因为解析失败让整页报错或把缺失画成 0 秒。
+// 部分旧响应只有中位数，不能据此推断请求分布。
+const quantiles = z
+	.array(z.number().finite().nonnegative())
+	.length(11)
+	.refine((values) => values.every((v, i) => i === 0 || v >= values[i - 1]))
+	.nullish()
+	.transform((values) => values ?? undefined);
+const boundary = z.number().finite().nonnegative().optional();
 const point = z.object({
 	bucket: z.string(),
+	tps_quantiles: quantiles,
+	ttft_quantiles: quantiles,
+	p01_tps: boundary,
+	p99_tps: boundary,
+	p01_ttft: boundary,
+	p99_ttft: boundary,
 	avg_tps: z.number().finite(),
 	p50_tps: z.number().finite(),
 	avg_ttft: z

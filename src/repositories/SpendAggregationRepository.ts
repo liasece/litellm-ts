@@ -24,6 +24,7 @@ import {
 	MIN_OUTPUT_TOKENS_FOR_SPEED,
 	type SpeedBucket,
 } from "../shared/ModelSpeed";
+import { SUBSCRIPTION_PROVIDERS } from "../types/providerName";
 import { singletonFor } from "./internal/registry";
 import { spendLogUpstreamModelProjection } from "./SpendLogRepository";
 
@@ -41,7 +42,7 @@ export interface SpeedAggregateRow {
 	readonly bucket: string;
 	/** 模型名 */
 	readonly model: string;
-	/** 实际执行请求的供应商原始值（custom_llm_provider）；cliproxy 行由 speedProviderIdentity 归一 */
+	/** 实际执行请求的供应商；旧聚合行可能保留原始的 cliproxy 标记 */
 	readonly provider: string | null;
 	/** 桶内全部调用数（含不可测算的请求） */
 	readonly calls: number;
@@ -51,12 +52,16 @@ export interface SpeedAggregateRow {
 	readonly output_tokens: number | null;
 	/** 桶内可测算请求的生成秒数合计；无样本时为 null */
 	readonly generation_seconds: number | null;
-	/** 桶内可测算请求的输出 TPS 中位数；无样本时为 null */
-	readonly p50_tps: number | null;
+	/** 逐请求 TPS，顺序为 P0、P1、P10 到 P90、P99、P100，旧聚合行缺 P1 和 P99。 */
+	readonly tps_quantiles?: readonly number[] | null;
+	/** 旧聚合行单独提供的输出 TPS 中位数。 */
+	readonly p50_tps?: number | null;
 	/** 桶内可测算请求的首字延迟（秒）合计；无样本时为 null */
 	readonly ttft_seconds: number | null;
-	/** 桶内可测算请求的首字延迟中位数（秒）；无样本时为 null */
-	readonly p50_ttft: number | null;
+	/** 首字延迟分位值（秒），顺序与 TPS 一致，无可测算请求时为 null。 */
+	readonly ttft_quantiles?: readonly number[] | null;
+	/** 旧聚合行单独提供的首字延迟中位数（秒）。 */
+	readonly p50_ttft?: number | null;
 }
 
 /** `/global/spend/report` 与各主体维度 `/spend/report` 共用的领域维度。 */
@@ -777,7 +782,7 @@ export class SpendAggregationRepository extends BaseRepository {
 	// ========== /global/model_speed ==========
 
 	/**
-	 * 按「模型 × 供应商 × 时区时间桶」聚合输出 TPS 的分子、分母与中位数。
+	 * 按「模型 × 供应商 × 时区时间桶」聚合 TPS 与首字延迟的平均值分量和分位数。
 	 *
 	 * SQL 里做两件容易出错、必须与原实现保持一致的事：
 	 * - 归属模型：优先读 `upstream_model`，它是 `proxy_server_request.upstream_request.body.model`
@@ -836,7 +841,13 @@ export class SpendAggregationRepository extends BaseRepository {
 		// 每条请求都按实际上游模型归组：即使有 deployment，`model` 也可能是请求别名
 		// （例如 alias 指向同名上游、或供应商在发出前改写了 model），不能按 model_id
 		// 是否存在决定归属。上游正文快照缺失时才退回执行模型列。
-		const providerExpr = sql`COALESCE(${liteLLM_SpendLogs.custom_llm_provider}, '')`;
+		// 同一时段可能同时存在历史 cliproxy 和真实供应商记录。分位数不能在聚合后
+		// 再合并，先按 speedProviderIdentity 的前缀规则还原归属，再一起排序。
+		const providerExpr = sql`COALESCE(NULLIF(BTRIM(${liteLLM_SpendLogs.custom_llm_provider}), '-'), '')`;
+		const legacyProviderPattern = "^(?:cliproxy/)?(" + Object.keys(SUBSCRIPTION_PROVIDERS).join("|") + ")(?:/|$)";
+		// 极端值会把 P0 到 P10、P90 到 P100 的跨度拉大，不能据此线性估算 P1 和 P99。
+		// 数组版 percentile_cont 从同一批请求直接取所有分位，每个指标只排序一次。
+		const fractions = sql`ARRAY[0, 0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.99, 1]::double precision[]`;
 		const speedRowsQuery = sql`
 			WITH speed_rows AS (
 				SELECT
@@ -852,14 +863,18 @@ export class SpendAggregationRepository extends BaseRepository {
 			SELECT
 				bucket,
 				model,
-				provider,
+				CASE WHEN lower(provider) = 'cliproxy'
+					THEN COALESCE(substring(lower(model) FROM ${legacyProviderPattern}), '')
+					ELSE provider END AS provider,
 				(COUNT(*))::int AS calls,
 				(COUNT(*) FILTER (WHERE generation_seconds IS NOT NULL))::int AS requests,
 				SUM(output_tokens) AS output_tokens,
 				SUM(generation_seconds) AS generation_seconds,
-				(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY output_tokens / generation_seconds) FILTER (WHERE generation_seconds IS NOT NULL)) AS p50_tps,
+				PERCENTILE_CONT(${fractions}) WITHIN GROUP (ORDER BY output_tokens / generation_seconds)
+					FILTER (WHERE generation_seconds IS NOT NULL) AS tps_quantiles,
 				SUM(ttft_seconds) AS ttft_seconds,
-				(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ttft_seconds) FILTER (WHERE ttft_seconds IS NOT NULL)) AS p50_ttft
+				PERCENTILE_CONT(${fractions}) WITHIN GROUP (ORDER BY ttft_seconds)
+					FILTER (WHERE ttft_seconds IS NOT NULL) AS ttft_quantiles
 			FROM speed_rows
 			GROUP BY 1, 2, 3
 		`;

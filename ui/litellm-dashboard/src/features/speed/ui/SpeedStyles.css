@@ -131,18 +131,41 @@
 	gap: 6px;
 	color: #6b7280;
 }
-.speed-legend > span:nth-child(2) {
+
+.speed-ramp,
+.speed-cap {
 	display: inline-block;
-	height: 8px;
-	width: 80px;
+	width: 72px;
+	height: 10px;
 	border-radius: 2px;
+	flex: none;
 }
-.speed-legend-ttft {
-	color: #6b7280;
+.speed-ramp {
+	background:
+		linear-gradient(90deg, #fff2eb, #ffb6a3, #e4605b) top / 100% 4px no-repeat,
+		linear-gradient(90deg, #eef6ff, #96c7fa, #487ad7) bottom / 100% 4px no-repeat;
 }
-.speed-legend-ttft-swatch {
-	background: #2563eb;
-	opacity: 0.75;
+.speed-mode {
+	display: flex;
+	padding: 3px;
+	gap: 2px;
+	background: var(--ui-surface-muted);
+	border: 1px solid var(--ui-border-subtle);
+	border-radius: 8px;
+}
+.speed-mode button {
+	font: 500 12px/20px var(--ui-font-sans);
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--ui-text-secondary);
+	padding: 2px 9px;
+	cursor: pointer;
+}
+.speed-mode button[aria-pressed="true"] {
+	background: var(--ui-surface);
+	box-shadow: 0 1px 4px #16283c22;
+	color: #1f2937;
 }
 .speed-search {
 	max-width: 320px;
@@ -250,16 +273,53 @@
 	line-height: 16.5px;
 	color: #9ca3af;
 }
+
 .speed-chart {
 	position: relative;
-	margin-top: 8px;
 	width: 100%;
-	/* 内联样式按几何高度覆盖；这里只是脚本渲染前的占位，与桌面默认高度一致。 */
-	height: 150px;
+	margin: 8px 0;
+	font-variant-numeric: tabular-nums;
+	outline-offset: 3px;
+}
+.speed-chart:focus:not(:focus-visible) {
+	outline: none;
+}
+.speed-track + .speed-track {
+	border-top: 1px solid var(--ui-border-subtle);
+	margin-top: 10px;
+	padding-top: 10px;
+}
+.speed-track-title {
+	display: flex;
+	align-items: baseline;
+	gap: 7px;
+	color: #556172;
+	font-size: 12px;
+	line-height: 20px;
+	margin-bottom: 4px;
+}
+.speed-track-title b {
+	font-size: 13px;
+	font-weight: 650;
+}
+.speed-tps {
+	color: #b5363e;
+}
+.speed-ttft {
+	color: #2457b6;
+}
+.speed-log {
+	margin-left: auto;
+	font-size: 11px;
+	color: #657289;
+}
+.speed-plot {
+	position: relative;
+	cursor: crosshair;
+	touch-action: pan-y;
 }
 .speed-chart-axes,
-.speed-chart-drawing,
-.speed-chart-dots {
+.speed-chart-density {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -268,30 +328,61 @@
 }
 .speed-chart-axes text {
 	font-family: var(--ui-font-sans);
-	font-size: var(--speed-axis-font, 10px);
-	line-height: 1.5;
+	font-size: var(--speed-axis-font, 11px);
 }
 .speed-chart-tooltip {
 	position: absolute;
-	top: 0;
+	top: 50%;
+	transform: translateY(-50%);
 	left: 0;
 	pointer-events: none;
-	border: 1px solid #e5e7eb;
-	border-radius: 6px;
-	background: white;
-	padding: 4px 8px;
-	font: 12px/16px var(--ui-font-sans);
-	color: #6b7280;
-	box-shadow: var(--ui-card-shadow);
+	border: 1px solid var(--ui-border);
+	border-radius: 9px;
+	background: #fffffff7;
+	padding: 8px 10px;
+	font: 12px/17px var(--ui-font-sans);
+	color: #536174;
+	box-shadow: 0 3px 16px #25324b1a;
+	max-width: 100%;
+	z-index: 1;
 }
-.speed-tooltip-average {
-	font-weight: 500;
+.speed-chart-tooltip-right {
+	left: auto;
+	right: 0;
+}
+.speed-tooltip-title {
 	color: #1f2937;
+	font-weight: 600;
 }
-.speed-tooltip-ttft {
-	margin-top: 2px;
-	font-weight: 500;
-	color: #2563eb;
+.speed-chart-tooltip table {
+	border-collapse: collapse;
+	font-size: 11.5px;
+	line-height: 17px;
+	margin-top: 4px;
+	font-variant-numeric: tabular-nums;
+}
+.speed-chart-tooltip :is(td, th) {
+	text-align: right;
+	padding: 0 5px;
+}
+.speed-chart-tooltip :is(td, th):first-child {
+	text-align: left;
+}
+.speed-chart-tooltip th {
+	font-weight: 600;
+	border-bottom: 1px solid var(--ui-border);
+}
+.speed-chart-tooltip tr:last-child td {
+	border-top: 1px solid var(--ui-border);
+}
+.speed-boundary td:first-child {
+	color: #202f46;
+	font-weight: 600;
+}
+.speed-median {
+	background: #edf2f9;
+	color: #202f46;
+	font-weight: 600;
 }
 .speed-loading {
 	display: flex;
@@ -346,12 +437,12 @@
 	color: #6b7280;
 	white-space: nowrap;
 }
-@media (min-width: 640px) {
+@media (min-width: 900px) {
 	.speed-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
-@media (min-width: 1280px) {
+@media (min-width: 1600px) {
 	.speed-grid {
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}

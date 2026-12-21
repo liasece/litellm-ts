@@ -6,10 +6,10 @@
  *   output TPS = completion_tokens / (endTime - completionStartTime)
  * 分母是首字之后的生成窗口，不是请求总耗时；两处用同一公式，同一条请求在 Logs 与
  * Speed 上读到的是同一个数值。Logs 的 Input TPS 则以 completionStartTime - startTime
- * 为分母，Speed 页面仍只展示模型输出速度。
+ * 为分母，Speed 页面展示输出速度与首字延迟。
  *
  * 桶内聚合：把可测算请求按生成耗时加权 —— avg_tps = Σ输出 token ÷ Σ生成秒数，同时
- * 给出每条请求 TPS 的中位数（p50_tps）。不用「各请求 TPS 的算术平均」：那会让一条
+ * 给出逐请求 TPS 的十分位数（含最小值、中位数和最大值）和 P1、P99。不用「各请求 TPS 的算术平均」：那会让一条
  * 200 token 的短请求与一条 2 万 token 的长请求等权，短样本的采样误差会主导整个点。
  * 也不用 sum(tokens)/sum(总耗时)：那不是生成速度，是并发吞吐。
  *
@@ -61,7 +61,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "../db/schema";
 import { registerRoute } from "../core/api/registerRoute";
 import { ApiError } from "../core/api/ApiError";
-import { LlmProviders } from "../types/provider";
+import { isSubscriptionProvider } from "../types/providerName";
 import {
 	spendAggregationRepositoryFor,
 	type SpeedAggregateRow as RepositorySpeedAggregateRow,
@@ -306,18 +306,31 @@ interface Accumulator {
 	points: SpeedPoint[];
 }
 
-/** 与 Dashboard 的 subscription_provider_slugs 一致的订阅供应商集合 */
-const SUBSCRIPTION_PROVIDERS = new Set<string>([
-	LlmProviders.CodexSubscription,
-	LlmProviders.CommandCode,
-	LlmProviders.OpenCodeGo,
-	LlmProviders.DevecoCode,
-	LlmProviders.OpenKodo,
-	LlmProviders.KimiSubscription,
-	LlmProviders.ClaudeSubscription,
-	LlmProviders.AntigravitySubscription,
-	LlmProviders.XaiSubscription,
-]);
+interface SpeedDistribution {
+	deciles: readonly number[];
+	p01?: number;
+	p99?: number;
+}
+
+/**
+ * 保持对外十分位数组的长度和顺序。旧聚合只提供十分位或中位数，不能还原 P1 和 P99。
+ * @param values - 按百分位升序排列的 SQL 聚合结果
+ */
+function speedDistribution(values: readonly number[] | null | undefined): SpeedDistribution | undefined {
+	if (!Array.isArray(values) || (values.length !== 11 && values.length !== 13)) {
+		return undefined;
+	}
+	for (let i = 0; i < values.length; i++) {
+		const value = values[i]!;
+		if (!Number.isFinite(value) || value < 0 || (i > 0 && value < values[i - 1]!)) {
+			return undefined;
+		}
+	}
+	if (values.length === 11) {
+		return { deciles: values };
+	}
+	return { deciles: [values[0]!, ...values.slice(2, 11), values[12]!], p01: values[1], p99: values[11] };
+}
 
 /**
  * 归一化供应商身份，与 Dashboard 的 `modelSupplier` 保持同一规则。
@@ -334,7 +347,7 @@ export function speedProviderIdentity(model: string, provider: string | null | u
 	if (raw.toLowerCase() === "cliproxy") {
 		const segments = model.trim().toLowerCase().split("/");
 		const prefix = segments[0] === "cliproxy" ? segments[1] : segments[0];
-		return prefix && SUBSCRIPTION_PROVIDERS.has(prefix) ? prefix : "";
+		return isSubscriptionProvider(prefix) ? prefix : "";
 	}
 	return raw === "-" ? "" : raw;
 }
@@ -396,7 +409,7 @@ export function buildModelSpeedReport(
 		if (requests < MIN_BUCKET_REQUESTS) {
 			continue;
 		}
-		// 桶内平均是 token 加权：输出 token 合计 ÷ 生成秒数合计。任一分量为空或非正
+		// 桶内平均按生成秒数加权：输出 token 合计 ÷ 生成秒数合计。任一分量为空或非正
 		// 说明该桶没有可测算样本，与平均数非法一并跳过。
 		const outputTokens = finiteOr(row.output_tokens, Number.NaN);
 		const generationSeconds = finiteOr(row.generation_seconds, Number.NaN);
@@ -411,12 +424,14 @@ export function buildModelSpeedReport(
 			continue;
 		}
 		const avgTps = outputTokens / generationSeconds;
-		const p50Tps = finiteOr(row.p50_tps, avgTps);
+		const tps = speedDistribution(row.tps_quantiles);
+		const p50Tps = tps?.deciles[5] ?? finiteOr(row.p50_tps, avgTps);
 		// TTFT 与 TPS 同门槛：同一批 eligible 请求的首字等待。缺值（历史行或驱动差异）
 		// 时保留 null，页面对应时段只画 TPS 曲线，不把缺失当成 0 秒。
 		const ttftTotal = finiteOr(row.ttft_seconds, Number.NaN);
 		const avgTtft = Number.isFinite(ttftTotal) && ttftTotal >= 0 ? ttftTotal / requests : null;
-		const p50Ttft = avgTtft === null ? null : finiteOr(row.p50_ttft, avgTtft);
+		const ttft = avgTtft === null ? undefined : speedDistribution(row.ttft_quantiles);
+		const p50Ttft = avgTtft === null ? null : (ttft?.deciles[5] ?? finiteOr(row.p50_ttft, avgTtft));
 		entry.requests += requests;
 		entry.outputTokens += outputTokens;
 		entry.generationSeconds += generationSeconds;
@@ -430,9 +445,15 @@ export function buildModelSpeedReport(
 		entry.points.push({
 			bucket: bucketIso,
 			avg_tps: avgTps,
-			p50_tps: Number.isFinite(p50Tps) ? p50Tps : avgTps,
+			p50_tps: p50Tps,
+			tps_quantiles: tps?.deciles,
+			p01_tps: tps?.p01,
+			p99_tps: tps?.p99,
 			avg_ttft: avgTtft,
 			p50_ttft: p50Ttft,
+			ttft_quantiles: ttft?.deciles,
+			p01_ttft: ttft?.p01,
+			p99_ttft: ttft?.p99,
 			requests: requests,
 		});
 	}
@@ -506,7 +527,7 @@ export function registerModelSpeedEndpoints(router: Router, db: NodePgDatabase<t
 		const bucket = resolveSpeedBucket(range.rangeDays, req.query["bucket"]);
 		const endDateExclusive = addDays(range.endDate, 1);
 
-		// SQL 本体（时间桶换算、eligible 门槛、模型归属与 p50）都在仓储里；端点只把
+		// SQL 本体（时间桶换算、eligible 门槛、模型归属与分位数）都在仓储里；端点只把
 		// 时区、区间与鉴权范围换算成参数，再做纯函数聚合。
 		const repository = spendAggregationRepositoryFor(db);
 		const rows = await repository.aggregateModelSpeed(range.startDate, endDateExclusive, bucket, timezone, getInternalUserId(req.auth));

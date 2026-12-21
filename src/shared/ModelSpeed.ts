@@ -7,7 +7,7 @@
  * 输出 TPS 的分母是 `endTime - completionStartTime`（首字之后的生成窗口），不是请求
  * 总耗时；非流式请求的 completionStartTime 通常等于 endTime，因此不会被计入曲线。
  *
- * 聚合口径是 token 加权：桶内平均值与服务级平均值都取 `Σ输出 token ÷ Σ生成秒数`，
+ * 平均 TPS 按生成秒数加权：桶内平均值与服务级平均值都取 `Σ输出 token ÷ Σ生成秒数`，
  * 而不是「每条请求各自算出 TPS 再平均」。后者让一条 200 token 的短请求与一条 2 万
  * token 的长请求等权，短请求里的采样误差会被放大成整个图表的波动；按秒数加权回答的是
  * 「这些 token 平均每秒生成多少」，与只看一条长请求时的读数一致。
@@ -59,10 +59,16 @@ export type SpeedBucket = "hour" | "day";
 export interface SpeedPoint {
 	/** 桶起点（UTC ISO-8601） */
 	readonly bucket: string;
-	/** 桶内可测算请求按 token 加权的输出 TPS：Σ输出 token ÷ Σ生成秒数 */
+	/** 桶内可测算请求按生成秒数加权的输出 TPS：Σ输出 token ÷ Σ生成秒数 */
 	readonly avg_tps: number;
 	/** 桶内可测算请求在生成窗口内的输出 TPS 中位数 */
 	readonly p50_tps: number;
+	/** 逐请求输出 TPS 的 P0、P10、…、P100 共 11 个值，旧响应没有分位数据。 */
+	readonly tps_quantiles?: readonly number[];
+	/** 色带下界，按逐请求输出 TPS 计算的第 1 百分位数。 */
+	readonly p01_tps?: number;
+	/** 色带上界，按逐请求输出 TPS 计算的第 99 百分位数。 */
+	readonly p99_tps?: number;
 	/**
 	 * 桶内可测算请求的平均首字延迟（秒）：ΣTTFT 秒数 ÷ 请求数。
 	 *
@@ -73,6 +79,12 @@ export interface SpeedPoint {
 	readonly avg_ttft: number | null;
 	/** 桶内可测算请求首字延迟的中位数（秒） */
 	readonly p50_ttft: number | null;
+	/** 同一批请求按首字延迟独立排序的 P0、P10、…、P100（秒），缺失时不画色带。 */
+	readonly ttft_quantiles?: readonly number[];
+	/** 首字延迟的第 1 百分位数（秒），旧响应可能只有十分位值。 */
+	readonly p01_ttft?: number;
+	/** 首字延迟的第 99 百分位数（秒）。 */
+	readonly p99_ttft?: number;
 	/** 桶内可测算请求数 */
 	readonly requests: number;
 }
@@ -94,7 +106,7 @@ export interface SpeedModelSeries {
 	readonly calls: number;
 	/** 参与统计的可测算请求数（只含达到样本门槛的时间桶） */
 	readonly requests: number;
-	/** 全部纳入统计的时间桶合并后的 token 加权平均：Σ输出 token ÷ Σ生成秒数 */
+	/** 全部纳入统计的时间桶合并后的生成秒数加权平均：Σ输出 token ÷ Σ生成秒数 */
 	readonly avg_tps: number;
 	/** 按请求数加权的生成窗口输出 TPS 中位数 */
 	readonly p50_tps: number;

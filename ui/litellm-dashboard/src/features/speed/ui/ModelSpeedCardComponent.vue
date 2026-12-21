@@ -6,6 +6,7 @@ import { getProviderLogoAndName, modelSupplier } from "../../providers/logic/Pro
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import ProviderLogoComponent from "../../providers/ui/ProviderLogoComponent.vue";
 import { buildSpeedChartRows, formatTps, formatTtft } from "../logic/ModelSpeedLogic";
+import type { SpeedScales } from "../support/SpeedChartModels";
 import type { SpeedBucket, SpeedModelSeries } from "../support/SpeedModels";
 import ModelSpeedChartComponent from "./ModelSpeedChartComponent.vue";
 const props = defineProps<{
@@ -13,8 +14,8 @@ const props = defineProps<{
 	buckets: string[];
 	bucket: SpeedBucket;
 	timezone: string;
-	yMax: number;
-	ttftMax: number;
+	scales: SpeedScales;
+	bands: boolean;
 	saturationTps: number;
 	/** 横轴右端时刻（毫秒）：区间含今天时是「现在」，null 表示沿用最后一个桶。 */
 	axisEnd?: number | null;
@@ -57,8 +58,8 @@ const title = computed(() => (provider.value ? props.model.model + " · " + prov
 			:rows="rows"
 			:bucket="bucket"
 			:timezone="timezone"
-			:y-max="yMax"
-			:ttft-max="ttftMax"
+			:scales="scales"
+			:bands="bands"
 			:saturation-tps="saturationTps"
 			:axis-end="axisEnd ?? null"
 		/>

@@ -1,11 +1,12 @@
 import { t, locale } from "@/features/platform/i18n/Locale";
 /**
- * Speed 页面纯函数工具：区间推导、时间轴标签、图表行构建、模型过滤与曲线配色。
+ * Speed 页面纯函数工具：区间推导、时间轴标签、图表行构建、模型过滤与中位线模式配色。
  *
  * 这些函数不依赖视图层或网络，页面与测试共用同一套「时间怎么对齐、数字怎么显示」。
  */
 
 import { addDays, currentDayInTimeZone } from "../support/SpeedModels";
+import type { SpeedMetric } from "../support/SpeedChartModels";
 import type { SpeedBucket, SpeedModelSeries, SpeedPoint } from "../support/SpeedModels";
 
 /**
@@ -100,6 +101,37 @@ export interface SpeedChartRow {
 	/** 同一时段按请求数加权的平均首字延迟（秒），只用于 tooltip 对照 */
 	readonly avgTtft: number | null;
 	readonly requests: number;
+	readonly tpsDistribution?: SpeedDistribution;
+	readonly ttftDistribution?: SpeedDistribution;
+}
+
+interface SpeedDistribution {
+	readonly deciles: readonly number[];
+	readonly band?: readonly number[];
+}
+
+// P1 和 P99 必须来自原始请求。旧响应的十分位不能可靠地还原两端长尾。
+export function speedDistribution(point: SpeedPoint, metric: SpeedMetric): SpeedDistribution | undefined {
+	const deciles = metric === "tps" ? point.tps_quantiles : point.ttft_quantiles;
+	if (!deciles || deciles.length !== 11) return undefined;
+	const low = metric === "tps" ? point.p01_tps : point.p01_ttft;
+	const high = metric === "tps" ? point.p99_tps : point.p99_ttft;
+	if (low == null || high == null || !(deciles[0] <= low && low <= deciles[1] && deciles[9] <= high && high <= deciles[10]))
+		return { deciles };
+	return { deciles, band: [low, ...deciles.slice(1, 10), high] };
+}
+
+export function speedTooltipRows(row: SpeedChartRow, bands: boolean) {
+	const { tpsDistribution: tps, ttftDistribution: ttft } = row;
+	const median = { percentile: 50, tps: row.tps, ttft: row.ttft };
+	if (!bands || (!tps && !ttft)) return [median];
+	const decile = (index: number) => ({ percentile: index * 10, tps: tps?.deciles[index] ?? null, ttft: ttft?.deciles[index] ?? null });
+	const boundary = (percentile: 1 | 99) => {
+		const index = percentile === 1 ? 0 : 10;
+		return { percentile, tps: tps?.band?.[index] ?? null, ttft: ttft?.band?.[index] ?? null };
+	};
+	const summary = [decile(10), boundary(99), decile(9), median, decile(1), boundary(1), decile(0)];
+	return summary.filter((entry) => entry.tps !== null || entry.ttft !== null);
 }
 
 /** 纵向渐变上的一个停靠点 */
@@ -210,6 +242,8 @@ export function buildSpeedChartRows(
 			ttft: point && Number.isFinite(point.p50_ttft) ? (point.p50_ttft as number) : null,
 			avgTtft: point && Number.isFinite(point.avg_ttft) ? (point.avg_ttft as number) : null,
 			requests: point ? point.requests : 0,
+			tpsDistribution: point && speedDistribution(point, "tps"),
+			ttftDistribution: point?.p50_ttft == null ? undefined : speedDistribution(point, "ttft"),
 		});
 	}
 	return rows;
@@ -227,47 +261,6 @@ export function formatTtft(value: number | null): string {
 		return "-";
 	}
 	return value.toFixed(2);
-}
-
-/**
- * 当前显示的所有卡片共用的纵轴上限。
- *
- * 取所有可见模型里最高的一个采样值：卡片之间的高度因此可以直接比较，
- * 而不会因为「各自按本图最大值缩放」把 20 TPS 的模型画得和 120 TPS 一样高。
- * 采样值是曲线实际画的中位数（{@link SpeedChartRow.tps}），与纵轴刻度必须用同一个量，
- * 否则最高的点会超过轴顶被裁掉。
- * @param models - 当前显示的模型序列
- */
-export function resolveSpeedAxisMax(models: readonly SpeedModelSeries[]): number {
-	let max = 0;
-	for (const model of models) {
-		for (const point of model.points) {
-			if (Number.isFinite(point.p50_tps) && point.p50_tps > max) {
-				max = point.p50_tps;
-			}
-		}
-	}
-	return max;
-}
-
-/**
- * 右轴（TTFT）的上限，单位秒。
- *
- * 与 TPS 共用纵轴的理由相同：所有卡片的 TTFT 必须用同一个比例，才能跨卡片比较。
- * 与左轴一样取曲线实际画的中位数。
- * 没有 TTFT 样本时返回 0，图表不画右轴与第二条曲线。
- * @param models - 当前显示的模型序列
- */
-export function resolveSpeedTtftMax(models: readonly SpeedModelSeries[]): number {
-	let max = 0;
-	for (const model of models) {
-		for (const point of model.points) {
-			if (point.p50_ttft !== null && point.p50_ttft !== undefined && Number.isFinite(point.p50_ttft) && point.p50_ttft > max) {
-				max = point.p50_ttft;
-			}
-		}
-	}
-	return max;
 }
 
 /**
@@ -372,26 +365,4 @@ export function buildSpeedStrokeStops(
 			offset: Math.min(1, Math.max(0, (domainMax - value) / span)),
 			color: speedStrokeColor(value, full),
 		}));
-}
-
-/**
- * TTFT 曲线的固定颜色。
- *
- * 不与 TPS 共用红色渐变：TTFT 的方向相反（越长越慢），同一套「越红越快」的标尺会让
- * 人读反。固定的蓝色在白色卡片上与红橙渐变区分明显，也不需要第二个饱和上限设置。
- */
-export const SPEED_TTFT_COLOR = "#2563eb";
-
-/**
- * TTFT 曲线与右轴刻度的统一格式：秒，10 秒以上取整、以下保留一位小数。
- *
- * 右轴刻度是密集的短标签，秒级读数保留两位会让轴变宽、挤占绘图区；tooltip 里仍用
- * {@link formatTtft} 的两位小数。
- * @param value - 秒数
- */
-export function formatTtftAxis(value: number): string {
-	if (!Number.isFinite(value) || value <= 0) {
-		return "0";
-	}
-	return (value >= 10 ? String(Math.round(value)) : (Math.round(value * 10) / 10).toFixed(1)) + "s";
 }

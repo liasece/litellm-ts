@@ -12,15 +12,13 @@ import { getProviderLogoAndName, modelSupplier } from "../../providers/logic/Pro
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import {
 	filterSpeedModels,
-	formatTtft,
-	resolveSpeedAxisMax,
-	resolveSpeedTtftMax,
 	SPEED_RANGE_OPTIONS,
 	sortSpeedModels,
 	speedChartAxisEnd,
 	speedModelKey,
 	speedStrokeColor,
 } from "../logic/ModelSpeedLogic";
+import { speedScales } from "../logic/SpeedScaleLogic";
 import { createModelSpeedStore } from "../stores/ModelSpeedStore";
 import ModelSpeedCardComponent from "./ModelSpeedCardComponent.vue";
 import "./SpeedStyles.css";
@@ -28,12 +26,12 @@ const store = createModelSpeedStore(),
 	state = store.state;
 // 「现在」要跟着走：computed 不会因为时间流逝重新求值，页面开着不动时右端会停在打开
 // 那一刻，半小时后看起来就像「最右侧是上一段时间」。用一个每分钟推进的时钟驱动它。
+const bands = ref(true);
 const clock = ref(Date.now()),
 	models = computed(() => sortSpeedModels(filterSpeedModels(state.data?.models ?? [], state.query))),
 	// 区间包含今天时，图中最后一个桶还没走完；横轴右端取此刻，避免画到下一个整点。
 	axisEnd = computed(() => speedChartAxisEnd(state.data?.end_date ?? "", state.data?.timezone ?? state.timezone, new Date(clock.value))),
-	axisMax = computed(() => resolveSpeedAxisMax(models.value)),
-	ttftMax = computed(() => resolveSpeedTtftMax(models.value)),
+	scales = computed(() => speedScales(models.value, bands.value)),
 	without = computed(() =>
 		(state.data?.models_without_speed ?? []).map((entry) => {
 			const supplier = modelSupplier(entry.model, entry.provider);
@@ -106,14 +104,14 @@ onBeforeUnmount(() => {
 					<p>
 						{{
 							t(
-								"Cards and curves show median tokens per second. The average in tooltips and card footers divides total output tokens by total generation time. Red indicates higher speed, up to the color limit (250 by default).",
+								"Bands show the middle 98% of each interval. Hover to see the minimum (P0) and maximum (P100), or click to pin. All eligible requests count toward averages and medians.",
 							)
 						}}
 					</p>
 					<p>
 						{{
 							t(
-								"The blue axis shows the median delay in seconds from request arrival to first token for the same samples. Lower is faster.",
+								"TPS measures output speed. Average TPS divides total output tokens by total generation time. TTFT measures seconds to first token for the same requests. Large ranges use a logarithmic scale that includes zero.",
 							)
 						}}
 					</p>
@@ -133,7 +131,15 @@ onBeforeUnmount(() => {
 						{{ option.label }}
 					</button>
 				</div>
-				<div class="speed-saturation" :title="t('The speed at which the color turns fully red; stored in this browser')">
+				<div class="speed-mode" role="group" :aria-label="t('Speed')">
+					<button :aria-pressed="bands" @click="bands = true">{{ t("Density bands") }}</button>
+					<button :aria-pressed="!bands" @click="bands = false">{{ t("Median only") }}</button>
+				</div>
+				<div
+					v-if="!bands"
+					class="speed-saturation"
+					:title="t('The speed at which the color turns fully red; stored in this browser')"
+				>
 					<span>{{ t("Color cap") }}</span>
 					<UiInputNumber
 						:model-value="saturationDraft"
@@ -176,17 +182,15 @@ onBeforeUnmount(() => {
 					></template
 				><template v-if="count"
 					><span class="speed-separator">|</span
-					><span class="speed-legend"
-						><span>{{ t("Redder is faster") }}</span
-						><span aria-hidden="true" :style="{ background: gradient }" /><span>0 / {{ state.saturationTps }} TPS</span></span
-					><template v-if="ttftMax > 0"
-						><span class="speed-separator">|</span
-						><span class="speed-legend speed-legend-ttft"
-							><span>{{ t("Blue line TTFT") }}</span
-							><span aria-hidden="true" class="speed-legend-ttft-swatch" /><span>0 / {{ formatTtft(ttftMax) }} s</span></span
-						></template
-					></template
-				>
+					><span v-if="bands" class="speed-legend">
+						<span aria-hidden="true" class="speed-ramp"></span
+						>{{ t("Bands span P1–P99. Darker areas show denser requests. Lines show medians.") }}
+					</span>
+					<span v-else class="speed-legend"
+						>{{ t("Redder is faster") }}<span class="speed-cap" aria-hidden="true" :style="{ background: gradient }" />0 /
+						{{ state.saturationTps }} TPS</span
+					>
+				</template>
 			</div>
 			<UiInput
 				v-if="count"
@@ -204,8 +208,8 @@ onBeforeUnmount(() => {
 					:buckets="state.data.buckets"
 					:bucket="state.data.bucket"
 					:timezone="state.data.timezone"
-					:y-max="axisMax"
-					:ttft-max="ttftMax"
+					:scales="scales"
+					:bands="bands"
 					:saturation-tps="state.saturationTps"
 					:axis-end="axisEnd"
 				/>

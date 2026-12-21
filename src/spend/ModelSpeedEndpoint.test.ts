@@ -2,7 +2,7 @@
  * Speed 页面数据源（/global/model_speed）契约测试
  *
  * 守住五件会直接影响页面的约定：
- * 1. 时间桶内的 TPS 是「可测算请求的算术平均」，聚合值按请求数加权，不是求和；
+ * 1. TPS 平均值按生成秒数加权，TPS 与 TTFT 分位数均逐请求计算；
  * 2. 单个时段样本少于 3 个请求时按「没有数据」处理——不画点，也不计入模型级平均；
  * 3. 有调用但没有可用数据点的模型（图片生成、检索工具、样本始终不足）必须单独列出，
  *    不能从页面上悄悄消失；
@@ -781,6 +781,68 @@ describe("resolveSpeedBucket", () => {
 });
 
 describe("GET /global/model_speed", () => {
+	it("从两组分位中单列 P1 和 P99，十等分边界仍包含原始极值和 P50", async () => {
+		const { app } = createApp(ADMIN_AUTH, [
+			{
+				bucket: "2026-11-02T00:00:00.000Z",
+				model: "fast",
+				provider: "minimax",
+				calls: 105,
+				requests: 101,
+				output_tokens: 8080,
+				generation_seconds: 101,
+				tps_quantiles: [2, 26, 30, 30, 40, 50, 55, 60, 75, 80, 100, 134, 450],
+				ttft_seconds: 101,
+				ttft_quantiles: [0.01, 0.12, 0.15, 0.3, 0.4, 0.5, 0.6, 0.7, 0.9, 1, 1.2, 1.8, 24],
+			},
+		]);
+
+		const response = await request(app).get("/global/model_speed?start_date=2026-11-02&end_date=2026-11-02&bucket=hour");
+
+		expect(response.status).toBe(200);
+		expect(response.body.models[0].points[0]).toMatchObject({
+			tps_quantiles: [2, 30, 30, 40, 50, 55, 60, 75, 80, 100, 450],
+			p01_tps: 26,
+			p50_tps: 55,
+			p99_tps: 134,
+			ttft_quantiles: [0.01, 0.15, 0.3, 0.4, 0.5, 0.6, 0.7, 0.9, 1, 1.2, 24],
+			p01_ttft: 0.12,
+			p50_ttft: 0.6,
+			p99_ttft: 1.8,
+		});
+	});
+
+	it("旧聚合行保留十分位值和中位数，不用极值推测 P1 和 P99", async () => {
+		const tps = [20, 30, 30, 40, 50, 55, 60, 75, 80, 100, 450];
+		const ttft = [0.1, 0.15, 0.3, 0.4, 0.5, 0.6, 0.7, 0.9, 1, 1.2, 4.5];
+		const { app } = createApp(ADMIN_AUTH, [
+			{
+				bucket: "2026-11-02T00:00:00.000Z",
+				model: "fast",
+				provider: "minimax",
+				calls: 14,
+				requests: 11,
+				output_tokens: 990,
+				generation_seconds: 11,
+				tps_quantiles: tps,
+				ttft_seconds: 10.35,
+				ttft_quantiles: ttft,
+			},
+		]);
+
+		const response = await request(app).get("/global/model_speed?start_date=2026-11-02&end_date=2026-11-02&bucket=day");
+
+		expect(response.status).toBe(200);
+		expect(response.body.models[0]).toMatchObject({
+			p50_tps: 55,
+			p50_ttft: 0.6,
+			points: [{ tps_quantiles: tps, ttft_quantiles: ttft, p50_tps: 55, p50_ttft: 0.6, avg_tps: 90, requests: 11 }],
+		});
+		for (const key of ["p01_tps", "p99_tps", "p01_ttft", "p99_ttft"]) {
+			expect(response.body.models[0].points[0]).not.toHaveProperty(key);
+		}
+	});
+
 	it("返回按模型分组的时间序列与完整时间轴", async () => {
 		const { app } = createApp(
 			ADMIN_AUTH,
@@ -840,7 +902,7 @@ describe("GET /global/model_speed", () => {
 		expect(query).toContain("0.01");
 		// 首字延迟与 TPS 同门槛：同一批 eligible 请求的 completionStartTime - startTime
 		expect(query).toContain("col:startTime");
-		expect(query).toContain("p50_ttft");
+		expect(query).toContain("ttft_quantiles");
 	});
 
 	it("internal_user 只查询自己产生的调用", async () => {

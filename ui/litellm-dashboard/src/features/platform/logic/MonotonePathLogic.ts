@@ -26,17 +26,27 @@ function endpointSlope(a: MonotonePoint, b: MonotonePoint, adjacent: number): nu
 	const width = b.x - a.x;
 	return width ? ((3 * (b.y - a.y)) / width - adjacent) / 2 : adjacent;
 }
+/** SVG 路径与逐列采样共用控制点切线。输入是一段连续且横坐标严格递增的点。 */
+export function monotoneSlopes(points: readonly MonotonePoint[]): number[] {
+	if (points.length < 2) return points.map(() => 0);
+	if (points.length === 2) {
+		const slope = (points[1]!.y - points[0]!.y) / (points[1]!.x - points[0]!.x);
+		return [slope, slope];
+	}
+	const slopes: number[] = [];
+	for (let index = 1; index < points.length - 1; index++)
+		slopes[index] = interiorSlope(points[index - 1]!, points[index]!, points[index + 1]!);
+	slopes[0] = endpointSlope(points[0]!, points[1]!, slopes[1]!);
+	slopes[points.length - 1] = endpointSlope(points[points.length - 2]!, points[points.length - 1]!, slopes[points.length - 2]!);
+	return slopes;
+}
 function segment(points: readonly MonotonePoint[], closeIsolated: boolean): string {
 	const first = points[0];
 	if (!first) return "";
 	let path = "M" + pair(first);
 	if (points.length === 1) return path + (closeIsolated ? "Z" : "");
 	if (points.length === 2) return path + "L" + pair(points[1]!);
-	const slopes: number[] = [];
-	for (let index = 1; index < points.length - 1; index++)
-		slopes[index] = interiorSlope(points[index - 1]!, points[index]!, points[index + 1]!);
-	slopes[0] = endpointSlope(first, points[1]!, slopes[1]!);
-	slopes[points.length - 1] = endpointSlope(points[points.length - 2]!, points[points.length - 1]!, slopes[points.length - 2]!);
+	const slopes = monotoneSlopes(points);
 	for (let index = 1; index < points.length; index++) {
 		const a = points[index - 1]!,
 			b = points[index]!,

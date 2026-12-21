@@ -1,19 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
 	buildSpeedChartRows,
+	speedTooltipRows,
 	buildSpeedStrokeStops,
 	formatTtft,
-	formatTtftAxis,
 	normalizeSpeedSaturationTps,
-	resolveSpeedAxisMax,
-	resolveSpeedTtftMax,
 	speedChartAxisEnd,
 	SPEED_FULL_SATURATION_TPS,
 	SPEED_SATURATION_TPS_MAX,
 	SPEED_SATURATION_TPS_MIN,
 	speedStrokeColor,
 } from "./ModelSpeedLogic";
-import { speedChartGeometry } from "./SpeedChartGeometryLogic";
+import { speedScales } from "./SpeedScaleLogic";
+import { metricGeometry, speedChartGeometry } from "./SpeedChartGeometryLogic";
 
 describe("Speed 颜色上限", () => {
 	it("默认在 250 TPS 达到纯红，超过上限不再更红", () => {
@@ -81,68 +80,90 @@ describe("Speed TTFT 第二条线", () => {
 		expect(rows[0]!.avgTps).toBe(90);
 	});
 
-	it("跨卡片共用同一个 TTFT 上限，并忽略没有样本的模型", () => {
-		expect(resolveSpeedTtftMax([])).toBe(0);
-		expect(resolveSpeedTtftMax([{ points: [{ p50_ttft: 2 }, { p50_ttft: null }] }, { points: [{ p50_ttft: 7.5 }] }] as never)).toBe(
-			7.5,
+	it("两项色带以 P1 和 P99 为界，真实极值不拉高跨模型共用的刻度", () => {
+		const point = {
+			...bucketedPoint(buckets[0]!, 100, 1),
+			tps_quantiles: [1, 20, 30, 50, 70, 90, 100, 110, 120, 130, 9000],
+			p01_tps: 12,
+			p99_tps: 520,
+			p01_ttft: 0.15,
+			p99_ttft: 10,
+			ttft_quantiles: [0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1, 2, 3, 4, 500],
+		};
+		const model = {
+			model: "test",
+			provider: "",
+			calls: 20,
+			requests: 20,
+			avg_tps: 100,
+			p50_tps: 90,
+			avg_ttft: 1,
+			p50_ttft: 0.8,
+			points: [point],
+		};
+		const models = [model, { ...model, model: "other", points: [bucketedPoint(buckets[0]!, 150, 2)] }];
+		const axes = speedScales(models, true);
+		for (const [axis, p99, extreme, typical] of [
+			[axes.tps, 520, 9000, 90],
+			[axes.ttft, 10, 500, 0.8],
+		] as const) {
+			expect(axis.project(p99)).toBeLessThanOrEqual(axis.maximum);
+			expect(axis.project(extreme)).toBeGreaterThan(axis.maximum);
+			expect(axis.project(typical)).toBeGreaterThan(axis.maximum * 0.15);
+			expect(axis.unproject(axis.project(typical))).toBeCloseTo(typical);
+		}
+		const lines = speedScales(models, false);
+		expect(lines.tps.maximum).toBeGreaterThanOrEqual(135);
+		expect(lines.tps.maximum).toBeLessThan(200);
+		const rows = buildSpeedChartRows([point, { ...point, bucket: buckets[2]! }], buckets, "hour", "UTC");
+		const layout = speedChartGeometry({
+			rows,
+			width: 320,
+			bucket: "hour",
+			timezone: "UTC",
+			measureLabel: (label) => ({ width: label.length * 6, height: 15 }),
+		});
+		for (const metric of ["tps", "ttft"] as const) {
+			const chart = metricGeometry(rows, layout, metric, axes[metric]);
+			const q =
+				metric === "tps" ? [12, 20, 30, 50, 70, 90, 100, 110, 120, 130, 520] : [0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1, 2, 3, 4, 10];
+			expect(chart.quantiles).toEqual([q, undefined, q]);
+			expect(chart.isolated).toHaveLength(2);
+			expect(chart.points[1]).toBeNull();
+		}
+		expect(layout.gaps).toHaveLength(1);
+	});
+	it("精简提示可对照真实极值、色带边界和中位数，旧数据不虚构 P1 或 P99", () => {
+		const point = {
+			...bucketedPoint(buckets[0]!, 100, 1),
+			tps_quantiles: [1, 20, 30, 50, 70, 90, 100, 110, 120, 130, 9000],
+			ttft_quantiles: [0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1, 2, 3, 4, 500],
+		};
+		const [row, legacy] = buildSpeedChartRows(
+			[
+				{ ...point, p01_tps: 12, p99_tps: 520, p01_ttft: 0.15, p99_ttft: 10 },
+				{ ...point, bucket: buckets[1]! },
+			],
+			buckets,
+			"hour",
+			"UTC",
 		);
+		expect(speedTooltipRows(row!, true).map(({ percentile, tps, ttft }) => [percentile, tps, ttft])).toEqual([
+			[100, 9000, 500],
+			[99, 520, 10],
+			[90, 130, 4],
+			[50, 90, 0.8],
+			[10, 20, 0.2],
+			[1, 12, 0.15],
+			[0, 1, 0.1],
+		]);
+		expect(speedTooltipRows(row!, false)).toEqual([{ percentile: 50, tps: 90, ttft: 0.8 }]);
+		expect(legacy!.tpsDistribution?.band).toBeUndefined();
+		expect(speedTooltipRows(legacy!, true).map((r) => r.percentile)).toEqual([100, 90, 50, 10, 0]);
 	});
-
-	it("左轴上限取曲线画的中位数，而不是更高的平均值", () => {
-		expect(resolveSpeedAxisMax([])).toBe(0);
-		expect(
-			resolveSpeedAxisMax([
-				{
-					points: [
-						{ p50_tps: 50, avg_tps: 120 },
-						{ p50_tps: 70, avg_tps: 90 },
-					],
-				},
-			] as never),
-		).toBe(70);
-	});
-
-	it("右轴按 TTFT 上限生成刻度，并给右侧标签预留边距", () => {
-		const rows = buildSpeedChartRows([bucketedPoint(buckets[0]!, 100, 1), bucketedPoint(buckets[1]!, 50, 4)], buckets, "hour", "UTC");
-		const withoutTtft = speedChartGeometry({
-			rows,
-			width: 320,
-			maximum: 100,
-			bucket: "hour",
-			timezone: "UTC",
-			measureLabel: (label) => ({ width: label.length * 6, height: 15 }),
-		});
-		const withTtft = speedChartGeometry({
-			rows,
-			width: 320,
-			maximum: 100,
-			ttftMaximum: 4,
-			bucket: "hour",
-			timezone: "UTC",
-			measureLabel: (label) => ({ width: label.length * 6, height: 15 }),
-		});
-		expect(withoutTtft.ttftMaximum).toBe(0);
-		expect(withoutTtft.ttftTicks).toEqual([]);
-		expect(withoutTtft.ttftPath).toBe("");
-		expect(withTtft.ttftMaximum).toBe(4);
-		expect(withTtft.ttftTicks.length).toBeGreaterThan(1);
-		// 最大值落在绘图区顶端，0 落在底端
-		const top = withTtft.top,
-			bottom = withTtft.height - withTtft.bottom;
-		const ticks = withTtft.ttftTicks;
-		expect(Math.min(...ticks.map((tick) => tick.coordinate))).toBeCloseTo(top, 6);
-		expect(Math.max(...ticks.map((tick) => tick.coordinate))).toBeCloseTo(bottom, 6);
-		expect(withTtft.right).toBeGreaterThan(withoutTtft.right);
-		expect(withTtft.ttftDots).toHaveLength(2);
-		expect(withTtft.ttftPath).not.toBe("");
-	});
-
-	it("TTFT 显示保留两位小数，右轴刻度更紧凑", () => {
+	it("首字延迟的提示保留两位小数", () => {
 		expect(formatTtft(null)).toBe("-");
 		expect(formatTtft(0.456)).toBe("0.46");
-		expect(formatTtftAxis(0)).toBe("0");
-		expect(formatTtftAxis(0.456)).toBe("0.5s");
-		expect(formatTtftAxis(12.4)).toBe("12s");
 	});
 });
 
@@ -169,7 +190,7 @@ describe("Speed 横轴右端", () => {
 		const geometry = speedChartGeometry({
 			rows,
 			width: 320,
-			maximum: 100,
+
 			bucket: "hour",
 			timezone: "UTC",
 			axisEnd: now,
