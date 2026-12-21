@@ -25,7 +25,6 @@ import {
 	compareDailyActivityItems,
 	dailyActivityDimensionValue,
 	getDailyActivityKeyMetadata,
-	limitDailyActivityCrossSeries,
 	makeDailyActivityMetrics,
 	type DailyActivityCrossBreakdown,
 	type DailyActivityCrossDimension,
@@ -177,8 +176,7 @@ export async function buildDailyActivitySummary(
  * 生成某个实体在其它维度上的每日分组，供展开区的交叉堆叠图使用。
  *
  * 输入是已经按当前实体过滤过的行，所以这些分组与明细卡片上的总量同源：任何一天的
- * 各段之和都等于当天这一实体的用量。每个维度按花费取前若干名，余量并成一条 Other
- * （见 `DAILY_ACTIVITY_CROSS_MAX_SERIES`），避免一个模型被上百个 Key 调用时把图撑爆。
+ * 各段之和都等于当天这一实体的用量。每个维度列出全部实体，不按名次合并余量。
  * @param db - 数据库连接
  * @param config - 当前 Usage 路由配置
  * @param rows - 已按当前实体过滤的 Usage 行
@@ -252,7 +250,7 @@ export async function buildDailyActivityCross(
 				return result;
 			})
 			.sort(compareDailyActivityItems);
-		cross[dimension] = limitDailyActivityCrossSeries(dimension, items);
+		cross[dimension] = items;
 	}
 	return cross;
 }

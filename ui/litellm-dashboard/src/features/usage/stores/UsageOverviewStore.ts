@@ -110,10 +110,9 @@ export function createUsageOverviewStore(api: UsageInsightsApi = dailyActivityAp
 	/**
 	 * 一次取齐某维度的全部分页。
 	 *
-	 * detail 按花费排序，免费却用量很大的实体（例如 `hy4-flash-free`）落在后面的分页里。
-	 * 趋势图不再把余量并成 “Other”，只画第一页会让这些实体整段消失；折叠列表与图共用
-	 * 这份明细，所以这里把剩余分页也补上。`MAX_DETAIL_PAGES` 只防御后端 has_more 异常，
-	 * 正常维度远小于这个页数。
+	 * detail 按花费排序，免费却用量很大的实体（例如 `hy4-flash-free`）落在后面的分页里；
+	 * 图与折叠列表共用这份明细，只取第一页会漏算这些实体，所以这里把剩余分页也补上。
+	 * `MAX_DETAIL_PAGES` 只防御后端 has_more 异常，正常维度远小于这个页数。
 	 */
 	async function loadCompleteDetail(query: UsageQuery, view: UsageDetailView): Promise<UsageDetailResponse | null> {
 		let detail = await loadDetail(query, view);

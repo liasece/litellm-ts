@@ -71,7 +71,7 @@ describe("交叉拆分的每日序列", () => {
 			item("key-one", metrics(3, 100), [["2026-11-17", metrics(1, 40)]], {
 				metadata: { key_alias: "Team Key", key_name: null, team_id: null },
 			}),
-			item("__other", metrics(0.5, 10), [["2026-11-17", metrics(0.5, 10)]], { label: "Other (2)" }),
+			item("key-hidden", metrics(0.5, 10), [["2026-11-17", metrics(0.5, 10)]], { label: "Shared Team Key" }),
 		],
 	};
 
@@ -89,10 +89,10 @@ describe("交叉拆分的每日序列", () => {
 		expect(series.spend.slices.reduce((sum, slice) => sum + slice.spend, 0)).toBeCloseTo(3.5, 10);
 	});
 
-	it("并项的展示名用后端给的 label，不再显示内部 key", () => {
+	it("展示名优先使用后端给的 label，不再显示内部 key", () => {
 		const series = crossActivitySeries(breakdown, "api_keys", []);
-		expect(series.spend.categories).toEqual(["Team Key", "Other (2)"]);
-		expect(series.spend.slices.map((slice) => slice.label)).toEqual(["Team Key", "Other (2)"]);
+		expect(series.spend.categories).toEqual(["Team Key", "Shared Team Key"]);
+		expect(series.spend.slices.map((slice) => slice.label)).toEqual(["Team Key", "Shared Team Key"]);
 	});
 
 	it("缺席的维度得到空图，交给卡片去显示没有用量", () => {

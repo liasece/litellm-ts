@@ -220,6 +220,7 @@
 
 /* 图例里的区间命中率跟实体名同一行，用深一档的字重和颜色区分。 */
 .usage-trends-legend b {
+	margin-left: auto;
 	color: #374151;
 	font-weight: 600;
 }
@@ -246,7 +247,7 @@
 	margin-top: 12px;
 }
 
-.usage-trends-legend > span {
+.usage-trends-legend > .usage-legend-button {
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
@@ -257,13 +258,41 @@
 	color: #6b7280;
 	font-size: 12.4px;
 	line-height: 18.4px;
+	border: 0;
+	padding: 2px 0;
+	background: none;
+	font-family: inherit;
+	cursor: pointer;
+	text-align: left;
 }
 
-.usage-trends-legend > span > i {
+.usage-trends-legend > .usage-legend-button:hover,
+.usage-trends-legend > .usage-legend-button[aria-pressed="true"] {
+	color: var(--ui-text, #111827);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.usage-trends-legend > .usage-legend-button--dimmed {
+	opacity: 0.55;
+}
+
+.usage-trends-legend > .usage-legend-button:focus-visible {
+	outline: 2px solid var(--ui-color-primary, #2563eb);
+	outline-offset: 3px;
+	border-radius: 2px;
+}
+
+.usage-trends-legend > .usage-legend-button > i {
 	flex: none;
 	width: 8px;
 	height: 8px;
 	border-radius: 9999px;
+}
+
+.usage-legend-line {
+	flex: none;
+	overflow: visible;
 }
 
 .usage-trends-card .usage-chart {
@@ -451,4 +480,30 @@
 .usage-account-warning {
 	color: #b91c1c;
 	font-weight: 600;
+}
+
+.usage-trends-legend > .usage-legend-button > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* 可排序表列出每个实体与数值的精确合计，与图表使用同一份区间数据。 */
+.usage-activity-details {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid var(--ui-border-subtle, #e5e7eb);
+}
+.usage-activity-details > summary {
+	cursor: pointer;
+	font-size: 13px;
+	font-weight: 600;
+}
+.usage-activity-details > summary:focus-visible {
+	outline: 2px solid var(--ui-color-primary, #2563eb);
+	outline-offset: 2px;
+}
+.usage-activity-details-hint {
+	margin: 8px 0;
+	font-size: 12px;
+	color: var(--ui-text-muted, #6b7280);
 }

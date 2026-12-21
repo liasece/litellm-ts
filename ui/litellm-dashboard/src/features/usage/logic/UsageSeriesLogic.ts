@@ -7,13 +7,13 @@ import { formatKeyLabel } from "./UsageSummaryLogic";
  * Activity 顶部堆叠柱状图的数据。
  *
  * Token 图与花费图回答的是两个不同问题，所以各自按本榜排序：花费图不被“Token 很多但
- * 便宜”的实体挤乱，Token 图也不按价格排序。两张图都列出全部实体，颜色按两榜并集分配，
- * 同一实体在两图里同色同名，方便横向对照“这个实体花的 token 与钱”。
+ * 便宜”的实体挤乱，Token 图也不按价格排序。两张图都列出该指标的全部实体，不按名次
+ * 合并任何余量：免费但 Token 巨大的实体与零 Token 但高花费的实体都会各自成段。
  *
- * 曾经只给前 7 名单独着色、余量并成 “Other”。问题在于 detail 按花费排序分页，免费却
- * 用量很大的模型（生产上是 `hy4-flash-free`）既进不了花费榜，也落在第二页之外，于是整段
- * Token 被 “Other” 吞掉，图上再也看不出是谁在用。现在没有聚合兜底，每个实体都是独立
- * 系列；调用方必须把该维度的分页取齐，否则柱子会比当日总量矮。
+ * 命中率按合计缓存读取 ÷ 合计 Token 加权，不能相加每日百分比。逐实体数值还保留在
+ * `entities` 供可排序明细表使用；调用方必须先把 detail 分页取齐（见
+ * `UsageOverviewStore.loadCompleteDetail`），避免只截第一页后柱高对不上当日总量：旧实现
+ * 曾因 detail 按花费分页吃掉免费大用量模型而回归。
  */
 export interface ActivitySeriesSlice {
 	/** 图表系列名，同时也是柱状图数据对象的键。 */
@@ -51,10 +51,21 @@ export interface ActivityRateChart {
 	slices: ActivityRateSlice[];
 }
 
+export interface ActivitySeriesEntity {
+	label: string;
+	tokens: number;
+	spend: number;
+	cacheRead: number;
+	/** 没有 Token 的实体没有命中率分母，用 null 表示而不是 0%。 */
+	rate: number | null;
+}
+
 export interface ActivitySeries {
 	tokens: ActivitySeriesChart;
 	spend: ActivitySeriesChart;
 	hitRate: ActivityRateChart;
+	/** 逐实体区间合计，供可排序明细表使用；图中每个实体也各自成段。 */
+	entities: ActivitySeriesEntity[];
 }
 
 /** 支持绘制堆叠图的 breakdown 维度；providers/model_groups 等维度没有对应 Activity Tab。 */
@@ -86,7 +97,7 @@ function emptyRateChart(): ActivityRateChart {
 }
 
 function emptySeries(): ActivitySeries {
-	return { tokens: emptyChart(), spend: emptyChart(), hitRate: emptyRateChart() };
+	return { tokens: emptyChart(), spend: emptyChart(), hitRate: emptyRateChart(), entities: [] };
 }
 
 /** 同名实体（例如两个 key 用了同一个别名）必须各自成段，否则会被合并成一根柱子。 */
@@ -202,6 +213,14 @@ function buildRateChart(
  * 花费榜与 Token 榜收的实体不完全相同（见 `chartEntities`）：免费实体在花费榜上也是
  * 一条 $0 的系列，因为“有用量、没花钱”正是这张图要回答的问题之一。
  */
+/**
+ * 把“实体 → 每日指标”摊平成两张堆叠柱状图。
+ *
+ * 两个榜单各按自己的指标排序，颜色按三张可见图的并集一次分配，同一实体在三张图里
+ * 同色同名。逐实体合计同时保存在 `entities` 供明细表使用，不丢原始值。
+ * 花费榜与 Token 榜收的实体不完全相同（见 `chartEntities`）：免费实体在花费榜上也是
+ * 一条 $0 的系列，因为“有用量、没花钱”正是这张图要回答的问题之一。
+ */
 function buildSeries(entities: EntityDaily[], dates: string[]): ActivitySeries {
 	const totals: EntityTotal[] = entities
 		.map((entity) => ({
@@ -215,6 +234,7 @@ function buildSeries(entities: EntityDaily[], dates: string[]): ActivitySeries {
 		// 命中率还需要“有 token 但没有缓存读取”的实体：它们的 0% 本身就是结论。
 		.filter((entity) => entity.tokens > 0 || entity.spend > 0);
 	if (totals.length === 0) return emptySeries();
+
 	const tokenRanked = rankedBy(totals, (entity) => entity.tokens),
 		spendRanked = rankedBy(totals, (entity) => entity.spend),
 		rateRanked = rateRanking(totals);
@@ -254,11 +274,18 @@ function buildSeries(entities: EntityDaily[], dates: string[]): ActivitySeries {
 		tokens: buildChart(tokenRanked, "tokens"),
 		spend: buildChart(spendRanked, "spend"),
 		hitRate: buildRateChart(totals, orderedDates, labels, colors),
+		entities: totals.map((entity) => ({
+			label: labels.get(entity.key)!,
+			tokens: entity.tokens,
+			spend: entity.spend,
+			cacheRead: entity.cacheRead,
+			rate: entity.tokens > 0 ? cacheHitRate(entity.cacheRead, entity.tokens) : null,
+		})),
 	};
 }
 
 function detailLabel(item: UsageDetailItem, teams: UsageTeam[], keys: boolean, accounts: boolean): string {
-	// 后端并项（交叉图的 Other）自带展示名，优先于各维度自己的取名规则。
+	// 后端显式给出展示名时优先于各维度自己的取名规则。
 	if (item.label) return item.label;
 	if (accounts) return String((item.metadata ?? {})["label"] ?? (item.key || "Unknown Account"));
 	if (!keys) return item.key || "Unknown Item";

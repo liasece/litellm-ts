@@ -143,3 +143,44 @@ describe("Activity 花费趋势里的免费用量", () => {
 		expect(idle).toEqual([]);
 	});
 });
+
+describe("Activity 全量实体", () => {
+	function item(key: string, dayMetrics: SpendMetrics): UsageDetailItem {
+		return { key, metrics: dayMetrics, daily: [{ date: "2026-11-28", metrics: dayMetrics }] };
+	}
+
+	const free = item("free-model", metrics({ prompt_tokens: 9000, spend: 0 }));
+	const expensive = item("image-model", metrics({ spend: 90 }));
+	const middle = Array.from({ length: 6 }, (_, index) => item(`middle-${index}`, metrics({ prompt_tokens: 400, spend: 1 })));
+	const small = [
+		item("small-a", metrics({ prompt_tokens: 50, spend: 0.1 })),
+		item("small-b", metrics({ prompt_tokens: 50, spend: 0.1 })),
+	];
+	const items = [...middle, small[0]!, small[1]!, free, expensive];
+
+	it("超过八个实体时也逐个列出，不把余量合并成 Other", () => {
+		const series = activitySeries(detail(items, ["2026-11-28"]), [], false);
+		expect(series.tokens.categories).toEqual(
+			expect.arrayContaining(items.filter((row) => row.key !== "image-model").map((row) => row.key)),
+		);
+		expect(series.spend.categories).toEqual(expect.arrayContaining(items.map((row) => row.key)));
+		expect(series.hitRate.categories).toEqual(
+			expect.arrayContaining(items.filter((row) => row.key !== "image-model").map((row) => row.key)),
+		);
+		const labels = [...series.tokens.categories, ...series.spend.categories, ...series.hitRate.categories];
+		expect(labels.some((label) => label.startsWith("Other ("))).toBe(false);
+	});
+
+	it("keeps every original entity in the detail table data and keeps chart sums equal to all entities", () => {
+		const series = activitySeries(detail(items, ["2026-11-28"]), [], false);
+		expect(series.entities).toHaveLength(10);
+		expect(series.entities.find((row) => row.label === "free-model")).toMatchObject({ tokens: 9000, spend: 0 });
+		expect(series.entities.find((row) => row.label === "image-model")).toMatchObject({ tokens: 0, spend: 90, rate: null });
+		const sum = (row: Record<string, unknown>, keys: readonly string[]) =>
+			keys.reduce((total, key) => total + (Number(row[key]) || 0), 0);
+		const tokenRow = series.tokens.rows[0]!;
+		const spendRow = series.spend.rows[0]!;
+		expect(sum(tokenRow, series.tokens.categories)).toBe(9000 + 6 * 400 + 100);
+		expect(sum(spendRow, series.spend.categories)).toBeCloseTo(90 + 6 + 0.2, 8);
+	});
+});

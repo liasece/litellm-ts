@@ -1290,7 +1290,7 @@ describe("WebUiSupport 契约", () => {
 			expect(queryLog.rawQuerySql).not.toContain('LEFT JOIN "LiteLLM_UpstreamKeyAccount"');
 		});
 
-		it("交叉维度超过上限时把余量并成一条 Other", async () => {
+		it("交叉维度超过上限时仍逐个返回，不合并余量", async () => {
 			const accountKey = "subscription:account-1";
 			const rawRows: DailyActivityTestRow[] = [];
 			for (let index = 1; index <= 15; index += 1) {
@@ -1321,9 +1321,12 @@ describe("WebUiSupport 契约", () => {
 			);
 
 			expect(res.status).toBe(200);
-			expect(res.body.cross.models).toHaveLength(12);
-			expect(res.body.cross.models[11]).toMatchObject({ key: "__other", label: "Other (4)", metrics: { spend: 4 } });
-			expect(res.body.cross.models[11].daily).toEqual([{ date: "2026-11-17", metrics: expect.objectContaining({ spend: 4 }) }]);
+			expect(res.body.cross.models).toHaveLength(15);
+			expect(res.body.cross.models.map((item: { key: string }) => item.key).sort()).toEqual(
+				Array.from({ length: 15 }, (_, index) => "model-" + String(index + 1).padStart(2, "0")),
+			);
+			expect(res.body.cross.models.some((item: { key: string }) => item.key === "__other")).toBe(false);
+			expect(res.body.cross.models[14].daily).toEqual([{ date: "2026-11-17", metrics: expect.objectContaining({ spend: 1 }) }]);
 		});
 
 		it("原始日志覆盖期之前用日汇总表补齐历史", async () => {

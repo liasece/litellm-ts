@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { usageEntityLabel, type UsageEntityKind } from "../logic/UsageEntityLabels";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import UiTable from "../../platform/ui/UiTable.vue";
+import type { UiTableColumn, UiTableRow } from "../../platform/ui/UiTypes";
 import UsageMergedChart from "./charts/UsageMergedChartComponent.vue";
 import UsageChartLoader from "./UsageChartLoaderComponent.vue";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
-import { activityTooltipRows, type ActivitySeries, type ActivitySeriesChart } from "../logic/UsageSeriesLogic";
+import { activityTooltipRows, type ActivitySeries, type ActivitySeriesChart, type ActivitySeriesEntity } from "../logic/UsageSeriesLogic";
 import type { ChartRow } from "../logic/UsageChartLogic";
 import { padUsageRows } from "../logic/UsageEmptyDaysLogic";
 /**
@@ -74,6 +76,18 @@ const legend = computed(() => {
 	return entries;
 });
 const title = computed(() => t("Token usage and spend by {entity}", { entity: noun.value }));
+/** 聚光只降低其它系列的透明度；不隐藏，累计柱高仍与所有实体合计一致。 */
+const spotlight = ref<string | null>(null);
+watch(
+	() => legend.value.map((entry) => entry.label),
+	(labels) => {
+		if (spotlight.value && !labels.includes(spotlight.value)) spotlight.value = null;
+	},
+	{ immediate: true },
+);
+function toggleSpotlight(label: string): void {
+	spotlight.value = spotlight.value === label ? null : label;
+}
 /**
  * 全区间花费都是 0：图例照列实体（免费模型、按 $0 记账的请求），但带子只能贴着零线。
  * 补一句说明，读者才不会把它当成下方那层没画出来。
@@ -109,6 +123,70 @@ function spendRowOf(row: ChartRow): ChartRow {
 	for (const label of spendChart.value.categories) restored[label] = row[SPEND_PREFIX + label] ?? null;
 	return restored;
 }
+const entityColumns: readonly UiTableColumn[] = [
+	{
+		key: "label",
+		get label() {
+			return t("Name");
+		},
+		sortable: true,
+		width: 240,
+	},
+	{
+		key: "tokens",
+		get label() {
+			return t("Tokens");
+		},
+		sortable: true,
+		initialSortOrder: "desc",
+		align: "right",
+		width: 140,
+	},
+	{
+		key: "spend",
+		get label() {
+			return t("Spend");
+		},
+		sortable: true,
+		initialSortOrder: "desc",
+		align: "right",
+		width: 110,
+	},
+	{
+		key: "cacheRead",
+		get label() {
+			return t("Cache read");
+		},
+		sortable: true,
+		initialSortOrder: "desc",
+		align: "right",
+		width: 160,
+	},
+	{
+		key: "rate",
+		get label() {
+			return t("Cache hit rate");
+		},
+		sortable: true,
+		initialSortOrder: "desc",
+		align: "right",
+		width: 130,
+	},
+];
+/** 默认按 Token 降序；列标题也是可访问的原生排序按钮，逐实体数值与图表同源。 */
+const entityRows = computed<readonly UiTableRow[]>(
+	() =>
+		[...props.series.entities]
+			.sort((left, right) => right.tokens - left.tokens || left.label.localeCompare(right.label))
+			.map((entity) => ({ ...entity })) as unknown as readonly UiTableRow[],
+);
+function entityOf(row: UiTableRow): ActivitySeriesEntity {
+	return row as unknown as ActivitySeriesEntity;
+}
+function entityRate(row: UiTableRow): string {
+	const rate = entityOf(row).rate;
+	return rate === null ? "—" : Math.round(rate) + "%";
+}
 function tokenTotal(entries: { value: number }[]): string {
 	return exactTokens(entries.reduce((sum, entry) => sum + entry.value, 0));
 }
@@ -124,10 +202,19 @@ function spendTotal(entries: { value: number }[]): string {
 		</div>
 		<UsageChartLoader v-if="loading" :is-date-changing="isDateChanging" />
 		<template v-else>
-			<div v-if="legend.length" class="usage-trends-legend">
-				<span v-for="entry in legend" :key="entry.label" :title="entry.label"
-					><i :style="{ backgroundColor: entry.color }" />{{ entry.label }}</span
+			<div v-if="legend.length" class="usage-trends-legend" @keydown.esc="spotlight = null">
+				<button
+					v-for="entry in legend"
+					:key="entry.label"
+					type="button"
+					class="usage-legend-button"
+					:class="{ 'usage-legend-button--dimmed': spotlight && spotlight !== entry.label }"
+					:aria-pressed="spotlight === entry.label"
+					:title="entry.label"
+					@click="toggleSpotlight(entry.label)"
 				>
+					<i :style="{ backgroundColor: entry.color }" />{{ entry.label }}
+				</button>
 			</div>
 			<p v-else class="usage-trends-empty">{{ t("No {entity} usage in the selected range.", { entity: nounLower }) }}</p>
 			<UsageMergedChart
@@ -138,6 +225,7 @@ function spendTotal(entries: { value: number }[]): string {
 				:band-categories="bandCategories"
 				:colors="tokensChart.colors"
 				:band-colors="spendChart.colors"
+				:focused="spotlight"
 				:height="height ?? 380"
 				:y-axis-width="76"
 				:format="tokens"
@@ -149,7 +237,8 @@ function spendTotal(entries: { value: number }[]): string {
 						<div class="usage-merged-tooltip-columns">
 							<div class="usage-merged-tooltip-column">
 								<p class="usage-merged-tooltip-head">
-									<span>Tokens</span><b>{{ tokenTotal(activityTooltipRows(tokensChart, row)) }}</b>
+									<span>{{ t("Tokens") }}</span
+									><b>{{ tokenTotal(activityTooltipRows(tokensChart, row)) }}</b>
 								</p>
 								<div v-for="entry in activityTooltipRows(tokensChart, row)" :key="entry.label">
 									<span :title="entry.label"><i :style="{ backgroundColor: entry.color }" />{{ entry.label }}</span
@@ -170,6 +259,20 @@ function spendTotal(entries: { value: number }[]): string {
 					</div>
 				</template>
 			</UsageMergedChart>
+			<details v-if="series.entities.length" class="usage-activity-details">
+				<summary>{{ t("All {entity} in the selected range", { entity: nounLower }) }} · {{ series.entities.length }}</summary>
+				<p class="usage-activity-details-hint">
+					{{
+						t("Click a column heading to sort. The default order is Token descending. Totals cover the entire selected range.")
+					}}
+				</p>
+				<UiTable :columns="entityColumns" :rows="entityRows" row-key="label" compact>
+					<template #cell-tokens="{ row }">{{ exactTokens(entityOf(row).tokens) }}</template>
+					<template #cell-spend="{ row }">{{ spend(entityOf(row).spend) }}</template>
+					<template #cell-cacheRead="{ row }">{{ exactTokens(entityOf(row).cacheRead) }}</template>
+					<template #cell-rate="{ row }">{{ entityRate(row) }}</template>
+				</UiTable>
+			</details>
 		</template>
 	</div>
 </template>

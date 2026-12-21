@@ -39,6 +39,8 @@ const props = withDefaults(
 		colors: string[];
 		/** 下方流量带的颜色，与 `bandCategories` 一一对应。 */
 		bandColors: string[];
+		/** 聚光到某个系列；其它系列降低透明度，不隐藏以防改变堆叠合计。 */
+		focused?: string | null;
 		height?: number;
 		yAxisWidth?: number;
 		/** 上方楼层的刻度文案。 */
@@ -49,6 +51,7 @@ const props = withDefaults(
 	{
 		height: 380,
 		yAxisWidth: 76,
+		focused: null,
 	},
 );
 const root = ref<HTMLElement>(),
@@ -92,6 +95,9 @@ const palette = computed(() => props.colors.map((color) => usageColors[color] ??
 function bandColor(seriesIndex: number): string {
 	return bandPalette.value[seriesIndex] ?? palette.value[seriesIndex % Math.max(1, palette.value.length)] ?? "#94a3b8";
 }
+function focusedDimmed(label: string): boolean {
+	return Boolean(props.focused && props.focused !== label);
+}
 /**
  * 柱子只有最上面那段带圆角。
  *
@@ -122,7 +128,10 @@ const option = computed(() => {
 						type: "path",
 						emphasisDisabled: true,
 						shape: { pathData: barPath(bar.x, bar.y, bar.width, bar.height, Boolean(bar.roundedTop)) },
-						style: { fill: palette.value[seriesIndex % Math.max(1, palette.value.length)] },
+						style: {
+							fill: palette.value[seriesIndex % Math.max(1, palette.value.length)],
+							opacity: focusedDimmed(key) ? 0.16 : 1,
+						},
 					};
 				},
 			})),
@@ -138,7 +147,13 @@ const option = computed(() => {
 					emphasisDisabled: true,
 					shape: { pathData: band.path },
 					// 白色细描边把相邻两条带分开，接缝不会糊成一片。
-					style: { fill: bandColor(band.seriesIndex), stroke: "#fff", lineWidth: 1, lineJoin: "round" },
+					style: {
+						fill: bandColor(band.seriesIndex),
+						stroke: "#fff",
+						lineWidth: 1,
+						lineJoin: "round",
+						opacity: focusedDimmed(band.label) ? 0.16 : 1,
+					},
 				}),
 			})),
 			...(layout.totalPath
@@ -161,7 +176,7 @@ const option = computed(() => {
 									lineWidth: 1.4,
 									lineJoin: "round",
 									lineCap: "round",
-									opacity: 0.75,
+									opacity: props.focused ? 0.3 : 0.75,
 								},
 							}),
 						},

@@ -46,6 +46,10 @@ const props = withDefaults(
 		secondaryFormat?: (value: number) => string;
 		secondaryColors?: string[];
 		secondaryDashed?: boolean;
+		/** 启用按系列不同的线型（目前用于命中率图，图例必须显示同样的线型）。 */
+		lineDashes?: boolean;
+		/** 聚光到某个系列；其它系列降低透明度以保留总量与上下文，不改变堆叠合计。 */
+		focused?: string | null;
 	}>(),
 	{
 		colors: () => ["cyan"],
@@ -64,6 +68,8 @@ const props = withDefaults(
 		secondaryFormat: (v: number) => v + "%",
 		secondaryColors: () => ["amber"],
 		secondaryDashed: true,
+		lineDashes: false,
+		focused: null,
 	},
 );
 const emit = defineEmits<{ select: [row: ChartRow] }>();
@@ -173,7 +179,10 @@ const palette = computed(() => props.colors.map((c) => usageColors[c] ?? c));
 const secondaryPalette = computed(() => props.secondaryColors.map((c) => usageColors[c] ?? c));
 const option = computed(() => {
 	if (lineGeometry.value) {
-		const series: object[] = usageLineSeries(lineGeometry.value, palette.value, props.kind === "area");
+		const series: object[] = usageLineSeries(lineGeometry.value, palette.value, props.kind === "area", {
+			dashes: props.lineDashes,
+			focused: props.focused,
+		});
 		if (lineGeometry.value.secondarySeries.length)
 			series.push(...usageSecondaryLineSeries(lineGeometry.value, secondaryPalette.value, props.secondaryDashed));
 		return { animation: false, series };
@@ -195,7 +204,10 @@ const option = computed(() => {
 								type: "rect",
 								emphasisDisabled: true,
 								shape: { x: bar.x, y: bar.y, width: bar.width, height: bar.height },
-								style: { fill: palette.value[seriesIndex % palette.value.length] },
+								style: {
+									fill: palette.value[seriesIndex % palette.value.length],
+									opacity: props.focused && props.focused !== key ? 0.16 : 1,
+								},
 							}
 						: undefined;
 				},

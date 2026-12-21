@@ -191,7 +191,7 @@ export interface DailyActivityDetailItem extends DailyActivityDimensionItem {
 	readonly top_api_keys?: DailyActivityDimensionItem[];
 	/** 该实体下花费最高的模型。 */
 	readonly top_models?: DailyActivityDimensionItem[];
-	/** 展示名；只有并项（如交叉图里的 Other）需要，缺省时由客户端按维度规则取 key/metadata。 */
+	/** 展示名；后端显式给出时优先于客户端按 key/metadata 取的名称。 */
 	readonly label?: string;
 }
 /** summary 视图的响应形状。 */
@@ -233,15 +233,6 @@ export interface DailyActivityDetailResponse {
 export const DAILY_ACTIVITY_CROSS_DIMENSIONS = ["models", "api_keys", "endpoints", "upstream_accounts"] as const;
 /** 交叉图可以拆分的维度。 */
 export type DailyActivityCrossDimension = (typeof DAILY_ACTIVITY_CROSS_DIMENSIONS)[number];
-
-/**
- * 交叉图每个维度最多单独画多少段，其余并成一条 Other。
- *
- * 交叉拆分的基数不受控：一个模型可能被上百个 Key 调用，而图不能分页。截断时保留花费最高的
- * 前几段并把余量合并，柱高因此仍然是当天总量；与按花费排序的分页截断不同，这里是显式并项，
- * 图例与提示都写着 `Other (N)`，读者不会把它误当某个实体。
- */
-export const DAILY_ACTIVITY_CROSS_MAX_SERIES = 12;
 
 /** 某个请求的交叉拆分开关。 */
 export interface DailyActivityCrossOptions {
@@ -287,22 +278,6 @@ export function addDailyActivityMetrics(metrics: DailyActivityMetrics, row: Dail
 	metrics.api_requests += row.api_requests ?? 0;
 }
 
-/**
- * 合并两份已算好的指标；用于把交叉图里被截断的余量并成一条 Other。
- * @param target - 接收累加的指标
- * @param source - 被合并进来的指标
- */
-export function mergeDailyActivityMetrics(target: DailyActivityMetrics, source: DailyActivityMetrics): void {
-	target.spend += source.spend;
-	target.prompt_tokens += source.prompt_tokens;
-	target.completion_tokens += source.completion_tokens;
-	target.cache_read_input_tokens += source.cache_read_input_tokens;
-	target.cache_creation_input_tokens += source.cache_creation_input_tokens;
-	target.total_tokens += source.total_tokens;
-	target.successful_requests += source.successful_requests;
-	target.failed_requests += source.failed_requests;
-	target.api_requests += source.api_requests;
-}
 /**
  * 构造 Key 元数据，缺省字段为 null。
  * @param keyAlias - 密钥别名
@@ -557,46 +532,4 @@ export interface MutableDailyActivityCrossItem {
 	readonly keyHashes: Set<string>;
 	/** 该实体涉及的 provider 集合。 */
 	readonly providers: Set<string>;
-}
-
-/**
- * 把截断后的余量并成一条 Other。
- *
- * 传入的 items 已按花费降序，保留前 N-1 名，其余累加成 `__other`；日序列同样合并，
- * 所以图上任意一天的柱高仍等于该天的总量。余量里的实体身份不再出现在响应里，
- * 只留数量交给图例文案。
- * @param dimension - 当前交叉维度，决定 Other 的 metadata 形状
- * @param items - 已按花费排序的分组
- */
-export function limitDailyActivityCrossSeries(
-	dimension: DailyActivityCrossDimension,
-	items: DailyActivityDetailItem[],
-): DailyActivityDetailItem[] {
-	if (items.length <= DAILY_ACTIVITY_CROSS_MAX_SERIES) {
-		return items;
-	}
-	const kept = items.slice(0, DAILY_ACTIVITY_CROSS_MAX_SERIES - 1);
-	const others = items.slice(DAILY_ACTIVITY_CROSS_MAX_SERIES - 1);
-	const metrics = makeDailyActivityMetrics();
-	const daily = new Map<string, DailyActivityMetrics>();
-	for (const item of others) {
-		mergeDailyActivityMetrics(metrics, item.metrics);
-		for (const day of item.daily) {
-			const merged = daily.get(day.date) ?? makeDailyActivityMetrics();
-			mergeDailyActivityMetrics(merged, day.metrics);
-			daily.set(day.date, merged);
-		}
-	}
-	return [
-		...kept,
-		{
-			key: "__other",
-			label: `Other (${others.length})`,
-			metrics: metrics,
-			metadata: dimension === "api_keys" ? makeDailyActivityKeyMetadata() : undefined,
-			daily: [...daily.entries()]
-				.map(([date, value]) => ({ date: date, metrics: value }))
-				.sort((left, right) => left.date.localeCompare(right.date)),
-		},
-	];
 }

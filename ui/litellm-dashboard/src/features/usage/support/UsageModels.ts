@@ -75,7 +75,7 @@ export interface UsageDimensionItem {
 	key: string;
 	metrics: SpendMetrics;
 	metadata?: Record<string, unknown>;
-	/** 后端给出的展示名；只有并项（交叉图里的 Other）会带，缺省时按维度规则从 key/metadata 取。 */
+	/** 后端显式给出的展示名；缺省时按维度规则从 key/metadata 取。 */
 	label?: string;
 }
 export interface UsageDetailItem extends UsageDimensionItem {
