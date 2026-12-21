@@ -55,7 +55,7 @@ export function clientWebToolKind(name: unknown): ClientWebToolKind | undefined 
  * 按托管工具类型判断种类：`web_search`、`web_search_20250305`、`web_fetch_20250910` 等。
  * @param type - 工具声明的 type 字段
  */
-function hostedWebToolKind(type: unknown): ClientWebToolKind | undefined {
+export function hostedWebToolKind(type: unknown): ClientWebToolKind | undefined {
 	const value = token(type);
 	if (!value.startsWith("web_")) {
 		return undefined;
@@ -102,14 +102,15 @@ function fetchParameters(): Record<string, unknown> {
 	};
 }
 
-function chatToolDefinition(kind: ClientWebToolKind): Record<string, unknown> {
+/**
+ * Chat 和 Responses 使用相同的网关联网函数签名，只有声明的外层结构不同。
+ * @param kind - 搜索或读取网页
+ */
+export function webFunctionDefinition(kind: ClientWebToolKind) {
 	return {
-		type: "function",
-		function: {
-			name: hostedToolName(kind),
-			description: kind === "search" ? SEARCH_DESCRIPTION : FETCH_DESCRIPTION,
-			parameters: kind === "search" ? searchParameters() : fetchParameters(),
-		},
+		name: hostedToolName(kind),
+		description: kind === "search" ? SEARCH_DESCRIPTION : FETCH_DESCRIPTION,
+		parameters: kind === "search" ? searchParameters() : fetchParameters(),
 	};
 }
 
@@ -156,7 +157,7 @@ export function normalizeOpenAIClientWebTools(tools: readonly unknown[]): {
 			const name = hostedToolName(hostedKind);
 			// 同名函数工具已经存在时丢掉托管声明，避免同一名字出现两份 schema。
 			if (!declared.has(name)) {
-				normalized.push(chatToolDefinition(hostedKind));
+				normalized.push({ type: "function", function: webFunctionDefinition(hostedKind) });
 				clientTools.push({ name: name, kind: hostedKind, hosted: true });
 			}
 			continue;

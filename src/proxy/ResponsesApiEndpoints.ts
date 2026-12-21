@@ -38,14 +38,9 @@ import { runOpenAIBuiltinCapabilityAgentLoop } from "../capabilities/BuiltinCapa
 import { isRecord } from "./NativeResponsesAccumulator";
 import { resolveCodingClientModel } from "./CodingClientModels";
 import { projectHistoricalResponseImages } from "./ResponsesImageHistory";
-import { createNativeResponsesCapabilityCompletion, createPlainWorkerCompletion } from "./responses/capability";
+import { createNativeResponsesCapabilityCompletion, createPlainWorkerCompletion, prepareResponsesTools } from "./responses/capability";
 import { buildNativeResponsesClientObject, mapChatCompletionToResponse } from "./responses/responseConversion";
-import {
-	buildNativeResponsesRequestBody,
-	buildResponsesMessages,
-	buildResponsesOptionalParams,
-	collectResponsesToolDeclarations,
-} from "./responses/requestConversion";
+import { buildNativeResponsesRequestBody, buildResponsesMessages, buildResponsesOptionalParams } from "./responses/requestConversion";
 import { commitResponsesSpend } from "./responses/spend";
 import { copyBuiltinBookkeeping, copyProviderHeaders } from "./responses/streamMapping";
 import { handleResponsesStream } from "./responses/streamRelay";
@@ -98,8 +93,9 @@ export function registerResponsesApiRoutes(
 				throw ApiError.forbidden("API key cannot access this model");
 			}
 			const model = await resolveModel(req, requestedModel);
-			const registry = buildResponsesToolRegistry(collectResponsesToolDeclarations(body));
-			const { body: upstream } = await restoreResponsesInput(db, req, body);
+			const prepared = await prepareResponsesTools(litellmRouter, model, body);
+			const registry = buildResponsesToolRegistry(prepared.declarations);
+			const { body: upstream } = await restoreResponsesInput(db, req, prepared.body);
 			const messages = buildResponsesMessages(
 				upstream.input,
 				upstream.instructions,
@@ -180,16 +176,16 @@ function createResponsesHandler(
 		}
 		const model = resolveModel ? await resolveModel(req, requestedModel) : requestedModel;
 
-		const toolDeclarations = collectResponsesToolDeclarations(reqBody);
+		const { body: prepared, declarations: toolDeclarations } = await prepareResponsesTools(litellmRouter, model, reqBody);
 		const toolRegistry = buildResponsesToolRegistry(toolDeclarations);
-		const { body: upstreamBody, imageHistory } = await restoreResponsesInput(db, req, reqBody);
+		const { body: upstreamBody, imageHistory } = await restoreResponsesInput(db, req, prepared);
 		const messages = buildResponsesMessages(
 			upstreamBody.input,
 			upstreamBody.instructions,
 			toolRegistry,
 			litellmRouter.supportsNativeResponses?.(model) ?? false,
 		);
-		const optionalParams = buildResponsesOptionalParams(reqBody, toolRegistry);
+		const optionalParams = buildResponsesOptionalParams(prepared, toolRegistry);
 		optionalParams[ROUTER_CALL_TYPE_PARAM] = "responses";
 		// 原生 Responses 请求体总是随参数下发：支持原生 Responses 的 provider（含 CLIProxy）
 		// 会原样转发，客户端与上游之间不再因为兼容端点优先而降级成 chat——降级会丢掉

@@ -23,6 +23,8 @@ import { extractAssistant, parseWebArguments, type WebToolRequest } from "./WebC
  * `maxOutputTokens` 已按执行者级覆盖合并能力级默认值。
  */
 export interface WebCapabilityBinding {
+	/** 上游明确声明不能执行托管搜索时，通过网关函数工具执行。 */
+	readonly adaptHostedWebTools?: boolean;
 	/** 有序执行链。 */
 	readonly executors: BuiltinCapabilityExecutor[];
 	/** 隐藏主模型续接的最大轮数。 */

@@ -74,6 +74,8 @@
 
 OpenAI 兼容上游的 Chat 响应由 `OpenAICompatProvider` 在聚合之前统一推理字段。已有的 `reasoning_content` 优先，缺失或空串时读取字符串 `reasoning`。流式增量要保留独立空白字符，以便非流式聚合和逐帧交付还原相同文本。
 
+原生 Responses 的协议支持与托管搜索能力分别判定。模型组绑定的联网执行器可用，且这些部署均显式声明 `model_info.supports_web_search=false` 时，`prepareResponsesTools` 将托管搜索和读取网页的声明改为同名函数，继续由网关执行。顶层与 `additional_tools` 共用去重规则，记账保留客户端原文。无法保留离线或域名限制的请求返回 400。其他原生上游保持原声明。
+
 **并发限制与排队**：部署的 `litellm_params.max_parallel_requests` 与 Alias 记录的 `max_parallel_requests` 统一由 `src/router/ConcurrencyGate.ts` 的 FIFO 门禁执行；活动计数仍写回 Router 的 `activeRequests`，路由策略与优雅重启看到的是同一份事实。满额时挂起等待而不是抛错，名额在请求结算、失败、断连或流结束时幂等归还。Alias 限制在 `SpendUseCase.begin` 按解析路径先取得（同一记录的全部公开名字共享资源键），部署限制在 `RouterExecution` 与 Chat / Anthropic 直连流式路径取得。等待期间 `ActiveRequestJournal` 通过请求级 reporter 把在途行 `metadata.status` 写成 `queued`，拿到名额后恢复 `in_progress`；表里的 `status` 列保持 `in_progress` 以维持在途查询、租约与日志混表分页的不变量。日志读写两侧都按「进行中 + 排队中」判断活跃状态，列表、详情与筛选共享这一口径。
 
 并发上限登记在 Router 的门禁资源键上，而不是随每个排队请求固定：`createRuntimeSnapshot` 从数据库配置同步全部部署与 Alias 上限，`upsertDeployment` 与 `/config/update` 分别在模型和 Alias 保存后直接调用 `setLimit`。`setLimit` 立即按最新值出队，因此调高或清空上限可以唤醒已有等待者，调低只影响之后的名额分配；旧请求快照晚到也不会用旧上限覆盖较新的配置。

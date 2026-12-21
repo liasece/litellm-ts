@@ -944,6 +944,158 @@ describe("Responses API contract matrix", () => {
 			});
 		});
 
+		test.each([false, true])("Responses preserves gateway web execution on a function-only upstream (stream=%s)", async (stream) => {
+			jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
+				param === "builtin_capabilities" ? { web: { enabled: true, handler_model: "web-worker" } } : {},
+			);
+			const local = deployment("local", "http://inference.test/v1");
+			local.litellm_params["supported_endpoints"] = ["/v1/chat/completions", "/v1/responses"];
+			local.model_info = { ...local.model_info, enabled_builtin_capabilities: ["web"], supports_web_search: false };
+			const app = buildApp(buildDeploymentRouter([local]), false, null);
+			const usage = { input_tokens: 10, output_tokens: 1, total_tokens: 11 };
+			const upstream = jest.spyOn(global, "fetch").mockResolvedValue(
+				stream
+					? new Response(nativeResponsesSse({ id: "resp_web", model: "local", text: "OK", usage: usage }), {
+							headers: { "content-type": "text/event-stream" },
+						})
+					: Response.json({
+							id: "resp_web",
+							object: "response",
+							status: "completed",
+							model: "local",
+							usage: usage,
+							output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "OK" }] }],
+						}),
+			);
+			const clientTool = { type: "function", name: "read_note", parameters: { type: "object" } };
+			const result = await request(app)
+				.post("/v1/responses")
+				.send({
+					model: "local",
+					stream: stream,
+					input: [
+						{ type: "additional_tools", tools: [{ type: "web_fetch_20250910" }, { type: "web_search" }] },
+						{ role: "user", content: "OK?" },
+					],
+					tools: [{ type: "web_search_preview" }, clientTool],
+					tool_choice: { type: "web_search_preview" },
+				})
+				.expect(200);
+			expect(upstream).toHaveBeenCalledTimes(1);
+			expect(String(upstream.mock.calls[0]?.[0])).toBe("http://inference.test/v1/responses");
+			const body = JSON.parse(String(upstream.mock.calls[0]?.[1]?.body));
+			expect(body.tools).toEqual([
+				expect.objectContaining({
+					type: "function",
+					name: "web_search",
+					parameters: expect.objectContaining({ required: ["query"] }),
+				}),
+				clientTool,
+			]);
+			expect(body.input[0].tools).toEqual([expect.objectContaining({ type: "function", name: "web_fetch" })]);
+			expect(body.tool_choice).toEqual({ type: "function", name: "web_search" });
+			if (stream) {
+				expect(parseSseEvents(result.text).filter((event) => event["type"] === "response.completed")).toHaveLength(1);
+			} else {
+				expect(result.body.status).toBe("completed");
+			}
+		});
+
+		test.each([{ external_web_access: false }, { filters: { allowed_domains: ["example.org"] } }])(
+			"does not silently broaden the search scope when adapting a hosted declaration %o",
+			async (restriction) => {
+				jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
+					param === "builtin_capabilities" ? { web: { enabled: true, handler_model: "web-worker" } } : {},
+				);
+				const main = deployment("local", "http://inference.test/v1");
+				main.litellm_params["supported_endpoints"] = ["/v1/responses"];
+				main.model_info = { ...main.model_info, enabled_builtin_capabilities: ["web"], supports_web_search: false };
+				const app = buildApp(buildDeploymentRouter([main]), false, null);
+				const upstream = jest.spyOn(global, "fetch").mockRejectedValue(new Error("unexpected search"));
+				await request(app)
+					.post("/v1/responses")
+					.send({
+						model: "local",
+						input: "Check status",
+						tools: [{ type: "web_search", ...restriction }],
+					})
+					.expect(400);
+				expect(upstream).not.toHaveBeenCalled();
+			},
+		);
+
+		test("gateway web tool completes once and returns its result to the native upstream", async () => {
+			jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
+				param === "builtin_capabilities" ? { web: { enabled: true, handler_model: "web-worker" } } : {},
+			);
+			const main = deployment("local", "http://inference.test/v1");
+			main.litellm_params["supported_endpoints"] = ["/v1/responses"];
+			main.model_info = { ...main.model_info, enabled_builtin_capabilities: ["web"], supports_web_search: false };
+			const worker = deployment("web-worker", "http://worker.test/v1");
+			const app = buildApp(buildDeploymentRouter([main, worker]), false, null);
+			const frame = {
+				object: "response",
+				model: "local",
+				status: "completed",
+				usage: { input_tokens: 8, output_tokens: 2, total_tokens: 10 },
+			};
+			const upstream = jest
+				.spyOn(global, "fetch")
+				.mockRejectedValue(new Error("unexpected attempt"))
+				.mockResolvedValueOnce(
+					Response.json({
+						...frame,
+						id: "resp_one",
+						output: [
+							{
+								type: "function_call",
+								name: "web_search",
+								call_id: "call_web",
+								arguments: JSON.stringify({ query: "status" }),
+							},
+						],
+					}),
+				)
+				.mockResolvedValueOnce(
+					Response.json({
+						id: "chat_web",
+						model: "web-worker",
+						object: "chat.completion",
+						choices: [{ index: 0, message: { role: "assistant", content: "Service available" }, finish_reason: "stop" }],
+						usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 },
+					}),
+				)
+				.mockResolvedValueOnce(
+					Response.json({
+						...frame,
+						id: "resp_two",
+						output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "OK" }] }],
+					}),
+				);
+			const result = await request(app)
+				.post("/v1/responses")
+				.send({
+					model: "local",
+					input: "Check status",
+					tools: [{ type: "web_search" }],
+					tool_choice: { type: "web_search" },
+				})
+				.expect(200);
+			expect(upstream.mock.calls.map(([url]) => String(url))).toEqual([
+				"http://inference.test/v1/responses",
+				"http://worker.test/v1/chat/completions",
+				"http://inference.test/v1/responses",
+			]);
+			const continuation = JSON.parse(String(upstream.mock.calls[2]?.[1]?.body));
+			expect(continuation.tool_choice).toBe("auto");
+			expect(continuation.input.at(-1)).toMatchObject({
+				type: "function_call_output",
+				call_id: "call_web",
+				output: expect.stringContaining("Service available"),
+			});
+			expect(result.body.output).toEqual([expect.objectContaining({ type: "message" })]);
+		});
+
 		test("DeepSeek native Responses injects always-on private capabilities without falling back to Chat", async () => {
 			jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
 				param === "builtin_capabilities"

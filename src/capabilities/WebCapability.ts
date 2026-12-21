@@ -58,7 +58,7 @@ export async function resolveWebCapability(router: Router, model: string): Promi
 	const resolvedModel = getResolvedModel(router, model);
 	const selected = router
 		.getDeployments()
-		.some(
+		.filter(
 			(deployment) =>
 				(deployment.model_name === resolvedModel ||
 					deployment.model_info?.model_name === resolvedModel ||
@@ -66,7 +66,7 @@ export async function resolveWebCapability(router: Router, model: string): Promi
 				deployment.model_info?.enabled_builtin_capabilities?.includes("web") &&
 				deployment.model_info?.supports_function_calling !== false,
 		);
-	if (!selected) {
+	if (selected.length === 0) {
 		return undefined;
 	}
 	const definitions = normalizeBuiltinCapabilitiesConfig(await dbConfigProvider.getParam(BUILTIN_CAPABILITIES_CONFIG_PARAM));
@@ -79,6 +79,7 @@ export async function resolveWebCapability(router: Router, model: string): Promi
 	}
 	return {
 		executors: settings.executors,
+		adaptHostedWebTools: selected.every((deployment) => deployment.model_info?.["supports_web_search"] === false),
 		maxIterations: settings.max_iterations,
 		maxOutputTokens: settings.max_output_tokens,
 		credentialValues: resolveCredentialAccessor(router),
