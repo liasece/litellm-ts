@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
-import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
@@ -121,6 +120,19 @@ onBeforeUnmount(() => {
 				</details>
 			</div>
 			<div class="speed-header-controls">
+				<div class="speed-range" role="group" :aria-label="t('Date range')">
+					<button
+						v-for="option in SPEED_RANGE_OPTIONS"
+						:key="option.value"
+						type="button"
+						class="speed-range-pill"
+						:class="{ 'speed-range-pill--active': state.rangeDays === option.value }"
+						:aria-pressed="state.rangeDays === option.value"
+						@click="store.setRange(option.value)"
+					>
+						{{ option.label }}
+					</button>
+				</div>
 				<div class="speed-saturation" :title="t('The speed at which the color turns fully red; stored in this browser')">
 					<span>{{ t("Color cap") }}</span>
 					<UiInputNumber
@@ -136,12 +148,6 @@ onBeforeUnmount(() => {
 					/>
 					<span>TPS</span>
 				</div>
-				<UiSelect
-					:model-value="state.rangeDays"
-					:options="SPEED_RANGE_OPTIONS"
-					:aria-label="t('Date range')"
-					@update:model-value="store.setRange(Number($event))"
-				/>
 			</div>
 		</div>
 		<UiAlert v-if="state.error" type="error" :title="t('Failed to load model speed')">

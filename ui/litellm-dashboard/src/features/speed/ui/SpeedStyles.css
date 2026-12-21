@@ -53,8 +53,49 @@
 	align-items: center;
 	gap: 8px;
 }
-.speed-header-controls > .ui-select {
-	width: 160px;
+/* 区间档位平铺成胶囊：一屏内直接比较 24 小时 / 7 天 / 15 天 / 30 天 / 90 天，
+   不必先展开下拉才能知道有哪些档。 */
+.speed-range {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+.speed-range-pill {
+	min-height: 28px;
+	padding: 3px 12px;
+	border: 1px solid var(--ui-border);
+	border-radius: 9999px;
+	background: var(--ui-surface);
+	color: var(--ui-text-secondary);
+	font-family: inherit;
+	font-size: 12.4px;
+	line-height: 18px;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		color 120ms ease,
+		border-color 120ms ease,
+		background-color 120ms ease;
+}
+.speed-range-pill:hover {
+	border-color: var(--ui-primary);
+	color: var(--ui-primary);
+}
+.speed-range-pill--active {
+	border-color: var(--ui-primary);
+	background: var(--ui-primary);
+	color: #fff;
+	font-weight: 600;
+}
+.speed-range-pill--active:hover {
+	border-color: var(--ui-primary-hover);
+	background: var(--ui-primary-hover);
+	color: #fff;
+}
+.speed-range-pill:focus-visible {
+	outline: 2px solid var(--ui-primary);
+	outline-offset: 2px;
 }
 .speed-saturation {
 	display: flex;
@@ -322,8 +363,14 @@
 		width: 100%;
 		justify-content: space-between;
 	}
-	.speed-header-controls > .ui-select {
+	.speed-range {
+		width: 100%;
+		gap: 8px;
+	}
+	.speed-range-pill {
 		min-height: 40px;
+		padding-inline: 14px;
+		font-size: 13px;
 	}
 	.speed-saturation .ui-input-number {
 		height: 40px;

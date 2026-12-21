@@ -33,8 +33,9 @@ export function createModelSpeedStore(api: SpeedApi = modelSpeed) {
 		/* UTC fallback */
 	}
 	const state = reactive({
-		rangeDays: 7,
-		range: resolveSpeedRange(7, timezone),
+		// 默认看最近 24 小时：速度数据时效性强，先给当天概况，用户再按需放宽区间。
+		rangeDays: 1,
+		range: resolveSpeedRange(1, timezone),
 		timezone,
 		query: "",
 		/** 颜色饱和上限，保存在当前浏览器；图表、图例和卡片共用同一个值。 */
