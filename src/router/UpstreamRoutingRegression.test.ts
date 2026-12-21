@@ -7,6 +7,7 @@ import { buildStreamWithTtft } from "./RouterStreamWrapper";
 import { filterDeploymentsByTags } from "./TagRouting";
 import { getRetryPolicyOverride } from "./RouterRetryPolicy";
 import { NotFoundError, ServiceUnavailableError } from "./RouterErrors";
+import { runWithAppliedFeatures, snapshotAppliedFeatures } from "./AppliedFeatures";
 
 function deployment(name: string, id = name): Deployment {
 	return { model_name: name, litellm_params: { model: `openai/${name}`, api_key: "test-provider-secret" }, model_info: { id: id } };
@@ -230,6 +231,38 @@ it("honors service-unavailable retry counts larger than deployment defaults", as
 			message,
 		);
 		expect(fetch).toHaveBeenCalledTimes(5);
+	} finally {
+		jest.restoreAllMocks();
+	}
+});
+
+it("clamps a direct deployment's output budget to model_info.max_output_tokens and records the feature", async () => {
+	const dep = deployment("a");
+	dep.model_info = { ...(dep.model_info ?? {}), max_output_tokens: 49_152 };
+	const fetchMock = jest
+		.spyOn(global, "fetch")
+		.mockImplementation(
+			async () =>
+				new Response(
+					'data: {"id":"chatcmpl-clamped","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+					{ status: 200 },
+				),
+		);
+	try {
+		const features = await runWithAppliedFeatures(async () => {
+			const result = await router([dep]).acompletion("a", message, { stream: true, max_completion_tokens: 128_000 });
+			for await (const _chunk of result["stream"] as AsyncGenerator<unknown>) {
+				/* consume */
+			}
+			return snapshotAppliedFeatures();
+		});
+		const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+		const sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+		expect(sentBody["max_completion_tokens"]).toBe(49_152);
+		expect(features).toContainEqual({
+			id: "output_limit:clamped",
+			detail: "max_completion_tokens: 128000 → 49152",
+		});
 	} finally {
 		jest.restoreAllMocks();
 	}

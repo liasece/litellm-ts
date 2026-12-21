@@ -157,6 +157,49 @@ describe("Chat streaming SpendLog", () => {
 		},
 	);
 
+	it("clamps the streaming direct request's max_completion_tokens to the deployment max_output_tokens", async () => {
+		const provider = baseProvider({
+			transformRequest: jest.fn().mockImplementation((_model, messages, params) => ({
+				url: "https://provider.example/v1/chat/completions",
+				method: "POST",
+				headers: {},
+				body: {
+					model: "upstream-model",
+					messages: messages,
+					stream: true,
+					max_completion_tokens: params["max_completion_tokens"],
+				},
+			})),
+			streamResponse: async function* () {
+				yield {
+					id: "chatcmpl-clamp",
+					object: "chat.completion.chunk",
+					created: 1,
+					model: "upstream-model",
+					choices: [{ index: 0, delta: { content: "OK" }, finish_reason: "stop" }],
+				};
+			},
+		});
+		const { app, router } = buildApp(provider as unknown as Record<string, unknown>);
+		const candidate = router.getAvailableDeployment() as { deployment: { model_info?: Record<string, unknown> } };
+		candidate.deployment.model_info = { ...(candidate.deployment.model_info ?? {}), max_output_tokens: 49_152 };
+
+		await request(app)
+			.post("/v1/chat/completions")
+			.send({
+				model: "chat-group",
+				messages: [{ role: "user", content: "Return OK" }],
+				stream: true,
+				max_completion_tokens: 128_000,
+			})
+			.expect(200);
+
+		const fetchMock = jest.mocked(global.fetch);
+		const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+		const sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+		expect(sentBody["max_completion_tokens"]).toBe(49_152);
+	});
+
 	let spendSpy: jest.SpyInstance;
 	let previousStorePrompts: string | undefined;
 

@@ -12,6 +12,7 @@ import { cleanSurrogates } from "../../core/utils/text";
 import { stripRoutingMetadata } from "../../router/TagRouting";
 import { applyAnthropicMessagesCompatibility } from "../../providers/compatibility/AnthropicMessagesCompatibility";
 import { applyReasoningEffortOverride } from "../../router/ReasoningEffortOverride";
+import { clampDeploymentOutputLimit } from "../../router/OutputLimitClamp";
 import type { Router as LiteLLMRouter } from "../../router/Router";
 import type { UpstreamAttempt } from "../AnthropicUpstreamDispatch";
 
@@ -185,7 +186,13 @@ export function buildAnthropicUpstreamBody(
 		delete result[internalKey];
 	}
 	const routed = stripRoutingMetadata(deployment ? applyReasoningEffortOverride(result, deployment, "anthropic") : result);
-	return applyAnthropicMessagesCompatibility(routed, upstreamModel, provider?.upstreamRequestCompatibility?.()?.anthropicMessages);
+	const compatible = applyAnthropicMessagesCompatibility(
+		routed,
+		upstreamModel,
+		provider?.upstreamRequestCompatibility?.()?.anthropicMessages,
+	);
+	// 直连部署按模型声明的输出上限限缩；订阅桥有自己的上游目录限缩，不会在这里重复处理。
+	return deployment ? clampDeploymentOutputLimit(compatible, deployment) : compatible;
 }
 
 /**

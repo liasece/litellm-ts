@@ -19,22 +19,22 @@ Logs 列表的 **Feature** 列回答「这条请求被我们路由的哪些能�
 - 例外是 `subscription_account`：换号重试时用最新账号覆盖（`replaceDetail: true`），保证最终落账与结算行的 `upstream_key_hash` 同源，而不是停在第一个失败账号上。
 - 认不出的 id 在前端被忽略，后端可以先行增加能力而不影响旧页面。
 
-| id | 含义 | 记录位置 |
-| --- | --- | --- |
-| `privacy` | 发生了敏感数据替换，发往上游的是占位符 | `src/privacy/PrivacyDispatch.ts` |
-| `privacy:blocked` | 命中拒绝替换的规则，请求被拦下且没有上行 | 同上；与 `privacy` 互斥 |
-| `fallback` | 首选模型失败后换到备用模型 | 由 `routing_trace` 派生 |
-| `fallback:context_window` | 因上下文窗口超限换模型 | 同上 |
-| `fallback:content_policy` | 上游因内容策略拒绝后换模型 | 同上 |
-| `override` | `override_model_name` 强制改投目标模型组 | `FallbackHandler` + 执行点 |
-| `alias` | 请求的模型名经 alias 展开后执行 | 同上 |
-| `alias:scheduled` | alias 按每日时段选中目标（峰谷价路由） | 同上 |
-| `reasoning_effort:forced` | 强制覆盖调用方的推理档位 | `src/router/ReasoningEffortOverride.ts` |
-| `reasoning_effort:disabled` | 调用方要求关闭思考但上游不支持，按 `disabled_reasoning_effort` 改写 | 同上 |
-| `reasoning_effort:default` | 调用方没有指定档位时补默认值 | 同上 |
-| `output_limit:clamped` | 请求声明的输出上限超过上游上限，发往上游的值被压到上限 | `src/subscriptions/native/bridge.ts` |
-| `tag_routing` | 按 `metadata.tags` 过滤候选 deployment | `src/router/TagRouting.ts` |
-| `subscription_account` | 本次请求实际由哪个订阅账号执行，`detail` 是账号展示名（display_name → 邮箱 → label → auth 文件名，带 Provider 前缀） | `src/subscriptions/native/bridge.ts` |
+| id                          | 含义                                                                                                                 | 记录位置                                                               |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `privacy`                   | 发生了敏感数据替换，发往上游的是占位符                                                                               | `src/privacy/PrivacyDispatch.ts`                                       |
+| `privacy:blocked`           | 命中拒绝替换的规则，请求被拦下且没有上行                                                                             | 同上；与 `privacy` 互斥                                                |
+| `fallback`                  | 首选模型失败后换到备用模型                                                                                           | 由 `routing_trace` 派生                                                |
+| `fallback:context_window`   | 因上下文窗口超限换模型                                                                                               | 同上                                                                   |
+| `fallback:content_policy`   | 上游因内容策略拒绝后换模型                                                                                           | 同上                                                                   |
+| `override`                  | `override_model_name` 强制改投目标模型组                                                                             | `FallbackHandler` + 执行点                                             |
+| `alias`                     | 请求的模型名经 alias 展开后执行                                                                                      | 同上                                                                   |
+| `alias:scheduled`           | alias 按每日时段选中目标（峰谷价路由）                                                                               | 同上                                                                   |
+| `reasoning_effort:forced`   | 强制覆盖调用方的推理档位                                                                                             | `src/router/ReasoningEffortOverride.ts`                                |
+| `reasoning_effort:disabled` | 调用方要求关闭思考但上游不支持，按 `disabled_reasoning_effort` 改写                                                  | 同上                                                                   |
+| `reasoning_effort:default`  | 调用方没有指定档位时补默认值                                                                                         | 同上                                                                   |
+| `output_limit:clamped`      | 请求声明的输出上限超过直连部署的 `model_info.max_output_tokens` 或订阅上游上限，发往上游的值被压到上限               | `src/router/OutputLimitClamp.ts`、`src/subscriptions/native/bridge.ts` |
+| `tag_routing`               | 按 `metadata.tags` 过滤候选 deployment                                                                               | `src/router/TagRouting.ts`                                             |
+| `subscription_account`      | 本次请求实际由哪个订阅账号执行，`detail` 是账号展示名（display_name → 邮箱 → label → auth 文件名，带 Provider 前缀） | `src/subscriptions/native/bridge.ts`                                   |
 
 ## 采集方式
 

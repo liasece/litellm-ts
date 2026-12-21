@@ -60,6 +60,7 @@ import {
 	resolveGooglePseSearchConfig,
 } from "../websearch/WebSearchInterceptor";
 import { applyReasoningEffortOverride } from "../router/ReasoningEffortOverride";
+import { clampDeploymentOutputLimit } from "../router/OutputLimitClamp";
 import { prepareOpenAIVisionRequest } from "../capabilities/VisionCapability";
 import {
 	createImageGenerationCapabilityAuditHook,
@@ -767,7 +768,7 @@ async function handleStreamingResponse(
 		}
 
 		const { deployment, provider } = candidate;
-		const providerReq = provider.transformRequest(
+		const transformedProviderReq = provider.transformRequest(
 			deployment.litellm_params.model,
 			messages,
 			applyReasoningEffortOverride(
@@ -781,6 +782,11 @@ async function handleStreamingResponse(
 				optionalParams,
 			),
 		);
+		// 直连部署按模型声明的输出上限限缩请求预算；订阅桥有自己的上游目录限缩，不会在这里重复处理。
+		const providerReq = {
+			...transformedProviderReq,
+			body: clampDeploymentOutputLimit(transformedProviderReq.body, deployment),
+		};
 		// 与 /v1/chat/completions 主路径一致：deployment 已确定，发往上游前按生效范围脱敏。
 		applyPrivacyMaskingToUpstream(providerReq.body, privacyScopeTargetOf(deployment), "chat");
 		lastUpstreamLogContext = createUpstreamLogContext(providerReq, undefined, undefined, deployment);

@@ -77,6 +77,7 @@ import { executeProviderRequest } from "./ProviderRequestExecutor";
 import { describeProbeException, describeProbeHttpFailure } from "./HealthProbeErrors";
 import { buildModelGroupOverrides } from "./ModelOverrides";
 import { applyReasoningEffortOverride } from "./ReasoningEffortOverride";
+import { clampDeploymentOutputLimit } from "./OutputLimitClamp";
 import { attachUpstreamLogContext, createUpstreamLogContext, getUpstreamLogContext } from "./UpstreamLogContext";
 import type { UpstreamLogContext } from "../types/upstreamLog";
 import { resolveDeploymentProvider } from "./RouterSpendInfo";
@@ -1327,7 +1328,10 @@ export class Router {
 		}
 
 		if (providerRequest.body && typeof providerRequest.body === "object" && !Array.isArray(providerRequest.body)) {
-			providerRequest = { ...providerRequest, body: stripRoutingMetadata(providerRequest.body as Record<string, unknown>) };
+			providerRequest = {
+				...providerRequest,
+				body: clampDeploymentOutputLimit(stripRoutingMetadata(providerRequest.body as Record<string, unknown>), deployment),
+			};
 		}
 		// 脱敏放在路由、重试与 fallback 之后、真正发往上游之前：此刻 deployment 已确定，
 		// 按实际提供方与模型判定生效范围，鉴权/计费/响应还原仍由中间件负责。
