@@ -97,6 +97,11 @@
 	border-top: 0;
 }
 
+/* 七项指标：前三行两两对齐，花费均值作为收尾横跨整行，不留一个半空的格。 */
+.usage-metrics-grid > .usage-metric:last-child {
+	grid-column: 1 / -1;
+}
+
 .usage-token-panel {
 	order: 2;
 	display: grid;

@@ -215,7 +215,18 @@ async function retry(): Promise<void> {
 	await loadActiveDetail();
 }
 /** 汇总或分模型明细还没回来时，Cost 页的两张堆叠图先显示骨架而不是“没有用量”。 */
-const costSeriesLoading = computed(() => overview.state.loading || Boolean(overview.state.detailLoading.models));
+/**
+ * summary 返回后到详情请求真正挂上 loading 之间还有一帧。把这段交接期也视为 pending，
+ * 否则组件会以空数组 + loading=false 先显示“暂无数据”，再换成真实内容。
+ */
+function detailPending(active: UsageDetailView): boolean {
+	return (
+		overview.state.loading ||
+		Boolean(overview.state.detailLoading[active]) ||
+		Boolean(overview.state.summary && !overview.state.details[active] && !overview.state.error)
+	);
+}
+const costSeriesLoading = computed(() => detailPending("models"));
 function detailHasMore(active: UsageDetailView): boolean {
 	return Boolean(overview.state.details[active]?.metadata.has_more);
 }
@@ -424,7 +435,7 @@ function icon(value: unknown) {
 								v-if="section === 'models'"
 								:model-metrics="modelMetrics"
 								entity-kind="model"
-								:loading="overview.state.detailLoading.models"
+								:loading="detailPending('models')"
 								:has-more="detailHasMore('models')"
 								:loading-more="detailLoadingMore('models')"
 								:series="modelSeries"
@@ -437,7 +448,7 @@ function icon(value: unknown) {
 								v-if="section === 'keys'"
 								:model-metrics="keyMetrics"
 								entity-kind="key"
-								:loading="overview.state.detailLoading.api_keys"
+								:loading="detailPending('api_keys')"
 								:has-more="detailHasMore('api_keys')"
 								:loading-more="detailLoadingMore('api_keys')"
 								:series="keySeries"
@@ -451,13 +462,13 @@ function icon(value: unknown) {
 								:detail="overview.state.details.endpoints ?? null"
 								:series="endpointSeries"
 								:dates="dayRange"
-								:loading="overview.state.detailLoading.endpoints"
+								:loading="detailPending('endpoints')"
 							/>
 							<UsageActivity
 								v-if="section === 'accounts'"
 								:model-metrics="accountMetrics"
 								entity-kind="account"
-								:loading="overview.state.detailLoading.upstream_accounts"
+								:loading="detailPending('upstream_accounts')"
 								:has-more="detailHasMore('upstream_accounts')"
 								:loading-more="detailLoadingMore('upstream_accounts')"
 								:series="accountSeries"

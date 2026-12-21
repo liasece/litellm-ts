@@ -7,6 +7,7 @@ import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
 import { usageTokenBreakdown } from "../logic/UsageTokenLogic";
+import { requestComposition } from "../logic/UsageRequestCompositionLogic";
 import type { UsageMetadata } from "../support/UsageModels";
 const props = defineProps<{
 	metadata: UsageMetadata;
@@ -16,7 +17,8 @@ const props = defineProps<{
 }>();
 const money = useMoneyFormatter(),
 	number = (v: number) => formatNumberWithCommas(v, 0, false),
-	percent = (v: number) => formatNumberWithCommas(v, 1) + "%";
+	percent = (v: number) => formatNumberWithCommas(v, 1) + "%",
+	precisePercent = (v: number) => formatNumberWithCommas(v, 2) + "%";
 interface MetricTile {
 	label: string;
 	value: string;
@@ -24,30 +26,40 @@ interface MetricTile {
 	tooltip?: string;
 	hint?: string;
 }
-/** 成功率原先只藏在 tooltip 里，读者必须先悬停才知道 98% 还是 60%；改成可见的副行。 */
-const successRate = computed(() =>
-	props.metadata.total_api_requests > 0 ? (props.metadata.total_successful_requests / props.metadata.total_api_requests) * 100 : null,
-);
+/** 成功率不是“成功率+失败率=100%”：总数里还包括既非 success 也非 failure 的终态。 */
+const composition = computed(() => requestComposition(props.metadata));
 const tiles = computed<MetricTile[]>(() => [
 	{ label: t("Total Spend"), value: money(props.totalSpend, 4) },
 	{ label: t("Max Budget"), value: props.maxBudget === null ? t("No limit") : money(props.maxBudget, 4) },
-	{ label: t("Total Requests"), value: props.metadata.total_api_requests.toLocaleString() },
+	{ label: t("Total Requests"), value: composition.value.total.toLocaleString() },
 	{
 		label: t("Successful Requests"),
-		value: props.metadata.total_successful_requests.toLocaleString(),
+		value: composition.value.successful.toLocaleString(),
 		color: "#059669",
-		hint: successRate.value === null ? t("No requests in the selected range") : percent(successRate.value) + " " + t("success rate"),
-		tooltip: t("Successful responses divided by all requests in the selected range."),
+		hint:
+			composition.value.successRate === null
+				? t("No requests in the selected range")
+				: percent(composition.value.successRate) + " · " + t("success ÷ all requests"),
+		tooltip: t("Successful responses divided by all requests, including successful, failed, and unclassified."),
 	},
 	{
 		label: t("Failed Requests"),
-		value: props.metadata.total_failed_requests.toLocaleString(),
+		value: composition.value.failed.toLocaleString(),
 		color: "#e11d48",
 		tooltip: t("Includes routing, tool usage, and other request failures where a provider may not be available."),
 	},
 	{
+		label: t("Other / Unclassified"),
+		value: composition.value.unclassified.toLocaleString(),
+		color: "#64748b",
+		hint: composition.value.unclassifiedShare === null ? undefined : precisePercent(composition.value.unclassifiedShare),
+		tooltip: t(
+			"Requests with a final status other than success or failure, such as aborted or cancelled requests. Derived as total requests minus successful and failed requests.",
+		),
+	},
+	{
 		label: t("Avg. Cost / Request"),
-		value: props.metadata.total_api_requests > 0 ? money(props.totalSpend / props.metadata.total_api_requests, 4) : "—",
+		value: composition.value.total > 0 ? money(props.totalSpend / composition.value.total, 4) : "—",
 		tooltip: t("Total spend divided by all requests in the selected range."),
 	},
 ]);

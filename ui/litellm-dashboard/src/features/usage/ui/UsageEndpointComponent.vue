@@ -7,6 +7,7 @@ import UsageChart from "./charts/UsageChartComponent.vue";
 import UsageLegend from "./charts/UsageLegendComponent.vue";
 import UsageTokensCell from "./UsageTokensCellComponent.vue";
 import UsageActivityTrends from "./UsageActivityTrendsComponent.vue";
+import UsageChartLoader from "./UsageChartLoaderComponent.vue";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
 import { addMetrics, emptyMetrics } from "../logic/UsageSummaryLogic";
 import type { DailyActivityResponse, SpendMetrics, UsageDetailResponse } from "../support/UsageModels";
@@ -126,8 +127,9 @@ function successColor(rate: number) {
 </script>
 <template>
 	<div class="usage-endpoints">
-		<UsageActivityTrends v-if="series && !loading" :series="series" entity-kind="endpoint" :dates="dates" />
-		<UiTable :columns="columns" :rows="rows" row-key="endpoint" mobile-cards
+		<UsageChartLoader v-if="loading" />
+		<UsageActivityTrends v-else-if="series" :series="series" entity-kind="endpoint" :dates="dates" />
+		<UiTable :columns="columns" :rows="rows" row-key="endpoint" :loading="loading" mobile-cards
 			><template #cell-endpoint="{ row }"
 				><span class="usage-endpoint-name">{{ row.endpoint }}</span></template
 			><template #cell-requests="{ row }"
@@ -158,35 +160,38 @@ function successColor(rate: number) {
 			><template #cell-total_tokens="{ row }"><UsageTokensCell :metrics="metricsFor(row)" /></template
 			><template #cell-spend="{ row }">{{ money(metricsFor(row).spend, 2) }}</template></UiTable
 		>
-		<UiCard appearance="tremor"
-			><header>
-				<h2>{{ t("Success vs Failed Requests by Endpoint") }}</h2>
-				<UsageLegend :categories="['metrics.successful_requests', 'metrics.failed_requests']" :colors="['green', 'red']" />
-			</header>
-			<UsageChart
-				:data="rows"
-				index="endpoint"
-				:categories="['metrics.successful_requests', 'metrics.failed_requests']"
-				:colors="['green', 'red']"
-				stack
-				:height="220"
-				:y-axis-width="60"
-				:format="(v) => v.toLocaleString()"
-		/></UiCard>
-		<UiCard appearance="tremor"
-			><h2>{{ t("Endpoint Usage Trends") }}</h2>
-			<UsageChart
-				:data="trendRows"
-				index="label"
-				:categories="categories"
-				:colors="colors.slice(0, categories.length)"
-				kind="line"
-				curve="natural"
-				connect-nulls
-				:height="240"
-				:y-axis-width="60"
-				legend
-				:format="(v) => v.toLocaleString()"
-		/></UiCard>
+		<!-- 明细尚未回来时不要先让两张空图喊“暂无数据”：等待顶部趋势图和表格的加载态一起交代。 -->
+		<template v-if="!loading">
+			<UiCard appearance="tremor"
+				><header>
+					<h2>{{ t("Success vs Failed Requests by Endpoint") }}</h2>
+					<UsageLegend :categories="['metrics.successful_requests', 'metrics.failed_requests']" :colors="['green', 'red']" />
+				</header>
+				<UsageChart
+					:data="rows"
+					index="endpoint"
+					:categories="['metrics.successful_requests', 'metrics.failed_requests']"
+					:colors="['green', 'red']"
+					stack
+					:height="220"
+					:y-axis-width="60"
+					:format="(v) => v.toLocaleString()"
+			/></UiCard>
+			<UiCard appearance="tremor"
+				><h2>{{ t("Endpoint Usage Trends") }}</h2>
+				<UsageChart
+					:data="trendRows"
+					index="label"
+					:categories="categories"
+					:colors="colors.slice(0, categories.length)"
+					kind="line"
+					curve="natural"
+					connect-nulls
+					:height="240"
+					:y-axis-width="60"
+					legend
+					:format="(v) => v.toLocaleString()"
+			/></UiCard>
+		</template>
 	</div>
 </template>
