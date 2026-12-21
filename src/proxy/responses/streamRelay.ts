@@ -32,6 +32,7 @@ import type { Message, ModelResponse, ModelResponseStream, Usage } from "../../t
 import { SpendLogStatus } from "../../types/spend";
 import { createNativeCapabilityCaller, createNativeResponsesCapabilityCompletion, createPlainWorkerCompletion } from "./capability";
 import { chatMessagesToResponsesInput, mapNativeResponsesToChatCompletion, restoreNativeResponsesPayload } from "./responseConversion";
+import { logger } from "./logging";
 import { collectResponsesToolDeclarations } from "./requestConversion";
 import { commitResponsesSpend } from "./spend";
 import {
@@ -626,28 +627,43 @@ async function relayNativeResponsesStream(
 		}
 
 		const spendInfo = (streamResult as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
-		calculateAndSetCost(terminalResponse as unknown as ModelResponse, model, spendInfo?.customCostPerToken);
-		const usage = terminalResponse["usage"] as Record<string, unknown> | undefined;
-		const loggedResponse = structuredClone(terminalResponse);
-		if (typeof loggedResponse["usage"] === "object" && loggedResponse["usage"] !== null && !Array.isArray(loggedResponse["usage"])) {
-			delete (loggedResponse["usage"] as Record<string, unknown>)["cost"];
+		// 终态已发给客户端。响应侧估价只补充账务用量，失败时账本仍可用原始 token 和部署价格结算。
+		const usage = isRecord(terminalResponse["usage"]) ? { ...terminalResponse["usage"] } : undefined;
+		if (usage) {
+			try {
+				calculateAndSetCost(
+					{ ...terminalResponse, usage: usage } as unknown as ModelResponse,
+					model,
+					spendInfo?.customCostPerToken,
+				);
+			} catch (error) {
+				logger.error("Responses 流终态估价失败，保留原始用量结算", {
+					requestId: context.requestId,
+					errorType: error instanceof Error ? error.name : typeof error,
+				});
+			}
 		}
+		const failure = terminalResponse["error"];
+		const message = isRecord(failure) ? failure["message"] : failure;
 		const terminalError =
 			terminalType === "response.failed"
-				? new Error(
-						errorMessage((terminalResponse["error"] as Record<string, unknown> | undefined)?.["message"] ?? "Responses failed"),
-					)
+				? Object.assign(new Error(errorMessage(message ?? "Responses failed")), {
+						code: isRecord(failure) ? failure["code"] : undefined,
+					})
 				: undefined;
 		await streamingCheckpointScheduler?.dispose();
+		// 流中错误可能已由协议转换前的上游记录保留，不能再用转换后的 Responses 对象把它覆盖。
+		const upstream = getUpstreamLogContext(streamResult);
 		await commitResponsesSpend(spend, {
 			model: model,
 			requestBody: requestBody,
-			response: loggedResponse,
+			response: terminalResponse,
 			usage: usage,
 			spendInfo: spendInfo,
 			error: terminalError,
 			completionStartTime: firstSemanticDeltaAt ?? null,
-			upstreamLogContext: withUpstreamResponseBody(getUpstreamLogContext(streamResult), upstreamTerminalResponse),
+			upstreamLogContext:
+				upstream?.response?.body === undefined ? withUpstreamResponseBody(upstream, upstreamTerminalResponse) : upstream,
 			status: terminalType === "response.failed" ? SpendLogStatus.Failure : SpendLogStatus.Success,
 			...getResultModelResolutionMetadata(streamResult),
 		});
@@ -657,9 +673,10 @@ async function relayNativeResponsesStream(
 		const status = error === clientAbortError ? SpendLogStatus.Aborted : SpendLogStatus.Failure;
 		const errorCode = status === SpendLogStatus.Aborted ? "client_aborted" : streamErrorCode(error);
 		await streamingCheckpointScheduler?.dispose();
-		if (!clientAborted) {
+		let failedResponse: Record<string, unknown> | undefined;
+		if (!clientAborted && !res.writableEnded) {
 			const responseError = { code: errorCode, message: errorMessage(error) };
-			const failedResponse = {
+			failedResponse = {
 				id: `resp_${randomUUID()}`,
 				object: "response",
 				created_at: Math.floor(Date.now() / 1000),
@@ -675,17 +692,16 @@ async function relayNativeResponsesStream(
 				sequence_number: lastSequence + 1,
 				response: failedResponse,
 			};
-			if (!res.writableEnded) {
-				res.write(`event: response.failed\ndata: ${JSON.stringify(failedEvent)}\n\n`);
-				res.end();
-			}
+			res.write(`event: response.failed\ndata: ${JSON.stringify(failedEvent)}\n\n`);
+			res.end();
 		}
 		await commitResponsesSpend(spend, {
 			model: model,
 			requestBody: requestBody,
+			response: failedResponse,
 			error: error,
 			completionStartTime: firstSemanticDeltaAt ?? null,
-			upstreamLogContext: getUpstreamLogContext(streamResult),
+			upstreamLogContext: getUpstreamLogContext(error) ?? getUpstreamLogContext(streamResult),
 			status: status,
 			...getResultModelResolutionMetadata(streamResult),
 		});

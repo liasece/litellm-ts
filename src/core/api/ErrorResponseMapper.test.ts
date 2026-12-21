@@ -80,6 +80,15 @@ describe("mapToApiError", () => {
 		expect(body).toEqual({ error: { message: "bad request", type: null, param: null, code: "400" } });
 	});
 
+	it("非 LitellmError 的 provider 上游异常仍按其 HTTP 等价状态映射", () => {
+		// ProviderUpstreamError.status、ForwardedAnthropicStreamError.statusCode 都承载
+		// 上游真实状态；不能因为类不在 Litellm 家族里就把 429 吞成 500。
+		const providerError = Object.assign(new Error("upstream slow down"), { status: 429 });
+		const forwardedError = Object.assign(new Error("stream error"), { statusCode: 529 });
+		expect(mapToApiError(providerError).statusCode).toBe(429);
+		expect(mapToApiError(forwardedError).statusCode).toBe(529);
+	});
+
 	it("未知 Error → 500 internal_server_error", () => {
 		const body = mapToApiError(new Error("unexpected")).toErrorBody();
 		expect(body).toEqual({ error: { message: "unexpected", type: "internal_server_error", param: null, code: "500" } });

@@ -10,6 +10,7 @@
 
 import type { ProviderConfig, ProviderResponseProtocol } from "../types/provider";
 import { noteUpstreamFirstChunk } from "../observability/RequestTrace";
+import { createStreamTranslator } from "../protocol/translate";
 
 /** 包装后的 stream 结果 */
 export interface StreamWithTtft {
@@ -29,7 +30,7 @@ export interface StreamWithTtft {
  *    TTFT 取总耗时。
  * 2. provider.streamResponse 存在 → wrap 异步迭代器，在第一个 chunk 时刻
  *    记录 firstChunkAt；TTFT = firstChunkAt - fetchStart。
- * 3. 内部迭代异常作为最后一个 chunk `{ error }` 透出，避免直接抛中断调用方循环。
+ * 3. 迭代异常直接交给 Router 处理，保留订阅桥识别出的状态码；不要伪造上游错误帧。
  * @param response - fetch Response
  * @param fetchStart - fetch 调用开始时间（ms epoch）
  * @param provider - ProviderConfig（提供 streamResponse 时走真流路径）
@@ -59,18 +60,13 @@ export function buildStreamWithTtft(
 function wrapStreamWithTtft(inner: AsyncGenerator<unknown>, fetchStart: number): StreamWithTtft {
 	let firstChunkAt: number | null = null;
 	const wrapped = (async function* () {
-		try {
-			for await (const chunk of inner) {
-				if (firstChunkAt === null) {
-					firstChunkAt = Date.now();
-					// 上游真正产出首个 chunk 的时刻，用于把「上游慢」与「代理转换慢」分开。
-					noteUpstreamFirstChunk();
-				}
-				yield chunk;
+		for await (const chunk of inner) {
+			if (firstChunkAt === null) {
+				firstChunkAt = Date.now();
+				// 上游真正产出首个 chunk 的时刻，用于把「上游慢」与「代理转换慢」分开。
+				noteUpstreamFirstChunk();
 			}
-		} catch (err) {
-			// 流式读取出错时把错误作为最后一个 chunk 透出
-			yield { error: (err as Error).message };
+			yield chunk;
 		}
 	})();
 	// 第一次 yield 时记录精确 TTFT；此刻返回 estimated 值，
@@ -85,12 +81,64 @@ function wrapStreamWithTtft(inner: AsyncGenerator<unknown>, fetchStart: number):
 }
 
 /**
+ * 端点已经按首个候选的协议选择了流式读取器。换到另一种协议时仍须给该读取器
+ * 同形的事件，否则 Responses 会把备用模型成功返回的 Chat 增量当成坏帧。
+ * @param stream - 备用模型的输出流
+ * @param target - 已向端点公布的协议
+ * @param source - 备用模型的实际协议
+ * @param model - 请求模型
+ * @param upstreamModel - 备用模型
+ * @yields 与端点读取器约定一致的协议帧
+ */
+export async function* adaptFallbackStream(
+	stream: AsyncGenerator<unknown>,
+	target: ProviderResponseProtocol,
+	source: ProviderResponseProtocol,
+	model: string,
+	upstreamModel: string,
+): AsyncGenerator<unknown> {
+	if (target === source) {
+		yield* stream;
+		return;
+	}
+	const translator = createStreamTranslator(
+		target === "responses" ? "responses" : "chat",
+		source === "responses" ? "responses" : "chat",
+		{
+			model: model,
+			upstreamModel: upstreamModel,
+			includeDone: false,
+		},
+	);
+	let readable = false;
+	for await (const chunk of stream) {
+		if (!chunk || typeof chunk !== "object" || Array.isArray(chunk)) {
+			continue;
+		}
+		const payload = chunk as Record<string, unknown>;
+		if (source === "chat_completions" && !Array.isArray(payload["choices"]) && !payload["error"]) {
+			continue;
+		}
+		for (const frame of translator.push({ data: payload })) {
+			readable = true;
+			yield frame.data;
+		}
+	}
+	// flush 会合成完成事件，不能把空流伪装成一次成功的降级。
+	if (!readable) {
+		throw new Error("Provider fallback stream contained no readable events");
+	}
+	for (const frame of translator.flush()) {
+		yield frame.data;
+	}
+}
+
+/**
  * 解析 OpenAI Responses 语义 SSE。`event:` 仅用于 framing，真实事件类型以
  * JSON payload 的 `type` 为准；DeepSeek keep-alive 注释会被忽略。
  *
  * 单帧解析失败时丢弃这一帧而不是抛错：上游把心跳、注释或半截 JSON 混进 200 的流里
- * 属于常见现象，而这里抛出的错误会被 `wrapStreamWithTtft` 变成终结整条流的
- * `{ error }` 块，让一次本来还在正常输出的回答整体失败（生产请求 c07e7787 的同类链路）。
+ * 属于常见现象，而这里抛错会让一次本来还在正常输出的回答整体失败（生产请求 c07e7787 的同类链路）。
  * 整条流都解析不出终态事件时，下游仍会以「未返回终态事件」失败，不会静默成功。
  * @param response - 上游 fetch Response
  * @yields 解析后的 Responses 语义事件

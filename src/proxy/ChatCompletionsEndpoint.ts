@@ -40,7 +40,9 @@ import type { StreamingCheckpoint } from "../spend/StreamingCheckpointScheduler"
 import { SpendUseCase, type SpendSession } from "../usecases/spend/SpendUseCase";
 import { runCommonChecks } from "../auth/AuthChecks";
 import { CallType, SpendLogStatus } from "../types/spend";
-import { buildDeploymentSpendInfo } from "../router/RouterSpendInfo";
+import { buildDeploymentSpendInfo, resolveDeploymentProvider } from "../router/RouterSpendInfo";
+import { providerStreamChunkError } from "../router/RouterExecutor";
+import { chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
 import {
 	appendModelResolutionTrace,
@@ -50,7 +52,7 @@ import {
 	getResultModelResolutionMetadata,
 	type ModelResolutionTraceCollector,
 } from "../router/ModelResolutionTrace";
-import { createPublishedModelResolutionTrace, publishModelResolutionTrace } from "../router/UpstreamExchange";
+import { createPublishedModelResolutionTrace, publishModelResolutionTrace, recordUpstreamStreamError } from "../router/UpstreamExchange";
 import { getConfig } from "../core/config";
 import {
 	buildOpenAISearchContinuation,
@@ -713,6 +715,9 @@ async function handleStreamingResponse(
 	let currentModel = model;
 	const fallbackModels: string[] = [model];
 	let lastError: unknown;
+	// 账务继续按最后一跳归因；最终响应状态从整条链里最有信息量的错误取，
+	// 避免后面的无状态错误把已经确认的上游 429 掩盖掉。
+	let informativeError: Error | undefined;
 	let lastUpstreamLogContext: UpstreamLogContext | undefined;
 	const upstreamAbortController = new AbortController();
 	const abortUpstream = (): void => {
@@ -923,6 +928,7 @@ async function handleStreamingResponse(
 				);
 			}
 			let streamError: unknown;
+			let downstreamError: unknown;
 			let upstreamFirstChunkSeen = false;
 			let usageChunkSent = false;
 			let semanticOutputEmitted = false;
@@ -930,9 +936,19 @@ async function handleStreamingResponse(
 
 			try {
 				const stream = (provider as unknown as StreamingProvider).streamResponse(response);
+				const deploymentProvider = resolveDeploymentProvider(deployment);
 				for await (const chunk of stream) {
-					if ("error" in chunk) {
-						throw new Error(redactConfiguredSecrets(JSON.stringify(chunk["error"]), deployment.litellm_params));
+					if (typeof chunk === "object" && chunk !== null) {
+						const chunkRecord = chunk as unknown as Record<string, unknown>;
+						const providerError = providerStreamChunkError(deploymentProvider, chunkRecord);
+						if (providerError !== undefined) {
+							recordUpstreamStreamError(chunkRecord);
+							throw providerError;
+						}
+						if ("error" in chunkRecord) {
+							recordUpstreamStreamError(chunkRecord);
+							throw new Error(redactConfiguredSecrets(JSON.stringify(chunkRecord["error"]), deployment.litellm_params));
+						}
 					}
 					// 包络块和思考增量都没有给出答案；上游在这之前断流时仍应继续尝试下一个 fallback 候选。
 					semanticOutputEmitted = semanticOutputEmitted || hasCommittedStreamOutput(chunk);
@@ -1002,16 +1018,15 @@ async function handleStreamingResponse(
 					// SSE 已开始写出，错误只能以流内帧下发；这里给下游保留真实分类
 					// （429 → rate_limit_exceeded），否则流式与同错误的非流式 429 响应行为不一致。
 					const classification = classifyClientError(streamFailure);
-					res.write(
-						`data: ${JSON.stringify({
-							error: {
-								message: String(streamFailure),
-								type: classification.openAiType,
-								param: null,
-								code: classification.code,
-							},
-						})}\n\n`,
-					);
+					downstreamError = {
+						error: {
+							message: String(streamFailure),
+							type: classification.openAiType,
+							param: null,
+							code: classification.code,
+						},
+					};
+					res.write(`data: ${JSON.stringify(downstreamError)}\n\n`);
 				}
 			} finally {
 				stopKeepalive();
@@ -1042,6 +1057,7 @@ async function handleStreamingResponse(
 							messages: originalMessages,
 							proxyServerRequestBody: originalRequestBody,
 							response: responseForLog,
+							downstreamError: downstreamError,
 							upstreamLogContext: lastUpstreamLogContext,
 							usage: usage as unknown as Record<string, unknown> | undefined,
 							attemptedRetries: fallbackDepth,
@@ -1084,7 +1100,10 @@ async function handleStreamingResponse(
 			if (getUpstreamLogContext(err) === undefined && err !== null && typeof err === "object") {
 				attachUpstreamLogContext(err as object, lastUpstreamLogContext);
 			}
+			const currentError = err instanceof Error ? err : new Error(String(err));
 			lastError = err;
+			informativeError =
+				informativeError === undefined ? currentError : chooseInformativeProviderError(informativeError, currentError);
 			if (litellmRouter.recordDeploymentFailure) {
 				litellmRouter.recordDeploymentFailure(deployment, err instanceof Error ? err : new Error(String(err)));
 			} else {
@@ -1121,14 +1140,27 @@ async function handleStreamingResponse(
 		(!litellmRouter.hasModel(model)
 			? buildInvalidModelError(formatInvalidModelMessage(CHAT_COMPLETIONS_ROUTE_NAME, model))
 			: ApiError.noDeploymentsAvailable(model, litellmRouter.getNoAvailableDeploymentInfo(model)));
+	// 最终异常保留最后一跳的上游日志上下文（账务归因），但状态码可以来自此前
+	// 已经确认的 429/503，而不是后续无状态错误退化出的 500。
+	const informativeStatus = providerErrorStatus(informativeError);
+	const finalError =
+		informativeStatus !== undefined &&
+		informativeError !== undefined &&
+		lastError instanceof Error &&
+		providerErrorStatus(lastError) === undefined
+			? attachUpstreamLogContext(
+					new ApiError(informativeStatus, lastError.message),
+					getUpstreamLogContext(lastError) ?? lastUpstreamLogContext,
+				)
+			: terminalError;
 	await spend?.fail({
 		model: model,
 		modelGroup: model,
 		messages: originalMessages,
 		proxyServerRequestBody: originalRequestBody,
-		error: terminalError,
-		upstreamLogContext: getUpstreamLogContext(terminalError) ?? lastUpstreamLogContext,
-		...failureSpendOutcome(terminalError),
+		error: finalError,
+		upstreamLogContext: getUpstreamLogContext(finalError) ?? lastUpstreamLogContext,
+		...failureSpendOutcome(finalError),
 		endTime: new Date(),
 		attemptedRetries: modelResolutionTrace.fallbackDepth,
 		maxRetries: litellmRouter.maxFallbacks,
@@ -1136,7 +1168,7 @@ async function handleStreamingResponse(
 		modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
 		routingTrace: copyRoutingTrace(modelResolutionTrace),
 	});
-	throw terminalError;
+	throw finalError;
 }
 
 /**

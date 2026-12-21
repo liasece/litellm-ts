@@ -474,8 +474,13 @@ class ChatToResponsesStream implements StreamTranslator {
 
 	private _emitError(error: unknown): ProtocolEvent[] {
 		const record = asRecord(error);
-		const errorType = stringAt(record, "type", "code") ?? "upstream_error";
-		const message = stringAt(record, "message") ?? "上游流式响应失败";
+		// 供应商的 code 可能比 type 更具体（例如 DevEco 的数值 429 与文案
+		// UserSessionLimitExceeded 同时存在）。丢掉 code 会把限流变成未知供应商错误，
+		// 之后 Router 再也无法按状态选择 fallback 或生成 rate_limit_exceeded。
+		const rawCode = record?.["code"];
+		const numericCode = typeof rawCode === "number" && Number.isFinite(rawCode) ? String(rawCode) : undefined;
+		const errorType = stringAt(record, "code")?.trim() || numericCode || stringAt(record, "type") || "upstream_error";
+		const message = stringAt(record, "message", "msg", "errorMsg") ?? "上游流式响应失败";
 		const frames = [...this._startFrames()];
 		frames.push(...this._closeReasoningItem());
 		frames.push(...this._closeTextItem());

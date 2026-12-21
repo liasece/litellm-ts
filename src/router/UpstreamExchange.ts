@@ -1,3 +1,4 @@
+import { redactErrorPayload } from "../core/api/redactConfiguredSecrets";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createModelResolutionTraceCollector, type ModelResolutionTraceCollector } from "./ModelResolutionTrace";
 import { runWithAppliedFeatures } from "./AppliedFeatures";
@@ -28,18 +29,21 @@ import type { UpstreamIdentity } from "./UpstreamKeyIdentity";
  */
 export type UpstreamExchangeObserver = (context: UpstreamLogContext | undefined) => void;
 
-/**
- * 一次上游错误响应的可展示摘要。
- *
- * 只保留定位所需的字段：上游地址、状态码、错误类别与文案。响应体在
- * `createUpstreamLogContext` 里已经过 `redactErrorPayload` 脱敏，这里不再重复处理正文。
- */
+/** 详细错误正文与列表摘要分开存储，只在上游日志开关开启时写入详情。 */
+interface UpstreamErrorEvent {
+	readonly status_code: number;
+	readonly model?: string;
+	readonly body: unknown;
+}
 
 interface UpstreamExchangeChannel {
 	/** 当前作用域最近一次真实上游交换。 */
 	latest?: UpstreamLogContext;
 	/** 请求内观测到的全部上游错误，按发生顺序；重试与 fallback 的错误都要保留。 */
 	errors?: UpstreamErrorRecord[];
+	errorEvents?: UpstreamErrorEvent[];
+	/** 同一帧可能先后被订阅桥、协议转换器与路由看见，保留最早的原始形状。 */
+	failedResponse?: UpstreamLogContext["response"];
 	/** 请求级观察者，用于把已确定的上游信息补写进在途日志。 */
 	observer?: UpstreamExchangeObserver;
 	/** 请求级路由解析轨迹，供观察者读取当前进度。 */
@@ -87,7 +91,7 @@ export function describeUpstreamError(context: UpstreamLogContext): UpstreamErro
 	}
 	const body = parseBody(response.body);
 	const bodyRecord = asRecord(body);
-	const rawError = bodyRecord?.["error"];
+	const rawError = bodyRecord?.["error"] ?? asRecord(bodyRecord?.["response"])?.["error"];
 	const error = asRecord(rawError);
 	const errorCode = error?.["code"];
 	const type =
@@ -98,10 +102,13 @@ export function describeUpstreamError(context: UpstreamLogContext): UpstreamErro
 		) ?? "upstream_error";
 	const message = firstString(
 		error?.["message"],
+		error?.["msg"],
+		error?.["errorMsg"],
 		typeof rawError === "string" ? rawError : undefined,
 		error?.["error_message"],
 		asRecord(error?.["error"])?.["message"],
 		bodyRecord?.["message"],
+		bodyRecord?.["errorMsg"],
 	);
 	if (message === undefined || (response.status_code < 400 && error === undefined && typeof rawError !== "string")) {
 		return undefined;
@@ -222,7 +229,47 @@ export function recordUpstreamExchange(context: UpstreamLogContext): void {
 		channel.identity,
 	);
 	channel.latest = latest;
-	const error = describeUpstreamError(context);
+	const summary = describeUpstreamError(latest);
+	if (latest.response?.body != null && (latest.response.status_code >= 400 || summary !== undefined)) {
+		rememberErrorEvent(channel, latest, latest.response.body);
+	}
+	appendErrorSummary(channel, summary);
+	notifyObserver(channel);
+}
+
+function rememberErrorEvent(channel: UpstreamExchangeChannel, context: UpstreamLogContext, body: unknown): void {
+	const response = context.response;
+	if (!response || response === channel.failedResponse) {
+		return;
+	}
+	channel.failedResponse = response;
+	const model = firstString(asRecord(context.request.body)?.["model"], context.spendInfo?.deploymentModel);
+	(channel.errorEvents ??= []).push({ status_code: response.status_code, model: model, body: body });
+}
+
+/**
+ * HTTP 200 只确定了响应头。错误事件到来时在协议翻译前补全此次交换，后续换模型仍能回查。
+ * @param payload - 上游错误帧的原始数据
+ */
+export function recordUpstreamStreamError(payload: Record<string, unknown>): void {
+	const channel = channels.getStore();
+	const context = channel?.latest;
+	if (!channel || !context?.response || channel.failedResponse === context.response) {
+		return;
+	}
+	const body = redactErrorPayload(payload, context.request.headers);
+	const updated = { ...context, response: { ...context.response, body: body } };
+	channel.latest = updated;
+	rememberErrorEvent(channel, updated, body);
+	appendErrorSummary(channel, describeUpstreamError(updated));
+}
+
+/** 只供详细日志读取，按实际发生顺序保留各次失败。 */
+export function getRecordedUpstreamErrorEvents(): readonly UpstreamErrorEvent[] {
+	return channels.getStore()?.errorEvents ?? [];
+}
+
+function appendErrorSummary(channel: UpstreamExchangeChannel, error: UpstreamErrorRecord | undefined): void {
 	if (error !== undefined) {
 		// latest 只留最后一次交换，重试与 fallback 的中途错误会被覆盖；
 		// 日志详情要在最终显示的错误下方列出全部上游错误，因此单独累积。
@@ -239,7 +286,6 @@ export function recordUpstreamExchange(context: UpstreamLogContext): void {
 			errors.push(error);
 		}
 	}
-	notifyObserver(channel);
 }
 
 /**

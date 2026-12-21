@@ -76,18 +76,25 @@ export function sendProtocolError(req: Request, res: Response, error: ApiError):
 	if (error.retryAfterSeconds !== undefined) {
 		res.setHeader("Retry-After", String(error.retryAfterSeconds));
 	}
-	if (!isAnthropicProtocolRequest(req)) {
-		res.status(error.statusCode).json(error.toErrorBody());
-		return;
-	}
+	res.status(error.statusCode).json(protocolErrorBody(req, res, error));
+}
 
-	const requestId = ensureAnthropicRequestId(res);
-	res.status(error.statusCode).json({
+/**
+ * 与请求结算共用协议错误体，避免日志拿通用错误结构代替客户端实际使用的信封。
+ * @param req - 当前请求
+ * @param res - 已由 prepareProtocolResponse 初始化的响应
+ * @param error - 公开的错误
+ */
+export function protocolErrorBody(req: Request, res: Response, error: ApiError): Record<string, unknown> {
+	if (!isAnthropicProtocolRequest(req)) {
+		return error.toErrorBody();
+	}
+	return {
 		type: "error",
 		error: {
 			type: anthropicErrorType(error.statusCode),
 			message: error.message,
 		},
-		request_id: requestId,
-	});
+		request_id: ensureAnthropicRequestId(res),
+	};
 }

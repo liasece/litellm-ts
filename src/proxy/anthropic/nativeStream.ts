@@ -6,6 +6,9 @@
  * 端点文件因此只保留流式写出与记账编排。
  */
 
+import { anthropicErrorTypeForStatus } from "../../core/api/ClientErrorCode";
+import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy";
+
 // ========== Patch 7: websearch_override_target_model ==========
 
 /**
@@ -297,19 +300,47 @@ export class ForwardedAnthropicStreamError extends Error {
 	constructor(
 		readonly errorType: string,
 		message: string,
+		/** provider 错误体的 HTTP 等价状态；未识别时为 undefined。 */
+		readonly statusCode?: number,
 	) {
 		super(`${errorType}: ${message}`);
 	}
 }
 
+// Anthropic 官方 error.type；这些已经是规范值，不应被状态兜底改写（例如 billing_error）。
+const STANDARD_ANTHROPIC_ERROR_TYPES: ReadonlySet<string> = new Set([
+	"invalid_request_error",
+	"authentication_error",
+	"permission_error",
+	"not_found_error",
+	"request_too_large",
+	"rate_limit_error",
+	"billing_error",
+	"api_error",
+	"overloaded_error",
+]);
+
 /**
- * 把上游 error 事件转成网关内部异常，保留 error.type 供客户端判断是否重试。
- * @param payload
+ * 把上游 error 事件转成网关内部异常，并把 provider 特有的错误码归一成 Anthropic 的
+ * 标准 type。例如 DevEco 的 WaitingInLine 在 SSE 里没有 HTTP 状态行，但错误体
+ * 的数值 code=429 给出等价状态，下游因此看到 rate_limit_error 并可以重试。
+ * @param payload - Anthropic error 事件
+ * @param provider - 当前 deployment 的 provider 名
  */
-export function buildForwardedAnthropicStreamError(payload: Record<string, unknown>): ForwardedAnthropicStreamError {
+export function buildForwardedAnthropicStreamError(payload: Record<string, unknown>, provider?: string): ForwardedAnthropicStreamError {
 	const error = payload["error"];
 	const errorRecord = typeof error === "object" && error !== null ? (error as Record<string, unknown>) : undefined;
-	const errorType = typeof errorRecord?.["type"] === "string" ? errorRecord["type"] : "api_error";
+	const code = errorRecord?.["code"];
+	const fallbackType = typeof code === "string" || (typeof code === "number" && Number.isFinite(code)) ? String(code) : "api_error";
+	const rawErrorType = typeof errorRecord?.["type"] === "string" ? errorRecord["type"] : fallbackType;
 	const message = typeof errorRecord?.["message"] === "string" ? errorRecord["message"] : "Upstream streaming request failed";
-	return new ForwardedAnthropicStreamError(errorType, message);
+	if (provider === undefined) {
+		return new ForwardedAnthropicStreamError(rawErrorType, message);
+	}
+	const resolution = classifyProviderStreamEvent(provider, payload);
+	const status = resolution?.status;
+	if (status === undefined || STANDARD_ANTHROPIC_ERROR_TYPES.has(rawErrorType)) {
+		return new ForwardedAnthropicStreamError(rawErrorType, message, status);
+	}
+	return new ForwardedAnthropicStreamError(anthropicErrorTypeForStatus(status), message, status);
 }

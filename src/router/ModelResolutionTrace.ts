@@ -59,8 +59,10 @@ export function createModelResolutionTraceCollector(): ModelResolutionTraceColle
 }
 
 function readErrorCode(error: Error): string | number | null {
-	const candidate = error as Error & { statusCode?: unknown; status?: unknown; code?: unknown };
-	for (const value of [candidate.statusCode, candidate.status, candidate.code]) {
+	const candidate = error as Error & { statusCode?: unknown; status_code?: unknown; status?: unknown; code?: unknown };
+	// LitellmError 用 status_code，ApiError 用 statusCode；只读后两者会把
+	// Router HTTP 429 / 500 的 routing_trace.error_code 记成 null，事故复盘因此失真。
+	for (const value of [candidate.statusCode, candidate.status_code, candidate.status, candidate.code]) {
 		if (typeof value === "string" || typeof value === "number") {
 			return value;
 		}
@@ -76,7 +78,7 @@ function inferRoutingReason(error: Error): RoutingTraceEntry["reason"] {
 	if (normalized.includes("content policy") || normalized.includes("contentpolicy")) {
 		return "content_policy_violation";
 	}
-	if (normalized.includes("rate limit") || normalized.includes("ratelimit") || readErrorCode(error) === 429) {
+	if (normalized.includes("rate limit") || normalized.includes("ratelimit") || Number(readErrorCode(error)) === 429) {
 		return "rate_limit";
 	}
 	if (normalized.includes("no available deployment") || normalized.includes("no deployments available")) {

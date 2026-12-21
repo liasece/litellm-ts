@@ -32,6 +32,7 @@ const ANTHROPIC_TYPE_BY_STATUS: Readonly<Record<number, string>> = {
 	404: "not_found_error",
 	413: "request_too_large",
 	429: "rate_limit_error",
+	529: "overloaded_error",
 };
 
 /** 状态码到 OpenAI 系错误码与 type 的精确对应；未列出的按状态码区间归类。 */
@@ -48,7 +49,7 @@ const OPENAI_ERROR_BY_STATUS: Readonly<Record<number, { code: string; type: stri
  * 按状态码区间归类 Anthropic 错误类型。
  * @param status - 等价 HTTP 状态码
  */
-function anthropicTypeForStatus(status: number): string {
+export function anthropicErrorTypeForStatus(status: number): string {
 	const exact = ANTHROPIC_TYPE_BY_STATUS[status];
 	if (exact !== undefined) {
 		return exact;
@@ -100,5 +101,5 @@ export function classifyClientError(error: unknown): ClientErrorClassification {
 	}
 	const status = mapToApiError(error).statusCode;
 	const openAi = openAiErrorForStatus(status);
-	return { status: status, code: openAi.code, openAiType: openAi.type, anthropicType: anthropicTypeForStatus(status) };
+	return { status: status, code: openAi.code, openAiType: openAi.type, anthropicType: anthropicErrorTypeForStatus(status) };
 }

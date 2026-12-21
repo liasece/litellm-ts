@@ -30,6 +30,8 @@ import { logger } from "../core/utils/logger";
 import { parseRetryAfterSeconds } from "./RouterRetryPolicy";
 import { getDeploymentKey } from "./RouterModelGroupCache";
 import { categorizeErrorForCooldown } from "./CooldownErrorCategory";
+import { classifyProviderHttpError, classifyProviderStreamEvent, type ProviderErrorResolution } from "../core/api/providerErrorPolicy";
+import { streamErrorPayloadMessage } from "./StreamErrorPayload";
 
 /**
  * PY: cast_exception_status_to_int (cooldown_handlers.py:450-459)
@@ -54,12 +56,20 @@ export function castExceptionStatusToInt(messageOrStatus: string | number | unde
  * 401/403 → AuthenticationError, 404 → NotFoundError, 408 → TimeoutError,
  * 429 → RateLimitError, 其余 4xx → BadRequestError, 5xx → InternalServerError。
  * 所有 HTTP 错误都保留真实 status_code，供响应映射与 cooldown 判定使用。
- * @param statusCode
- * @param bodyStr
+ * @param statusCode - HTTP 状态码
+ * @param bodyStr - 上游错误正文
+ * @param provider - 上游 provider 名，用于识别其错误码里的上下文/内容策略语义
  */
-export function categorizeProviderError(statusCode: number, bodyStr: string): Error {
+export function categorizeProviderError(statusCode: number, bodyStr: string, provider?: string): Error {
 	const lower = bodyStr.toLowerCase();
 	const fields = { status_code: statusCode };
+	const providerKind = provider === undefined ? undefined : classifyProviderHttpError(provider, statusCode, bodyStr).kind;
+	if (providerKind === "context_window") {
+		return new ContextWindowExceededError(bodyStr, fields);
+	}
+	if (providerKind === "content_policy") {
+		return new ContentPolicyViolationError(bodyStr, fields);
+	}
 
 	if (
 		lower.includes("context_length_exceeded") ||
@@ -105,6 +115,51 @@ export function categorizeProviderError(statusCode: number, bodyStr: string): Er
 		return new BadRequestError(bodyStr, fields);
 	}
 	return new Error(bodyStr);
+}
+
+/**
+ * 把 provider 策略给出的规范状态构造成统一的异常类。
+ *
+ * HTTP 路径优先保留响应行状态；流内错误没有响应行时使用 provider 文档给出的等价状态。
+ * 类别只决定异常类（上下文超限还要走 context_window_fallbacks），状态码始终写进
+ * LitellmError.status_code，供 ErrorResponseMapper、冷却与客户端错误码共同使用。
+ * @param resolution - provider 错误归一结果
+ * @param message - 面向调用方的错误消息（已脱敏）
+ */
+export function providerErrorFromResolution(resolution: ProviderErrorResolution, message: string): Error {
+	let error: Error;
+	if (resolution.kind === "context_window") {
+		error = new ContextWindowExceededError(message, { status_code: 400 });
+	} else if (resolution.kind === "content_policy") {
+		error = new ContentPolicyViolationError(message, { status_code: 400 });
+	} else if (resolution.status === undefined) {
+		error = new Error(message);
+	} else {
+		error = categorizeProviderError(resolution.status, message, resolution.provider);
+	}
+	if (resolution.retryAfterSeconds !== undefined) {
+		(error as Error & { retry_after?: number }).retry_after = resolution.retryAfterSeconds;
+	}
+	return error;
+}
+
+/**
+ * 识别一个流内 chunk 是否携带上游错误；是则返回带 provider 状态语义的异常。
+ *
+ * 兼容两类事件：
+ * - chat 的 `{error:{...}}`；OpenAI/Anthropic/Gemini/订阅桥都走这里。
+ * - Responses 的 `response.failed`：终态内错误也必须进入 Router 的 fallback/冷却逻辑，
+ *   否则它的 `error.code` 会被原样透传，429 之类的状态会在 200 流里消失。
+ * @param provider - 当前 deployment 的 provider 名
+ * @param chunk - 一个上游流事件
+ */
+export function providerStreamChunkError(provider: string, chunk: Record<string, unknown>): Error | undefined {
+	const resolution = classifyProviderStreamEvent(provider, chunk);
+	if (resolution === undefined) {
+		return undefined;
+	}
+	const message = resolution.message ?? streamErrorPayloadMessage(chunk["error"] ?? chunk);
+	return providerErrorFromResolution(resolution, message);
 }
 
 /**

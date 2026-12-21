@@ -13,7 +13,12 @@ import type { SubscriptionProviderLookup } from "./bridge";
 import { QuotaAvailability } from "./quota/QuotaAvailability";
 import { SubscriptionAccountScheduler } from "./scheduler";
 import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "../../types/upstreamModelInfo";
-import { getRecordedUpstreamExchange, recordUpstreamExchange, runWithUpstreamExchangeScope } from "../../router/UpstreamExchange";
+import {
+	getRecordedUpstreamErrorEvents,
+	getRecordedUpstreamExchange,
+	recordUpstreamExchange,
+	runWithUpstreamExchangeScope,
+} from "../../router/UpstreamExchange";
 import type { DeploymentSpendInfo } from "../../types/spendInfo";
 import type { UpstreamModelInfoService } from "./upstream/service";
 import { noteRequestAliasAllocation, runWithRequestRoutingContext } from "../../router/RequestRoutingContext";
@@ -1071,6 +1076,48 @@ describe("上游停用与请求体编码", () => {
 			expect(settled).toBe(1);
 		} finally {
 			fetchStub.restore();
+		}
+	});
+
+	it("Responses 订阅流翻译前保留 Chat 原始错误，备用模型接管后仍可回查", async () => {
+		const { bridge } = harness([account("commandcode-a.json")], {
+			planOverride: (context) => ({
+				url: "https://upstream.test/chat/completions",
+				method: "POST",
+				headers: { "x-api-key": "private-value" },
+				body: { model: context.model },
+				stream: true,
+				protocol: "chat",
+				model: context.model,
+			}),
+		});
+		const frame = {
+			error: { type: "ModerationBannedWords", code: 403, message: "account temporarily suspended private-value", token: "hidden" },
+		};
+		const stub = jest.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(`data: ${JSON.stringify(frame)}\n\n`, {
+				headers: { "content-type": "text/event-stream" },
+			}),
+		);
+		try {
+			await runWithUpstreamExchangeScope(async () => {
+				const result = await bridge.execute({
+					...REQUEST,
+					url: "litellm-subscription://commandcode/responses",
+					body: { model: REQUEST.model, input: "hi", stream: true },
+					stream: true,
+				});
+				await expect(result.response.text()).rejects.toThrow("account temporarily suspended ********");
+				const body = { error: { ...frame.error, message: "account temporarily suspended ********", token: "********" } };
+				expect(getRecordedUpstreamExchange()?.response?.body).toEqual(body);
+				recordUpstreamExchange({
+					request: { url: "https://backup.test", method: "POST", headers: {}, body: { model: "backup" } },
+					response: { status_code: 200, headers: {} },
+				});
+				expect(getRecordedUpstreamErrorEvents()).toEqual([{ model: REQUEST.model, status_code: 200, body }]);
+			});
+		} finally {
+			stub.mockRestore();
 		}
 	});
 

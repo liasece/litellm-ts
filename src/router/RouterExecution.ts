@@ -24,12 +24,14 @@ import {
 	extractRetryAfterFromResponse,
 	checkContentFilterOn200Response,
 	buildCooldownDecision,
+	providerStreamChunkError,
 } from "./RouterExecutor";
+import { chooseInformativeProviderError } from "../core/api/ProviderErrorPriority";
 import { getRetryPolicyOverride, shouldRetryThisError } from "./RouterRetryPolicy";
 import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
 import { invokeRouterCallback } from "./RouterCallbacks";
 import { buildResponseHeaders } from "./RouterResponseHeaders";
-import { buildDeploymentSpendInfo } from "./RouterSpendInfo";
+import { buildDeploymentSpendInfo, resolveDeploymentProvider } from "./RouterSpendInfo";
 import { maskCooldownEntries } from "./CooldownMasking";
 import { buildCooldownDiagnostics } from "./CooldownDiagnostics";
 import type { Deployment, RetryPolicy } from "../types/router";
@@ -37,10 +39,11 @@ import { tryRouteToFallback, tryRouteToFallbackForMock, FallbackErrorKind } from
 import { fallbackPlanFor, nextPlannedFallback } from "./FallbackPlanCursor";
 import { computeSleepBeforeRetry } from "./RouterExecutionBackoff";
 import { appendModelResolutionTrace, appendRoutingTrace, copyModelResolutionChain, copyRoutingTrace } from "./ModelResolutionTrace";
-import { publishModelResolutionTrace } from "./UpstreamExchange";
+import { publishModelResolutionTrace, recordUpstreamStreamError } from "./UpstreamExchange";
 import { noteResolutionAppliedFeatures } from "./AppliedFeatures";
 import { attachUpstreamLogContext, getUpstreamLogContext } from "./UpstreamLogContext";
 import { hasCommittedStreamOutput } from "./StreamOutputVisibility";
+import { adaptFallbackStream } from "./RouterStreamWrapper";
 import { streamErrorPayloadMessage } from "./StreamErrorPayload";
 import type {
 	RouterExecContext,
@@ -140,7 +143,8 @@ export async function executeWithFallback(
 			? {
 					...request,
 					streamAbortController: request.streamAbortController ?? new AbortController(),
-					streamAttemptedModels: request.streamAttemptedModels ?? new Set(request.fallbackModels),
+					// 每轮解析后只计实际模型组。把 free 这样的入口别名也算一次会挤掉最后一个备用模型。
+					streamAttemptedModels: request.streamAttemptedModels ?? new Set<string>(),
 				}
 			: request;
 	const { model, messages, optionalParams, fallbackDepth, fallbackModels, previousError, modelResolutionTrace } = req;
@@ -413,6 +417,7 @@ export async function executeWithFallback(
 							...deployment.litellm_params,
 							...execResult.upstreamLogContext?.request.headers,
 						}),
+						resolveDeploymentProvider(deployment),
 					);
 					attachUpstreamLogContext(categorizedError, execResult.upstreamLogContext);
 					lastError = categorizedError;
@@ -516,6 +521,7 @@ export async function executeWithFallback(
 					let publicStreamResult: Record<string, unknown> = {};
 					let closingStream = false;
 					let fallbackStream: AsyncGenerator<unknown> | undefined;
+					const deploymentProvider = resolveDeploymentProvider(deployment);
 					const ownedStream = (async function* () {
 						// emitted 只表示「已经产出过 chunk」，用于 TTFT 采样；能否换候选另算：
 						// 包络块和思考增量都没给出答案，不阻断中途切换候选。
@@ -523,14 +529,15 @@ export async function executeWithFallback(
 						let answerOutputCommitted = false;
 						try {
 							for await (const chunk of stream) {
-								if (typeof chunk === "object" && chunk !== null && "error" in chunk) {
-									// 上游错误块是对象时不能直接 String()：那样只剩 "[object Object]"，
-									// 客户端看不到原因，按文本判定的降级（如推理回显关闭思考）也失效。
-									const payload = (chunk as Record<string, unknown>)["error"];
-									throw new Error(
-										redactConfiguredSecrets(streamErrorPayloadMessage(payload), deployment.litellm_params),
-										{ cause: payload },
-									);
+								if (typeof chunk === "object" && chunk !== null) {
+									const chunkRecord = chunk as Record<string, unknown>;
+									// provider 策略同时识别 chat 的 {error} 与 Responses 的 response.failed，
+									// 并把 HTTP 200 错误体里的等价状态带进 Router 的 fallback/冷却判断。
+									const chunkError = providerStreamChunkError(deploymentProvider, chunkRecord);
+									if (chunkError !== undefined) {
+										recordUpstreamStreamError(chunkRecord);
+										throw chunkError;
+									}
 								}
 								if (!emitted) {
 									const value = execResult.ttft;
@@ -557,15 +564,22 @@ export async function executeWithFallback(
 							invokeRouterCallback(ctx.routerCallbacks, "onFailure", deployment, streamFailure);
 							// 只有已经下发答案内容时才能就地终结；包络/思考阶段断流仍然可以换候选。
 							if (answerOutputCommitted) {
+								if (responseProtocol === "responses") {
+									// 原生 Responses 的调用方只认 response.failed 终态；不能在这里注入 chat 的
+									// {error} 块，否则 relay 会把它当成坏帧，重新压成 503。
+									throw streamFailure;
+								}
 								yield { error: streamFailure.message };
 								return;
 							}
 							// Share attempts across nested streams; siblings must never be replayed.
-							const attemptedModels = req.streamAttemptedModels ?? new Set(effectiveFallbackModels);
+							const attemptedModels = req.streamAttemptedModels ?? new Set<string>();
 							attemptedModels.add(resolvedModel);
 							// 计划里已经按深度优先排好兄弟与下游候选，这里只需从游标继续；
 							// 旧的「重新查当前模型的第一层链」会丢掉配置里靠后的兄弟目标。
 							const plan = fallbackPlanFor(ctx, req);
+							// 备用候选也在回答前失败时，保留触发切换的错误。其余错误单独记入上游尝试。
+							const finalFailure = chooseInformativeProviderError(req.previousError, streamFailure);
 							releaseSlot();
 							for (let cursor = req.fallbackCursor ?? 0; cursor < plan.length; cursor++) {
 								if (closingStream || req.streamAbortController?.signal.aborted) {
@@ -576,6 +590,7 @@ export async function executeWithFallback(
 									continue;
 								}
 								attemptedModels.add(nextResolution.resolvedModel);
+								ctx.fallbackHandler.forgetSessionAliasAffinity();
 								appendRoutingTrace(modelResolutionTrace, {
 									fromModel: model,
 									toResolution: nextResolution,
@@ -592,6 +607,7 @@ export async function executeWithFallback(
 											model: nextResolution.inputModel,
 											fallbackDepth: fallbackDepth + 1,
 											fallbackModels: [...effectiveFallbackModels, nextResolution.resolvedModel],
+											previousError: finalFailure,
 											streamAttemptedModels: attemptedModels,
 											fallbackPlan: plan,
 											fallbackCursor: cursor + 1,
@@ -600,9 +616,22 @@ export async function executeWithFallback(
 									);
 									if (result["stream"]) {
 										fallbackStream = result["stream"] as AsyncGenerator<unknown>;
-										for await (const chunk of fallbackStream) {
+										const fallbackProtocol =
+											result["_responseProtocol"] === "responses" ? "responses" : "chat_completions";
+										const adapted = adaptFallbackStream(
+											fallbackStream,
+											responseProtocol,
+											fallbackProtocol,
+											model,
+											nextResolution.resolvedModel,
+										);
+										for await (const chunk of adapted) {
 											fallbackAnswerOutput = fallbackAnswerOutput || hasCommittedStreamOutput(chunk);
-											Object.assign(publicStreamResult, { ...result, stream: publicStreamResult["stream"] });
+											Object.assign(publicStreamResult, {
+												...result,
+												stream: publicStreamResult["stream"],
+												_responseProtocol: responseProtocol,
+											});
 											attachUpstreamLogContext(publicStreamResult, getUpstreamLogContext(result));
 											yield chunk;
 										}
@@ -612,8 +641,12 @@ export async function executeWithFallback(
 									if (closingStream || req.streamAbortController?.signal.aborted) {
 										return;
 									}
-									// 候选失败不能静默丢弃：这条流最后抛给客户端的是首个候选的错误，
-									// 若不在这里留痕，后面几次上游 400 就只剩库里的一行 [object Object]。
+									// 候选可能在首帧前失败，不能依赖上面循环里的结果复制来保存路由记录。
+									if (modelResolutionTrace) {
+										publicStreamResult["_fallbackModels"] = [...modelResolutionTrace.fallbackModels];
+										publicStreamResult["_modelResolutionChain"] = copyModelResolutionChain(modelResolutionTrace);
+										publicStreamResult["_routingTrace"] = copyRoutingTrace(modelResolutionTrace);
+									}
 									const fallbackErrorText = redactConfiguredSecrets(
 										failure instanceof Error ? failure.message : streamErrorPayloadMessage(failure),
 										deployment.litellm_params,
@@ -623,13 +656,16 @@ export async function executeWithFallback(
 											`（主候选 ${resolvedModel}：${streamFailure.message}）：${fallbackErrorText}`,
 									);
 									if (fallbackAnswerOutput) {
+										if (responseProtocol === "responses") {
+											throw failure;
+										}
 										yield { error: fallbackErrorText };
 										return;
 									}
 								}
 							}
 
-							throw streamFailure;
+							throw finalFailure;
 						} finally {
 							releaseSlot();
 						}

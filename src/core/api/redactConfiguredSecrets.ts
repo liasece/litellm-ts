@@ -1,4 +1,4 @@
-import { isSensitiveKey } from "./sanitizeSensitiveValues";
+import { isSensitiveKey, MASKED_SENSITIVE_VALUE } from "./sanitizeSensitiveValues";
 /**
  * Redact known configured credentials embedded inside upstream error text.
  * @param text
@@ -44,7 +44,12 @@ export function redactErrorPayload(value: unknown, config: unknown): unknown {
 		return value.map((item) => redactErrorPayload(item, config));
 	}
 	if (value && typeof value === "object") {
-		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactErrorPayload(item, config)]));
+		return Object.fromEntries(
+			Object.entries(value).map(([key, item]) => [
+				key,
+				isSensitiveKey(key) ? MASKED_SENSITIVE_VALUE : redactErrorPayload(item, config),
+			]),
+		);
 	}
 	return value;
 }

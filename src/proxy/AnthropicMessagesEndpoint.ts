@@ -53,10 +53,11 @@ import type { DrizzleDb } from "../core/db/Database";
 import type { Router as LiteLLMRouter } from "../router/Router";
 import type { ModelResponse } from "../types/openai";
 import { ProviderUpstreamError, executeWithFallbackChain, requireUpstreamAttempt, type UpstreamAttempt } from "./AnthropicUpstreamDispatch";
-import { buildDeploymentSpendInfo } from "../router/RouterSpendInfo";
+import { buildDeploymentSpendInfo, resolveDeploymentProvider } from "../router/RouterSpendInfo";
+import { providerErrorStatus } from "../core/api/ProviderErrorPriority";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
 import { copyModelResolutionChain, copyRoutingTrace } from "../router/ModelResolutionTrace";
-import { createPublishedModelResolutionTrace } from "../router/UpstreamExchange";
+import { createPublishedModelResolutionTrace, recordUpstreamStreamError } from "../router/UpstreamExchange";
 import { describeUpstreamErrorBody, executeProviderRequest, isClientAbortError } from "../router/ProviderRequestExecutor";
 import { isSubscriptionBridgeUrl } from "../subscriptions/native/bridge";
 import {
@@ -481,6 +482,7 @@ export function registerAnthropicMessagesEndpoints(
 					);
 				}
 				let streamError: unknown;
+				let downstreamError: unknown;
 				let completionStartTime: Date | undefined;
 				// 批次 9: 记录实际成功的上游 attempt（spend 归因用）
 				let executedAttempt: UpstreamAttempt | undefined;
@@ -532,9 +534,13 @@ export function registerAnthropicMessagesEndpoints(
 											for await (const sseChunk of opened) {
 												const payload = parseSsePayload(sseChunk);
 												if (payload?.["type"] === "error") {
-													const forwardedError = buildForwardedAnthropicStreamError(payload);
+													recordUpstreamStreamError(payload);
+													const forwardedError = buildForwardedAnthropicStreamError(
+														payload,
+														resolveDeploymentProvider(attempt.deployment),
+													);
 													throw attachUpstreamLogContext(
-														new ProviderUpstreamError(502, forwardedError.message),
+														new ProviderUpstreamError(forwardedError.statusCode ?? 502, forwardedError.message),
 														upstreamLogContext,
 													);
 												}
@@ -710,7 +716,11 @@ export function registerAnthropicMessagesEndpoints(
 								for await (let sseChunk of opened) {
 									const payload = parseSsePayload(sseChunk);
 									if (payload?.["type"] === "error") {
-										const forwardedError = buildForwardedAnthropicStreamError(payload);
+										recordUpstreamStreamError(payload);
+										const forwardedError = buildForwardedAnthropicStreamError(
+											payload,
+											resolveDeploymentProvider(attempt.deployment),
+										);
 										if (!streamCommitted) {
 											// 尚未向客户端写出答案内容：作为可重试的上游失败交回
 											// fallback 链，不能在此时把 error 帧当成终态下发。
@@ -720,6 +730,7 @@ export function registerAnthropicMessagesEndpoints(
 										// 但不调用 recordDeploymentFailure：客户端可重试的流内错误
 										// 不应把 deployment 放入全局 cooldown。
 										streamError = forwardedError;
+										downstreamError = payload;
 										logger.warn("上游返回 Anthropic 流式错误，已原样转发且未触发 deployment 冷却", {
 											errorType: forwardedError.errorType,
 										});
@@ -802,23 +813,31 @@ export function registerAnthropicMessagesEndpoints(
 					}
 					// 已进入流式阶段（响应头已写）：连 fallback 链也耗尽时，错误只能以
 					// 协议内 error 事件收尾；若最后一跳是上游 error 事件，保留其 error.type。
-					const reported = streamError ?? error;
+					// 但最后一跳如果只有无状态错误，不能让已确认的 429 被覆盖成 500。
+					const fallbackError = error instanceof Error ? error : new Error(String(error));
+					let reported = streamError ?? fallbackError;
+					const finalStatus = providerErrorStatus(fallbackError);
+					// 只有 final 错误带回真实的此前状态（如跨 fallback 保留的 429/503）时才覆盖
+					// streamError。泛化 500 不能让已知 error.type 被写成 api_error。
+					if (
+						(!(streamError instanceof Error) || providerErrorStatus(streamError) === undefined) &&
+						finalStatus !== undefined &&
+						finalStatus !== 500
+					) {
+						reported = fallbackError;
+					}
 					streamError = reported;
-					res.write(
-						formatSSE(
-							"error",
-							JSON.stringify({
-								type: "error",
-								error: {
-									type:
-										reported instanceof ForwardedAnthropicStreamError
-											? reported.errorType
-											: classifyClientError(reported).anthropicType,
-									message: String(reported),
-								},
-							}),
-						),
-					);
+					downstreamError = {
+						type: "error",
+						error: {
+							type:
+								reported instanceof ForwardedAnthropicStreamError
+									? reported.errorType
+									: classifyClientError(reported).anthropicType,
+							message: String(reported),
+						},
+					};
+					res.write(formatSSE("error", JSON.stringify(downstreamError)));
 					if (isClientAbortError(reported)) {
 						logger.info("客户端在响应完成前断开连接，流式响应提前结束", { error: String(reported) });
 					} else {
@@ -863,6 +882,7 @@ export function registerAnthropicMessagesEndpoints(
 							upstreamLogContext: upstreamLogContext,
 							usage: streamAccumulator.usage,
 							error: streamError,
+							downstreamError: downstreamError,
 							...(streamError === undefined ? { status: SpendLogStatus.Success } : failureSpendOutcome(streamError)),
 						});
 					} catch (accountingError) {

@@ -1,4 +1,5 @@
 import express from "express";
+import { upstreamExchangeScope } from "../middleware/UpstreamExchangeScope";
 import { MiniMaxProvider } from "../providers/MiniMaxProvider";
 import request from "supertest";
 import { registerChatCompletionsRoutes } from "./ChatCompletionsEndpoint";
@@ -18,11 +19,13 @@ function buildApp(
 		arrivalDelayMs?: number;
 		onArrival?: (at: number | undefined) => void;
 		journal?: { observeUpstream: () => boolean; markCompletionStart: (at?: Date) => void; flush: () => Promise<void> };
+		llmProvider?: string;
 	} = {},
 ) {
+	const providerName = options.llmProvider ?? "anthropic";
 	const deployment = {
 		model_name: "chat-group",
-		litellm_params: { model: "anthropic/upstream-model", custom_llm_provider: "anthropic" },
+		litellm_params: { model: `${providerName}/upstream-model`, custom_llm_provider: providerName },
 		model_info: { id: "dep-1" },
 	};
 	const router = {
@@ -46,6 +49,7 @@ function buildApp(
 	};
 	const app = express();
 	app.use(requestArrivalMiddleware);
+	app.use(upstreamExchangeScope);
 	app.use(express.json());
 	app.use((req, _res, next) => {
 		options.onArrival?.(req.litellmRequestArrivalAt);
@@ -597,6 +601,43 @@ describe("Chat streaming SpendLog", () => {
 
 		expect(response.text).toContain('"code":"rate_limit_exceeded"');
 		expect(response.text).toContain('"type":"rate_limit_error"');
+	});
+
+	it("把 provider 特有的流内错误码归一成下游 rate_limit_exceeded", async () => {
+		// DevEco 的 WaitingInLine 流内错误体把排队状态放在数值 code=429，type 则是
+		// 供应商私有词表。旧路径只 String(JSON) 成裸 Error，下游只看到 server_error；
+		// 现在应由 provider 策略还原 429，并把可重试语义写进 OpenAI 流错误帧。
+		const provider = baseProvider({
+			streamResponse: async function* () {
+				yield {
+					id: "chatcmpl-deveco-429",
+					object: "chat.completion.chunk",
+					choices: [{ index: 0, delta: { role: "assistant", content: "partial" }, finish_reason: null }],
+				};
+				yield {
+					error: {
+						code: 429,
+						type: "WaitingInLine",
+						message: "The model is currently under high demand. You are now in position 24 of the queue.",
+					},
+				};
+			},
+		});
+		const { app } = buildApp(provider, jest.fn().mockReturnValue(null), { llmProvider: "deveco" });
+
+		const response = await request(app)
+			.post("/v1/chat/completions")
+			.send({ model: "chat-group", messages: [{ role: "user", content: "hello" }], stream: true })
+			.expect(200);
+
+		expect(response.text).toContain('"code":"rate_limit_exceeded"');
+		expect(response.text).toContain('"type":"rate_limit_error"');
+		expect(response.text).toContain("currently under high demand");
+		const sent = response.text.split("\n").find((line) => line.startsWith('data: {"error":'));
+		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
+			proxy_server_request: { downstream_error: JSON.parse(sent!.slice(6)) },
+			metadata: { upstream_errors: [expect.objectContaining({ type: "WaitingInLine", status_code: 200 })] },
+		});
 	});
 
 	it("preserves cost supplied by the final streaming usage", async () => {

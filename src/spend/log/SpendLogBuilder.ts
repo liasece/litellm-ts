@@ -9,6 +9,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { Request } from "express";
+import { protocolErrorBody } from "../../core/api/ProtocolErrorResponse";
 import { mapToApiError } from "../../core/api/ErrorResponseMapper";
 import { resolveModelFamily } from "../../shared/ModelFamily";
 import { isSubscriptionProvider } from "../../types/providerName";
@@ -17,6 +18,7 @@ import { normalizeRoutingTrace } from "../../router/ModelResolutionTrace";
 import {
 	describeUpstreamError,
 	getRecordedUpstreamErrors,
+	getRecordedUpstreamErrorEvents,
 	getRecordedUpstreamExchange,
 	getRecordedUpstreamIdentity,
 } from "../../router/UpstreamExchange";
@@ -95,6 +97,15 @@ export async function buildProxyServerRequest(ctx: SpendLogBuildContext): Promis
 		body: shouldStoreBody ? stripSpendLogInternalBodyFields(sanitizeSpendLogPayload(requestBody)) : {},
 		arrival_time: ctx.startTime.toISOString(),
 	};
+	if (shouldStoreBody && ctx.downstreamError !== undefined) {
+		requestShape["downstream_error"] = sanitizeSpendLogResponsePayload(ctx.downstreamError);
+	}
+	if (shouldStoreUpstreamLogs && !ctx.disableAmbientUpstreamContext) {
+		const errors = getRecordedUpstreamErrorEvents();
+		if (errors.length > 0) {
+			requestShape["upstream_error_events"] = sanitizeSpendLogResponsePayload(errors);
+		}
+	}
 	// 上游详情以请求作用域通道为准：端点显式传入时用传入值，否则读取传输层记录的真实交换。
 	// 这样任何中间层重建结果对象都不会让日志丢上游详情。
 	const upstreamLogContext =
@@ -441,7 +452,20 @@ export async function buildSpendLogFromRequest(ctx: SpendLogBuildContext): Promi
 			? ctx.completionStartTime
 			: (ctx.req.litellmFirstContentFrameAt ??
 				(status === SpendLogStatus.Success && ctx.req.body?.stream !== true ? ctx.endTime : null));
-	const downstreamResponse = ctx.response ?? (ctx.error ? mapToApiError(ctx.error).toErrorBody() : undefined);
+	// HTTP 错误由 registerRoute 在结算后统一发出。已经开始的流只能由写帧处提供真实错误。
+	const res = ctx.req.res;
+	if (
+		ctx.error &&
+		status === SpendLogStatus.Failure &&
+		ctx.response == null &&
+		res &&
+		!res.headersSent &&
+		!res.destroyed &&
+		!ctx.disableAmbientUpstreamContext
+	) {
+		ctx = { ...ctx, downstreamError: protocolErrorBody(ctx.req, res, mapToApiError(ctx.error)) };
+	}
+	const downstreamResponse = ctx.response ?? ctx.downstreamError ?? (ctx.error ? mapToApiError(ctx.error).toErrorBody() : undefined);
 	return {
 		request_id: ctx.requestId ?? randomUUID(),
 		call_type: ctx.callType,

@@ -219,3 +219,11 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 - **`upstreamPayloadMs` 只对非流式有意义**：流式请求永远读不完响应体，只有首块时刻。
 - **没有部署 Prometheus 服务端**：`/metrics` 目前供人工与临时抓取使用；接入抓取器时按上面的 curl 形式配置抓取目标与密钥头。
 - **序列上限**：单个直方图 1000 条序列，超出丢弃并计入 `litellm_observability_dropped_series`；`route`、`model`、`provider` 都是低基数标签，不会随请求参数增长。
+
+## 流式错误与结算
+
+HTTP 200 只说明流已建立。订阅桥在协议翻译前读取错误帧，路由器在答案发出前可继续尝试备用模型，已交付答案内容后不再重放。网关发出的终态与上游尝试分别记录，缺少用量或响应侧估价失败不会改写已发出的终态。
+
+- 下游正文开关控制 `response` 和 `proxy_server_request.downstream_error`。Responses 的失败终态保留在 `response`，Chat 和 Messages 的流内错误单独保存，避免覆盖已输出的部分答案。日志能核对网关发出的数据，客户端是否读完仍需客户端证据。
+- 上游详情开关控制 `proxy_server_request.upstream_error_events`，保留每次错误的传输状态、可用的模型名及脱敏后的错误体。最后一次交换仍由 `upstream_response` 表示。列表的 `metadata.upstream_errors` 仅用于摘要，`error_information` 用于诊断。
+- 历史记录无法从内部异常还原丢失的错误帧。使用请求标识和时间对照客户端日志，避免将结算异常误判为供应商返回的错误。

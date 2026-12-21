@@ -9,14 +9,16 @@
  * 同时不再需要独立的 Go HTTP 子进程。
  */
 
+import { redactConfiguredSecrets } from "../../core/api/redactConfiguredSecrets";
 import { ApiError } from "../../core/api/ApiError";
+import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy";
 import { clampUpstreamOutputLimit } from "./upstream/limits";
 import { llmOutputLimitClampedTotal, llmRecoveryProbesTotal } from "../../observability/MetricCatalog";
 import { logger } from "../../core/utils/logger";
 import type { ProviderRequest } from "../../types/provider";
 import type { ProviderRequestExecutionOptions, ProviderRequestExecutionResult } from "../../router/ProviderRequestExecutionTypes";
 import { executeProviderRequest, isClientAbortError } from "../../router/ProviderRequestExecutor";
-import { recordUpstreamIdentity, runWithUpstreamExchangeScope } from "../../router/UpstreamExchange";
+import { recordUpstreamStreamError, recordUpstreamIdentity, runWithUpstreamExchangeScope } from "../../router/UpstreamExchange";
 import { createUpstreamLogContext as createRecordedUpstreamLogContext } from "../../router/UpstreamLogContext";
 import { currentRequestAliasAllocation } from "../../router/RequestRoutingContext";
 import { noteAppliedFeature } from "../../router/AppliedFeatures";
@@ -1509,6 +1511,17 @@ export class SubscriptionBridge {
 				};
 				try {
 					for await (const rawEvent of readSseEvents(source)) {
+						// 先于方言拆包与协议翻译识别上游错误。翻译器会把供应商 code 改写成
+						// OpenAI/Anthropic 的语义字段；DevEco 的数值 429、OpenCode 的
+						// model_rejected_request 等如果晚一步被看到，Router 就只剩裸 Error。
+						const rawPayload = asRecord(rawEvent.data);
+						const providerFailure =
+							rawPayload === undefined ? undefined : classifyProviderStreamEvent(context.source, rawPayload);
+						if (providerFailure !== undefined && rawPayload !== undefined) {
+							recordUpstreamStreamError(rawPayload);
+							const message = redactConfiguredSecrets(providerFailure.message ?? "上游流式响应失败", plan.headers);
+							throw providerFailure.status === undefined ? new Error(message) : new ApiError(providerFailure.status, message);
+						}
 						let event: ProtocolEvent = rawEvent;
 						if (unwrapEvent !== undefined) {
 							const payload = asRecord(event.data);

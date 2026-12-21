@@ -18,6 +18,7 @@
 
 import { ApiError, HTTP_STATUS, PYTHON_NONE_FILL } from "./ApiError";
 import { toErrorMessage } from "../utils/logger";
+import { providerErrorStatus } from "./ProviderErrorPriority";
 import {
 	AuthenticationError,
 	BadRequestError,
@@ -131,6 +132,13 @@ export function mapToApiError(error: unknown): ApiError {
 		const apiError = new ApiError(statusCode, error.message, type, param);
 		apiError.retryAfterSeconds = inferRetryAfterSeconds(error);
 		return apiError;
+	}
+	// ProviderUpstreamError(status)、ForwardedAnthropicStreamError(statusCode)、
+	// Llitellm 之外的 provider 异常也带 HTTP 等价状态。历史实现只认上面两类，
+	// 所以 /v1/messages 的 200 流内 429 最终被映射成 500 api_error。
+	const providerStatus = providerErrorStatus(error instanceof Error ? error : undefined);
+	if (providerStatus !== undefined) {
+		return new ApiError(providerStatus, toErrorMessage(error));
 	}
 	return new ApiError(HTTP_STATUS.INTERNAL_SERVER_ERROR, toErrorMessage(error));
 }

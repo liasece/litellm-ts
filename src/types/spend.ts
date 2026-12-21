@@ -332,7 +332,9 @@ export interface SpendLogBuildContext {
 	 * 原始流式/multipart 请求不会进入 Express req.body，端点可传入已脱敏的结构化摘要。
 	 */
 	readonly proxyServerRequestBody?: unknown;
-	/** 上游响应体 */
+	/** 流内下发的错误帧，和已经交付的部分答案分开保留。 */
+	readonly downstreamError?: unknown;
+	/** 下游响应体 */
 	readonly response?: unknown;
 	/** Provider 转换后实际发出的上游请求与收到的原始响应。仅在详细日志开启时持久化。 */
 	readonly upstreamLogContext?: UpstreamLogContext;

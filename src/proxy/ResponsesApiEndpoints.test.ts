@@ -7,6 +7,7 @@ import { dbConfigProvider } from "../core/config/DbConfigProvider";
 import { Router } from "../router/Router";
 import type { Router as LiteLLMRouter } from "../router/Router";
 import { RouterRateLimitErrorBasic } from "../router/RouterErrors";
+import { recordUpstreamExchange } from "../router/UpstreamExchange";
 import { RoutingStrategyName, type Deployment } from "../types/router";
 import { createEndpointSpendLifecycle } from "../spend/SpendReservation";
 import * as SpendCost from "../spend/log/SpendCost";
@@ -2764,6 +2765,64 @@ describe("Responses API contract matrix", () => {
 		expect(terminalResponse["model"]).toBe("responses-model");
 	});
 
+	test.each(["failed", "completed"] as const)("原生流 %s 终态与落库响应一致，计费异常不会覆盖客户端结果", async (status) => {
+		jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
+			param === "general_settings" ? { store_prompts_in_spend_logs: true, store_upstream_logs_in_spend_logs: true } : {},
+		);
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+			status: "reserved",
+			requestId: "request-terminal",
+			reserved: 1,
+			actual: null,
+		});
+		const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
+			status: "committed",
+			requestId: "request-terminal",
+			spend: 0,
+		});
+		const failed = status === "failed";
+		const terminal = {
+			id: "resp-native",
+			object: "response",
+			status: status,
+			error: failed ? { code: "rate_limit_exceeded", message: "New session request rate exceeded" } : null,
+			output: [],
+			usage: failed ? null : { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+		};
+		// 终态已发给客户端后，即使响应侧估价失败，账本仍应拿到原始 token 与终态。
+		if (!failed) {
+			jest.spyOn(SpendCost, "calculateAndSetCost").mockImplementationOnce(() => {
+				throw new Error("price calculation failed");
+			});
+		}
+		const upstreamError = { error: { type: "UserSessionLimitExceeded", message: "New session request rate exceeded" } };
+		async function* nativeStream() {
+			if (failed) {
+				recordUpstreamExchange({
+					request: { url: "https://bridge.test/v1/chat/completions", method: "POST", headers: {}, body: {} },
+					response: { status_code: 200, headers: {}, body: upstreamError },
+				});
+			}
+			yield { type: `response.${status}`, response: terminal };
+		}
+		const completion = jest.fn().mockResolvedValue({ _stream: true, _responseProtocol: "responses", stream: nativeStream() });
+		const response = await request(buildApp(buildRouter(completion), true))
+			.post("/v1/responses")
+			.send({ model: "responses-model", input: "hello", stream: true })
+			.expect(200);
+		const events = parseSseEvents(response.text);
+		expect(events).toEqual([{ type: `response.${status}`, response: terminal }]);
+		expect(trackSpy).toHaveBeenCalledTimes(1);
+		const log = trackSpy.mock.calls[0]?.[1];
+		expect(log?.response).toEqual(events[0]?.response);
+		expect(log?.status).toBe(failed ? "failure" : "success");
+		expect(log?.total_tokens).toBe(failed ? 0 : 6);
+		if (failed) {
+			expect(log?.error_information).toMatchObject({ error_code: terminal.error?.code, error_message: terminal.error?.message });
+			expect(log?.proxy_server_request).toMatchObject({ upstream_response: { body: upstreamError } });
+		}
+	});
+
 	test("stream 429 在终态事件里保留 rate_limit_exceeded 而不是 server_error", async () => {
 		// 生产回归（请求 3ff51003）：上游 429 经 pre_call_checks 变成 RouterRateLimitErrorBasic，
 		// SSE 已开始后 HTTP 状态行固定 200，error.code 是下游判断"限流可重试"的唯一依据。
@@ -2773,7 +2832,14 @@ describe("Responses API contract matrix", () => {
 			reserved: 1,
 			actual: null,
 		});
-		jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
+			param === "general_settings" ? { store_prompts_in_spend_logs: true } : {},
+		);
+		const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
+			status: "committed",
+			requestId: "request-1",
+			spend: 0,
+		});
 		async function* limitedStream() {
 			yield { type: "response.created", response: { id: "resp-429", status: "in_progress", output: [] } };
 			throw new RouterRateLimitErrorBasic("No deployments available for selected model", { status_code: 429 });
@@ -2787,6 +2853,87 @@ describe("Responses API contract matrix", () => {
 		const terminal = parseSseEvents(response.text).at(-1);
 		expect(terminal?.type).toBe("response.failed");
 		expect((terminal?.response as { error?: { code?: string } }).error?.code).toBe("rate_limit_exceeded");
+		expect(trackSpy.mock.calls[0]?.[1].response).toEqual(terminal?.response);
+	});
+
+	test("production 81c220b9: 200 response.failed with null code after an HTTP 429 fallback keeps rate_limit_exceeded", async () => {
+		// 生产请求 81c220b9：openkodo 先返回 HTTP 429（concurrency_limit），Router 按 general fallback
+		// 切到 commandcode；后者 HTTP 200 的原生 Responses 流以 response.failed + error.code=null 结束。
+		// 旧实现原样透传 null code，并且后续 provider 的失败把之前的 429 覆盖掉。SSE 状态行固定为
+		// 200，下游只能从 error.code 判断限流，因此终态必须保留 rate_limit_exceeded。
+		jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
+			param === "general_settings" ? { store_prompts_in_spend_logs: true, store_upstream_logs_in_spend_logs: true } : {},
+		);
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+			status: "reserved",
+			requestId: "request-81c220b9",
+			reserved: 1,
+			actual: null,
+		});
+		const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
+			status: "committed",
+			requestId: "request-81c220b9",
+			spend: 0,
+		});
+		const nativePrimary: Deployment = {
+			...deployment("deepseek-flash", "https://primary.example/v1"),
+			litellm_params: {
+				...deployment("deepseek-flash", "https://primary.example/v1").litellm_params,
+				supported_endpoints: ["/v1/responses"],
+			},
+		};
+		const nativeFallback: Deployment = {
+			...deployment("commandcode/deepseek-v4.1-flash", "https://fallback.example/v1"),
+			litellm_params: {
+				...deployment("commandcode/deepseek-v4.1-flash", "https://fallback.example/v1").litellm_params,
+				supported_endpoints: ["/v1/responses"],
+			},
+		};
+		const fallbackSse = [
+			"event: response.created",
+			'data: {"type":"response.created","sequence_number":0,"response":{"id":"resp-commandcode","object":"response","status":"in_progress"}}',
+			"",
+			"event: response.failed",
+			'data: {"type":"response.failed","sequence_number":1,"response":{"id":"resp-commandcode","object":"response","status":"failed","error":{"code":null,"message":"The model provider failed while generating this response. Please try again."},"output":[],"usage":null}}',
+			"",
+			"",
+		].join("\n");
+		jest.spyOn(global, "fetch")
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						error: {
+							type: "rate_limit_error",
+							code: "concurrency_limit",
+							message: "This plan's in-flight request limit is reached. Retry in a moment or lower your parallelism.",
+						},
+					}),
+					{ status: 429, headers: { "content-type": "application/json" } },
+				),
+			)
+			.mockResolvedValueOnce(new Response(fallbackSse, { status: 200, headers: { "content-type": "text/event-stream" } }));
+		const router = buildDeploymentRouter([nativePrimary, nativeFallback], [{ "deepseek-flash": ["commandcode/deepseek-v4.1-flash"] }]);
+
+		const response = await request(buildApp(router, true))
+			.post("/v1/responses")
+			.send({ model: "deepseek-flash", input: "hello", stream: true })
+			.expect(200);
+		const events = parseSseEvents(response.text);
+		const terminal = events.at(-1) as { type: string; response?: { error?: { code?: string } } };
+		expect(terminal.type).toBe("response.failed");
+		expect(terminal.response?.error?.code).toBe("rate_limit_exceeded");
+		// 同一请求有两个不同的上游错误，详情还必须能核对下游实际收到的那一个终态。
+		expect(trackSpy.mock.calls[0]?.[1]).toMatchObject({
+			status: "failure",
+			response: terminal.response,
+			proxy_server_request: {
+				upstream_error_events: [
+					{ status_code: 429, body: { error: { code: "concurrency_limit" } } },
+					{ status_code: 200, body: { type: "response.failed", response: { error: { code: null }, usage: null } } },
+				],
+			},
+		});
+		expect(events.filter((event) => event.type === "response.failed")).toHaveLength(1);
 	});
 
 	test("capability stream failure without an available fallback ends with one Responses terminal event", async () => {

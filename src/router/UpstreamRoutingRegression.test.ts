@@ -1,5 +1,7 @@
 jest.mock("./RouterExecutionBackoff", () => ({ computeSleepBeforeRetry: () => 0 }));
-import { Router } from "./Router";
+import { Router, ROUTER_CALL_TYPE_PARAM, ROUTER_RESPONSES_BODY_PARAM } from "./Router";
+import { ApiError } from "../core/api/ApiError";
+import { getRecordedUpstreamErrorEvents, runWithUpstreamExchangeScope } from "./UpstreamExchange";
 import { RoutingStrategyName, type Deployment } from "../types/router";
 import { ProviderRegistry } from "../providers/ProviderRegistry";
 import { OpenAICompatProvider } from "../providers/OpenAICompatProvider";
@@ -16,6 +18,17 @@ function router(deployments: Deployment[], extra = {}): Router {
 	return new Router({ model_list: deployments, routing_strategy: RoutingStrategyName.SimpleShuffle, num_retries: 0, ...extra });
 }
 const message = [{ role: "user", content: "hi" }];
+const responsesParams = {
+	stream: true,
+	[ROUTER_CALL_TYPE_PARAM]: "responses",
+	[ROUTER_RESPONSES_BODY_PARAM]: { model: "primary", input: "hi", stream: true },
+};
+
+function nativeDeployment(name: string): Deployment {
+	const dep = deployment(name);
+	dep.litellm_params["supported_endpoints"] = ["/v1/responses"];
+	return dep;
+}
 
 /** 读取 fetch 收到的请求头（统一小写键）：上游改写成 Headers 后普通对象断言不再成立。 */
 function sentHeaders(call: unknown[] | undefined): Record<string, string> {
@@ -28,6 +41,70 @@ function sentHeaders(call: unknown[] | undefined): Record<string, string> {
 describe("upstream Router regressions and strategy additions", () => {
 	afterEach(() => {
 		jest.restoreAllMocks();
+	});
+	it("switches a suspended account's failed Responses stream to a Chat fallback before any answer", async () => {
+		const reason = "Your account has been temporarily suspended";
+		const failed = {
+			type: "response.failed",
+			response: { status: "failed", error: { code: "ModerationBannedWords", message: reason }, usage: null },
+		};
+		const fetch = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(new Response(`data: ${JSON.stringify(failed)}\n\n`))
+			.mockResolvedValueOnce(
+				new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),
+			);
+		const instance = router([nativeDeployment("primary"), deployment("backup")], {
+			model_group_alias: { free: { targets: ["primary", "backup"] } },
+			max_fallbacks: 2,
+		});
+		const events: unknown[] = [];
+		const result = await runWithUpstreamExchangeScope(async () => {
+			const response = await instance.acompletion("free", message, responsesParams);
+			for await (const chunk of response["stream"] as AsyncGenerator<unknown>) events.push(chunk);
+			expect(getRecordedUpstreamErrorEvents()).toMatchObject([{ status_code: 200, body: failed }]);
+			return response;
+		});
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(events).toContainEqual(expect.objectContaining({ type: "response.output_text.delta", delta: "ok" }));
+		expect(events.at(-1)).toMatchObject({ type: "response.completed", response: { status: "completed" } });
+		expect(result["_routingTrace"]).toMatchObject([{ error_information: { error_message: reason } }]);
+		expect(instance.getActiveRequestCount()).toBe(0);
+	});
+	it("preserves the subscription bridge failure when a Responses fallback provides no status", async () => {
+		const reason = "ModerationBannedWords: Your account has been temporarily suspended";
+		const source = new ReadableStream<Uint8Array>({ start: (controller) => controller.error(new ApiError(403, reason)) });
+		const fallbackFailure = {
+			type: "response.failed",
+			response: { status: "failed", error: { code: null, message: "provider failed" } },
+		};
+		const fetch = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(new Response(source))
+			.mockResolvedValueOnce(new Response(`data: ${JSON.stringify(fallbackFailure)}\n\n`));
+		const instance = router([nativeDeployment("primary"), nativeDeployment("backup")], { fallbacks: [{ primary: ["backup"] }] });
+		const result = await instance.acompletion("primary", message, responsesParams);
+		await expect((result["stream"] as AsyncGenerator<unknown>).next()).rejects.toMatchObject({ statusCode: 403, message: reason });
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(result["_routingTrace"]).toMatchObject([{ error_information: { error_message: reason, error_code: 403 } }]);
+		expect(instance.getActiveRequestCount()).toBe(0);
+	});
+	it("never retries a Responses failure after the fallback has already sent answer text", async () => {
+		const firstFailure = { type: "response.failed", response: { status: "failed", error: { code: "429", message: "rate limit" } } };
+		const answer = { type: "response.output_text.delta", delta: "partial" };
+		const lastFailure = { type: "response.failed", response: { status: "failed", error: { message: "interrupted" } } };
+		const fetch = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(new Response(`data: ${JSON.stringify(firstFailure)}\n\n`))
+			.mockResolvedValueOnce(new Response(`data: ${JSON.stringify(answer)}\n\ndata: ${JSON.stringify(lastFailure)}\n\n`));
+		const instance = router([nativeDeployment("primary"), nativeDeployment("backup"), nativeDeployment("reserve")], {
+			fallbacks: [{ primary: ["backup", "reserve"] }],
+		});
+		const result = await instance.acompletion("primary", message, responsesParams);
+		const stream = result["stream"] as AsyncGenerator<unknown>;
+		await expect(stream.next()).resolves.toMatchObject({ value: answer });
+		await expect(stream.next()).rejects.toThrow("interrupted");
+		expect(fetch).toHaveBeenCalledTimes(2);
 	});
 	it("blocks at the deployment concurrency limit, serves waiters FIFO, and holds the slot until stream completion", async () => {
 		const dep = deployment("a");

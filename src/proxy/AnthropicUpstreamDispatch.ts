@@ -28,6 +28,7 @@ import { ApiError, type NoDeploymentsErrorInfo } from "../core/api/ApiError";
 import { createModuleLogger } from "../core/utils/logger";
 import { APIConnectionError } from "../router/RouterErrors";
 import { buildInvalidModelError, formatInvalidModelMessage } from "../router/RouterExecution";
+import { chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
 import type { FallbackPlanEntry } from "../router/FallbackHandler";
 import { getDeploymentKey } from "../router/RouterModelGroupCache";
 import { noteResolutionAppliedFeatures } from "../router/AppliedFeatures";
@@ -305,6 +306,9 @@ export async function executeWithFallbackChain<T>(
 	let fallbackDepth = 0;
 	const fallbackModels: string[] = [model];
 	let lastError: Error | null = null;
+	// lastError 继续表示「最后一跳」，用于账务归因；状态码优先取最有信息量的那一次，
+	// 避免后面的无状态网络/流内错误覆盖已经确认的上游 429。
+	let informativeError: Error | null = null;
 
 	/**
 	 * 取下一个 fallback 候选。
@@ -409,6 +413,7 @@ export async function executeWithFallbackChain<T>(
 					...attempt.upstreamHeaders,
 				});
 				lastError = failure;
+				informativeError = informativeError === null ? failure : chooseInformativeProviderError(informativeError, failure);
 				groupLastError = failure;
 				lastAttemptedDeployment = attempt.deployment.model_name;
 				router.recordDeploymentFailure(attempt.deployment, failure);
@@ -421,7 +426,7 @@ export async function executeWithFallbackChain<T>(
 				logger.debug("上游 deployment 失败，尝试同组下一 deployment 或 fallback 链", {
 					model: currentModel,
 					deployment: attempt.deployment.model_name,
-					status: failure instanceof ProviderUpstreamError ? failure.status : undefined,
+					status: providerErrorStatus(failure),
 					error: failure.message,
 				});
 				attempt = buildUpstreamAttempt(router, currentModel, requestApiKey, requestAnthropicVersion);
@@ -455,7 +460,7 @@ export async function executeWithFallbackChain<T>(
 	}
 
 	if (lastError !== null) {
-		const status = lastError instanceof ProviderUpstreamError ? lastError.status : 500;
+		const status = providerErrorStatus(informativeError ?? lastError) ?? 500;
 		// 这是最终会透传给调用方的那次失败：整条 fallback 链只有这一条 warn，
 		// 记录模型、状态码与上游正文，便于判断该扩配额还是该改配置。
 		logger.warn("上游全部 deployment 失败，错误透传给调用方", {
