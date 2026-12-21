@@ -104,6 +104,7 @@ import {
 	parseSsePayload,
 	type NativeStreamAccumulator,
 } from "./anthropic/nativeStream";
+import { completeAnthropicChatAttempt, estimateAnthropicChatInputTokens, openAnthropicChatStream } from "./anthropic/chatTransport";
 
 const logger = createModuleLogger("AnthropicMsg");
 
@@ -415,6 +416,11 @@ export function registerAnthropicMessagesEndpoints(
 		const stream = cleanBody.stream === true;
 		const requestApiKey = cleanBody["api_key"] as string | undefined;
 		const requestAnthropicVersion = cleanBody["anthropic_version"] as string | undefined;
+		const chatRequestContext = {
+			requestedModel: requestedModel,
+			requestApiKey: requestApiKey,
+			requestAnthropicVersion: requestAnthropicVersion,
+		};
 		const webSearchAbortController = new AbortController();
 		const abortWebSearch = (): void => {
 			// 正常写完响应后 close 也会触发；此时中止会把成功请求误记成 AbortError 失败。
@@ -512,14 +518,24 @@ export function registerAnthropicMessagesEndpoints(
 										buildAnthropicUpstreamBody(body, attempt.upstreamModel, attempt.deployment, attempt.provider),
 										async (upstreamBody) => {
 											const upstreamHeaders = buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req);
-											const opened = await _openAnthropicStream(
-												{ ...attempt, upstreamHeaders: upstreamHeaders },
-												upstreamBody,
-												webSearchAbortController.signal,
-												(context) => {
-													upstreamLogContext = context;
-												},
-											);
+											const onUpstreamContext = (context: UpstreamLogContext): void => {
+												upstreamLogContext = context;
+											};
+											const opened =
+												attempt.messagesProtocol === "chat"
+													? await openAnthropicChatStream(
+															attempt,
+															upstreamBody,
+															chatRequestContext,
+															webSearchAbortController.signal,
+															onUpstreamContext,
+														)
+													: await _openAnthropicStream(
+															{ ...attempt, upstreamHeaders: upstreamHeaders },
+															upstreamBody,
+															webSearchAbortController.signal,
+															onUpstreamContext,
+														);
 											executedAttempt = attempt;
 											// capability agent loop 每轮的主模型调用改为真流式（对齐真正的流式分支）：边累积边
 											// checkpoint，使「进行中」时也能看到主模型的流式中间响应；流结束后 buildNativeStreamResponse
@@ -698,6 +714,17 @@ export function registerAnthropicMessagesEndpoints(
 								attempt,
 								buildAnthropicUpstreamBody(cleanBody, attempt.upstreamModel, attempt.deployment, attempt.provider),
 								async (upstreamBody) => {
+									if (attempt.messagesProtocol === "chat") {
+										return await openAnthropicChatStream(
+											attempt,
+											upstreamBody,
+											chatRequestContext,
+											webSearchAbortController.signal,
+											(context) => {
+												upstreamLogContext = context;
+											},
+										);
+									}
 									const upstreamHeaders = buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req);
 									return await _openAnthropicStream(
 										{ ...attempt, upstreamHeaders: upstreamHeaders },
@@ -928,6 +955,25 @@ export function registerAnthropicMessagesEndpoints(
 								attempt,
 								buildAnthropicUpstreamBody(body, attempt.upstreamModel, attempt.deployment, attempt.provider),
 								async (upstreamBody) => {
+									if (attempt.messagesProtocol === "chat") {
+										const responseData = await completeAnthropicChatAttempt(
+											attempt,
+											upstreamBody,
+											chatRequestContext,
+											webSearchAbortController.signal,
+											(context) => {
+												upstreamLogContext = context;
+											},
+										);
+										executedNsAttempt = attempt;
+										nsCompletionStartTime = markFirstContentFrame(req);
+										Object.defineProperty(responseData, "_spendInfo", {
+											value: buildDeploymentSpendInfo(attempt.deployment, attempt.upstreamUrl),
+											enumerable: false,
+											configurable: true,
+										});
+										return attachUpstreamLogContext(responseData, upstreamLogContext);
+									}
 									const timeoutSec = attempt.deployment.litellm_params.timeout;
 									const upstreamRequest = {
 										url: attempt.upstreamUrl,
@@ -1047,6 +1093,20 @@ export function registerAnthropicMessagesEndpoints(
 										messages: [...originalMessages, ...continuation],
 									},
 									async (upstreamBody) => {
+										if (attempt.messagesProtocol === "chat") {
+											const responseData = await completeAnthropicChatAttempt(
+												attempt,
+												upstreamBody,
+												chatRequestContext,
+												webSearchAbortController.signal,
+												(context) => {
+													upstreamLogContext = context;
+												},
+											);
+											executedNsAttempt = attempt;
+											nsCompletionStartTime = markFirstContentFrame(req);
+											return attachUpstreamLogContext(responseData, upstreamLogContext);
+										}
 										const timeoutSec = attempt.deployment.litellm_params.timeout;
 										const upstreamRequest = {
 											url: attempt.upstreamUrl,
@@ -1233,6 +1293,11 @@ export function registerAnthropicMessagesEndpoints(
 		// body.model 替换为剥离 provider 前缀后的上游 model 名，并应用
 		// deployment 级 reasoning/output_config override，与 /v1/messages 保持一致。
 		const upstreamCountBody = buildAnthropicUpstreamBody(preparedBody, attempt.upstreamModel, attempt.deployment, attempt.provider);
+		// Chat 出口没有 Anthropic 的 count_tokens 路由：按翻译后实际会发往上游的 Chat
+		// 消息与工具做本地估算，避免向 /chat/completions 发送 Anthropic 计数请求。
+		if (attempt.messagesProtocol === "chat") {
+			return { input_tokens: estimateAnthropicChatInputTokens(attempt, upstreamCountBody, model) };
+		}
 		if (isSubscriptionBridgeUrl(countUrl)) {
 			const execution = await executeProviderRequest({
 				url: countUrl,

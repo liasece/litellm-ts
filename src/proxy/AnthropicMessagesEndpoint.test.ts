@@ -9,6 +9,7 @@ import * as WebCapability from "../capabilities/WebCapability";
 import * as ImageGenerationCapability from "../capabilities/ImageGenerationCapability";
 import * as BuiltinCapabilityRunner from "../capabilities/BuiltinCapabilityRunner";
 import { DeepSeekProvider } from "../providers/DeepSeekProvider";
+import { OpenAICompatProvider } from "../providers/OpenAICompatProvider";
 import { llmThinkingReplayDowngradesTotal } from "../observability/MetricCatalog";
 
 const runtimeConfig = { generalSettings: {} };
@@ -1856,5 +1857,506 @@ describe("Anthropic private web tool call recovery", () => {
 		const retryInit = fetchSpy.mock.calls[1]?.[1] as RequestInit | undefined;
 		const retryBody = JSON.parse(String(retryInit?.body)) as { thinking: Record<string, unknown> };
 		expect(retryBody.thinking).toEqual({ type: "disabled" });
+	});
+});
+
+describe("Anthropic Messages 直连 Chat 出口", () => {
+	let spendSpy: jest.SpyInstance;
+
+	beforeEach(() => {
+		spendSpy = jest
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
+			.mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	/**
+	 * 只有 OpenAI 兼容 Chat Completions 的部署：模型声明没有 supported_endpoints，
+	 * transformAnthropicRequest 不成立，buildUpstreamAttempt 会回落到 /chat/completions。
+	 * @returns 挂了 Chat deployment 的 Express 应用
+	 */
+	function buildChatApp(): express.Express {
+		const app = buildApp();
+		const router = (app as unknown as { __router: { getAvailableDeployment: jest.Mock } }).__router;
+		router.getAvailableDeployment.mockReturnValue({
+			deployment: {
+				model_name: "local",
+				litellm_params: {
+					model: "openai/qwen4-35b-a3b",
+					api_base: "http://upstream.test/v1",
+					api_key: "qwen-key",
+					custom_llm_provider: "openai",
+					stream_options: { include_usage: true },
+				},
+				model_info: { id: "dep-qwen", max_output_tokens: 49_152 },
+			},
+			provider: new OpenAICompatProvider("qwen-key", "http://upstream.test/v1"),
+		});
+		return app;
+	}
+
+	/**
+	 * 构造 OpenAI Chat 流。
+	 * @param chunks - Chat completion chunk 数组
+	 */
+	function chatSseResponse(chunks: Record<string, unknown>[]): Response {
+		const frames = chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("");
+		return new globalThis.Response(`${frames}data: [DONE]\n\n`, {
+			status: 200,
+			headers: { "content-type": "text/event-stream" },
+		});
+	}
+
+	it("把带 thinking 历史的 Claude Code 流式请求翻译成 Chat 请求并翻译回 Anthropic SSE", async () => {
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
+			chatSseResponse([
+				{
+					id: "chatcmpl-1",
+					object: "chat.completion.chunk",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [{ index: 0, delta: { role: "assistant", reasoning_content: "模型思考" } }],
+				},
+				{
+					id: "chatcmpl-1",
+					object: "chat.completion.chunk",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [{ index: 0, delta: { content: "好的" } }],
+				},
+				{
+					id: "chatcmpl-1",
+					object: "chat.completion.chunk",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [
+						{
+							index: 0,
+							delta: {
+								tool_calls: [
+									{ index: 0, id: "call_1", type: "function", function: { name: "Read", arguments: '{"file_path":' } },
+								],
+							},
+						},
+					],
+				},
+				{
+					id: "chatcmpl-1",
+					object: "chat.completion.chunk",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '"a.ts"}' } }] } }],
+				},
+				{
+					id: "chatcmpl-1",
+					object: "chat.completion.chunk",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+				},
+				{
+					id: "chatcmpl-1",
+					object: "chat.completion.chunk",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [],
+					usage: {
+						prompt_tokens: 100,
+						completion_tokens: 20,
+						total_tokens: 120,
+						prompt_tokens_details: { cached_tokens: 30 },
+					},
+				},
+			]),
+		);
+		const app = buildChatApp();
+
+		const response = await request(app)
+			.post("/v1/messages")
+			.send({
+				model: "local",
+				max_tokens: 32000,
+				stream: true,
+				thinking: { type: "adaptive", display: "updates" },
+				output_config: { effort: "high" },
+				system: [{ type: "text", text: "You are Claude Code." }],
+				tools: [
+					{
+						name: "Read",
+						description: "read files",
+						input_schema: { type: "object", properties: { file_path: { type: "string" } }, required: ["file_path"] },
+					},
+				],
+				messages: [
+					{ role: "user", content: [{ type: "text", text: "hi" }] },
+					{
+						role: "assistant",
+						content: [
+							{ type: "thinking", thinking: "需要读取文件", signature: "sig" },
+							{ type: "tool_use", id: "toolu_01", name: "Read", input: { file_path: "a.ts" } },
+						],
+					},
+					{ role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_01", content: "file content" }] },
+				],
+			})
+			.expect(200);
+
+		expect(response.text).toContain("event: message_start");
+		expect(response.text).toContain("event: content_block_delta");
+		expect(response.text).toContain("模型思考");
+		expect(response.text).toContain("好的");
+		expect(response.text).toContain('"type":"tool_use"');
+		expect(response.text).toContain('"name":"Read"');
+		expect(response.text).toContain('"partial_json":"{\\"file_path\\":"');
+		expect(response.text).toContain("event: message_stop");
+		expect(response.text).toContain('"input_tokens":70');
+		expect(response.text).toContain('"cache_read_input_tokens":30');
+		expect(response.text).toContain('"stop_reason":"tool_use"');
+		expect(response.text).not.toContain("event: error");
+		expect(fetchSpy).toHaveBeenCalledWith("http://upstream.test/v1/chat/completions", expect.anything());
+
+		const sentInit = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+		const sent = JSON.parse(String(sentInit.body)) as {
+			model: string;
+			stream: boolean;
+			reasoning_effort: string;
+			max_tokens: number;
+			stream_options: Record<string, unknown>;
+			tools: Array<{ type: string; function: { name: string } }>;
+			messages: Array<Record<string, unknown>>;
+		};
+		expect(sent.model).toBe("qwen4-35b-a3b");
+		expect(sent.stream).toBe(true);
+		expect(sent.stream_options).toEqual({ include_usage: true });
+		expect(sent.reasoning_effort).toBe("high");
+		expect(sent.max_tokens).toBe(32000);
+		expect(sent.tools[0]).toMatchObject({ type: "function", function: { name: "Read" } });
+		expect(sent.messages[0]).toMatchObject({ role: "system", content: "You are Claude Code." });
+		const assistant = sent.messages.find((message) => message["role"] === "assistant");
+		expect(assistant).toMatchObject({
+			role: "assistant",
+			reasoning_content: "需要读取文件",
+			tool_calls: [{ id: "toolu_01", type: "function", function: { name: "Read", arguments: '{"file_path":"a.ts"}' } }],
+		});
+		expect(assistant?.["content"]).toBeNull();
+		expect(sent.messages.find((message) => message["role"] === "tool")).toMatchObject({
+			role: "tool",
+			tool_call_id: "toolu_01",
+			content: "file content",
+		});
+		expect(JSON.stringify(sent)).not.toContain('"type":"thinking"');
+		expect(spendSpy).toHaveBeenCalledTimes(1);
+		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({ status: SpendLogStatus.Success });
+	});
+
+	it("非流式 Chat 响应翻译回 Anthropic Message（思考与正文并存）", async () => {
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
+			new globalThis.Response(
+				JSON.stringify({
+					id: "chatcmpl-2",
+					object: "chat.completion",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [
+						{
+							index: 0,
+							message: { role: "assistant", content: "answer", reasoning_content: "chain" },
+							finish_reason: "stop",
+						},
+					],
+					usage: { prompt_tokens: 12, completion_tokens: 7, total_tokens: 19 },
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			),
+		);
+		const app = buildChatApp();
+
+		const response = await request(app)
+			.post("/v1/messages")
+			.send({
+				model: "local",
+				max_tokens: 100,
+				stream: false,
+				thinking: { type: "enabled", budget_tokens: 2048 },
+				messages: [{ role: "user", content: "hi" }],
+			})
+			.expect(200);
+
+		expect(response.body).toMatchObject({
+			type: "message",
+			role: "assistant",
+			model: "local",
+			stop_reason: "end_turn",
+			usage: { input_tokens: 12, output_tokens: 7 },
+		});
+		expect(response.body.content).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ type: "thinking", thinking: "chain" }),
+				expect.objectContaining({ type: "text", text: "answer" }),
+			]),
+		);
+		expect(fetchSpy).toHaveBeenCalledWith("http://upstream.test/v1/chat/completions", expect.anything());
+		const sentInit = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+		const sent = JSON.parse(String(sentInit.body)) as { model: string; messages: Array<Record<string, unknown>> };
+		expect(sent.model).toBe("qwen4-35b-a3b");
+		expect(sent.messages[0]).toMatchObject({ role: "user", content: "hi" });
+		expect(JSON.stringify(sent)).not.toContain('"thinking"');
+	});
+
+	it.each([
+		["minimal", "low"],
+		["low", "low"],
+		["medium", "high"],
+		["high", "high"],
+		["xhigh", "xhigh"],
+		["max", "xhigh"],
+	])("qwen4 把 Claude Code 的 %s effort 折叠为模板接受的 %s", async (from, to) => {
+		const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(
+			async () =>
+				new globalThis.Response(
+					JSON.stringify({
+						id: "chatcmpl-map",
+						object: "chat.completion",
+						created: 1,
+						model: "qwen4-35b-a3b",
+						choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+						usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+					}),
+					{ status: 200, headers: { "content-type": "application/json" } },
+				),
+		);
+
+		await request(buildChatApp())
+			.post("/v1/messages")
+			.send({
+				model: "local",
+				max_tokens: 100,
+				stream: false,
+				output_config: { effort: from },
+				messages: [{ role: "user", content: "hi" }],
+			})
+			.expect(200);
+
+		const sentInit = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+		const sent = JSON.parse(String(sentInit.body)) as { reasoning_effort: string };
+		expect(sent.reasoning_effort).toBe(to);
+	});
+
+	it("qwen4 的 thinking.type=disabled 映射为模板的 off，关闭思考而不是报 400", async () => {
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
+			new globalThis.Response(
+				JSON.stringify({
+					id: "chatcmpl-off",
+					object: "chat.completion",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+					usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			),
+		);
+
+		await request(buildChatApp())
+			.post("/v1/messages")
+			.send({
+				model: "local",
+				max_tokens: 100,
+				stream: false,
+				thinking: { type: "disabled" },
+				messages: [{ role: "user", content: "hi" }],
+			})
+			.expect(200);
+
+		const sentInit = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+		const sent = JSON.parse(String(sentInit.body)) as { reasoning_effort: string };
+		expect(sent.reasoning_effort).toBe("off");
+	});
+
+	it("Chat 上游的数值 429 流内错误映射为 rate_limit_error", async () => {
+		// DevEco chat 流在 HTTP 200 里可能返回 {error:{code:429,type:"WaitingInLine"}}。
+		// Anthropic 入口必须把 provider 的等价状态放进 error.type 供下游退避重试。
+		jest.spyOn(global, "fetch").mockResolvedValue(
+			chatSseResponse([
+				{
+					id: "chatcmpl-429",
+					object: "chat.completion.chunk",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [{ index: 0, delta: { role: "assistant" }, finish_reason: null }],
+				},
+				{
+					error: {
+						code: 429,
+						type: "WaitingInLine",
+						message: "The model is currently under high demand. You are now in position 24 of the queue.",
+					},
+				},
+			]),
+		);
+
+		const response = await request(buildChatApp())
+			.post("/v1/messages")
+			.send({ model: "local", max_tokens: 100, stream: true, messages: [{ role: "user", content: "hi" }] })
+			.expect(200);
+
+		expect(response.text).toContain("event: error");
+		expect(response.text).toContain('"type":"rate_limit_error"');
+		expect(response.text).toContain("currently under high demand");
+	});
+
+	it("Chat 上游返回 tokenization 400 时关闭思考并剔除思考历史重试一次（非流式）", async () => {
+		const fetchSpy = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(
+				new globalThis.Response(
+					JSON.stringify({
+						error: {
+							message:
+								"Tokenization failed: Unexpected content part type thinking. Supported types are text, image, image_url, video, video_url, audio and audio_url.",
+						},
+					}),
+					{ status: 400, headers: { "content-type": "application/json" } },
+				),
+			)
+			.mockResolvedValueOnce(
+				new globalThis.Response(
+					JSON.stringify({
+						id: "chatcmpl-retry",
+						object: "chat.completion",
+						created: 1,
+						model: "qwen4-35b-a3b",
+						choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+						usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+					}),
+					{ status: 200, headers: { "content-type": "application/json" } },
+				),
+			);
+
+		const response = await request(buildChatApp())
+			.post("/v1/messages")
+			.send({
+				model: "local",
+				max_tokens: 100,
+				stream: false,
+				thinking: { type: "adaptive" },
+				messages: [
+					{ role: "user", content: "现在几点？" },
+					{
+						role: "assistant",
+						content: [
+							{ type: "thinking", thinking: "真实思考", signature: "sig" },
+							{ type: "text", text: "18:30" },
+						],
+					},
+					{ role: "user", content: "再确认一次" },
+				],
+			})
+			.expect(200);
+
+		expect(fetchSpy).toHaveBeenCalledTimes(2);
+		const first = JSON.parse(String((fetchSpy.mock.calls[0]?.[1] as RequestInit).body)) as {
+			messages: Array<Record<string, unknown>>;
+		};
+		const retry = JSON.parse(String((fetchSpy.mock.calls[1]?.[1] as RequestInit).body)) as {
+			messages: Array<Record<string, unknown>>;
+			reasoning_effort?: string;
+		};
+		expect(JSON.stringify(first)).not.toContain('"thinking"');
+		expect(first.messages[1]?.reasoning_content).toBe("真实思考");
+		expect(JSON.stringify(retry)).not.toContain('"thinking"');
+		expect(retry.messages[1]?.reasoning_content).toBeUndefined();
+		expect(retry.reasoning_effort).toBe("off");
+		expect(response.body.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "text", text: "ok" })]));
+	});
+
+	it("Chat 流式请求在首帧前收到 tokenization 400 也关闭思考重试一次", async () => {
+		const fetchSpy = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(
+				new globalThis.Response(
+					JSON.stringify({
+						error: {
+							message:
+								"Tokenization failed: Unexpected content part type thinking. Supported types are text, image, image_url, video, video_url, audio and audio_url.",
+						},
+					}),
+					{ status: 400, headers: { "content-type": "application/json" } },
+				),
+			)
+			.mockResolvedValueOnce(
+				chatSseResponse([
+					{
+						id: "chatcmpl-retry",
+						object: "chat.completion.chunk",
+						created: 1,
+						model: "qwen4-35b-a3b",
+						choices: [{ index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+					},
+				]),
+			);
+
+		const response = await request(buildChatApp())
+			.post("/v1/messages")
+			.send({
+				model: "local",
+				max_tokens: 100,
+				stream: true,
+				thinking: { type: "adaptive" },
+				messages: [
+					{ role: "user", content: "现在几点？" },
+					{
+						role: "assistant",
+						content: [
+							{ type: "thinking", thinking: "真实思考", signature: "sig" },
+							{ type: "text", text: "18:30" },
+						],
+					},
+					{ role: "user", content: "再确认一次" },
+				],
+			})
+			.expect(200);
+
+		expect(fetchSpy).toHaveBeenCalledTimes(2);
+		const retry = JSON.parse(String((fetchSpy.mock.calls[1]?.[1] as RequestInit).body)) as {
+			messages: Array<Record<string, unknown>>;
+			reasoning_effort?: string;
+		};
+		expect(retry.messages[1]?.reasoning_content).toBeUndefined();
+		expect(retry.reasoning_effort).toBe("off");
+		expect(response.text).toContain("event: message_start");
+		expect(response.text).toContain("ok");
+		expect(response.text).toContain("event: message_stop");
+	});
+
+	it("count_tokens 走 Chat 出口时按翻译后的消息本地估算而不请求 Chat 地址", async () => {
+		const fetchSpy = jest.spyOn(global, "fetch");
+		const app = buildChatApp();
+
+		const response = await request(app)
+			.post("/v1/messages/count_tokens")
+			.send({
+				model: "local",
+				thinking: { type: "adaptive" },
+				messages: [
+					{ role: "user", content: "hi" },
+					{
+						role: "assistant",
+						content: [
+							{ type: "thinking", thinking: "需要读取文件", signature: "sig" },
+							{ type: "tool_use", id: "toolu_01", name: "Read", input: { file_path: "a.ts" } },
+						],
+					},
+					{ role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_01", content: "file content" }] },
+				],
+			})
+			.expect(200);
+
+		expect(response.body).toEqual({ input_tokens: expect.any(Number) });
+		expect(response.body.input_tokens).toBeGreaterThan(0);
+		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 });
