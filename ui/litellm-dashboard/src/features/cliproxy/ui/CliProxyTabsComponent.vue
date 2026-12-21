@@ -148,11 +148,11 @@ onBeforeUnmount(() => {
 	min-width: 0;
 }
 .cp-tabs-container > .cp-tabs {
-	margin-bottom: 0;
 	flex: 1;
 	min-width: 0;
 }
 .cp-tabs-container .ui-tabs__list {
+	margin-bottom: 0;
 	overflow: hidden;
 	scroll-behavior: auto;
 }
@@ -160,7 +160,6 @@ onBeforeUnmount(() => {
 	width: 32px;
 	flex: none;
 	border-bottom: 1px solid var(--ui-border-subtle);
-	margin-bottom: 16px;
 	display: flex;
 	align-items: center;
 	justify-content: center;

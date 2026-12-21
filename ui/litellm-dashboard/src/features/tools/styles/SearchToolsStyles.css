@@ -1,13 +1,8 @@
 @import "./SearchTesterStyles.css";
 @import "./SearchConnectionStyles.css";
 .tools-search-page {
-	width: 100%;
-	height: 100%;
-	padding: 24px;
 	font: 14px/20px var(--ui-font-sans);
-	min-width: 0;
 }
-.tools-search-page h1,
 .tools-search-details h3,
 .tools-search-tester h3 {
 	color: #111827;
@@ -15,13 +10,6 @@
 	line-height: 26.4px;
 	font-weight: 500;
 	margin: 0;
-}
-.tools-search-subtitle {
-	margin: 8px 0 0;
-	color: #6b7280;
-}
-.tools-search-add {
-	margin: 16px 0;
 }
 .tools-search-table .tools-resource-id {
 	border-radius: 0;
@@ -207,22 +195,6 @@
 	}
 }
 
-.tools-search-page > h1 {
-	font-size: 16.4px;
-	line-height: 26.4px;
-	color: #111827;
-}
-.tools-search-page > .tools-search-subtitle {
-	font-size: 12.4px;
-	line-height: 18.4px;
-}
-
-@media (max-width: 767px) {
-	.tools-search-page {
-		padding: 16px;
-	}
-}
-
 .tools-provider-cell {
 	display: inline-flex;
 	align-items: center;
@@ -238,7 +210,7 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	margin: 16px 0 8px;
+	margin-bottom: 8px;
 }
 .tools-mobile-controls > .ui-header-filter {
 	width: auto;

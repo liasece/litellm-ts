@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -75,11 +76,10 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-	<div class="speed-page">
-		<div class="speed-header">
-			<div>
-				<h1>{{ t("Speed") }}</h1>
-				<p>{{ t("Compare output speed and time to first token by upstream model and provider.") }}</p>
+	<div class="ui-page-stack speed-page">
+		<UiPageHeader :title="t('Speed')">
+			<template #description>{{ t("Compare output speed and time to first token by upstream model and provider.") }}</template>
+			<template #default>
 				<details class="speed-method">
 					<summary>{{ t("How speed is measured") }}</summary>
 					<p>
@@ -116,46 +116,48 @@ onBeforeUnmount(() => {
 						}}
 					</p>
 				</details>
-			</div>
-			<div class="speed-header-controls">
-				<div class="speed-range" role="group" :aria-label="t('Date range')">
-					<button
-						v-for="option in SPEED_RANGE_OPTIONS"
-						:key="option.value"
-						type="button"
-						class="speed-range-pill"
-						:class="{ 'speed-range-pill--active': state.rangeDays === option.value }"
-						:aria-pressed="state.rangeDays === option.value"
-						@click="store.setRange(option.value)"
+			</template>
+			<template #actions>
+				<div class="speed-header-controls">
+					<div class="speed-range" role="group" :aria-label="t('Date range')">
+						<button
+							v-for="option in SPEED_RANGE_OPTIONS"
+							:key="option.value"
+							type="button"
+							class="speed-range-pill"
+							:class="{ 'speed-range-pill--active': state.rangeDays === option.value }"
+							:aria-pressed="state.rangeDays === option.value"
+							@click="store.setRange(option.value)"
+						>
+							{{ option.label }}
+						</button>
+					</div>
+					<div class="speed-mode" role="group" :aria-label="t('Speed')">
+						<button :aria-pressed="bands" @click="bands = true">{{ t("Density bands") }}</button>
+						<button :aria-pressed="!bands" @click="bands = false">{{ t("Median only") }}</button>
+					</div>
+					<div
+						v-if="!bands"
+						class="speed-saturation"
+						:title="t('The speed at which the color turns fully red; stored in this browser')"
 					>
-						{{ option.label }}
-					</button>
+						<span>{{ t("Color cap") }}</span>
+						<UiInputNumber
+							:model-value="saturationDraft"
+							:min="1"
+							:max="10000"
+							:step="10"
+							:precision="0"
+							:aria-label="t('Color saturation cap TPS')"
+							@update:model-value="changeSaturation"
+							@blur="commitSaturation"
+							@press-enter="commitSaturation"
+						/>
+						<span>TPS</span>
+					</div>
 				</div>
-				<div class="speed-mode" role="group" :aria-label="t('Speed')">
-					<button :aria-pressed="bands" @click="bands = true">{{ t("Density bands") }}</button>
-					<button :aria-pressed="!bands" @click="bands = false">{{ t("Median only") }}</button>
-				</div>
-				<div
-					v-if="!bands"
-					class="speed-saturation"
-					:title="t('The speed at which the color turns fully red; stored in this browser')"
-				>
-					<span>{{ t("Color cap") }}</span>
-					<UiInputNumber
-						:model-value="saturationDraft"
-						:min="1"
-						:max="10000"
-						:step="10"
-						:precision="0"
-						:aria-label="t('Color saturation cap TPS')"
-						@update:model-value="changeSaturation"
-						@blur="commitSaturation"
-						@press-enter="commitSaturation"
-					/>
-					<span>TPS</span>
-				</div>
-			</div>
-		</div>
+			</template>
+		</UiPageHeader>
 		<UiAlert v-if="state.error" type="error" :title="t('Failed to load model speed')">
 			{{ state.error.message || t("Please try again later") }}
 			<template #action

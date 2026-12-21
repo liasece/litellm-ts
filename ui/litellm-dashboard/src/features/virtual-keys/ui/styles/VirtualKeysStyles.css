@@ -1,36 +1,3 @@
-/* 页面根节点就是列表本身：原来 grid/column/list 三层只做外边距与溢出收口，
-   去掉后由这里统一承担，列表与工具条直接贴着页面。
-   宽度不显式设定，随主区域撑满；高度不固定，随内容长高，由外层主区滚动。 */
-.vk-page {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	min-width: 0;
-	min-height: 100%;
-	padding: var(--ui-page-padding);
-	background: var(--ui-canvas);
-}
-.vk-heading,
-.vk-actions {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex-wrap: wrap;
-}
-.vk-heading {
-	justify-content: space-between;
-	margin-bottom: 4px;
-}
-.vk-heading h1 {
-	font-size: 19px;
-	font-weight: 650;
-	line-height: 26px;
-	color: var(--ui-text);
-	letter-spacing: -0.01em;
-}
-.vk-actions {
-	margin-left: auto;
-}
 .vk-toolbar {
 	display: flex;
 	flex-wrap: wrap;
@@ -200,9 +167,6 @@
 .vk-models-toggle svg {
 	width: 12px;
 	height: 12px;
-}
-.vk-list-error {
-	margin-bottom: 16px;
 }
 .vk-model-tag {
 	display: inline-flex;
@@ -407,10 +371,7 @@
 }
 
 @media (max-width: 767px) {
-	.vk-heading h1 {
-		font-size: 18px;
-	}
-	.vk-actions .ui-button--icon-only {
+	.vk-refresh.ui-button--icon-only {
 		min-width: 40px;
 	}
 }

@@ -118,25 +118,12 @@
 	color: inherit;
 }
 .access-organizations-page {
-	margin: 0 16px;
-	padding: 40px 32px 32px;
-	width: 100%;
+	min-width: 0;
 	font: 14px/20px var(--ui-font-sans);
-}
-.access-organizations-page > .ui-button {
-	margin-bottom: 8px;
-}
-.access-organizations-page > .ui-tabs {
-	margin-top: 8px;
-}
-.access-organizations-page > p {
-	color: #6b7280;
-	margin: 0;
 }
 .access-organization-list {
 	max-height: 50vh;
 	overflow: auto;
-	margin-top: 16px;
 }
 .access-organization-filters {
 	padding: 16px 24px;

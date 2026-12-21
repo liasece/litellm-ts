@@ -64,15 +64,19 @@
 
 .usage-collapse > section > button > span:last-child {
 	display: flex;
+	flex: 1;
+	flex-wrap: wrap;
+	min-width: 0;
+	overflow-wrap: anywhere;
 	align-items: center;
 	justify-content: space-between;
-	width: 100%;
 	gap: 8px;
 }
 
 .usage-collapse > section > button > span:last-child > span {
 	display: flex;
-	gap: 16px;
+	flex-wrap: wrap;
+	gap: 4px 16px;
 	color: #6b7280;
 	font-size: 14px;
 	line-height: 20px;
@@ -192,6 +196,8 @@
 
 .usage-activity-model {
 	display: inline-flex;
+	min-width: 0;
+	max-width: 100%;
 	align-items: center;
 	gap: 6px;
 }
@@ -437,13 +443,10 @@
 	line-height: 18.4px;
 }
 
-/* 上游账号行：标题下方一行显示账号种类、provider 与 key 版本数。 */
+/* 长账号名与统计值放不下时，整组账号信息随可用宽度换行。 */
 .usage-collapse > section > button > span:last-child > span.usage-account-meta {
-	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
-	margin-top: 4px;
 	color: #4b5563;
 	font-size: 12px;
 	line-height: 18px;

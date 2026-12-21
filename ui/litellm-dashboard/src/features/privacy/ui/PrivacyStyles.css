@@ -1,34 +1,4 @@
 /* 脱敏观测页：KPI 卡片、三列分布与明细表。 */
-.privacy-page {
-	display: flex;
-	flex-direction: column;
-	gap: 16px;
-	padding: var(--ui-page-padding);
-}
-
-.privacy-header {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 16px;
-	align-items: flex-start;
-	justify-content: space-between;
-}
-
-.privacy-header h1 {
-	margin: 0 0 6px;
-	font-size: 24px;
-	font-weight: 600;
-	color: var(--ui-text-antd);
-}
-
-.privacy-header p {
-	max-width: 880px;
-	margin: 0;
-	color: var(--ui-text-secondary);
-	font-size: 13px;
-	line-height: 1.7;
-}
-
 .privacy-header__controls {
 	display: flex;
 	flex-wrap: wrap;
@@ -338,10 +308,6 @@
 
 /* 手机：表头操作收进工具条，宽表切成带字段名的卡片。 */
 @media (max-width: 767px) {
-	.privacy-header {
-		flex-direction: column;
-		gap: 12px;
-	}
 	.privacy-header__controls {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;

@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
 import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
@@ -169,17 +170,17 @@ onMounted(() => {
 onBeforeUnmount(store.dispose);
 </script>
 <template>
-	<main class="access-page access-teams-page">
-		<AccessNoticeComponent :error="state.error" :message="state.message" /><template v-if="!state.detailId"
-			><header class="access-list-header">
-				<div>
-					<h2><UiIcon name="TeamOutlined" :size="30" />{{ t("Teams") }}</h2>
-					<span class="access-muted">{{ t("Manage teams, members, and their access to models and budgets") }}</span>
-				</div>
-				<UiButton v-if="canCreate" variant="primary" @click="state.createOpen = true"
-					><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Create Team") }}</UiButton
-				>
-			</header>
+	<div class="ui-page-stack access-teams-page">
+		<AccessNoticeComponent :error="state.error" :message="state.message" />
+		<template v-if="!state.detailId">
+			<UiPageHeader :title="t('Teams')">
+				<template #description>{{ t("Manage teams, members, and their access to models and budgets") }}</template>
+				<template v-if="canCreate" #actions>
+					<UiButton class="access-team-create" variant="primary" @click="state.createOpen = true">
+						<template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Create Team") }}
+					</UiButton>
+				</template>
+			</UiPageHeader>
 			<UiCard appearance="antd" :padding="0">
 				<UiTable
 					:columns="columns"
@@ -354,5 +355,5 @@ onBeforeUnmount(store.dispose);
 			@update:open="!$event && (state.deleting = null)"
 			@confirm="store.remove"
 		/>
-	</main>
+	</div>
 </template>

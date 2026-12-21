@@ -2,23 +2,6 @@
 	width: 100%;
 	font: 14px/22px var(--ui-font-sans);
 }
-.router-settings-page > .ui-tabs > .ui-tabs__list {
-	padding: 12px var(--ui-page-padding) 0;
-}
-.router-settings-page > .ui-tabs > .ui-tabs__panel {
-	margin-top: 8px;
-}
-.router-settings-panel {
-	padding: 8px var(--ui-page-padding) var(--ui-page-padding);
-}
-@media (max-width: 1023px) {
-	.router-settings-page > .ui-tabs > .ui-tabs__list {
-		padding: 16px 16px 0;
-	}
-	.router-settings-panel {
-		padding: 16px;
-	}
-}
 .routing-form {
 	width: 100%;
 	padding: 8px 0;

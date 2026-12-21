@@ -11,6 +11,7 @@ import UiAccessDenied from "../../platform/ui/UiAccessDenied.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiHeaderFilterButton from "../../platform/ui/UiHeaderFilterButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import { canModifyVirtualKey } from "../logic/KeyPermissionLogic";
@@ -234,19 +235,23 @@ onBeforeUnmount(() => {
 		v-if="auth.state.session && !auth.state.session.can_create_key"
 		:message="t('Ask your proxy admin for access to create keys')"
 	/>
-	<div v-else class="vk-page">
-		<header class="vk-heading">
-			<h1>{{ t("Virtual Keys") }}</h1>
-			<div class="vk-actions">
-				<UiButton :loading="state.refreshing" :aria-label="t('Refresh')" :title="t('Refresh')" @click="store.refresh"
+	<div v-else class="vk-page ui-page-stack ui-page-stack--compact">
+		<UiPageHeader :title="t('Virtual Keys')">
+			<template #actions>
+				<UiButton
+					class="vk-refresh"
+					:loading="state.refreshing"
+					:aria-label="t('Refresh')"
+					:title="t('Refresh')"
+					@click="store.refresh"
 					><template #icon><UiIcon name="SyncOutlined" class="vk-fetch-icon" /></template
 				></UiButton>
 				<UiButton v-if="auth.state.session?.can_create_key" variant="primary" @click="createOpen = true"
 					><template #icon><UiLucideIcon name="Plus" :size="16" /></template>{{ t("Create key") }}</UiButton
 				>
-			</div>
-		</header>
-		<UiAlert v-if="state.error" type="error" class="vk-list-error">
+			</template>
+		</UiPageHeader>
+		<UiAlert v-if="state.error" type="error">
 			{{ state.error }}
 			<template #action
 				><UiButton size="small" :loading="state.refreshing" @click="store.refresh">{{ t("Retry") }}</UiButton></template

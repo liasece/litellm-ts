@@ -81,40 +81,34 @@ async function save() {
 				{ key: 'loadbalancing', label: t('Loadbalancing') },
 				{ key: 'general', label: t('General') },
 			]"
-			><div class="router-settings-panel">
-				<div v-show="tab === 'loadbalancing'">
-					<p v-if="loading" role="status">{{ t("Loading...") }}</p>
-					<UiAlert v-else-if="failed" type="error" :title="t('Could not load routing settings.')">
-						<template #action
-							><UiButton @click="load">{{ t("Retry") }}</UiButton></template
-						>
-					</UiAlert>
-					<div v-else :inert="saving || undefined">
-						<RoutingForm
-							v-model:inputs="inputs"
-							v-model:strategy="strategy"
-							v-model:filtering="filtering"
-							:values="values"
-							:errors="errors"
-							:fields="fields"
-							:descriptions="descriptions"
-						/>
-					</div>
-					<footer v-if="!failed && !loading" class="routing-actions">
-						<span v-if="dirty" class="ui-text-secondary">{{ t("Unsaved changes") }}</span>
-						<UiButton appearance="tremor" size="small" :disabled="!dirty || saving" @click="reset">{{ t("Reset") }}</UiButton
-						><UiButton
-							appearance="tremor"
-							size="small"
-							variant="primary"
-							:disabled="!canSave"
-							:loading="saving"
-							@click="save"
-							>{{ t("Save Changes") }}</UiButton
-						>
-					</footer>
+		>
+			<div v-show="tab === 'loadbalancing'">
+				<p v-if="loading" role="status">{{ t("Loading...") }}</p>
+				<UiAlert v-else-if="failed" type="error" :title="t('Could not load routing settings.')">
+					<template #action
+						><UiButton @click="load">{{ t("Retry") }}</UiButton></template
+					>
+				</UiAlert>
+				<div v-else :inert="saving || undefined">
+					<RoutingForm
+						v-model:inputs="inputs"
+						v-model:strategy="strategy"
+						v-model:filtering="filtering"
+						:values="values"
+						:errors="errors"
+						:fields="fields"
+						:descriptions="descriptions"
+					/>
 				</div>
-				<RouterGeneral v-if="tab === 'general'" /></div
-		></UiTabs>
+				<footer v-if="!failed && !loading" class="routing-actions">
+					<span v-if="dirty" class="ui-text-secondary">{{ t("Unsaved changes") }}</span>
+					<UiButton appearance="tremor" size="small" :disabled="!dirty || saving" @click="reset">{{ t("Reset") }}</UiButton
+					><UiButton appearance="tremor" size="small" variant="primary" :disabled="!canSave" :loading="saving" @click="save">{{
+						t("Save Changes")
+					}}</UiButton>
+				</footer>
+			</div>
+			<RouterGeneral v-if="tab === 'general'" />
+		</UiTabs>
 	</div>
 </template>

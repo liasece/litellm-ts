@@ -22,7 +22,7 @@
 }
 .pg-chat__layout {
 	display: flex;
-	height: max(440px, calc(100dvh - 145px));
+	height: 100%;
 }
 .pg-chat__main {
 	display: flex;
@@ -301,9 +301,11 @@
 	font-size: 14px;
 }
 
-@media (max-width: 639px) {
+@media (min-width: 1024px) {
+	.pg-chat,
 	.pg-chat__card {
-		padding: 16px;
+		height: 100%;
+		min-height: 440px;
 	}
 }
 

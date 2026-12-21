@@ -14,32 +14,12 @@
 	display: none;
 }
 
-/* 桌面保持原有的“一行说明”外观：标题区只在 ≤1023px 出现。 */
-.access-organizations-locked .access-list-header.access-organizations-locked-header {
-	display: none;
-}
-
 /* ------------------------------------------------------------------ */
 /* Teams                                                               */
 /* ------------------------------------------------------------------ */
 
 @media (max-width: 767px) {
-	.access-page.access-teams-page {
-		padding: 12px 12px 24px;
-	}
-	.access-teams-page .access-list-header {
-		margin-bottom: 12px;
-		gap: 10px;
-	}
-	.access-teams-page .access-list-header h2 {
-		font-size: 24px;
-		line-height: 32px;
-		white-space: normal;
-	}
-	.access-teams-page .access-list-header > div {
-		min-width: 0;
-	}
-	.access-teams-page .access-list-header .ui-button {
+	.access-team-create {
 		width: 100%;
 		min-height: 40px;
 	}
@@ -147,21 +127,6 @@
 /* ------------------------------------------------------------------ */
 
 @media (max-width: 767px) {
-	.access-users-page {
-		padding: 12px 12px 24px;
-	}
-	.access-user-toolbar {
-		margin-bottom: 12px;
-		gap: 4px;
-	}
-	.access-user-toolbar h2 {
-		margin: 0 0 2px;
-		font-size: 24px;
-		line-height: 32px;
-	}
-	.access-user-toolbar > div {
-		min-width: 0;
-	}
 	.access-user-list-controls {
 		padding: 12px;
 	}
@@ -326,28 +291,7 @@
 /* Organizations                                                       */
 /* ------------------------------------------------------------------ */
 
-/* 修复企业版组织列表在容器内被 width:100% + 左右外边距撑宽的问题。 */
-.access-organizations-page {
-	width: auto;
-	min-width: 0;
-}
-
 @media (max-width: 1023px) {
-	.access-organizations-locked {
-		padding: 16px 16px 32px;
-		min-width: 0;
-	}
-	.access-organizations-locked .access-list-header.access-organizations-locked-header {
-		display: flex;
-		margin-bottom: 16px;
-	}
-	.access-organizations-locked-header h2 {
-		font-size: 24px;
-		line-height: 32px;
-	}
-	.access-organizations-locked-header > div {
-		min-width: 0;
-	}
 	.access-enterprise-note-card {
 		padding: 16px;
 		border: 1px solid #e5e7eb;
@@ -383,23 +327,15 @@
 	.access-enterprise-gate-link:active {
 		background: #dbeafe;
 	}
-	.access-organizations-page {
-		margin: 0;
-		padding: 16px 16px 32px;
-	}
 	.access-organization-list {
 		max-height: none;
 	}
 }
 
 @media (max-width: 640px) {
-	.access-organizations-page {
-		padding: 12px 12px 24px;
-	}
-	.access-organizations-page > .ui-button {
+	.access-organization-create {
 		width: 100%;
 		min-height: 40px;
-		margin-bottom: 12px;
 	}
 	.access-organizations-page .access-organization-filters {
 		padding: 12px;

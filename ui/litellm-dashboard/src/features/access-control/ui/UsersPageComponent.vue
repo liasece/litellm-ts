@@ -2,6 +2,7 @@
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiPagination from "@/features/platform/ui/UiPagination.vue";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
@@ -144,14 +145,11 @@ onMounted(() => {
 onBeforeUnmount(store.dispose);
 </script>
 <template>
-	<main class="access-users-page">
+	<div class="ui-page-stack access-users-page">
 		<AccessNoticeComponent :error="state.error" :message="state.message" />
-		<header class="access-user-toolbar">
-			<div>
-				<h2>{{ t("Internal Users") }}</h2>
-				<span class="access-muted">{{ t("Manage users and their organization and team access") }}</span>
-			</div>
-		</header>
+		<UiPageHeader :title="t('Internal Users')">
+			<template #description>{{ t("Manage users and their organization and team access") }}</template>
+		</UiPageHeader>
 		<section class="access-user-list">
 			<div class="access-user-list-controls">
 				<form class="access-user-search" role="search" @submit.prevent="searchEmail">
@@ -226,5 +224,5 @@ onBeforeUnmount(store.dispose);
 			@update:open="!$event && (state.deleting = null)"
 			@confirm="store.remove"
 		/>
-	</main>
+	</div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
@@ -39,11 +40,15 @@ const examples: readonly ApiReferenceExample[] = examplesData;
 const baseUrl = computed(() => apiReferenceBaseUrl(application.state.proxySettings));
 </script>
 <template>
-	<div class="api-reference-grid">
-		<div ref="block" class="api-reference-block">
-			<div class="api-reference-heading">
-				<p>{{ t("OpenAI Compatible Proxy: API Reference") }}</p>
-				<a
+	<div ref="block" class="ui-page-stack api-reference-block">
+		<UiPageHeader :title="t('OpenAI Compatible Proxy: API Reference')">
+			<template #description>{{
+				t(
+					"LiteLLM is OpenAI Compatible. This means your API Key works with the OpenAI SDK. Just replace the base_url to point to your litellm proxy. Example Below",
+				)
+			}}</template>
+			<template #actions
+				><a
 					href="https://docs.litellm.ai/docs/proxy/user_keys"
 					target="_blank"
 					rel="noopener noreferrer"
@@ -54,50 +59,16 @@ const baseUrl = computed(() => apiReferenceBaseUrl(application.state.proxySettin
 						class="api-reference-sr-only"
 						>{{ t("(opens in a new tab)") }}</span
 					></a
-				>
-			</div>
-			<p class="api-reference-description">
-				{{
-					t(
-						"LiteLLM is OpenAI Compatible. This means your API Key works with the OpenAI SDK. Just replace the base_url to point to your litellm proxy. Example Below",
-					)
-				}}
-			</p>
-			<UiTabs v-model="active" appearance="tremor" :items="examples.map((example) => ({ key: example.key, label: example.label }))"
-				><div v-for="example in examples" :key="example.key" :hidden="active !== example.key">
-					<ApiReferenceCodeComponent :example="example" :base-url="baseUrl" /></div
-			></UiTabs>
-		</div>
+				></template
+			>
+		</UiPageHeader>
+		<UiTabs v-model="active" appearance="tremor" :items="examples.map((example) => ({ key: example.key, label: example.label }))"
+			><div v-for="example in examples" :key="example.key" :hidden="active !== example.key">
+				<ApiReferenceCodeComponent :example="example" :base-url="baseUrl" /></div
+		></UiTabs>
 	</div>
 </template>
 <style>
-.api-reference-grid {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	margin-top: 8px;
-	width: 100%;
-	gap: 8px;
-	padding: 16px;
-}
-.api-reference-block {
-	margin-bottom: 20px;
-	min-width: 0;
-}
-.api-reference-heading {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: 8px 12px;
-}
-.api-reference-heading > p {
-	margin: 0;
-	min-width: 0;
-	font-size: 24px;
-	line-height: 32px;
-	font-weight: 600;
-	color: #111827;
-}
 .api-reference-doc-link {
 	display: inline-flex;
 	flex-shrink: 0;
@@ -125,12 +96,6 @@ const baseUrl = computed(() => apiReferenceBaseUrl(application.state.proxySettin
 .api-reference-doc-link:active {
 	transform: translateY(0.5px);
 }
-.api-reference-description {
-	margin: 8px 0;
-	font-size: 12.4px;
-	line-height: 18.4px;
-	color: #6b7280;
-}
 .api-reference-sr-only {
 	position: absolute;
 	width: 1px;
@@ -142,22 +107,8 @@ const baseUrl = computed(() => apiReferenceBaseUrl(application.state.proxySettin
 	white-space: nowrap;
 	border-width: 0;
 }
-@media (min-width: 640px) {
-	.api-reference-grid {
-		height: 80vh;
-		padding: 32px;
-	}
-}
 /* 手机端：标题与文档链接纵向排列，标签页换行而不是被裁切，复制按钮放大到触屏尺寸。 */
 @media (max-width: 640px) {
-	.api-reference-heading {
-		align-items: flex-start;
-		flex-direction: column;
-	}
-	.api-reference-heading > p {
-		font-size: 22px;
-		line-height: 30px;
-	}
 	.api-reference-doc-link {
 		min-height: 40px;
 	}

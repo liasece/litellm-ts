@@ -6,6 +6,7 @@ import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport"
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import ProviderLogoComponent from "../../providers/ui/ProviderLogoComponent.vue";
@@ -165,29 +166,31 @@ onBeforeUnmount(store.dispose);
 </script>
 <template>
 	<div v-if="state.loading" class="cp-loading"><UiSpinner :size="32" /></div>
-	<div v-else class="cliproxy-page subscriptions-page">
-		<div class="cp-page-heading">
-			<div class="cp-between cp-wrap cp-gap-12">
-				<h2>{{ t("Subscriptions") }}</h2>
-				<div class="subscription-shortcuts">
-					<UiSelect
-						:model-value="targetProvider || null"
-						:placeholder="t('Jump to provider')"
-						:aria-label="t('Jump to provider')"
-						:options="providers.map((provider) => ({ value: provider.value, label: provider.label }))"
-						searchable
-						@update:model-value="jumpToProvider"
-					/>
-					<a :href="getServerRootPath().replace(/\/+$/, '') + '/ui/subscriptions/runtime'">{{ t("Manage runtime") }}</a>
-				</div>
-			</div>
-			<span class="cp-secondary">{{
-				t(
-					"First-party subscription accounts for Codex, Claude, Kimi, Antigravity, xAI, CommandCode, OpenCode Go, DevEco Code and OpenKodo. Model deployments use these accounts; API keys and base URLs stay out of the model configuration.",
-				)
-			}}</span>
-		</div>
-		<UiAlert v-if="state.status?.last_error" class="cp-mb-16" type="warning" :title="state.status.last_error" />
+	<div v-else class="ui-page-stack cliproxy-page subscriptions-page">
+		<UiPageHeader :title="t('Subscriptions')">
+			<template #description>
+				{{
+					t(
+						"First-party subscription accounts for Codex, Claude, Kimi, Antigravity, xAI, CommandCode, OpenCode Go, DevEco Code and OpenKodo. Model deployments use these accounts; API keys and base URLs stay out of the model configuration.",
+					)
+				}}
+			</template>
+			<template #actions>
+				<UiSelect
+					class="subscription-provider-jump"
+					:model-value="targetProvider || null"
+					:placeholder="t('Jump to provider')"
+					:aria-label="t('Jump to provider')"
+					:options="providers.map((provider) => ({ value: provider.value, label: provider.label }))"
+					searchable
+					@update:model-value="jumpToProvider"
+				/>
+				<a class="subscription-runtime-link" :href="getServerRootPath().replace(/\/+$/, '') + '/ui/subscriptions/runtime'">{{
+					t("Manage runtime")
+				}}</a>
+			</template>
+		</UiPageHeader>
+		<UiAlert v-if="state.status?.last_error" type="warning" :title="state.status.last_error" />
 		<div class="subscription-provider-list">
 			<section
 				v-for="provider in providers"
@@ -218,7 +221,7 @@ onBeforeUnmount(store.dispose);
 							fallback-class="provider-identity-logo"
 						/>
 						<div class="subscription-provider-title">
-							<h3>{{ provider.label }}</h3>
+							<h2>{{ provider.label }}</h2>
 							<span v-if="state.status" class="cp-secondary cp-xs">{{ accountSummary(provider.source) }}</span>
 						</div>
 					</div>
@@ -304,20 +307,8 @@ onBeforeUnmount(store.dispose);
 	</div>
 </template>
 <style scoped>
-.subscription-shortcuts {
-	display: flex;
-	gap: 14px;
-	align-items: center;
-	flex-wrap: wrap;
-	max-width: 100%;
-}
-.subscription-shortcuts .ui-select {
+.subscriptions-page :deep(.subscription-provider-jump) {
 	width: min(200px, 100%);
-}
-.cp-page-heading .cp-secondary {
-	display: block;
-	margin-top: 6px;
-	font-size: 13px;
 }
 .subscription-provider-list {
 	display: flex;
@@ -363,10 +354,11 @@ onBeforeUnmount(store.dispose);
 .subscription-provider-title {
 	min-width: 0;
 }
-.subscription-provider h3 {
+.subscription-provider-title h2 {
 	margin: 0;
 	font-size: 16px;
 	line-height: 24px;
+	font-weight: 600;
 	overflow-wrap: anywhere;
 }
 .subscription-provider-accounts {
@@ -379,9 +371,6 @@ onBeforeUnmount(store.dispose);
 	margin-top: 0;
 }
 @media (max-width: 640px) {
-	.subscriptions-page.cliproxy-page {
-		padding: 12px;
-	}
 	.subscription-provider {
 		padding: 12px;
 	}
@@ -411,7 +400,7 @@ onBeforeUnmount(store.dispose);
 	.subscription-provider-quota-description {
 		display: none;
 	}
-	.subscriptions-page .cp-page-heading a {
+	.subscription-runtime-link {
 		display: inline-flex;
 		min-height: 40px;
 		align-items: center;

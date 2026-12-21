@@ -31,19 +31,21 @@ const tabs = [
 .pg-page {
 	display: flex;
 	flex-direction: column;
-	flex: 1;
-	width: 100%;
-	min-height: 0;
-	padding: 10px var(--ui-page-padding) var(--ui-page-padding);
+	gap: 8px;
 }
-.pg-page > .ui-tabs {
-	flex-shrink: 0;
-}
-</style>
 
-<style>
-.pg-page > .pg-chat,
-.pg-page > .pg-compare {
-	margin-top: 8px;
+/* 桌面端在标签栏下分配剩余高度，避免用视口高度猜测导航栏和页边距占用的空间。 */
+@media (min-width: 1024px) {
+	.pg-page {
+		height: 100%;
+	}
+	.pg-page > .ui-tabs {
+		flex: none;
+	}
+	.pg-page > .pg-chat,
+	.pg-page > .pg-compare {
+		flex: 1;
+		min-height: 440px;
+	}
 }
 </style>

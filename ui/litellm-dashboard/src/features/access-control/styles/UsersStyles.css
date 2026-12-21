@@ -1,24 +1,6 @@
 .access-users-page {
-	width: 100%;
-	min-width: 0;
-	overflow: hidden;
-	padding: var(--ui-page-padding);
 	font: 14px/20px var(--ui-font-sans);
 	color: #111827;
-}
-.access-user-toolbar {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	align-items: center;
-	margin-bottom: 16px;
-}
-.access-users-page > .ui-tabs {
-	margin-bottom: 16px;
-}
-.access-user-toolbar h2 {
-	font: 600 20px/28px var(--ui-font-sans);
-	margin-bottom: 4px;
 }
 .access-user-list {
 	background: var(--ui-surface);
@@ -400,11 +382,6 @@
 }
 .access-success-text {
 	color: #22c55e;
-}
-@media (min-width: 640px) {
-	.access-users-page {
-		padding: 32px;
-	}
 }
 @media (max-width: 639px) {
 	.access-csv-columns > div {

@@ -1,39 +1,5 @@
 @import "./ModelListStyles.css";
 
-.models-page {
-	min-width: 0;
-	/* 工作台画布由应用外壳统一下发，模型页只负责把白色面板放上去。 */
-	background: var(--ui-canvas);
-}
-.models-layout {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	width: 100%;
-	padding: var(--ui-page-padding);
-}
-.models-heading {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 12px;
-	justify-content: space-between;
-	align-items: center;
-}
-.models-heading h2 {
-	font-size: 18px;
-	line-height: 26px;
-	font-weight: 600;
-	color: var(--ui-text);
-}
-.models-heading p {
-	font-size: 13px;
-	line-height: 19px;
-	color: var(--ui-text-muted);
-}
-.model-heading-actions {
-	flex-wrap: wrap;
-	justify-content: flex-end;
-}
 .models-request-provider {
 	display: inline-flex;
 	align-items: center;
@@ -266,13 +232,6 @@
 	height: 6px;
 	border-radius: 50%;
 }
-@media (max-width: 639px) {
-	.models-layout {
-		padding: var(--ui-page-padding);
-		gap: 8px;
-	}
-}
-
 @media (max-width: 767px) {
 	.model-scope,
 	.model-toolbar {
@@ -334,17 +293,7 @@
 	height: 20px;
 }
 
-/* 手机端：标题区与刷新入口换行排列，刷新按钮达到触屏命中尺寸。 */
 @media (max-width: 767px) {
-	.models-heading {
-		flex-wrap: wrap;
-		gap: 8px;
-		margin-bottom: 12px;
-	}
-	.model-heading-actions {
-		width: 100%;
-		justify-content: flex-start;
-	}
 	.models-request-provider {
 		white-space: nowrap;
 	}
@@ -367,7 +316,7 @@
 }
 
 @media (max-width: 640px) {
-	/* 手机端页头空间紧张：刷新按钮挪进筛选工具条，标题与操作分成两行。 */
+	/* 手机端卡片随内容展开，由主区统一滚动。 */
 	.models-section {
 		height: auto;
 		min-height: 60vh;

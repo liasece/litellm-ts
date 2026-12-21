@@ -2,8 +2,6 @@
 @import "./CliProxyAccountDialogStyles.css";
 
 .cliproxy-page {
-	width: 100%;
-	padding: var(--ui-page-padding);
 	color: var(--ui-text);
 	font-size: 14px;
 	font-family: var(--ui-font-antd);
@@ -12,19 +10,6 @@
 .cliproxy-page *,
 .cp-confirm-popover * {
 	box-sizing: border-box;
-}
-.cliproxy-page h2 {
-	margin: 0 0 4px;
-	color: var(--ui-text);
-	font-size: 20px;
-	line-height: 32px;
-	font-weight: 600;
-}
-.cliproxy-page h3 {
-	margin: 0 0 4px;
-	font-size: 20px;
-	line-height: 1.4;
-	font-weight: 600;
 }
 .cliproxy-page strong {
 	font-weight: 600;
@@ -36,17 +21,11 @@
 .cliproxy-page a:hover {
 	color: #69b1ff;
 }
-.cp-page-heading {
-	margin-bottom: 16px;
-}
 .cp-loading {
 	display: flex;
 	height: 256px;
 	align-items: center;
 	justify-content: center;
-}
-.cp-tabs {
-	margin-bottom: 16px;
 }
 .cp-secondary {
 	color: var(--ui-text-muted);
@@ -371,9 +350,6 @@
 	grid-column: span 2;
 }
 @media (min-width: 768px) {
-	.cliproxy-page {
-		padding: 24px;
-	}
 	.cp-quota-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
@@ -422,14 +398,6 @@
 	}
 }
 
-.cp-page-heading {
-	font-size: 16px;
-	line-height: 24px;
-}
-.cp-page-heading > .cp-secondary {
-	font-size: 14px;
-	line-height: 22px;
-}
 .cp-tabs .ui-tabs__list {
 	border-bottom: 0;
 	box-shadow: inset 0 -1px #f0f0f0;

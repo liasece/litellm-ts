@@ -1,10 +1,5 @@
 .usage-page {
-	width: 100%;
-	min-width: 0;
-	min-height: 100%;
 	position: relative;
-	padding: var(--ui-page-padding);
-	background: var(--ui-canvas);
 }
 
 .usage-page h2,
@@ -15,17 +10,6 @@
 	color: var(--ui-text);
 	margin: 0;
 	letter-spacing: -0.01em;
-}
-
-.usage-page p {
-	margin: 0;
-}
-
-.usage-page-content {
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
 }
 
 .usage-toolbar {
@@ -184,17 +168,6 @@
 	font-weight: 600;
 	box-shadow: var(--ui-input-shadow);
 }
-.usage-empty-range {
-	margin-top: 12px;
-}
-
-.usage-heading {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px 12px;
-}
 
 .usage-solid-tabs .ui-tabs__list {
 	display: inline-flex;
@@ -228,13 +201,6 @@
 
 .usage-solid-tabs .ui-tabs__tab::after {
 	display: none;
-}
-
-.usage-global-panels > div {
-	margin-top: 8px;
-}
-.usage-global-panels > .usage-global-cost {
-	margin-top: 12px;
 }
 
 .usage-global-cost {

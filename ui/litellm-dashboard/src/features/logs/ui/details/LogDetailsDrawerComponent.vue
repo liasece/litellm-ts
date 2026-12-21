@@ -354,7 +354,7 @@ onBeforeUnmount(() => {
 					</div>
 				</div>
 			</aside>
-			<main class="ld-main">
+			<div class="ld-main">
 				<LogDetailsHeaderComponent
 					:log="details.enriched.value ?? current"
 					:in-progress="details.inProgress.value"
@@ -384,7 +384,7 @@ onBeforeUnmount(() => {
 						@open-settings="emit('open-settings')"
 					/>
 				</div>
-			</main>
+			</div>
 		</div>
 		<SessionSimulationDrawerComponent
 			v-if="sessionGroup"

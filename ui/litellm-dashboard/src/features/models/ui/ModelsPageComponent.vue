@@ -7,6 +7,7 @@ import UiAccessDenied from "../../platform/ui/UiAccessDenied.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiHeroIcon from "../../platform/ui/UiHeroIcon.vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { currentPageKey } from "../../application/logic/PageContext";
@@ -153,106 +154,101 @@ onBeforeUnmount(() => {
 </script>
 <template>
 	<UiAccessDenied v-if="denied" :message="t('Ask your proxy admin for access to view all models')" />
-	<div v-else class="models-page">
-		<div class="models-layout">
-			<header class="models-heading">
-				<div>
-					<h2>{{ title }}</h2>
-					<p v-if="subtitle">{{ subtitle }}</p>
-				</div>
-				<div class="model-inline model-heading-actions">
-					<template v-if="section === 'models'">
-						<span v-if="lastRefreshed" class="models-last-refreshed">{{ t("Last Refreshed:") }} {{ lastRefreshed }}</span>
-						<button
-							type="button"
-							class="models-refresh"
-							:disabled="store.state.loading"
-							:aria-label="t('Refresh models')"
-							@click="refresh"
-						>
-							<UiHeroIcon name="RefreshIcon" :size="12" /></button
-						><UiButton v-if="addAllowed" appearance="tremor" size="small" variant="primary" @click="addOpen = true"
-							><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add Model") }}</UiButton
-						>
-					</template>
-					<a v-if="admin" :href="subscriptionsHref" class="models-request-provider"
-						><UiIcon name="CrownOutlined" :size="12" />{{ t("Subscription accounts") }}</a
+	<div v-else class="models-page ui-page-stack ui-page-stack--compact">
+		<UiPageHeader :title="title">
+			<template v-if="subtitle" #description>{{ subtitle }}</template>
+			<template #actions>
+				<template v-if="section === 'models'">
+					<span v-if="lastRefreshed" class="models-last-refreshed">{{ t("Last Refreshed:") }} {{ lastRefreshed }}</span>
+					<button
+						type="button"
+						class="models-refresh"
+						:disabled="store.state.loading"
+						:aria-label="t('Refresh models')"
+						@click="refresh"
 					>
-					<a href="https://models.litellm.ai/?request=true" target="_blank" rel="noreferrer" class="models-request-provider"
-						><UiIcon name="PlusCircleOutlined" :size="12" />{{ t("Request Provider") }}</a
+						<UiHeroIcon name="RefreshIcon" :size="12" /></button
+					><UiButton v-if="addAllowed" appearance="tremor" size="small" variant="primary" @click="addOpen = true"
+						><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add Model") }}</UiButton
 					>
-				</div>
-			</header>
-			<div class="models-section">
-				<ModelList
-					v-if="section === 'models'"
-					:store="store"
-					:catalog="catalog"
-					:health="health"
-					:admin="role === 'Admin'"
-					:user-id="userId"
-					:subscriptions-base="uiBase"
-					:can-add="addAllowed"
-					@select="selected = $event"
-					@fallback="actions('fallback', $event)"
-					@override="actions('override', $event)"
-					@convert="convertModel = $event"
-					@delete="actions('delete', $event)"
-					@settings="actions('settings')"
-					@credential="credential"
-					@add="addOpen = true"
-				/>
-				<ModelCredentials v-else-if="section === 'credentials' && ready" :catalog="catalog" @changed="credentials" />
-				<ModelRetrySettings v-else-if="section === 'retries' && ready" :catalog="catalog" :model-groups="modelGroups" />
-				<ModelAliases v-else-if="section === 'aliases' && ready" :catalog="catalog" @changed="aliasesChanged" />
-				<ModelCodexApi v-else-if="section === 'codex-api' && ready" :catalog="catalog" :model-groups="modelGroups" />
-				<ModelPriceData v-else-if="section === 'prices'" @reloaded="refresh" />
-			</div>
-			<!-- 表单自带「Add Model」提交按钮；弹窗默认页脚的 OK 没有绑定任何动作，点了不会提交也不会关闭，所以整条页脚关掉。 -->
-			<UiDialog
-				:open="addOpen"
-				:title="t('Add Model')"
-				width="900"
-				scroll-mode="overlay"
-				:show-footer="false"
-				@update:open="addOpen = $event"
-			>
-				<ModelAdd
-					v-if="addOpen && ready"
-					:catalog="catalog"
-					:admin="admin"
-					:team-admin="teamAdmin"
-					:premium="premium"
-					:user-id="userId"
-					@created="created"
-					@cancel="addOpen = false"
-				/>
-			</UiDialog>
-			<ModelActionsDialog
-				v-if="action"
-				:mode="action"
-				:model="actionModel"
+				</template>
+				<a v-if="admin" :href="subscriptionsHref" class="models-request-provider"
+					><UiIcon name="CrownOutlined" :size="12" />{{ t("Subscription accounts") }}</a
+				>
+				<a href="https://models.litellm.ai/?request=true" target="_blank" rel="noreferrer" class="models-request-provider"
+					><UiIcon name="PlusCircleOutlined" :size="12" />{{ t("Request Provider") }}</a
+				>
+			</template>
+		</UiPageHeader>
+		<div class="models-section">
+			<ModelList
+				v-if="section === 'models'"
+				:store="store"
 				:catalog="catalog"
-				:model-groups="modelGroups"
-				@close="action = null"
-				@changed="refresh"
-			/>
-			<ModelAliasConvertDialog
-				v-if="convertModel"
-				:open="true"
-				:model="convertModel"
-				@close="convertModel = null"
-				@converted="converted"
-			/>
-			<ModelDetailsDrawer
-				v-if="selected"
-				:model-id="selected"
-				:catalog="catalog"
-				:role="role"
+				:health="health"
+				:admin="role === 'Admin'"
 				:user-id="userId"
-				@close="selected = null"
-				@updated="refresh"
+				:subscriptions-base="uiBase"
+				:can-add="addAllowed"
+				@select="selected = $event"
+				@fallback="actions('fallback', $event)"
+				@override="actions('override', $event)"
+				@convert="convertModel = $event"
+				@delete="actions('delete', $event)"
+				@settings="actions('settings')"
+				@credential="credential"
+				@add="addOpen = true"
 			/>
+			<ModelCredentials v-else-if="section === 'credentials' && ready" :catalog="catalog" @changed="credentials" />
+			<ModelRetrySettings v-else-if="section === 'retries' && ready" :catalog="catalog" :model-groups="modelGroups" />
+			<ModelAliases v-else-if="section === 'aliases' && ready" :catalog="catalog" @changed="aliasesChanged" />
+			<ModelCodexApi v-else-if="section === 'codex-api' && ready" :catalog="catalog" :model-groups="modelGroups" />
+			<ModelPriceData v-else-if="section === 'prices'" @reloaded="refresh" />
 		</div>
+		<!-- 表单自带「Add Model」提交按钮；弹窗默认页脚的 OK 没有绑定任何动作，点了不会提交也不会关闭，所以整条页脚关掉。 -->
+		<UiDialog
+			:open="addOpen"
+			:title="t('Add Model')"
+			width="900"
+			scroll-mode="overlay"
+			:show-footer="false"
+			@update:open="addOpen = $event"
+		>
+			<ModelAdd
+				v-if="addOpen && ready"
+				:catalog="catalog"
+				:admin="admin"
+				:team-admin="teamAdmin"
+				:premium="premium"
+				:user-id="userId"
+				@created="created"
+				@cancel="addOpen = false"
+			/>
+		</UiDialog>
+		<ModelActionsDialog
+			v-if="action"
+			:mode="action"
+			:model="actionModel"
+			:catalog="catalog"
+			:model-groups="modelGroups"
+			@close="action = null"
+			@changed="refresh"
+		/>
+		<ModelAliasConvertDialog
+			v-if="convertModel"
+			:open="true"
+			:model="convertModel"
+			@close="convertModel = null"
+			@converted="converted"
+		/>
+		<ModelDetailsDrawer
+			v-if="selected"
+			:model-id="selected"
+			:catalog="catalog"
+			:role="role"
+			:user-id="userId"
+			@close="selected = null"
+			@updated="refresh"
+		/>
 	</div>
 </template>

@@ -4,29 +4,9 @@
 	font-size: 14px;
 	line-height: 22px;
 }
-.usage-upstream-quota > header {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: 12px;
-	margin-bottom: 16px;
-}
-.usage-upstream-quota h4 {
-	font-size: 16.4px;
-	line-height: 26.4px;
-	font-weight: 500;
-	margin: 0 0 4px;
-	color: #111827;
-}
-.usage-upstream-quota > header p {
-	color: #00000073;
-	margin: 0;
-}
-.usage-upstream-quota > .ui-alert {
-	margin-bottom: 16px;
-}
 .usage-quota-table-wrap {
+	/* 表内绝对定位的读屏提示也应随表格滚动，避免其静态位置撑宽外层页面。 */
+	position: relative;
 	border: 1px solid #e5e7eb;
 	border-radius: 8px;
 	background: #fff;

@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
-import UiTabs from "../../platform/ui/UiTabs.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
 import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
@@ -36,8 +36,7 @@ const auth = useAuthenticationStore(),
 	deleting = ref<AccessOrganization | null>(null),
 	detailId = ref(""),
 	edit = ref(false),
-	catalog = shallowRef(emptyAccessCatalog()),
-	tab = ref("organizations");
+	catalog = shallowRef(emptyAccessCatalog());
 const store = createResourceStore((signal) => accessApi.organizations({ org_id: orgId.value, org_alias: alias.value }, signal)),
 	{ state, rows } = store;
 const createdTime = useTimeRangeFilter<AccessRecord>({
@@ -238,13 +237,10 @@ onMounted(() => {
 onBeforeUnmount(store.dispose);
 </script>
 <template>
-	<main v-if="!auth.state.session?.premium_user" class="access-organizations-locked">
-		<header class="access-list-header access-organizations-locked-header">
-			<div>
-				<h2>{{ t("Organizations") }}</h2>
-				<span class="access-muted">{{ t("Manage organizations, their members, models, and shared budgets") }}</span>
-			</div>
-		</header>
+	<div v-if="!auth.state.session?.premium_user" class="ui-page-stack">
+		<UiPageHeader :title="t('Organizations')">
+			<template #description>{{ t("Manage organizations, their members, models, and shared budgets") }}</template>
+		</UiPageHeader>
 		<div class="access-enterprise-note-card">
 			<p class="access-enterprise-note">
 				<span class="access-enterprise-note__sentence"
@@ -264,8 +260,8 @@ onBeforeUnmount(store.dispose);
 				>
 			</p>
 		</div>
-	</main>
-	<main v-else class="access-organizations-page">
+	</div>
+	<div v-else class="ui-page-stack access-organizations-page">
 		<AccessNoticeComponent :error="state.error" :message="state.message" /><OrganizationDetailsComponent
 			v-if="detailId"
 			:key="detailId"
@@ -275,15 +271,15 @@ onBeforeUnmount(store.dispose);
 			can-edit
 			@back="detailId = ''"
 			@changed="changed"
-		/><template v-else
-			><UiButton
-				v-if="auth.userRole.value === 'Admin' || auth.userRole.value === 'Org Admin'"
-				appearance="tremor"
-				variant="primary"
-				@click="createOpen = true"
-				>{{ t("+ Create New Organization") }}</UiButton
-			><UiTabs v-model="tab" appearance="tremor" :items="[{ key: 'organizations', label: t('Your Organizations') }]" />
-			<p>{{ t("Click on “Organization ID” to view organization details.") }}</p>
+		/><template v-else>
+			<UiPageHeader :title="t('Your Organizations')">
+				<template #description>{{ t("Click on “Organization ID” to view organization details.") }}</template>
+				<template v-if="auth.userRole.value === 'Admin' || auth.userRole.value === 'Org Admin'" #actions>
+					<UiButton class="access-organization-create" appearance="tremor" variant="primary" @click="createOpen = true">
+						{{ t("+ Create New Organization") }}
+					</UiButton>
+				</template>
+			</UiPageHeader>
 			<UiCard class="access-organization-list"
 				><div class="access-organization-filters">
 					<div class="access-tags">
@@ -383,5 +379,5 @@ onBeforeUnmount(store.dispose);
 			@update:open="!$event && (deleting = null)"
 			@confirm="remove"
 		/>
-	</main>
+	</div>
 </template>

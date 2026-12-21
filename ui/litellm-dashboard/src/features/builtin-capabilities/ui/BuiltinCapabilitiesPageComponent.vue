@@ -5,6 +5,7 @@ import UiCard from "../../platform/ui/UiCard.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiFormField from "../../platform/ui/UiFormField.vue";
 import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
@@ -29,11 +30,12 @@ onBeforeUnmount(store.dispose);
 </script>
 <template>
 	<div v-if="state.loading" class="builtin-loading"><UiSpinner /></div>
-	<div v-else class="builtin-capabilities-page">
-		<div class="builtin-page-heading">
-			<h1>{{ t("Built-in Capabilities") }}</h1>
-			<p>{{ t("Manage private capabilities executed by LiteLLM. Models opt in separately from their model settings.") }}</p>
-		</div>
+	<div v-else class="ui-page-stack builtin-capabilities-page">
+		<UiPageHeader :title="t('Built-in Capabilities')">
+			<template #description>
+				{{ t("Manage private capabilities executed by LiteLLM. Models opt in separately from their model settings.") }}
+			</template>
+		</UiPageHeader>
 		<form class="builtin-cards" @submit.prevent="store.save">
 			<UiCard v-for="card in capabilityPresentation" :key="card.id">
 				<div class="builtin-card-heading">

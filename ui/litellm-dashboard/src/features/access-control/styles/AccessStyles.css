@@ -1,15 +1,12 @@
 @import "./MembershipStyles.css";
 @import "./ResourceDetailHeaderStyles.css";
 @import "./MobileStyles.css";
-.access-page {
-	padding: var(--ui-page-padding);
+.access-teams-page {
 	color: var(--ui-text);
 	font-family: var(--ui-font-antd);
 	font-size: 14px;
 	line-height: 1.5714285714;
-	min-width: 0;
 }
-.access-page h2,
 .access-detail-header h2 {
 	font-size: 20px;
 	line-height: 28px;
@@ -17,16 +14,6 @@
 	margin: 0;
 	/* Ant Design headings break inside long words so the flex row can shrink. */
 	word-break: break-word;
-}
-.access-list-header {
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
-	margin-bottom: 16px;
-	gap: 16px;
-}
-.access-list-header .ui-button {
-	flex-shrink: 0;
 }
 .access-muted {
 	color: var(--ui-text-muted);
@@ -580,7 +567,7 @@
 	background: #ff4d4f !important;
 	border-color: transparent !important;
 }
-.access-notice {
+:where(:not(.ui-page-stack)) > .access-notice {
 	margin-bottom: 16px;
 }
 .access-success {
@@ -708,9 +695,6 @@
 	}
 }
 @media (max-width: 639px) {
-	.access-page {
-		padding: 24px 48px;
-	}
 	.access-organization-detail {
 		padding: 0;
 	}
@@ -730,12 +714,6 @@
 	}
 	.access-resource-grid {
 		grid-template-columns: 1fr;
-	}
-	.access-list-header {
-		gap: 8px;
-	}
-	.access-list-header h2 {
-		white-space: nowrap;
 	}
 }
 
@@ -804,15 +782,8 @@
 .access-project-form .ui-form-field__error {
 	min-height: 24px;
 }
-.access-list-header > div {
-	line-height: 24px;
-}
-.access-list-header > div > .access-muted {
-	display: block;
-	line-height: 24px;
-}
 
-.access-page .ui-tabs__tab--active:hover:not(:disabled),
+.access-teams-page .ui-tabs__tab--active:hover:not(:disabled),
 .access-organization-detail .ui-tabs__tab--active:hover:not(:disabled),
 .access-user-detail .ui-tabs__tab--active:hover:not(:disabled),
 .access-team-detail .ui-tabs__tab--active:hover:not(:disabled) {

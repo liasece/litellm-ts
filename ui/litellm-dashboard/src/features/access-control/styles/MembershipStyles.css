@@ -27,17 +27,6 @@
 	height: 32px;
 	margin-left: 8px;
 }
-.access-teams-page h2 {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-.access-teams-page {
-	padding: 16px;
-}
-.access-teams-page > .ui-tabs {
-	margin-bottom: 16px;
-}
 .access-team-toolbar {
 	flex-wrap: wrap;
 }
@@ -328,9 +317,6 @@
 	background: #dcfce7;
 }
 @media (min-width: 640px) {
-	.access-teams-page {
-		padding: 24px 48px;
-	}
 	.access-overview-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
@@ -524,23 +510,6 @@
 	font-size: 13px;
 }
 
-.access-teams-page .access-list-header > div {
-	line-height: 24px;
-}
-.access-teams-page .access-list-header > div > .access-muted {
-	display: block;
-	line-height: 24px;
-}
-
-.access-teams-page .access-list-header {
-	flex-wrap: wrap;
-	gap: 12px;
-}
-@media (max-width: 639px) {
-	.access-page.access-teams-page {
-		padding: 16px;
-	}
-}
 @media (max-width: 767px) {
 	.access-team-toolbar .ui-pagination__size {
 		display: none;

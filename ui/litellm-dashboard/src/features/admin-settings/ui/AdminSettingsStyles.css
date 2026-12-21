@@ -1,16 +1,7 @@
 .admin-settings-page {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	gap: 16px;
 	max-width: 900px;
-	padding: var(--ui-page-padding);
 	font: 14px/22px var(--ui-font-sans);
 	color: var(--ui-text);
-}
-.admin-settings-page h1 {
-	font-size: 20px;
-	line-height: 28px;
-	font-weight: 650;
 }
 .admin-price-display,
 .admin-access {

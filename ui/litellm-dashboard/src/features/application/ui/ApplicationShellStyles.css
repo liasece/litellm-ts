@@ -134,6 +134,7 @@
 	overflow: hidden;
 }
 .application-main {
+	padding: var(--ui-page-padding);
 	min-width: 0;
 	flex: 1;
 	overflow: auto;

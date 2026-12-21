@@ -1,34 +1,6 @@
-.speed-page {
-	display: flex;
-	flex-direction: column;
-	gap: 16px;
-	padding: var(--ui-page-padding);
-}
-.speed-page p {
-	margin: 0;
-}
-.speed-header {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: 12px;
-}
-.speed-header > div:first-child {
-	min-width: 0;
-}
-.speed-header h1 {
-	margin: 0;
-	font-size: 20px;
-	line-height: 28px;
-	font-weight: 600;
-	color: #111827;
-}
-.speed-header p {
+.speed-method p {
 	margin-top: 4px;
 	max-width: 768px;
-
-	font-size: 13px;
 	line-height: 1.6;
 	color: var(--ui-text-secondary);
 }

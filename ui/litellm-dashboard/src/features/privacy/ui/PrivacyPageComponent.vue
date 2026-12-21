@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
@@ -273,46 +274,45 @@ onMounted(store.initialize);
 onBeforeUnmount(store.dispose);
 </script>
 <template>
-	<div class="privacy-page">
-		<div class="privacy-header">
-			<div>
-				<h1>{{ t("Redaction") }}</h1>
-				<p>
-					{{
-						t(
-							"Before forwarding requests, the gateway replaces keys, passwords, email addresses, phone numbers, IDs and card numbers with stable placeholders such as",
-						)
-					}}
-					<span class="privacy-token" :title="t('This placeholder represents redacted data.')">{{ samplePlaceholder }}</span>
-					{{
-						t(
-							"and restores the original values in client responses. Dashed highlights in logs, conversations and JSON mark placeholders. This page stores counts, an eight-character fingerprint, length and the first three characters. It provides no access to the original values.",
-						)
-					}}
-				</p>
-			</div>
-			<div class="privacy-header__controls">
-				<UiButton size="small" :aria-label="t('Open redaction settings')" @click="settingsOpen = true">
-					<template #icon><UiIcon name="SettingOutlined" :size="14" /></template> {{ t("Settings") }}
-				</UiButton>
-				<label class="privacy-switch">
-					<UiSwitch
-						:model-value="state.settings?.enabled ?? true"
-						:loading="state.saving"
-						:disabled="state.settings === null"
-						:label="t('Redaction protection')"
-						@update:model-value="store.setEnabled"
+	<div class="ui-page-stack">
+		<UiPageHeader :title="t('Redaction')">
+			<template #description>
+				{{
+					t(
+						"Before forwarding requests, the gateway replaces keys, passwords, email addresses, phone numbers, IDs and card numbers with stable placeholders such as",
+					)
+				}}
+				<span class="privacy-token" :title="t('This placeholder represents redacted data.')">{{ samplePlaceholder }}</span>
+				{{
+					t(
+						"and restores the original values in client responses. Dashed highlights in logs, conversations and JSON mark placeholders. This page stores counts, an eight-character fingerprint, length and the first three characters. It provides no access to the original values.",
+					)
+				}}
+			</template>
+			<template #actions>
+				<div class="privacy-header__controls">
+					<UiButton size="small" :aria-label="t('Open redaction settings')" @click="settingsOpen = true">
+						<template #icon><UiIcon name="SettingOutlined" :size="14" /></template> {{ t("Settings") }}
+					</UiButton>
+					<label class="privacy-switch">
+						<UiSwitch
+							:model-value="state.settings?.enabled ?? true"
+							:loading="state.saving"
+							:disabled="state.settings === null"
+							:label="t('Redaction protection')"
+							@update:model-value="store.setEnabled"
+						/>
+						<span>{{ state.settings?.enabled === false ? t("Redaction is off") : t("Redaction is on") }}</span>
+					</label>
+					<UiSelect
+						:model-value="state.rangeDays"
+						:options="PRIVACY_RANGE_OPTIONS"
+						:aria-label="t('Date range')"
+						@update:model-value="store.setRange(Number($event))"
 					/>
-					<span>{{ state.settings?.enabled === false ? t("Redaction is off") : t("Redaction is on") }}</span>
-				</label>
-				<UiSelect
-					:model-value="state.rangeDays"
-					:options="PRIVACY_RANGE_OPTIONS"
-					:aria-label="t('Date range')"
-					@update:model-value="store.setRange(Number($event))"
-				/>
-			</div>
-		</div>
+				</div>
+			</template>
+		</UiPageHeader>
 
 		<UiAlert v-if="maskingOff" type="warning" :title="t('Redaction is off')">
 			{{

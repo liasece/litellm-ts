@@ -7,6 +7,7 @@ import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { currentPageKey } from "../../application/logic/PageContext";
@@ -161,6 +162,11 @@ const viewOptions = computed(() => [
 			]
 		: []),
 ]);
+const title = computed(() => {
+	const routeTitle = pageTitle(page?.value ?? "new_usage");
+	if (view.value === "global") return routeTitle;
+	return viewOptions.value.find((option) => option.value === view.value)?.label ?? routeTitle;
+});
 const entityOptions = computed<Record<string, EntityOption[]>>(() => ({
 	organization: app.state.organizations.map((o) => ({ label: o.organization_alias ?? "", value: o.organization_id })),
 	team: app.state.teams.map((t) => ({ label: t.team_alias ?? "", value: t.team_id })),
@@ -271,22 +277,10 @@ function icon(value: unknown) {
 }
 </script>
 <template>
-	<div class="usage-page">
-		<div class="usage-page-content">
-			<header v-if="section !== 'quota'" class="usage-heading">
-				<div>
-					<h2>
-						{{
-							view === "global" ? pageTitle(page ?? "new_usage") : viewOptions.find((option) => option.value === view)?.label
-						}}
-					</h2>
-				</div>
-				<UiButton
-					v-if="view === 'global' && section !== 'accounts'"
-					size="small"
-					:loading="exportLoading"
-					:disabled="exportLoading"
-					@click="openExport"
+	<div class="usage-page ui-page-stack ui-page-stack--compact">
+		<UiPageHeader v-if="section !== 'quota' && (section !== 'accounts' || accountAdmin)" :title="title">
+			<template v-if="view === 'global' && section !== 'accounts'" #actions>
+				<UiButton size="small" :loading="exportLoading" :disabled="exportLoading" @click="openExport"
 					><template #icon
 						><svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
 							<path
@@ -297,194 +291,192 @@ function icon(value: unknown) {
 							/></svg></template
 					>{{ t("Export Data") }}</UiButton
 				>
-			</header>
-			<UiAlert v-if="usageError && section !== 'quota'" type="error">
-				<template #title>{{ t("Failed to load usage data") }}</template>
-				{{ usageError }}
-				<template #action
-					><UiButton size="small" :loading="overview.state.loading" @click="retry">{{ t("Retry") }}</UiButton></template
-				>
-			</UiAlert>
-			<template v-if="section === 'quota'">
-				<UiAccessDenied v-if="!admin" :message="t('Ask your proxy admin for access to upstream account quota')" />
-				<UsageUpstreamQuota v-else :enabled="true" />
 			</template>
-			<template v-else>
-				<UiAccessDenied
-					v-if="section === 'accounts' && !accountAdmin"
-					:message="t('Ask your proxy admin for access to upstream account activity')"
-				/>
-				<template v-if="section !== 'accounts' || accountAdmin">
-					<div class="usage-toolbar">
-						<div class="usage-view-select">
-							<div class="usage-view-label">
-								<h3>{{ t("Usage View") }}</h3>
-								<p>{{ t("Select the usage data you want to view") }}</p>
-							</div>
-							<UiSelect class="usage-view-control" :model-value="view" :options="viewOptions" @update:model-value="changeView"
-								><template #value="{ option }"
-									><div class="usage-view-value">
-										<div>
-											<span class="usage-view-value-icon"><UiIcon :name="icon(option.value)" :size="16" /></span>
-										</div>
-										<span class="usage-view-value-label">{{ option.label }}</span>
-									</div></template
-								><template #option="{ option }"
-									><span class="usage-view-option"
-										><UiIcon :name="icon(option.value)" :size="16" /><span
-											><b>{{ option.label }}</b
-											><small>{{ option.description }}</small></span
-										></span
-									></template
-								></UiSelect
-							>
+		</UiPageHeader>
+		<UiAlert v-if="usageError && section !== 'quota'" type="error">
+			<template #title>{{ t("Failed to load usage data") }}</template>
+			{{ usageError }}
+			<template #action
+				><UiButton size="small" :loading="overview.state.loading" @click="retry">{{ t("Retry") }}</UiButton></template
+			>
+		</UiAlert>
+		<template v-if="section === 'quota'">
+			<UiAccessDenied v-if="!admin" :message="t('Ask your proxy admin for access to upstream account quota')" />
+			<UsageUpstreamQuota v-else :enabled="true" />
+		</template>
+		<template v-else>
+			<UiAccessDenied
+				v-if="section === 'accounts' && !accountAdmin"
+				:message="t('Ask your proxy admin for access to upstream account activity')"
+			/>
+			<template v-if="section !== 'accounts' || accountAdmin">
+				<div class="usage-toolbar">
+					<div class="usage-view-select">
+						<div class="usage-view-label">
+							<h3>{{ t("Usage View") }}</h3>
+							<p>{{ t("Select the usage data you want to view") }}</p>
 						</div>
-						<UiSelect
-							v-if="view === 'global' && admin"
-							class="usage-user-filter"
-							:model-value="selectedUser"
-							:options="lists.users"
-							:placeholder="t('Select user to filter...')"
-							searchable
-							clearable
-							:filterable="false"
-							:loading="lists.usersLoading"
-							:empty-text="lists.usersLoading ? '' : t('No users found')"
-							@update:model-value="changeUser"
-							@search="catalog.searchUsers"
-							@popup-scroll="catalog.scrollUsers"
-							><template #footer
-								><div v-if="lists.usersFetchingMore" class="usage-user-loading"><UiSpinner :size="14" /></div></template
-						></UiSelect>
-						<div class="usage-toolbar-date">
-							<span class="usage-toolbar-date-label">{{ t("Date range") }}</span>
-							<div class="usage-range-presets" role="group" :aria-label="t('Quick time range')">
-								<button
-									v-for="option in rangePresets"
-									:key="option.shortLabel"
-									type="button"
-									:class="{ 'is-active': activePreset === option.shortLabel }"
-									:aria-pressed="activePreset === option.shortLabel"
-									@click="applyPreset(option)"
-								>
-									{{ option.label }}
-								</button>
-							</div>
-							<AdvancedDatePicker :value="date" @value-change="changeDate" />
-							<span class="usage-toolbar-date-count">{{ t("{count} days", { count: rangeDayCount }) }}</span>
-						</div>
+						<UiSelect class="usage-view-control" :model-value="view" :options="viewOptions" @update:model-value="changeView"
+							><template #value="{ option }"
+								><div class="usage-view-value">
+									<div>
+										<span class="usage-view-value-icon"><UiIcon :name="icon(option.value)" :size="16" /></span>
+									</div>
+									<span class="usage-view-value-label">{{ option.label }}</span>
+								</div></template
+							><template #option="{ option }"
+								><span class="usage-view-option"
+									><UiIcon :name="icon(option.value)" :size="16" /><span
+										><b>{{ option.label }}</b
+										><small>{{ option.description }}</small></span
+									></span
+								></template
+							></UiSelect
+						>
 					</div>
-					<div v-if="view === 'global'">
-						<UiAlert v-if="hasNoUsage" type="info" class="usage-empty-range">
-							{{ t("No usage was recorded in the selected range.") }}
-							<template #action
-								><UiButton v-if="rangeDayCount < 30" size="small" @click="widenToThirtyDays">{{
-									t("Show last 30 days")
-								}}</UiButton></template
+					<UiSelect
+						v-if="view === 'global' && admin"
+						class="usage-user-filter"
+						:model-value="selectedUser"
+						:options="lists.users"
+						:placeholder="t('Select user to filter...')"
+						searchable
+						clearable
+						:filterable="false"
+						:loading="lists.usersLoading"
+						:empty-text="lists.usersLoading ? '' : t('No users found')"
+						@update:model-value="changeUser"
+						@search="catalog.searchUsers"
+						@popup-scroll="catalog.scrollUsers"
+						><template #footer
+							><div v-if="lists.usersFetchingMore" class="usage-user-loading"><UiSpinner :size="14" /></div></template
+					></UiSelect>
+					<div class="usage-toolbar-date">
+						<span class="usage-toolbar-date-label">{{ t("Date range") }}</span>
+						<div class="usage-range-presets" role="group" :aria-label="t('Quick time range')">
+							<button
+								v-for="option in rangePresets"
+								:key="option.shortLabel"
+								type="button"
+								:class="{ 'is-active': activePreset === option.shortLabel }"
+								:aria-pressed="activePreset === option.shortLabel"
+								@click="applyPreset(option)"
 							>
-						</UiAlert>
-						<div class="usage-global-panels">
-							<div v-show="section === 'cost'" class="usage-global-cost">
-								<UsageMetrics
-									class="usage-global-wide"
-									:metadata="metadata"
-									:total-spend="metadata.total_spend || 0"
-									:max-budget="lists.maxBudget"
-									:date-range-label="dateRangeLabel(date.from, date.to)"
-								/>
-								<UiCard class="usage-panel usage-global-half" appearance="tremor">
-									<UsageSeriesCard
-										:series="modelSeries"
-										entity-kind="model"
-										:dates="dayRange"
-										:loading="costSeriesLoading"
-										:is-date-changing="dateChanging"
-									/>
-								</UiCard>
-								<UsageTopModels
-									v-model="modelMode"
-									class="usage-global-half"
-									dimension="spend"
-									:groups="groups"
-									:individual="models"
-									:loading="overview.state.loading"
-									:is-date-changing="dateChanging"
-								/>
-								<UsageTopModels
-									v-model="modelMode"
-									class="usage-global-half"
-									dimension="tokens"
-									:show-mode-toggle="false"
-									:groups="groups"
-									:individual="models"
-									:loading="overview.state.loading"
-									:is-date-changing="dateChanging"
-								/>
-								<UiCard class="usage-panel usage-global-half" appearance="tremor"
-									><h2>{{ t("Top Virtual Keys") }}</h2>
-									<UsageTopKeys :rows="keys"
-								/></UiCard>
-								<UsageProviderSpend
-									class="usage-global-wide"
-									:provider-spend="providers"
-									:loading="overview.state.loading"
-									:is-date-changing="dateChanging"
-								/>
-							</div>
-							<UsageActivity
-								v-if="section === 'models'"
-								:model-metrics="modelMetrics"
-								entity-kind="model"
-								:loading="detailPending('models')"
-								:has-more="detailHasMore('models')"
-								:loading-more="detailLoadingMore('models')"
+								{{ option.label }}
+							</button>
+						</div>
+						<AdvancedDatePicker :value="date" @value-change="changeDate" />
+						<span class="usage-toolbar-date-count">{{ t("{count} days", { count: rangeDayCount }) }}</span>
+					</div>
+				</div>
+				<template v-if="view === 'global'">
+					<UiAlert v-if="hasNoUsage" type="info">
+						{{ t("No usage was recorded in the selected range.") }}
+						<template #action
+							><UiButton v-if="rangeDayCount < 30" size="small" @click="widenToThirtyDays">{{
+								t("Show last 30 days")
+							}}</UiButton></template
+						>
+					</UiAlert>
+					<div v-show="section === 'cost'" class="usage-global-cost">
+						<UsageMetrics
+							class="usage-global-wide"
+							:metadata="metadata"
+							:total-spend="metadata.total_spend || 0"
+							:max-budget="lists.maxBudget"
+							:date-range-label="dateRangeLabel(date.from, date.to)"
+						/>
+						<UiCard class="usage-panel usage-global-half" appearance="tremor">
+							<UsageSeriesCard
 								:series="modelSeries"
+								entity-kind="model"
 								:dates="dayRange"
-								:query="query"
-								:allow-accounts="accountAdmin"
-								@load-more="loadMore('models')"
+								:loading="costSeriesLoading"
+								:is-date-changing="dateChanging"
 							/>
-							<UsageActivity
-								v-if="section === 'keys'"
-								:model-metrics="keyMetrics"
-								entity-kind="key"
-								:loading="detailPending('api_keys')"
-								:has-more="detailHasMore('api_keys')"
-								:loading-more="detailLoadingMore('api_keys')"
-								:series="keySeries"
-								:dates="dayRange"
-								:query="query"
-								:allow-accounts="accountAdmin"
-								@load-more="loadMore('api_keys')"
-							/>
-							<UsageEndpoint
-								v-if="section === 'endpoints'"
-								:detail="overview.state.details.endpoints ?? null"
-								:series="endpointSeries"
-								:dates="dayRange"
-								:loading="detailPending('endpoints')"
-							/>
-							<UsageActivity
-								v-if="section === 'accounts'"
-								:model-metrics="accountMetrics"
-								entity-kind="account"
-								:loading="detailPending('upstream_accounts')"
-								:has-more="detailHasMore('upstream_accounts')"
-								:loading-more="detailLoadingMore('upstream_accounts')"
-								:series="accountSeries"
-								:dates="dayRange"
-								:query="query"
-								:allow-accounts="accountAdmin"
-								@load-more="loadMore('upstream_accounts')"
-							/>
-						</div>
+						</UiCard>
+						<UsageTopModels
+							v-model="modelMode"
+							class="usage-global-half"
+							dimension="spend"
+							:groups="groups"
+							:individual="models"
+							:loading="overview.state.loading"
+							:is-date-changing="dateChanging"
+						/>
+						<UsageTopModels
+							v-model="modelMode"
+							class="usage-global-half"
+							dimension="tokens"
+							:show-mode-toggle="false"
+							:groups="groups"
+							:individual="models"
+							:loading="overview.state.loading"
+							:is-date-changing="dateChanging"
+						/>
+						<UiCard class="usage-panel usage-global-half" appearance="tremor"
+							><h2>{{ t("Top Virtual Keys") }}</h2>
+							<UsageTopKeys :rows="keys"
+						/></UiCard>
+						<UsageProviderSpend
+							class="usage-global-wide"
+							:provider-spend="providers"
+							:loading="overview.state.loading"
+							:is-date-changing="dateChanging"
+						/>
 					</div>
-					<template v-else
-						><UsageEntity :key="view" :entity-type="view" :options="entityOptions[view] ?? []" :date-range="date"
-					/></template>
+					<UsageActivity
+						v-if="section === 'models'"
+						:model-metrics="modelMetrics"
+						entity-kind="model"
+						:loading="detailPending('models')"
+						:has-more="detailHasMore('models')"
+						:loading-more="detailLoadingMore('models')"
+						:series="modelSeries"
+						:dates="dayRange"
+						:query="query"
+						:allow-accounts="accountAdmin"
+						@load-more="loadMore('models')"
+					/>
+					<UsageActivity
+						v-if="section === 'keys'"
+						:model-metrics="keyMetrics"
+						entity-kind="key"
+						:loading="detailPending('api_keys')"
+						:has-more="detailHasMore('api_keys')"
+						:loading-more="detailLoadingMore('api_keys')"
+						:series="keySeries"
+						:dates="dayRange"
+						:query="query"
+						:allow-accounts="accountAdmin"
+						@load-more="loadMore('api_keys')"
+					/>
+					<UsageEndpoint
+						v-if="section === 'endpoints'"
+						:detail="overview.state.details.endpoints ?? null"
+						:series="endpointSeries"
+						:dates="dayRange"
+						:loading="detailPending('endpoints')"
+					/>
+					<UsageActivity
+						v-if="section === 'accounts'"
+						:model-metrics="accountMetrics"
+						entity-kind="account"
+						:loading="detailPending('upstream_accounts')"
+						:has-more="detailHasMore('upstream_accounts')"
+						:loading-more="detailLoadingMore('upstream_accounts')"
+						:series="accountSeries"
+						:dates="dayRange"
+						:query="query"
+						:allow-accounts="accountAdmin"
+						@load-more="loadMore('upstream_accounts')"
+					/>
 				</template>
+				<template v-else
+					><UsageEntity :key="view" :entity-type="view" :options="entityOptions[view] ?? []" :date-range="date"
+				/></template>
 			</template>
-		</div>
+		</template>
 		<UsageExport
 			v-if="exportData"
 			v-model:open="exportOpen"

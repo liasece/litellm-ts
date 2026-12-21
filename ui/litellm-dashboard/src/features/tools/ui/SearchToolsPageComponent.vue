@@ -4,6 +4,7 @@ import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import UiActiveFilters from "../../platform/ui/UiActiveFilters.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiHeaderFilterButton from "../../platform/ui/UiHeaderFilterButton.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
@@ -221,21 +222,24 @@ onMounted(() => {
 onBeforeUnmount(store.dispose);
 </script>
 <template>
-	<main class="tools-search-page">
+	<div class="ui-page-stack tools-search-page">
 		<AccessNoticeComponent :error="state.error" :message="state.message" />
-		<h1>{{ t("Search Tools") }}</h1>
-		<p class="tools-search-subtitle">{{ t("Configure and manage your search providers") }}</p>
-		<UiButton
-			v-if="admin"
-			class="tools-search-add"
-			appearance="tremor"
-			variant="primary"
-			@click="
-				editing = null;
-				formOpen = true;
-			"
-			>{{ t("+ Add New Search Tool") }}</UiButton
-		><SearchToolDetailsComponent
+		<UiPageHeader :title="t('Search Tools')">
+			<template #description>{{ t("Configure and manage your search providers") }}</template>
+			<template v-if="admin" #actions>
+				<UiButton
+					class="tools-search-add"
+					appearance="tremor"
+					variant="primary"
+					@click="
+						editing = null;
+						formOpen = true;
+					"
+					>{{ t("+ Add New Search Tool") }}</UiButton
+				>
+			</template>
+		</UiPageHeader>
+		<SearchToolDetailsComponent
 			v-if="selected"
 			:tool="selected"
 			:providers="providers"
@@ -412,5 +416,5 @@ onBeforeUnmount(store.dispose);
 			@update:open="!$event && (deleting = null)"
 			@confirm="remove"
 		/>
-	</main>
+	</div>
 </template>

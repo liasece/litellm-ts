@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import { t } from "@/features/platform/i18n/Locale";
 import { onMounted, ref } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
@@ -51,12 +52,11 @@ async function save(reset = false) {
 }
 </script>
 <template>
-	<div class="theme-settings">
-		<header>
-			<h2>{{ t("UI Theme Customization") }}</h2>
-			<p>{{ t("Customize your LiteLLM admin dashboard with a custom logo and favicon.") }}</p>
-		</header>
-		<UiCard appearance="tremor" class="theme-settings-card">
+	<div class="ui-page-stack theme-settings">
+		<UiPageHeader :title="t('UI Theme Customization')">
+			<template #description>{{ t("Customize your LiteLLM admin dashboard with a custom logo and favicon.") }}</template>
+		</UiPageHeader>
+		<UiCard>
 			<div class="theme-settings-fields">
 				<label
 					><strong>{{ t("Custom Logo URL") }}</strong

@@ -1,28 +1,7 @@
 .theme-settings {
 	width: 100%;
 	max-width: 896px;
-	margin: auto;
-	padding: 16px;
 	font: 14px/20px var(--ui-font-sans);
-}
-.theme-settings > header {
-	margin-bottom: 32px;
-}
-.theme-settings h2 {
-	font: 700 24px/32px var(--ui-font-sans);
-	color: #111827;
-	margin: 0 0 8px;
-}
-.theme-settings p {
-	font: 12.4px/18.4px var(--ui-font-sans);
-	color: #4b5563;
-}
-.theme-settings-card.ui-card {
-	padding: 16px;
-	/* Tremor Card: shadow-sm + ring-1 (ring-tremor-ring #e5e7eb). */
-	box-shadow:
-		0 0 0 1px #e5e7eb,
-		0 1px 2px 0 rgb(0 0 0/0.05);
 }
 .theme-settings-fields > label {
 	display: block;
@@ -56,22 +35,7 @@
 	color: #374151;
 }
 
-@media (min-width: 768px) {
-	.theme-settings {
-		padding: 32px 24px;
-	}
-	.theme-settings-card.ui-card {
-		padding: 24px;
-	}
-}
-
 @media (max-width: 767px) {
-	.theme-settings {
-		padding: 12px 16px 24px;
-	}
-	.theme-settings > header {
-		margin-bottom: 20px;
-	}
 	/* 320px 下 “Save Changes / Reset to Default” 并排会顶到卡片边缘，改成一列整宽按钮。 */
 	.theme-settings-actions {
 		flex-wrap: wrap;

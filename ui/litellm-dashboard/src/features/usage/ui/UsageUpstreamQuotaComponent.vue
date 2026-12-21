@@ -5,6 +5,7 @@ import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiEmptyState from "../../platform/ui/UiEmptyState.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
+import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
@@ -47,20 +48,17 @@ function urgencyLabel(row: QuotaAccountRow): string {
 </script>
 <template>
 	<!-- 独立页面：没有数据时也要留住页头和刷新按钮，否则整页空白看不出是没配置还是没加载。 -->
-	<section v-if="enabled" class="usage-upstream-quota" data-testid="upstream-account-quota">
-		<header>
-			<div>
-				<h4>{{ t("Upstream account quota") }}</h4>
-				<p>
-					{{
-						t("Remaining quota and balance for subscription accounts and built-in provider keys, grouped by upstream provider.")
-					}}
-				</p>
-			</div>
-			<UiButton :loading="state.refreshing" data-testid="upstream-quota-refresh" @click="store.load(true)"
-				><template #icon><UiIcon name="ReloadOutlined" /></template>{{ t("Refresh") }}</UiButton
-			>
-		</header>
+	<section v-if="enabled" class="usage-upstream-quota ui-page-stack" data-testid="upstream-account-quota">
+		<UiPageHeader :title="t('Upstream account quota')">
+			<template #description
+				>{{ t("Remaining quota and balance for subscription accounts and built-in provider keys, grouped by upstream provider.") }}
+			</template>
+			<template #actions
+				><UiButton :loading="state.refreshing" data-testid="upstream-quota-refresh" @click="store.load(true)"
+					><template #icon><UiIcon name="ReloadOutlined" /></template>{{ t("Refresh") }}</UiButton
+				>
+			</template>
+		</UiPageHeader>
 		<UiAlert v-if="state.accountsError" type="warning" :title="t('Subscription accounts unavailable')">{{
 			state.accountsError
 		}}</UiAlert>
