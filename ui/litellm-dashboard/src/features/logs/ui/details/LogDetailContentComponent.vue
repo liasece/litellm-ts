@@ -4,6 +4,7 @@ import { computed } from "vue";
 import type { LogEntry } from "../../support/LogsModels";
 import {
 	copyDetail,
+	downstreamView,
 	guardrailEntries,
 	guardrailLabel,
 	hasMessages,
@@ -11,9 +12,10 @@ import {
 	maskedEntityCount,
 } from "../../logic/LogDetailsDisplayLogic";
 import { logStatusView } from "../../logic/LogsPresentationLogic";
+import { requestFailureCopy } from "../../logic/LogFailureCopyLogic";
 import { sessionGroupRef } from "../../logic/LogsIdentityLogic";
 import { appliedFeatures } from "../../logic/LogsAppliedFeaturesLogic";
-import { upstreamErrorViews } from "../../logic/LogDetailsUpstreamErrorsLogic";
+import { upstreamErrorBodies, upstreamErrorViews } from "../../logic/LogDetailsUpstreamErrorsLogic";
 import { asRecord, safeJsonStringify } from "../../logic/PrettyMessagesBlocksLogic";
 import ModelName from "../../../providers/ui/ModelNameComponent.vue";
 import UpstreamModelFacts from "../../../models/ui/UpstreamModelFactsComponent.vue";
@@ -32,6 +34,7 @@ import LogDetailsUsageComponent from "./LogDetailsUsageComponent.vue";
 import LogDetailsRoutingComponent from "./LogDetailsRoutingComponent.vue";
 import LogDetailsUpstreamAccountComponent from "./LogDetailsUpstreamAccountComponent.vue";
 import LogDetailsRequestResponseComponent from "./LogDetailsRequestResponseComponent.vue";
+import LogDetailsUpstreamBodiesComponent from "./LogDetailsUpstreamBodiesComponent.vue";
 import LogDetailsUpstreamErrorsComponent from "./LogDetailsUpstreamErrorsComponent.vue";
 import LogDetailsVectorStoreComponent from "./LogDetailsVectorStoreComponent.vue";
 import LogDetailsGuardrailComponent from "./guardrails/LogDetailsGuardrailComponent.vue";
@@ -41,7 +44,10 @@ import PrivacyPlaceholderText from "../../../content/ui/PrivacyPlaceholderText.v
 const props = defineProps<{ log: LogEntry; loading: boolean; inProgress: boolean; upstreamLogsEnabled?: boolean }>();
 defineEmits<{ "open-settings": [] }>();
 const metadata = computed(() => props.log.metadata ?? {}),
-	error = computed(() => (metadata.value.status === "failure" ? asRecord(metadata.value.error_information) : null)),
+	downstream = computed(() => downstreamView(props.log)),
+	error = computed(() => (downstream.value.failed ? asRecord(metadata.value.error_information) : null)),
+	upstreamBodies = computed(() => upstreamErrorBodies(props.log)),
+	failureCopy = computed(() => requestFailureCopy(error.value?.error_message, props.log.spend)),
 	upstreamErrors = computed(() => upstreamErrorViews(props.log)),
 	entries = computed(() => guardrailEntries(metadata.value.guardrail_information));
 const tags = computed(() => asRecord(props.log.request_tags) ?? {});
@@ -54,7 +60,7 @@ const requestProviderInfo = computed(() => (requestProvider.value ? getProviderL
  */
 const statusView = computed(() => logStatusView(props.log, props.inProgress));
 const sessionGroup = computed(() => sessionGroupRef(props.log));
-const sessionLabel = computed(() => (sessionGroup.value?.type === "claude_code_user_id" ? t("Claude Code User ID") : "Session ID"));
+const sessionLabel = computed(() => (sessionGroup.value?.type === "claude_code_user_id" ? t("Claude Code User ID") : t("Session ID")));
 const teamAlias = computed(() => String(metadata.value.user_api_key_team_alias || ""));
 const keyHash = computed(() => String(metadata.value.user_api_key || ""));
 const keyAlias = computed(() => String(props.log.key_alias || metadata.value.user_api_key_alias || ""));
@@ -63,15 +69,15 @@ const missing = computed(
 	() =>
 		!hasMessages(props.log.messages) &&
 		!hasResponse(props.log.response) &&
-		metadata.value.status !== "failure" &&
+		!downstream.value.failed &&
 		!props.inProgress &&
 		!props.loading,
 );
 function jump() {
 	document.getElementById("guardrail-section")?.scrollIntoView({ behavior: "smooth" });
 }
-/** 错误码与错误信息一起复制，便于与上游日志、工单或另一条请求逐项对照。 */
 async function copyError(): Promise<void> {
+	if (downstream.value.errorText) return copyDetail(downstream.value.errorText, t("Copied!"));
 	const info = error.value;
 	if (!info) return;
 	const code = info.error_code === null || info.error_code === undefined ? "" : String(info.error_code);
@@ -81,18 +87,41 @@ async function copyError(): Promise<void> {
 </script>
 <template>
 	<div class="ld-content">
-		<UiAlert v-if="error" type="error" :title="t('Request Failed')" class="ld-block-gap"
-			><div v-if="error.error_code">
-				<strong>{{ t("Error Code:") }}</strong> {{ error.error_code }}
+		<UiAlert v-if="downstream.failed" type="error" :title="failureCopy.title" class="ld-block-gap"
+			><p class="ld-failure-message">{{ failureCopy.message }}</p>
+			<p v-if="failureCopy.nextStep" class="ld-failure-next">{{ failureCopy.nextStep }}</p>
+			<div v-if="downstream.errorText" class="ld-error-raw">
+				<strong>{{ t("Downstream error") }}</strong>
+				<pre>{{ downstream.errorText }}</pre>
 			</div>
-			<div v-if="error.error_message">
-				<strong>{{ t("Message:") }}</strong> {{ error.error_message }}
-			</div>
+			<p v-else-if="!loading" class="ld-failure-next">{{ t("This log has no verified downstream error.") }}</p>
+			<details v-if="downstream.unverifiedError" class="ld-error-raw">
+				<summary>{{ t("Recorded error · downstream content unverified") }}</summary>
+				<pre>{{ downstream.unverifiedError }}</pre>
+			</details>
+			<details v-if="error && (error.error_code || error.error_message)" class="ld-error-raw">
+				<summary>{{ t("Gateway diagnostics") }}</summary>
+				<div v-if="error.error_code">
+					<strong>{{ t("Error Code:") }}</strong> {{ error.error_code }}
+				</div>
+				<div v-if="error.error_message" class="ld-error-raw__message">
+					<strong>{{ t("Message:") }}</strong>
+					<pre>{{ error.error_message }}</pre>
+				</div>
+			</details>
 			<template #action>
-				<UiButton size="small" @click="copyError">{{ t("Copy error") }}</UiButton>
+				<UiButton v-if="downstream.errorText || error" size="small" @click="copyError">{{
+					downstream.errorText ? t("Copy downstream error") : t("Copy gateway diagnostics")
+				}}</UiButton>
 			</template></UiAlert
 		>
-		<LogDetailsUpstreamErrorsComponent v-if="upstreamErrors.length" :errors="upstreamErrors" />
+		<LogDetailsUpstreamErrorsComponent
+			v-if="upstreamErrors.length || upstreamBodies.length || (downstream.failed && !loading)"
+			:errors="upstreamErrors"
+		>
+			<LogDetailsUpstreamBodiesComponent v-if="upstreamBodies.length" :bodies="upstreamBodies" />
+			<p v-else-if="!loading" class="ld-failure-message">{{ t("This log has no original upstream error body.") }}</p>
+		</LogDetailsUpstreamErrorsComponent>
 		<section v-if="Object.keys(tags).length" class="ld-tags ld-surface">
 			<strong>{{ t("Tags") }}</strong>
 			<div class="ld-inline ld-wrap">
@@ -200,7 +229,8 @@ async function copyError(): Promise<void> {
 							><LogDetailsTruncatedComponent :value="keyHash" :max-width="300" />
 						</div>
 						<div v-if="log.user">
-							<span>Internal User</span><span>{{ log.user }}</span>
+							<span>{{ t("Internal User") }}</span
+							><span>{{ log.user }}</span>
 						</div>
 						<div v-if="log.end_user">
 							<span>{{ t("End User") }}</span
@@ -227,6 +257,8 @@ async function copyError(): Promise<void> {
 		<LogDetailsRequestResponseComponent
 			v-else
 			:log="log"
+			:downstream="downstream"
+			:upstream-bodies="upstreamBodies"
 			:upstream-logs-enabled="upstreamLogsEnabled"
 			@open-settings="$emit('open-settings')"
 		/>

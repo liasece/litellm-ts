@@ -3,7 +3,9 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { LogEntry } from "../../support/LogsModels";
 import { asRecord } from "../../logic/PrettyMessagesBlocksLogic";
-import { formatData, downstreamRequest, upstreamRequest, hasResponse } from "../../logic/LogDetailsDisplayLogic";
+import type { UpstreamErrorBody } from "../../logic/LogDetailsUpstreamErrorsLogic";
+import LogDetailsUpstreamBodiesComponent from "./LogDetailsUpstreamBodiesComponent.vue";
+import { type DownstreamView, downstreamRequest, upstreamRequest, hasResponse } from "../../logic/LogDetailsDisplayLogic";
 import UiTabs from "../../../platform/ui/UiTabs.vue";
 import UiButton from "../../../platform/ui/UiButton.vue";
 import UiAlert from "../../../platform/ui/UiAlert.vue";
@@ -11,7 +13,12 @@ import LogDetailsCollapseComponent from "./LogDetailsCollapseComponent.vue";
 import LogDetailsJsonTabsComponent from "./LogDetailsJsonTabsComponent.vue";
 import LogDetailsDiffComponent from "./LogDetailsDiffComponent.vue";
 import PrettyMessagesComponent from "./PrettyMessagesComponent.vue";
-const props = defineProps<{ log: LogEntry; upstreamLogsEnabled?: boolean }>();
+const props = defineProps<{
+	log: LogEntry;
+	downstream: DownstreamView;
+	upstreamBodies: readonly UpstreamErrorBody[];
+	upstreamLogsEnabled?: boolean;
+}>();
 defineEmits<{ "open-settings": [] }>();
 const source = ref("downstream"),
 	view = ref("pretty"),
@@ -32,20 +39,7 @@ const raw = computed(() => {
 	return { raw: lastRaw, recorded: lastRecorded };
 });
 const upstream = computed(() => upstreamRequest(props.log.proxy_server_request, props.log.messages));
-const downstreamResponse = computed(() => {
-	const error = asRecord(props.log.metadata?.error_information);
-	return props.log.metadata?.status === "failure" && error
-		? {
-				error: {
-					message: error.error_message || t("An error occurred"),
-					type: error.error_class || "error",
-					code: error.error_code || "unknown",
-					param: null,
-				},
-			}
-		: formatData(props.log.response);
-});
-const responsePresent = computed(() => hasResponse(props.log.response) || props.log.metadata?.status === "failure");
+const responsePresent = computed(() => hasResponse(props.downstream.response));
 const hasUpstream = computed(() => Boolean(upstream.value.request || upstream.value.response));
 const tabs = computed(() => [
 	{ key: "downstream", label: t("Downstream") },
@@ -98,40 +92,50 @@ const metrics = computed(() => {
 				v-if="view === 'pretty'"
 				:request="raw.raw"
 				:meta-request="upstream.request"
-				:response="downstreamResponse"
+				:response="downstream.response"
+				:error-text="downstream.errorText"
 				:metrics="metrics" /><LogDetailsJsonTabsComponent
 				v-else
 				v-model="activeTab"
 				:request="raw.raw"
-				:response="downstreamResponse"
+				:response="downstream.response"
 				:has-response="responsePresent"
 		/></template>
-		<template v-else-if="source === 'upstream'"
-			><LogDetailsJsonTabsComponent
-				v-if="hasUpstream"
-				v-model="activeTab"
-				:request="upstream.request"
-				:response="upstream.response"
-				:has-response="Boolean(upstream.response)"
-			/><UiAlert v-else-if="upstreamLogsEnabled === true" type="info" :title="t('This request has no recorded upstream details')">{{
-				t(
-					"Upstream log details are already enabled, so new requests record the provider exchange. This entry has none: it was written before that setting was turned on, or the provider call never completed. Check the matching audit entry for the provider response.",
-				)
-			}}</UiAlert
-			><UiAlert v-else type="info" :title="t('Upstream request and response details are not available')"
-				><template v-if="upstreamLogsEnabled === false"
-					>{{ t("Enable upstream log details in Spend Logs Settings to record future provider exchanges.") }}
-					<UiButton variant="link" style="padding: 0; margin-left: 4px" @click="$emit('open-settings')">{{
-						t("Open settings")
-					}}</UiButton></template
-				><template v-else>{{ t("Upstream request and response details were not recorded for this exchange.") }}</template></UiAlert
+		<template v-else-if="source === 'upstream'">
+			<LogDetailsUpstreamBodiesComponent :bodies="upstreamBodies" expanded />
+			<template v-if="hasUpstream || !upstreamBodies.length">
+				<LogDetailsJsonTabsComponent
+					v-if="hasUpstream"
+					v-model="activeTab"
+					:request="upstream.request"
+					:response="upstream.response"
+					:has-response="Boolean(upstream.response)"
+				/><UiAlert
+					v-else-if="upstreamLogsEnabled === true"
+					type="info"
+					:title="t('This request has no recorded upstream details')"
+					>{{
+						t(
+							"Upstream log details are already enabled, so new requests record the provider exchange. This entry has none: it was written before that setting was turned on, or the provider call never completed. Check the matching audit entry for the provider response.",
+						)
+					}}</UiAlert
+				><UiAlert v-else type="info" :title="t('Upstream request and response details are not available')"
+					><template v-if="upstreamLogsEnabled === false"
+						>{{ t("Enable upstream log details in Spend Logs Settings to record future provider exchanges.") }}
+						<UiButton variant="link" style="padding: 0; margin-left: 4px" @click="$emit('open-settings')">{{
+							t("Open settings")
+						}}</UiButton></template
+					><template v-else>{{
+						t("Upstream request and response details were not recorded for this exchange.")
+					}}</template></UiAlert
+				></template
 			></template
 		>
 		<LogDetailsDiffComponent
 			v-else-if="source === 'diff'"
 			:downstream-request="raw.recorded"
 			:upstream-request="upstream.request"
-			:downstream-response="downstreamResponse"
+			:downstream-response="downstream.response"
 			:upstream-response="asRecord(upstream.response)?.body ?? null"
 		/>
 	</LogDetailsCollapseComponent>

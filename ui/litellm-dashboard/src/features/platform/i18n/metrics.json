@@ -644,5 +644,18 @@
 	"− Downstream only": "− 仅下游",
 	"＋ Upstream only": "＋ 仅上游",
 	"🚅 Loading": "🚅 加载中",
-	"🚅 Loading logs...": "🚅 正在加载日志…"
+	"🚅 Loading logs...": "🚅 正在加载日志…",
+	"The gateway could not complete this request.": "网关未能完成这次请求。",
+	"Error details": "错误详情",
+	"Downstream error": "下游错误",
+	"Recorded error · downstream content unverified": "日志中的错误（无法核实下游原文）",
+	"Original upstream error": "上游错误原文",
+	"Gateway diagnostics": "网关诊断",
+	"Copy downstream error": "复制下游错误",
+	"Copy gateway diagnostics": "复制网关诊断",
+	"This log has no verified downstream error.": "这条日志未保存可核实的下游错误原文。",
+	"This log has no original upstream error body.": "这条日志未保存上游错误原文。",
+	"Billing incomplete": "无法完成结算",
+	"The gateway could not read the usage fields from the response, so billing could not complete.": "未读取到响应中的用量字段，无法完成本次结算。",
+	"This request was not billed. You can retry; if it happens again, copy the Request ID when reporting it.": "本次请求未计费。可重试；若反复出现，请携带请求 ID 反馈。"
 }

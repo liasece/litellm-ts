@@ -538,3 +538,38 @@
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 	font-size: 11px;
 }
+
+/* 失败摘要先给人话；原始错误保持原样，只在展开后出现，不截断、不限制高度。 */
+.ld-failure-message {
+	margin: 0;
+}
+.ld-failure-next {
+	margin: 6px 0 0;
+	font-weight: 600;
+}
+.ld-error-raw {
+	margin-top: 10px;
+	font-size: 12px;
+}
+.ld-error-raw summary {
+	display: inline-flex;
+	cursor: pointer;
+	border-radius: 4px;
+}
+.ld-error-raw summary:focus-visible {
+	outline: 2px solid var(--ui-color-primary, #2563eb);
+	outline-offset: 2px;
+}
+.ld-error-raw__message {
+	margin-top: 6px;
+}
+.ld-error-raw pre {
+	margin: 4px 0 0;
+	padding: 10px 12px;
+	border-radius: 6px;
+	background: rgb(0 0 0 / 4%);
+	font: inherit;
+	line-height: 1.55;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

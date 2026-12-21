@@ -11,9 +11,11 @@ const title = computed(() => (onlyCooldown.value ? t("Cooldown cause") : t("Upst
 </script>
 
 <template>
-	<section v-if="errors.length" class="ld-upstream-errors ld-surface">
-		<div class="ld-upstream-errors__title">{{ title }} ({{ errors.length }})</div>
-		<ol class="ld-upstream-errors__list">
+	<section class="ld-upstream-errors ld-surface">
+		<div class="ld-upstream-errors__title">
+			{{ title }}<template v-if="errors.length"> ({{ errors.length }})</template>
+		</div>
+		<ol v-if="errors.length" class="ld-upstream-errors__list">
 			<li v-for="(error, index) in errors" :key="index" class="ld-upstream-errors__item">
 				<div class="ld-upstream-errors__meta">
 					<strong>{{ error.label }}</strong>
@@ -26,5 +28,6 @@ const title = computed(() => (onlyCooldown.value ? t("Cooldown cause") : t("Upst
 				<div v-if="error.url" class="ld-upstream-errors__url ld-truncate" :title="error.url">{{ error.url }}</div>
 			</li>
 		</ol>
+		<slot v-if="!onlyCooldown" />
 	</section>
 </template>

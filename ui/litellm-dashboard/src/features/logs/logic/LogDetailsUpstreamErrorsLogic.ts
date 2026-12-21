@@ -33,6 +33,35 @@ function errorCode(value: unknown): string | null {
 	return null;
 }
 
+export interface UpstreamErrorBody {
+	status: string | null;
+	model?: string;
+	body: unknown;
+}
+
+/** 同一次请求可能先失败再切换成功。终态响应不能覆盖之前每次尝试的错误。 */
+export function upstreamErrorBodies(log: LogEntry): UpstreamErrorBody[] {
+	const proxy = asRecord(formatData(log.proxy_server_request));
+	const events = proxy?.upstream_error_events;
+	if (Array.isArray(events)) {
+		const bodies = events.flatMap((event): UpstreamErrorBody[] => {
+			const entry = asRecord(event);
+			if (entry?.body == null) return [];
+			return [{ status: errorCode(entry.status_code), model: text(entry.model), body: entry.body }];
+		});
+		if (bodies.length) return bodies;
+	}
+	// 历史记录可能只保存了最后一次上游响应。不能把成功的备用响应或仅有的响应头当成错误原文。
+	const response = asRecord(proxy?.upstream_response ?? proxy?.upstreamResponse);
+	if (response?.body == null) return [];
+	const body = asRecord(formatData(response.body));
+	const status = errorCode(response.status_code);
+	if (Number(status) >= 400 || body?.error != null || body?.type === "error" || asRecord(body?.response)?.error != null) {
+		return [{ status, body: response.body }];
+	}
+	return [];
+}
+
 /**
  * 从一次上游响应里取出错误摘要；升级前写入的历史日志没有独立的 upstream_errors，
  * 只能从 proxy_server_request.upstream_response 的原文补齐。
@@ -120,16 +149,15 @@ function fromCooldownContext(metadata: Record<string, unknown>): UpstreamErrorVi
 }
 
 /**
- * 收集一次请求里全部上游错误，按发生顺序去重，供日志详情在最终显示的错误下方逐条列出。
+ * 收集一次请求里全部上游错误，按发生顺序列出。
  *
  * 新日志以后端累积的 `metadata.upstream_errors` 为准：它不受「记录上游详情」开关影响，
  * 且保留重试与 fallback 途中的每一次错误。历史日志没有这个字段时，才退回上游响应原文
- * 与逐跳 fallback 轨迹。客户端已经看到的最终错误文案不重复列出。
+ * 与逐跳 fallback 轨迹。不同尝试可能返回相同的错误，也可能与网关异常同文。
  * @param log - 详情抽屉中的日志
  */
 export function upstreamErrorViews(log: LogEntry): UpstreamErrorView[] {
 	const metadata = asRecord(log.metadata) ?? {};
-	const displayed = text(asRecord(metadata["error_information"])?.["error_message"]);
 	const collected: UpstreamErrorView[] = [];
 	const persisted = metadata["upstream_errors"];
 
@@ -139,7 +167,7 @@ export function upstreamErrorViews(log: LogEntry): UpstreamErrorView[] {
 			const message = text(error?.["message"]);
 			if (!error || !message) return;
 			collected.push({
-				label: `Upstream ${index + 1}`,
+				label: `${t("Upstream")} ${index + 1}`,
 				type: text(error["type"]) ?? "upstream_error",
 				code: errorCode(error["status_code"] ?? error["code"]),
 				message: message,
@@ -153,12 +181,5 @@ export function upstreamErrorViews(log: LogEntry): UpstreamErrorView[] {
 	}
 
 	// 冷却原因优先展示：它是解释最终 429 的唯一线索。
-	const seen = new Set<string>();
-	return [...fromCooldownContext(metadata), ...collected].filter((error) => {
-		if (displayed !== undefined && error.message === displayed) return false;
-		const key = `${error.type}|${error.code}|${error.message}`;
-		if (seen.has(key)) return false;
-		seen.add(key);
-		return true;
-	});
+	return [...fromCooldownContext(metadata), ...collected];
 }

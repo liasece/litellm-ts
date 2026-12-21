@@ -2,7 +2,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import type { LogEntry } from "../support/LogsModels";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import notificationManager from "../../notifications/logic/NotificationManager";
-import { asRecord } from "./PrettyMessagesBlocksLogic";
+import { asRecord, safeJsonStringify } from "./PrettyMessagesBlocksLogic";
 export function formatData(input: unknown): unknown {
 	if (typeof input === "string") {
 		try {
@@ -69,7 +69,11 @@ export function downstreamRequest(proxy: unknown, messages: unknown, restoreImag
 	const parsed = formatData(proxy || messages),
 		record = asRecord(parsed);
 	if (!record) return parsed;
-	const result = Object.fromEntries(Object.entries(record).filter(([key]) => key !== "upstream_request" && key !== "upstream_response"));
+	const result = Object.fromEntries(
+		Object.entries(record).filter(
+			([key]) => !["upstream_request", "upstream_response", "upstream_error_events", "downstream_error"].includes(key),
+		),
+	);
 	const body = resolveCompactAliases(result.body, messages);
 	if (restoreImages && Array.isArray(messages) && messages.length) {
 		const bodyRecord = asRecord(body);
@@ -77,6 +81,42 @@ export function downstreamRequest(proxy: unknown, messages: unknown, restoreImag
 		if (bodyRecord && Array.isArray(bodyRecord.input)) return { ...result, body: { ...bodyRecord, input: messages } };
 	}
 	return body === result.body ? result : { ...result, body };
+}
+export function errorBodyText(value: unknown): string {
+	if (value == null) return "";
+	return typeof value === "string" ? value : safeJsonStringify(value, true);
+}
+
+export interface DownstreamView {
+	failed: boolean;
+	response: unknown;
+	errorText: string;
+	unverifiedError: string;
+	code: string;
+}
+
+/** 老日志的普通错误体可能由结算阶段重新生成，无法证明客户端收到过它。
+ * 只有明确记录的下游错误或 Responses 失败终态可以作为下游错误展示。
+ */
+export function downstreamView(log: LogEntry): DownstreamView {
+	const failed = (log.metadata?.status ?? log.status) === "failure";
+	const stored = formatData(log.response);
+	if (!failed) return { failed, response: stored, errorText: "", unverifiedError: "", code: "" };
+	const proxy = asRecord(formatData(log.proxy_server_request));
+	const terminal = asRecord(stored);
+	const frame = proxy?.downstream_error;
+	const unverified = frame == null && terminal?.status !== "failed" && terminal?.error != null;
+	const response = frame ?? (unverified ? undefined : stored);
+	const error = frame ?? asRecord(response)?.error;
+	const details = asRecord(asRecord(error)?.error ?? error);
+	const code = details?.code ?? details?.type;
+	return {
+		failed,
+		response,
+		errorText: errorBodyText(error),
+		unverifiedError: unverified ? errorBodyText(stored) : "",
+		code: typeof code === "string" || typeof code === "number" ? String(code) : "",
+	};
 }
 /**
  * 上游请求/响应视图。

@@ -11,7 +11,7 @@ import UiIcon from "../../../platform/ui/UiIcon.vue";
 import UiTag from "../../../platform/ui/UiTag.vue";
 import LogDetailsCopyComponent from "./LogDetailsCopyComponent.vue";
 import { requestLogHref, currentUiBase } from "../../logic/LogNavigationLogic";
-import { copyDetail, detailDate, relativeDetailDate } from "../../logic/LogDetailsDisplayLogic";
+import { copyDetail, detailDate, downstreamView, relativeDetailDate } from "../../logic/LogDetailsDisplayLogic";
 const props = defineProps<{
 	log: LogEntry;
 	inProgress: boolean;
@@ -36,7 +36,9 @@ async function copyLink(): Promise<void> {
 	await copyDetail(logLink.value, t("Copied!"));
 }
 /** 失败请求把错误码提到标题栏：对照连续几条失败时不必先滚到正文顶部的告警。 */
+const downstreamCode = computed(() => downstreamView(props.log).code);
 const errorCode = computed(() => {
+	if (downstreamCode.value) return downstreamCode.value;
 	if (props.log.metadata?.status !== "failure") return "";
 	const info = record(props.log.metadata?.error_information);
 	const code = info?.error_code;
@@ -101,7 +103,9 @@ const errorCode = computed(() => {
 		</div>
 		<div class="ld-header__status">
 			<UiTag :color="statusView.color">{{ statusView.label }}</UiTag
-			><UiTag v-if="errorCode" color="red" :title="t('Error Code')">{{ errorCode }}</UiTag
+			><UiTag v-if="errorCode" color="red" :title="downstreamCode ? t('Downstream error') : t('Gateway diagnostics')">{{
+				errorCode
+			}}</UiTag
 			><UiTag>{{ t("Env:") }} {{ log.metadata?.user_api_key_team_alias || "default" }}</UiTag
 			><span class="ld-header__time"
 				>{{ detailDate(log.startTime) }}<span>({{ relativeDetailDate(log.startTime) }})</span></span

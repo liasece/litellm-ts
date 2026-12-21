@@ -15,6 +15,7 @@ import PrivacyPlaceholderText from "../../../content/ui/PrivacyPlaceholderText.v
 const props = defineProps<{
 	request: unknown;
 	response: unknown;
+	errorText?: string;
 	metaRequest?: unknown;
 	metrics?: { prompt_tokens?: number; completion_tokens?: number; input_cost?: number; output_cost?: number };
 }>();
@@ -115,7 +116,7 @@ const hasMeta = computed(
 				:cost="metrics?.output_cost"
 				:collapsed="outputCollapsed"
 				@toggle="outputCollapsed = !outputCollapsed"
-				@copy="responseMessage && copyDetail(responseMessage.content || '', 'Output copied')"
+				@copy="(errorText || responseMessage) && copyDetail(errorText || responseMessage?.content || '', 'Output copied')"
 			/>
 			<div class="pretty-card__animation" :class="{ 'pretty-card__animation--collapsed': outputCollapsed }">
 				<div class="pretty-card__body">
@@ -125,7 +126,12 @@ const hasMeta = computed(
 						:content="responseMessage.content"
 						:tool-calls="responseMessage.toolCalls"
 						:parts="responseMessage.parts"
-					/><span v-else class="ld-secondary" style="font-size: 13px; font-style: italic">{{
+					/>
+					<div v-if="errorText" class="ld-error-raw">
+						<strong>{{ t("Downstream error") }}</strong>
+						<pre>{{ errorText }}</pre>
+					</div>
+					<span v-else-if="!responseMessage" class="ld-secondary" style="font-size: 13px; font-style: italic">{{
 						t("No response data available")
 					}}</span>
 				</div>
