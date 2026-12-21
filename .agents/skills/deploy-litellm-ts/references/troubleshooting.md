@@ -15,7 +15,7 @@
 - 生产容器已经缺失
 - 迁移或健康检查超时
 - 本机与镜像的平台错配
-- 脏工作区和并发 Git 活动
+- 完整工作树与同步校验
 
 ## 已知拓扑与事实源
 
@@ -23,7 +23,7 @@
 
 | 项目         | 已知入口                                                    | 当前事实源                           |
 | ------------ | ----------------------------------------------------------- | ------------------------------------ |
-| 远程主机     | `root@jl3ssh.gamefantasy.com`（交互中也可能称 `sshjl3`）    | SSH 配置与用户本轮指定               |
+| 远程主机     | `root@js3.liasece.com`（内网）                              | SSH 配置与同步脚本                   |
 | 远程副本     | `/root/var/src/jtllab/litellm-ts`                           | 远端 `pwd` 与 `git status`           |
 | 验证容器     | `cc-server-dc`                                              | `docker inspect` 及其仓库挂载        |
 | 生产容器     | `litellm-prod`                                              | `docker inspect`、部署脚本与服务配置 |
@@ -35,7 +35,8 @@
 
 ## 工具链与发布前验证
 
-不要在文档中固化 Node.js 补丁版本或 CI tool-cache 绝对路径。非交互 SSH 找不到 Node.js 时：
+先核对部署脚本实际运行编译的位置。当前入口在 Docker 构建镜像内运行 Node.js 与 npm，核对该镜像和锁文件；
+宿主机无需另配 Node.js。仅当脚本改为宿主机编译且非交互 SSH 找不到 Node.js 时：
 
 1. 从当前 `package.json#engines`、标准部署脚本和主机工具链配置确认所需版本范围。
 2. 在主机上确认将使用的 `node`、`npm` 实际路径与版本；只有来源一致时才把其 bin 目录临时加入
@@ -67,7 +68,7 @@ TypeScript 检查与 `npm run build`。独立检查若命中已知基线问题�
 
 生产是单实例服务，标准发布会一次性替换容器并允许短暂停机。部署授权明确、门禁通过且工具链确认后：
 
-1. SSH 到已确认的远程主机。
+1. 先完成[完整工作树与同步校验](#完整工作树与同步校验)，再 SSH 到已确认的远程主机。
 2. 必要时仅为本次命令设置已确认的 Node.js `PATH`。
 3. 在宿主机执行已确认的标准部署入口，不在 `cc-server-dc` 内执行。
 4. 观察后端构建、Dashboard production build、镜像构建/校验、数据库只读预检、旧容器切换、
@@ -175,9 +176,8 @@ ps -o pid,ppid,pgid,sid,state,command -p <已确认的 PID 列表>
 
 ## 迁移或健康检查超时
 
-先对齐窗口：镜像 `HEALTHCHECK` 的 `--start-period=60s` 覆盖「迁移 + 监听端口」整段，部署脚本的
-`HEALTH_CHECK_TIMEOUT` 取 90s，总窗口比启动宽限多留 30s 观察余量。旧脚本只有 30s 总等待时，会在镜像
-尚处于 `starting` 时先判超时；窗口不足是环境问题，不要用重启掩盖。
+先对照实际镜像的 `HEALTHCHECK` 启动宽限和部署脚本的 `HEALTH_CHECK_TIMEOUT`。
+当前脚本默认只等 30 秒，可能在容器仍处于 `starting` 时先超时。先核对迁移进度，不要用重启掩盖。
 
 新容器仍运行但尚未监听时：
 1. 检查 `docker ps -a` 和 `docker inspect` 中的运行、OOM、重启和健康状态。
@@ -211,11 +211,37 @@ ps -o pid,ppid,pgid,sid,state,command -p <已确认的 PID 列表>
 要让本机与远端同时安装依赖或写入同一个构建缓存。独立门禁命中既有基线问题时，明确区分本次回归、
 已知基线和未验证项。
 
-## 脏工作区和并发 Git 活动
+## 完整工作树与同步校验
 
-默认认为无关修改和已暂存内容属于用户或其他任务：
+发布单元是本机完整工作树，含用户和其他任务的暂存、未暂存、未跟踪输入及删除。禁止用
+`git archive`、临时 clone、其他 worktree 或手选文件构造发布源。同步时沿用 `jl3-sync` 的排除和保护规则。
+未获单独授权，不重置、恢复、清理、暂存或提交。Git 索引繁忙时稍后重试，不删除锁文件。
 
-- 只执行只读检查。
-- 未获单独授权时，不执行重置、恢复、清理、暂存或提交。
-- Git index 暂时繁忙或读取失败时，不修复或覆盖 index；稍后重试只读检查并确认是否为并发活动。
-- 部署前先执行 `~/bin/jl3-sync <本地仓库路径>`，用同步输出里的 HEAD 与未提交项数确认远端对应本次改动。
+仅在已授权的部署中按以下顺序执行。保留门禁前的 `expected` 值跨步骤使用，不要在同步或验收时重新取值替换它。
+
+```bash
+cd "$HOME/src/jtllab/litellm-ts" || exit 1
+guard=.agents/skills/deploy-litellm-ts/scripts/worktree.sh
+git status --short --untracked-files=all
+expected=$(bash "$guard" snapshot) || exit 1
+printf '门禁前发布输入 %s\n' "$expected"
+git diff --check && git diff --cached --check && make ci-full &&
+  npm run build && npm --prefix ui/litellm-dashboard run build || exit 1
+bash "$guard" sync "$expected" || exit 1
+```
+
+`sync` 固定调用 `~/bin/jl3-sync "$HOME/src/jtllab/litellm-ts"`。脚本按相对路径和内容计算两侧摘要，
+覆盖前后端源码、公共资源、依赖清单、迁移、构建脚本和部署技能。更新构建入口时同步维护输入范围。
+两侧的提交号、文件数量和时间戳都不能代替此检查。若指纹变化，定位到具体差异，保留并发修改，
+按变化范围重新验证并同步；不靠恢复旧文件消除差异。
+
+同步校验通过后才执行标准部署。上线后用原指纹复核，并比较下列两份 Dashboard 源码指纹与文件数：
+
+```bash
+bash "$guard" verify "$expected" || exit 1
+node -p 'const p=require("./ui/litellm-dashboard/out/build-provenance.json"); [p.sha256,p.files]'
+ssh root@js3.liasece.com 'docker exec litellm-prod node -p "const p=require(\"/app/ui/out/build-provenance.json\"); [p.sha256,p.files]"'
+```
+
+最后在真实页面、接口或日志上验证目标功能及选定的既有行为。恢复发布还要对照回退前已知可用的版本，
+检查被遗漏的页面和功能，不能只和最近一次有问题的发布比较。静态目录可能保留旧资源，检查当前入口实际使用的资源。
