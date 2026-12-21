@@ -37,6 +37,22 @@ const emit = defineEmits<{ "update:open": [open: boolean]; cancel: []; ok: [] }>
 const attrs = useAttrs();
 const dialog = ref<HTMLDialogElement>();
 const panel = ref<HTMLElement>();
+const FOCUSABLE_SELECTOR =
+	'a[href], area[href], button, input, select, textarea, iframe, object, embed, [contenteditable="true"], [tabindex]';
+/** 原生 dialog 不会把 Tab 环回弹窗，首尾各放一个零尺寸哨兵，把焦点送回真实控件。 */
+function panelFocusables(): HTMLElement[] {
+	const root = panel.value;
+	if (!root) return [];
+	return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+		(element) => !element.hasAttribute("disabled") && element.tabIndex >= 0 && element.getClientRects().length > 0,
+	);
+}
+function focusPanelStart(): void {
+	(panelFocusables()[0] ?? panel.value)?.focus({ preventScroll: true });
+}
+function focusPanelEnd(): void {
+	(panelFocusables().at(-1) ?? panel.value)?.focus({ preventScroll: true });
+}
 function close() {
 	emit("update:open", false);
 	emit("cancel");
@@ -85,6 +101,7 @@ function backdrop(event: MouseEvent) {
 			@cancel="cancel"
 			@click="backdrop"
 		>
+			<span class="ui-dialog__focus-guard" tabindex="0" aria-hidden="true" @focus="focusPanelEnd"></span>
 			<div
 				ref="panel"
 				:tabindex="-1"
@@ -107,6 +124,7 @@ function backdrop(event: MouseEvent) {
 					>
 				</footer>
 			</div>
+			<span class="ui-dialog__focus-guard" tabindex="0" aria-hidden="true" @focus="focusPanelStart"></span>
 		</dialog>
 	</Teleport>
 </template>

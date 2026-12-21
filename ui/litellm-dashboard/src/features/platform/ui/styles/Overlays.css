@@ -294,3 +294,16 @@
 .ui-dialog > [tabindex="-1"]:focus {
 	outline: none;
 }
+
+/* 原生 dialog 的 Tab 顺序不会首尾回环；哨兵只接住越界焦点并立刻送回面板内。 */
+.ui-dialog__focus-guard {
+	position: fixed;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	border: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	opacity: 0;
+	pointer-events: none;
+}
