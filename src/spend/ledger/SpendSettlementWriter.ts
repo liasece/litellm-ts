@@ -34,6 +34,7 @@ import {
 	prepareSpendLogProxyForStorage,
 	rememberSpendLogBlocks,
 	selectMissingSpendLogBlocks,
+	stripUntrustedBlockRefs,
 	shouldDeduplicateSpendLogBlocks,
 	writeSpendLogBlocks,
 } from "../SpendLogBlocks";
@@ -317,6 +318,9 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 				response: logEntry.response,
 			})
 		: null;
+	if (!blockEncoding && "body" in sanitizedProxyServerRequest) {
+		sanitizedProxyServerRequest.body = stripUntrustedBlockRefs(sanitizedProxyServerRequest.body);
+	}
 	const storedProxyServerRequest = (blockEncoding?.proxyServerRequest ?? sanitizedProxyServerRequest) as Record<string, unknown>;
 	// 写前判存：跨轮次重发的历史消息块绝大多数已存在，先过滤掉，只把真正新增的块送进事务。
 	const blocksToInsert = blockEncoding === null ? [] : await selectMissingSpendLogBlocks(db, blockEncoding.blocks);
@@ -422,8 +426,8 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		// 表头过滤用的冗余列：与 metadata 同源，读取侧据此避免为过滤解压整份 metadata。
 		key_alias: filterColumnText(persistedMetadata["user_api_key_alias"]),
 		error_code: filterColumnText(errorInfo?.["error_code"]),
-		response: blockEncoding === null ? (logEntry.response ?? {}) : (blockEncoding.response ?? {}),
-		messages: blockEncoding?.messages ?? logEntry.messages ?? {},
+		response: blockEncoding === null ? stripUntrustedBlockRefs(logEntry.response ?? {}) : (blockEncoding.response ?? {}),
+		messages: blockEncoding?.messages ?? stripUntrustedBlockRefs(logEntry.messages ?? {}),
 
 		session_id: logEntry.session_id ?? randomUUID(),
 		request_duration_ms: requestDurationMs,

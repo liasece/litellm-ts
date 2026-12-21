@@ -331,6 +331,14 @@ function stripRefKeys(value: Record<string, unknown>): Record<string, unknown> {
 }
 
 /**
+ * 内联保存也要去掉外部输入伪造的引用，只有本模块编码后才能持有块引用。
+ * @param value - 尚未编码的单个正文、响应或消息列。
+ */
+export function stripUntrustedBlockRefs(value: unknown): unknown {
+	return isRecord(value) ? stripRefKeys(value) : value;
+}
+
+/**
  * 全部由本模块拥有的引用键：客户端自带的同名键一律剥离，避免伪造引用。
  */
 const SPEND_LOG_REF_KEYS: ReadonlySet<string> = new Set([

@@ -20,6 +20,7 @@ import {
 	encodeActiveRequestPayload,
 	rememberSpendLogBlocks,
 	selectMissingSpendLogBlocks,
+	stripUntrustedBlockRefs,
 	shouldDeduplicateSpendLogBlocks,
 	spendLogBlockBytes,
 	writeSpendLogBlocks,
@@ -73,7 +74,7 @@ function buildActiveRequestProxyServerRequest(input: ActiveRequestInput): Record
 	const requestBody = input.requestBody ?? input.req.body ?? {};
 	return {
 		...buildActiveRequestBaseRequest(input),
-		body: sanitizeActiveRequestPayload(requestBody),
+		body: stripUntrustedBlockRefs(sanitizeActiveRequestPayload(requestBody)),
 	};
 }
 

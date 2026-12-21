@@ -1,4 +1,4 @@
-# 公司 Key 只读成本 API
+# 公司 Key 的成本与会话日志 API
 
 面向持有普通虚拟密钥的公司调用方（当前是 cc-server 的公司驱动器），用于把一次模型调用或一段时间窗口的真实费用，与自己的 `ai_usage_records` 对账。
 
@@ -9,7 +9,7 @@
 本接口直接读既有的 `LiteLLM_SpendLogs`，不新造账本，也不复制 Dashboard 的日志详情：
 
 - 查询范围固定为**鉴权密钥自己**，即 `LiteLLM_SpendLogs.api_key = 当前 key 的 token 哈希`。
-- 不返回 `api_key`、metadata、messages、上游请求/响应正文。
+- 成本接口不返回 `api_key`、metadata、messages、上游请求/响应正文。
 - 不需要 `proxy_admin`、master key 或新角色。
 
 ## 鉴权与授权
@@ -20,7 +20,7 @@
 Authorization: Bearer $LITELLM_COMPANY_KEY
 ```
 
-也支持 `x-api-key: $LITELLM_COMPANY_KEY`。两条路由挂在现有 `/spend/*` 路由组下，经过与其它消费端点相同的 `authMiddleware` 和 `authorizationGuard("spend")`。
+也支持 `x-api-key: $LITELLM_COMPANY_KEY`。这些路由挂在现有 `/spend/*` 路由组下，经过与其它消费端点相同的 `authMiddleware` 和 `authorizationGuard("spend")`。
 
 如果这把 key 的 `allowed_routes` 为空，它默认可用；如果配置了白名单，需要加入：
 
@@ -30,7 +30,7 @@ Authorization: Bearer $LITELLM_COMPANY_KEY
 }
 ```
 
-`spend_read_routes` 只包含本页的两条路由，不会顺带放开 `/spend/logs/ui`、`/global/spend/*` 或其它日志详情。也可以不用组名，直接写精确路径：
+`spend_read_routes` 包含本密钥的成本接口与 `/spend/logs/self/session`。同一把密钥的所有持有者都可以看到该密钥的请求和响应。需要隔离正文时分开签发密钥。管理端的 `/spend/logs/ui` 和 `/global/spend/*` 不在此组。只需成本权限时应写精确路径。
 
 ```json
 {
@@ -143,6 +143,12 @@ Authorization: Bearer $LITELLM_COMPANY_KEY
 
 没有匹配行时各项合计为 `0`，`first_request_at` / `last_request_at` 为 `null`。时间窗口内仍在进行的请求不会计入；等它结算后再查。汇总包含窗口内所有已落库行，与既有 spend 报表口径一致，不额外只筛成功状态。
 
+### `GET /spend/logs/self/session`
+
+按当前密钥查询指定会话的客户端请求与响应。必填 `session_id`、`start_time`、`end_time`，按请求开始时间筛选，含两端，最长 366 天。密钥取自认证，即使密钥所属账号是管理员也只查本密钥。正文存储关闭时返回 `content_enabled: false` 与空数组。结果不包含代理请求头、上游交换记录和内部日志元数据。
+
+默认取最近 6 次，`limit` 最大 12。返回 `data` 按请求开始时间与请求标识升序排列，元素含 `request_id`、`position`、`start_time`、`end_time`、`model`、`status`、`request`、`response`。传首行的 `position` 作 `before` 翻历史，传已结算末行的 `position` 作 `after` 补读。两个游标互斥，均不含该行，`has_more` 指查询方向还有一页。在途的 `in_progress` 行可含部分响应或空响应，后续按请求标识用结算行替换。
+
 ### `GET /spend/cost/session`
 
 按会话读取已结算请求行，供 cc-server 还原一次执行里的模型调用。参数为 `session_id`、可选的 `start_time` / `end_time`（必须成对，窗口最长 366 天）与 `limit`；返回 `summary` 字段以及 `request_rows`。
@@ -214,7 +220,7 @@ npm run test:types
 npx eslint src/spend/ScopedCostEndpoint.ts src/spend/SpendRequestIdHeader.ts src/auth/AuthorizationGuard.ts src/spend/SpendManagementEndpoint.ts src/main.ts
 ```
 
-单元测试覆盖：自己的 key 能按 request_id / client_request_id / 日期窗口读取；SQL 条件始终带当前 key 的哈希；别人的请求返回 404；响应不含 `api_key`、metadata、messages；`spend_read_routes` 不会放开日志详情。另一组用例走真实认证链（`createApiKeyAuth` → `webUiCsrfProtection` → `authorizationGuard("spend")`），验证 `proxy_admin` 角色的 key 也能读到自己的单条与汇总、SQL 仍按 token 哈希过滤，并在缺少 `spend_read_routes` 时仍返回 403。集成测试在真实 PostgreSQL 中插入同一时间窗内两把不同 key 的行，验证单条读取、窗口合计与 `client_request_id` 映射都只命中调用方自己的行；该用例在提供 `TEST_DATABASE_URL` 时才运行。
+单元测试覆盖：自己的 key 能按 request_id / client_request_id / 日期窗口读取；SQL 条件始终带当前 key 的哈希；别人的请求返回 404；响应不含 `api_key`、metadata、messages；`spend_read_routes` 不会放开管理端日志详情。另一组用例走真实认证链（`createApiKeyAuth` → `webUiCsrfProtection` → `authorizationGuard("spend")`），验证 `proxy_admin` 角色的 key 也能读到自己的单条与汇总、SQL 仍按 token 哈希过滤，并在缺少 `spend_read_routes` 时仍返回 403。集成测试在真实 PostgreSQL 中插入同一时间窗内两把不同 key 的行，验证单条读取、窗口合计与 `client_request_id` 映射都只命中调用方自己的行；该用例在提供 `TEST_DATABASE_URL` 时才运行。
 
 ## 生产生效条件
 

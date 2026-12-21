@@ -379,3 +379,67 @@ describe("真实认证链：proxy_admin 角色的公司 key", () => {
 		expect(response.status).toBe(403);
 	});
 });
+
+describe("单密钥请求正文", () => {
+	const window = { session_id: "shared", start_time: "2026-12-20T00:00:00Z", end_time: "2026-12-20T01:00:00Z" };
+	const path = "/spend/logs/self/session";
+	const original = process.env.STORE_PROMPTS_IN_SPEND_LOGS;
+	afterEach(() => {
+		if (original === undefined) {
+			delete process.env.STORE_PROMPTS_IN_SPEND_LOGS;
+		} else {
+			process.env.STORE_PROMPTS_IN_SPEND_LOGS = original;
+		}
+	});
+
+	it("管理员角色的受限密钥也按自己筛选在途与历史，返回客户端原文和可续读位置", async () => {
+		process.env.STORE_PROMPTS_IN_SPEND_LOGS = "true";
+		const body = { messages: [{ role: "user", content: "您好" }] };
+		const row = {
+			start_time: new Date(window.start_time),
+			end_time: new Date(window.end_time),
+			status: "success",
+			model: "fast",
+			proxy_server_request: { body, headers: { other: "private" }, upstream_request: { body: "private" } },
+			response: { content: [{ type: "text", text: "欢迎" }] },
+		};
+		const execute = jest.fn(async (_sql: SQL) => ({
+			rows: [
+				{ ...row, request_id: "b", status: "in_progress", end_time: null, response: null },
+				{ ...row, request_id: "a" },
+			],
+		}));
+		const app = express();
+		app.use((req, _res, next) => {
+			req.auth = { ...COMPANY_AUTH, user_role: PROXY_ADMIN_ROLE, allowed_routes: ["spend_read_routes"] };
+			next();
+		});
+		app.use(new AuthorizationGuard({} as AuthRepository).middleware("spend"));
+		registerScopedCostEndpoints(app, { execute } as never);
+		app.use(errorHandler);
+		const result = await request(app)
+			.get(path)
+			.query({ ...window, api_key: "forged", limit: 2 })
+			.expect(200);
+		expect(result.body.data).toMatchObject([
+			{ request_id: "a", request: body, response: row.response },
+			{ request_id: "b", response: null },
+		]);
+		expect(result.text).not.toContain("private");
+		const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+		expect(query.params.filter((value) => value === COMPANY_AUTH.token)).toHaveLength(2);
+		expect(query.params.filter((value) => value === "s:shared")).toHaveLength(2);
+		expect(query.params).not.toContain("forged");
+		await request(app)
+			.get(path)
+			.query({ ...window, after: result.body.data[0].position })
+			.expect(200);
+		expect(new PgDialect().sqlToQuery(execute.mock.calls[1]![0]).params).toContain("a");
+		await request(app)
+			.get(path)
+			.query({ ...window, before: "invalid", after: "invalid" })
+			.expect(400);
+		await request(app).get(path).query({ session_id: "shared" }).expect(400);
+		expect(execute).toHaveBeenCalledTimes(2);
+	});
+});

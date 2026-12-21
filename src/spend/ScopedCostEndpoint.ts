@@ -1,5 +1,5 @@
 /**
- * 虚拟密钥的只读成本查询。
+ * 虚拟密钥的成本查询与本人会话日志入口。下列成本路由保持原有轻量投影。
  *
  * 生产里的公司调用方（cc-server 的公司驱动器）只持有一把普通虚拟密钥，拿不到
  * `proxy_admin`，也不能要求把管理员 master key 交给它。它需要按 request_id 或时间
@@ -16,6 +16,8 @@
  * 流式响应在首字节时头已经发出，费用要等流结束才算出来，头里放不进去。
  */
 
+import { parseSessionPosition } from "./sessionPosition";
+import { readOwnSessionLogs } from "./ScopedSessionLog";
 import { createHash } from "node:crypto";
 import type { Router } from "express";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -232,6 +234,33 @@ function toCostRequest(row: Record<string, unknown>): Record<string, unknown> {
  * @param db - Drizzle 数据库实例
  */
 export function registerScopedCostEndpoints(router: Router, db: NodePgDatabase<typeof schema>): void {
+	// 会话正文单独授权和投影，成本接口的返回契约保持不变。
+	registerRoute(router, { method: "get", path: "/spend/logs/self/session" }, async (req, res) => {
+		if (!req.auth) {
+			throw ApiError.unauthorized("Authentication required");
+		}
+		res.setHeader("Cache-Control", "private, no-store");
+		const query = req.query as Record<string, unknown>;
+		const group = requireSessionGroupKey(readOptionalQueryString(query, "session_id"));
+		const start = readOptionalIsoTime(query, "start_time");
+		const end = readOptionalIsoTime(query, "end_time");
+		if (!start || !end || end < start || end.getTime() - start.getTime() > 366 * 86_400_000) {
+			throw ApiError.badRequest("start_time and end_time must define a window of at most 366 days");
+		}
+		if (query.before !== undefined && query.after !== undefined) {
+			throw ApiError.badRequest("before and after cannot be combined");
+		}
+		return readOwnSessionLogs(db, {
+			key: callerKeyScope(req.auth),
+			group: group,
+			start: start,
+			end: end,
+			before: parseSessionPosition(query.before, "before"),
+			after: parseSessionPosition(query.after, "after"),
+			limit: readLimit(query, "limit", 6, 12),
+		});
+	});
+
 	// ========== /spend/cost/request ==========
 	// 单条请求是主路径：公司驱动器拿到 `x-litellm-request-id` 响应头后，用它精确回查。
 	registerRoute(router, { method: "get", path: "/spend/cost/request" }, async (req) => {

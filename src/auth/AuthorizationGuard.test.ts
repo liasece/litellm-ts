@@ -56,10 +56,11 @@ describe("AuthorizationGuard allowed_routes", () => {
 		expect((await request(wildcardApp).get("/keyhole/info")).status).toBe(403);
 	});
 
-	it("spend_read_routes 只放开两条成本读取路由", async () => {
+	it("spend_read_routes 允许本密钥的账单及会话日志，禁止管理端日志", async () => {
 		const app = makeApp(new AuthorizationGuard(makeRepository()), makeAuth({ allowed_routes: ["spend_read_routes"] }), "spend");
 		expect((await request(app).get("/spend/cost/request?request_id=req-1")).status).toBe(200);
 		expect((await request(app).get("/spend/cost/summary?start_date=2026-11-01&end_date=2026-11-02")).status).toBe(200);
+		expect((await request(app).get("/spend/logs/self/session")).status).toBe(200);
 		expect((await request(app).get("/spend/logs/ui")).status).toBe(403);
 		expect((await request(app).get("/spend/logs/ui/req-1")).status).toBe(403);
 		expect((await request(app).get("/global/spend/logs")).status).toBe(403);
