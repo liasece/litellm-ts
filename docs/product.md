@@ -63,7 +63,7 @@
 - **ACCESS CONTROL**：Teams、Internal Users、Organizations。
 - **SETTINGS**：Built-in Capabilities、Router Settings、Subscriptions、Admin Settings。
 
-模型管理与用量统计原先各自是一页里的标签栏，现在每个标签都是独立页面与独立地址（2026-11-19）。理由是这两组页面的筛选条件（用量视图、日期范围）和加载状态在标签切换时应当保留，而地址要能直接指向某一项、也能被收藏和分享；`Add Model` 因此从标签变成 All Models 页右上角的按钮，点开是弹窗而不是又一个页面。
+模型管理与用量统计原先各自是一页里的标签栏，现在每个标签都是独立页面与独立地址（2026-11-19）。理由是这两组页面的筛选条件（用量视图、日期范围）和加载状态在标签切换时应当保留，而地址要能直接指向某一项、也能直接打开和分享；`Add Model` 因此从标签变成 All Models 页右上角的按钮，点开是弹窗而不是又一个页面。
 
 同一天按用户要求下线了 Health Status、MCP Server Activity、Cost Tracking、Logging & Alerts 四个页面：它们要么只是同一批数据的重复视角，要么对应的配置管理已经有管理 API 与配置仓库，留在导航里反而让人以为这是唯一的操作入口。折扣、保证金、`/cost/estimate` 与 `/get/config/callbacks` 这些后端能力保留，旧地址按上文的重定向落在活着的页面上；`Upstream Account Quota` 从用量页底部的区段升为 USAGE 下的独立页面（仅管理员），因为它与日期范围、用量视图无关，挂在底部既容易被筛选条件误导，也要滚过整页才看得到；页面按上游供应商分组、一行一个账号，账号数量增长时纵向浏览比卡片网格更省空间。
 

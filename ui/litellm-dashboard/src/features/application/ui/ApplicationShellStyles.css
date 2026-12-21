@@ -102,22 +102,6 @@
 	white-space: nowrap;
 	overflow: hidden;
 }
-.application-favorite {
-	display: grid;
-	place-items: center;
-	border-radius: 6px;
-	flex: none;
-	color: var(--ui-text-muted);
-	width: 28px;
-	height: 28px;
-}
-.application-favorite[aria-pressed="true"] {
-	color: var(--ui-primary);
-}
-.application-favorite:hover {
-	background: var(--ui-selection);
-	color: var(--ui-primary-active);
-}
 .application-desktop-menu-button,
 .application-mobile-menu-button,
 .application-navbar-text-button {
@@ -511,10 +495,6 @@
 	.application-location {
 		gap: 0;
 		margin-inline: 2px 4px;
-	}
-	.application-favorite {
-		width: 34px;
-		height: 40px;
 	}
 	.application-page-title {
 		font-size: 14px;

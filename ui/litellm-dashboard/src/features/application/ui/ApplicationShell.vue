@@ -14,7 +14,7 @@ import "./ApplicationShellStyles.css";
 const props = defineProps<{ page: string; uiBase: string; showDebugBanner: boolean }>();
 const auth = useAuthenticationStore();
 const application = useApplicationStore();
-const { favorites, desktopCollapsed, toggleFavorite, toggleSidebar } = useNavigationPreferences();
+const { desktopCollapsed, toggleSidebar } = useNavigationPreferences();
 const isOrganizationAdmin = computed(() =>
 	application.state.organizations.some((organization) =>
 		organization.members?.some((member) => member.user_id === auth.state.session?.user_id && member.user_role === "org_admin"),
@@ -93,8 +93,6 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
 		<ApplicationNavbar
 			:title="pageTitle(page)"
 			:group="currentGroup && t(currentGroup.label)"
-			:favorite="favorites.includes(page)"
-			@toggle-favorite="toggleFavorite(page)"
 			:collapsed="collapsed"
 			:mobile-open="mobileOpen"
 			@toggle-sidebar="searching ? (searching = false) : toggleSidebar()"
@@ -120,7 +118,6 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
 				<ApplicationSidebar
 					ref="sidebar"
 					:allowed="allowed"
-					:favorites="favorites"
 					:page="page"
 					:collapsed="collapsed"
 					:ui-base="uiBase"

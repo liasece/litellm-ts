@@ -10,9 +10,9 @@ import { t } from "../../platform/i18n/Locale";
 import { useBrowserPreferences } from "../stores/BrowserPreferencesStore";
 import ApplicationUsageIndicator from "../usage-indicator/ui/ApplicationUsageIndicatorComponent.vue";
 
-import { dashboardHref, organizeNavigation } from "../logic/NavigationLogic";
+import { dashboardHref, filterNavigation } from "../logic/NavigationLogic";
 
-const props = defineProps<{ page: string; collapsed: boolean; uiBase: string; allowed: NavigationGroup[]; favorites: string[] }>();
+const props = defineProps<{ page: string; collapsed: boolean; uiBase: string; allowed: NavigationGroup[] }>();
 const emit = defineEmits<{ navigate: [] }>();
 const router = useRouter();
 const auth = useAuthenticationStore();
@@ -32,9 +32,9 @@ function focusCurrent() {
 	else focusSearch();
 }
 defineExpose({ focusSearch, focusCurrent });
-const groups = computed(() => organizeNavigation(props.allowed, props.favorites, search.value));
+const groups = computed(() => filterNavigation(props.allowed, search.value));
 watch(
-	[selectedPage, () => props.allowed, () => props.favorites, () => props.collapsed],
+	[selectedPage, () => props.allowed, () => props.collapsed],
 	async () => {
 		search.value = "";
 		const current = groups.value.find((group) => group.items.some((item) => item.page === selectedPage.value));

@@ -82,18 +82,3 @@ export function pageTitle(page: string): string {
 	if (page === "chat") return t("Playground");
 	return t("Dashboard");
 }
-
-/** Start from the authorized list so a saved shortcut never grants access to a page. */
-export function organizeNavigation(groups: NavigationGroup[], favorites: readonly string[], query: string): NavigationGroup[] {
-	// Searching the original groups keeps group keywords useful even after a page moves to Favorites.
-	if (query.trim()) return filterNavigation(groups, query);
-	const available = new Map(groups.flatMap((group) => group.items.map((item) => [item.page, item] as const)));
-	const pinned = [...new Set(favorites)].flatMap((page) => available.get(page) ?? []);
-	if (!pinned.length) return groups;
-	return [
-		{ label: "FAVORITES", items: pinned },
-		...groups
-			.map((group) => ({ ...group, items: group.items.filter((item) => !favorites.includes(item.page)) }))
-			.filter((group) => group.items.length),
-	];
-}
