@@ -49,6 +49,16 @@ describe("alias draft allocation round-trip", () => {
 		} as never);
 		expect(draft.allocation).toBe(DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION);
 		expect(draft.names).toEqual([]);
+		expect(draft.maxParallelRequests).toBeNull();
+	});
+
+	it("round-trips the alias concurrency limit and omits it when unlimited", () => {
+		const draft = aliasDraft("free-model", { targets: ["upstream-a"], max_parallel_requests: 2 });
+		expect(draft.maxParallelRequests).toBe(2);
+		expect(aliasValueFromDraft(draft)).toEqual({ targets: ["upstream-a"], max_parallel_requests: 2 });
+		expect(aliasValueFromDraft({ ...draft, maxParallelRequests: null }, { targets: ["upstream-a"], max_parallel_requests: 2 })).toBe(
+			"upstream-a",
+		);
 	});
 
 	it("round-trips additional names and drops the field when they are removed", () => {
@@ -109,5 +119,7 @@ describe("alias allocation validation", () => {
 
 	it("rejects values the backend would refuse", () => {
 		expect(() => validateModelGroupAliases({ alias: { targets: ["a", "b"], allocation: "round-robin" } })).toThrow(/allocation/);
+		expect(() => validateModelGroupAliases({ alias: { targets: ["a"], max_parallel_requests: 0 } })).toThrow(/max_parallel_requests/);
+		expect(() => validateModelGroupAliases({ alias: { targets: ["a"], max_parallel_requests: 1.5 } })).toThrow(/max_parallel_requests/);
 	});
 });

@@ -1,7 +1,11 @@
 import type { LogEntry, LogsPage, SessionGroupRef } from "../support/LogsModels";
 
+/** 仍在途的状态：排队等待名额与已进入执行都属于活跃日志，需要轮询与实时合并。 */
+export function isActiveLogStatus(status: unknown): boolean {
+	return status === "in_progress" || status === "queued";
+}
 export function isInProgressLog(log: Pick<LogEntry, "status" | "metadata">): boolean {
-	return log.status === "in_progress" || log.metadata?.status === "in_progress";
+	return isActiveLogStatus(log.status) || isActiveLogStatus(log.metadata?.status);
 }
 export function sessionGroupRef(log: Pick<LogEntry, "session_id" | "session_group_id" | "session_group_type">): SessionGroupRef | null {
 	if ((log.session_group_type === "session_id" || log.session_group_type === "claude_code_user_id") && log.session_group_id) {

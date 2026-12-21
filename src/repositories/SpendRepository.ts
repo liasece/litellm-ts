@@ -197,6 +197,23 @@ export class SpendRepository {
 	}
 
 	/**
+	 * 更新在途日志的并发子状态（排队中 / 进行中）。
+	 * @param executor - 数据库或事务句柄
+	 * @param requestId - 请求 ID
+	 * @param state - 排队状态
+	 * @param now - 状态变化时刻
+	 * @returns 是否命中仍在途的行
+	 */
+	async setActiveRequestConcurrencyState(
+		executor: ActiveRequestExecutor,
+		requestId: string,
+		state: "queued" | "in_progress",
+		now: Date,
+	): Promise<boolean> {
+		return await this._activeRequests.setConcurrencyState(executor, requestId, state, now);
+	}
+
+	/**
 	 * 写入流式执行 checkpoint，并推进请求耗时。
 	 * @param executor - 数据库或事务句柄
 	 * @param requestId - 请求 ID

@@ -128,8 +128,11 @@ export function logStatus(log: LogEntry): string {
  * @param inProgress - 详情侧实时状态；为 true 时优先于行内状态显示进行中
  */
 export function logStatusView(log: LogEntry, inProgress = false): { label: string; color: string } {
-	if (inProgress || logStatus(log) === "in_progress") return { label: t("In Progress"), color: "processing" };
-	switch (logStatus(log)) {
+	const status = logStatus(log);
+	// 队列中的请求尚未开始执行，不能因为详情侧仍标记为活跃就显示「进行中」。
+	if (status === "queued") return { label: t("Queued"), color: "processing" };
+	if (inProgress || status === "in_progress") return { label: t("In Progress"), color: "processing" };
+	switch (status) {
 		case "aborted":
 			return { label: t("Aborted"), color: "warning" };
 		case "failure":

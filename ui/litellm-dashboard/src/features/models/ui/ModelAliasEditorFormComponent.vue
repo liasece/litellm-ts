@@ -5,6 +5,7 @@ import UiDragHandle from "../../platform/ui/UiDragHandle.vue";
 import UiEntryCard from "../../platform/ui/UiEntryCard.vue";
 import UiEntryRemove from "../../platform/ui/UiEntryRemove.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
+import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiSectionCard from "../../platform/ui/UiSectionCard.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
@@ -230,6 +231,21 @@ function removeFallbackTarget(index: number) {
 					/>
 				</div>
 			</template>
+		</UiSectionCard>
+		<UiSectionCard
+			:title="t('Max Concurrent Requests')"
+			:description="t('Leave empty for no limit. When the limit is reached, new requests wait and are served in arrival order.')"
+		>
+			<UiInputNumber
+				:model-value="draft.maxParallelRequests ?? null"
+				:min="1"
+				:step="1"
+				:precision="0"
+				:disabled="disabled"
+				:placeholder="t('Unlimited')"
+				:aria-label="t('Max Concurrent Requests')"
+				@update:model-value="patch({ maxParallelRequests: $event })"
+			/>
 		</UiSectionCard>
 		<UiSectionCard
 			:title="t('Fallback chain')"

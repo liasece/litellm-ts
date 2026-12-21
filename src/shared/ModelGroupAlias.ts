@@ -61,6 +61,13 @@ export interface ModelGroupAliasConfig {
 	recurse?: boolean;
 	/** How sessions pick among equivalent targets; defaults to `ordered`. */
 	allocation?: ModelGroupAliasAllocation;
+	/**
+	 * 同一公开别名同时在途的请求上限；缺省或 null 表示不限制。
+	 *
+	 * 达到上限后新请求不会报错，而是按到达顺序排队等待名额（FIFO）。同一条 alias
+	 * 记录的所有公开名字（主名字与 `names`）共享这一个上限与同一个在途计数。
+	 */
+	max_parallel_requests?: number | null;
 	/** Whether the alias should be hidden from model listings. */
 	hidden?: boolean;
 	/** IANA time zone; required for a nonempty schedule. */
@@ -235,6 +242,21 @@ export function getModelGroupAliasAllocation(value: ModelGroupAliasValue | undef
 }
 
 /**
+ * 该 alias 的并发上限。
+ *
+ * 只有对象形态可以声明；缺省、null 或非法值都按「不限制」处理，真正的非法输入由
+ * {@link validateModelGroupAliases} 在保存时拒绝，运行时读到脏配置也不因此中断路由。
+ * @param value - alias 值
+ */
+export function getModelGroupAliasMaxParallelRequests(value: ModelGroupAliasValue | undefined): number | undefined {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return undefined;
+	}
+	const limit = value.max_parallel_requests;
+	return typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? limit : undefined;
+}
+
+/**
  * 该 alias 是否要求从模型列表中隐藏。
  *
  * 隐藏只影响「列出什么」，不影响「能调用什么」：别名依然参与路由与鉴权，
@@ -353,6 +375,15 @@ function validateValue(name: string, value: unknown): void {
 	}
 	if (value.allocation !== undefined && !isModelGroupAliasAllocation(value.allocation)) {
 		throw new Error(`${label} allocation must be one of ${MODEL_GROUP_ALIAS_ALLOCATIONS.join(", ")}`);
+	}
+	if (
+		value.max_parallel_requests !== undefined &&
+		value.max_parallel_requests !== null &&
+		(typeof value.max_parallel_requests !== "number" ||
+			!Number.isInteger(value.max_parallel_requests) ||
+			value.max_parallel_requests <= 0)
+	) {
+		throw new Error(`${label} max_parallel_requests must be a positive integer`);
 	}
 	if (value.hidden !== undefined && typeof value.hidden !== "boolean") {
 		throw new Error(`${label} hidden must be a boolean`);

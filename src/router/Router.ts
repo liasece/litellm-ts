@@ -1,4 +1,3 @@
-import { RouterRateLimitErrorBasic } from "./RouterErrors";
 import { countInputTokens, countInputTokenUpperBound } from "../core/utils/inputTokens";
 import { filterDeploymentsByTags, stripRoutingMetadata } from "./TagRouting";
 /**
@@ -29,9 +28,11 @@ import { CooldownManager } from "./CooldownManager";
 import { TPMRPMLimiter } from "./TPMRPMLimiter";
 import { FallbackHandler } from "./FallbackHandler";
 import type { FallbackPlanEntry } from "./FallbackHandler";
+import { FifoConcurrencyGate } from "./ConcurrencyGate";
 import { SessionAffinityAliasAllocator } from "./AliasTargetAllocation";
 import { currentRequestSessionKey, runWithRequestRoutingContext } from "./RequestRoutingContext";
 import type { FallbackEntries } from "../shared/FallbackEntry";
+import { getModelGroupAliasMaxParallelRequests } from "../shared/ModelGroupAlias";
 import { RedisCooldownBackend } from "./RedisCooldownBackend";
 import { extractProviderHeaders } from "./RouterResponseHeaders";
 import { isCliProxyDeploymentParams } from "../cliproxy/CliProxyTypes";
@@ -299,6 +300,11 @@ export class Router {
 	private readonly _requestRoutingParams = new AsyncLocalStorage<Record<string, unknown>>();
 
 	private readonly _activeRequests: Map<string, number> = new Map();
+	/** 活跃请求计数与排队共用同一份状态；部署 key 与 alias 前缀 key 分属不同资源。 */
+	private readonly _concurrencyGate = new FifoConcurrencyGate(this._activeRequests);
+	/** 最近一次配置同步过的资源键，用于清掉已从配置中删除的资源上限。 */
+	private readonly _knownDeploymentLimitKeys = new Set<string>();
+	private readonly _knownAliasLimitKeys = new Set<string>();
 	private readonly _latencies: Map<string, number> = new Map();
 	private readonly _previousModels: Map<string, number[]> = new Map();
 	private readonly _totalCalls: Map<string, number> = new Map();
@@ -375,6 +381,74 @@ export class Router {
 		);
 
 		this._routeFn = this._selectStrategy(config.routing_strategy);
+		this._syncDeploymentConcurrencyLimits(this._deployments, true);
+		this._syncAliasConcurrencyLimits(this._modelGroupAlias, true);
+	}
+
+	/**
+	 * 将部署配置中的并发上限同步给门禁。
+	 *
+	 * replace=true 用于完整配置来源（构造与请求级数据库快照）：从配置消失的部署上限
+	 * 一并清为不限制，避免旧快照的排队者继续被一个已删除的上限卡住。
+	 * @param deployments - 完整或仅更新的部署集合
+	 * @param replace - 是否把集合视为完整的当前部署清单
+	 */
+	private _syncDeploymentConcurrencyLimits(deployments: readonly Deployment[], replace: boolean): void {
+		const present = new Set<string>();
+		for (const deployment of deployments) {
+			const key = getDeploymentKey(deployment);
+			present.add(key);
+			const raw = deployment.litellm_params["max_parallel_requests"];
+			this._concurrencyGate.setLimit(key, typeof raw === "number" ? raw : undefined);
+			this._knownDeploymentLimitKeys.add(key);
+		}
+		if (replace) {
+			for (const key of this._knownDeploymentLimitKeys) {
+				if (!present.has(key)) {
+					this._concurrencyGate.setLimit(key, undefined);
+					this._knownDeploymentLimitKeys.delete(key);
+				}
+			}
+		}
+	}
+
+	/**
+	 * 将 model_group_alias 原始记录中的并发上限同步给门禁。
+	 *
+	 * 门禁按 alias owner 建键；主名字与 names 里的额外公开名字在解析后映射到同一 owner，
+	 * 因此这里只需为每条记录登记一个上限。只使用 shared helper 的运行时归一化口径，
+	 * 保存前校验仍由配置写入端点负责。
+	 * @param aliases - 原始 model_group_alias 配置
+	 * @param replace - 是否把映射视为完整的当前 alias 清单
+	 */
+	private _syncAliasConcurrencyLimits(aliases: Record<string, RouterModelGroupAliasValue>, replace: boolean): void {
+		const present = new Set<string>();
+		for (const [name, value] of Object.entries(aliases)) {
+			const key = `alias:${name}`;
+			present.add(key);
+			this._concurrencyGate.setLimit(key, getModelGroupAliasMaxParallelRequests(value));
+			this._knownAliasLimitKeys.add(key);
+		}
+		if (replace) {
+			for (const key of this._knownAliasLimitKeys) {
+				if (!present.has(key)) {
+					this._concurrencyGate.setLimit(key, undefined);
+					this._knownAliasLimitKeys.delete(key);
+				}
+			}
+		}
+	}
+
+	/**
+	 * 管理面写入 router_settings.model_group_alias 后立即通知门禁。
+	 *
+	 * 请求级配置快照按需从数据库构建；若管理端保存后没有新的推理请求先到，单靠下一次
+	 * 快照同步会让已有排队者继续等。这里传入数据库写入后的完整生效别名表，让新上限
+	 * 立刻参与出队（调高/清空会马上唤醒等待者）。
+	 * @param aliases - 合并并校验后的完整生效 model_group_alias 配置
+	 */
+	applyModelGroupAliasConcurrencyLimits(aliases: Record<string, RouterModelGroupAliasValue>): void {
+		this._syncAliasConcurrencyLimits(aliases, true);
 	}
 
 	/** 返回 Router 持有的 deployments 列表的拷贝 */
@@ -615,6 +689,7 @@ export class Router {
 		const overrides = buildModelGroupOverrides(nextDeployments);
 		this._deployments.push(deployment);
 		this._fallbackHandler.setModelOverrides(overrides);
+		this._syncDeploymentConcurrencyLimits([deployment], false);
 	}
 
 	/**
@@ -640,6 +715,7 @@ export class Router {
 		const overrides = buildModelGroupOverrides(nextDeployments);
 		this._deployments.splice(0, this._deployments.length, ...nextDeployments);
 		this._fallbackHandler.setModelOverrides(overrides);
+		this._syncDeploymentConcurrencyLimits([deployment], false);
 		return true;
 	}
 
@@ -655,6 +731,8 @@ export class Router {
 		}
 		this._deployments.splice(existingIdx, 1);
 		this._fallbackHandler.setModelOverrides(buildModelGroupOverrides(this._deployments));
+		this._concurrencyGate.setLimit(modelId, undefined);
+		this._knownDeploymentLimitKeys.delete(modelId);
 		return true;
 	}
 
@@ -682,6 +760,7 @@ export class Router {
 					break;
 				case "model_group_alias":
 					this._fallbackHandler.setModelGroupAlias(value as Record<string, RouterModelGroupAliasValue>);
+					this._syncAliasConcurrencyLimits(value as Record<string, RouterModelGroupAliasValue>, true);
 					break;
 				case "routing_strategy":
 					this._routeFn = this._selectStrategy(String(value));
@@ -845,6 +924,8 @@ export class Router {
 				: undefined;
 
 		Router._validateRoutingArgs(settings["routing_strategy_args"] as { ttft_percentile?: number } | undefined);
+		this._syncDeploymentConcurrencyLimits(deployments, true);
+		this._syncAliasConcurrencyLimits(aliases, true);
 		return {
 			routingStrategyArgs: settings["routing_strategy_args"] as { ttft_percentile?: number } | undefined,
 			deployments: deployments.map((deployment) => ({
@@ -1415,6 +1496,7 @@ export class Router {
 			fallbackHandler: runtime.fallbackHandler,
 			providerRegistry: this._providerRegistry,
 			activeRequests: this._activeRequests,
+			acquireActiveRequestSlot: (deployment) => this.acquireActiveRequestSlot(deployment),
 			latencies: this._latencies,
 			latencySamples: this._latencySamples,
 			ttft: this._ttft,
@@ -1828,19 +1910,60 @@ export class Router {
 	}
 
 	/**
-	 * 增减某 deployment 的活跃请求计数（外部/test 观察）
-	 * @param modelName - deployment model_name
+	 * 仅供旧的同步观察路径增减活跃请求计数。
+	 *
+	 * 并发限制由 `acquireActiveRequestSlot` / `acquireAliasConcurrency`
+	 * 的 FIFO 门禁负责；这里不再做拒绝判定，避免绕过队列直接抛 429。
+	 * @param modelName - deployment key（或带前缀的 alias 资源键）
 	 * @param delta - 增量（正/负）
-	 * @throws {Error} Rejects invalid input or a denied operation.
 	 */
 	trackActiveRequest(modelName: string, delta: number): void {
 		const current = this._activeRequests.get(modelName) ?? 0;
-		const deployment = this.getDeployments().find((dep) => getDeploymentKey(dep) === modelName);
-		const limit = deployment?.litellm_params["max_parallel_requests"];
-		if (delta > 0 && typeof limit === "number" && current + delta > limit) {
-			throw new RouterRateLimitErrorBasic("Deployment max_parallel_requests exceeded", { model: deployment!.model_name });
-		}
 		this._activeRequests.set(modelName, Math.max(0, current + delta));
+	}
+
+	/**
+	 * 取得某 deployment 的并发名额。
+	 *
+	 * `max_parallel_requests` 从当前请求的部署快照读取；缺省/非法值不限制。满额时
+	 * 挂起等待，出队按到达顺序（FIFO），期间把在途日志状态写为排队中。
+	 * @param deployment - 已选中的部署
+	 * @returns 释放函数（请求尝试结束或流结束调用，幂等）
+	 */
+	async acquireActiveRequestSlot(deployment: Deployment): Promise<() => void> {
+		const raw = deployment.litellm_params["max_parallel_requests"];
+		const limit = typeof raw === "number" ? raw : undefined;
+		return await this._concurrencyGate.acquire(getDeploymentKey(deployment), limit);
+	}
+
+	/**
+	 * 取得请求所经 alias（含链上其它公开别名）的并发名额。
+	 *
+	 * 每条请求先拿齐本次别名解析路径上的名额，再进入部署并发门禁；两者都用同一套
+	 * FIFO 队列。没有任何 alias 路径时返回空释放函数。调用方负责在整个请求结束后释放。
+	 * @param model - 客户端请求的模型名
+	 */
+	async acquireAliasConcurrency(model: string): Promise<() => void> {
+		const targets = this._runtimeState().fallbackHandler.getModelGroupAliasConcurrencyTargets(model);
+		if (targets.length === 0) {
+			return () => undefined;
+		}
+		const releases: Array<() => void> = [];
+		try {
+			for (const target of targets) {
+				releases.push(await this._concurrencyGate.acquire(`alias:${target.alias}`, target.limit));
+			}
+		} catch (error) {
+			for (const release of releases.reverse()) {
+				release();
+			}
+			throw error;
+		}
+		return () => {
+			for (const release of releases.reverse()) {
+				release();
+			}
+		};
 	}
 
 	/**

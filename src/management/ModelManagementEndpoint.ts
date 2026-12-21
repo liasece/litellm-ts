@@ -53,6 +53,22 @@ function withLitellmParamsDefaults(params: Record<string, unknown>): Record<stri
 }
 
 /**
+ * 校验模型级并发上限。缺省/null 表示不限制；设置了就必须是正整数，
+ * 小数或负数在排队计时会把非法上限当成「不限制」或被静默截断，必须在写入时拒绝。
+ * @param params - 已合并的 litellm_params
+ * @throws {ApiError} 上限不是正整数
+ */
+function validateMaxParallelRequests(params: Record<string, unknown>): void {
+	const value = params["max_parallel_requests"];
+	if (value === undefined || value === null) {
+		return;
+	}
+	if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+		throw ApiError.badRequest("litellm_params.max_parallel_requests must be a positive integer or null");
+	}
+}
+
+/**
  * 模型行 → Python /model/new、/model/update 实测响应（8 键）。
  * @param row
  */
@@ -163,6 +179,7 @@ export function createModelManagementRoutes(
 			const requestModelId = requestModelInfo["id"];
 			const modelId = typeof requestModelId === "string" && requestModelId.length > 0 ? requestModelId : randomUUID();
 			const params = withLitellmParamsDefaults(litellmParams as Record<string, unknown>);
+			validateMaxParallelRequests(params);
 			const candidate = {
 				model_id: modelId,
 				model_name: modelName as string,
@@ -258,6 +275,11 @@ export function createModelManagementRoutes(
 			);
 			if (typeof mergedParams["model"] !== "string" || mergedParams["model"].length === 0) {
 				throw ApiError.badRequest("litellm_params.model is required");
+			}
+			// 只校验本次真正提交的字段；老配置里如果已有异常值，改其它字段不应被一起卡住，
+			// 运行时会把非法上限按「不限制」处理，用户可在下次保存并发字段时改回正整数。
+			if (Object.prototype.hasOwnProperty.call(paramsPatch, "max_parallel_requests")) {
+				validateMaxParallelRequests(mergedParams);
 			}
 			values["litellm_params"] = withLitellmParamsDefaults(mergedParams);
 		}

@@ -359,6 +359,7 @@
 	"Provider Usage": "供应商用量",
 	"Provider service warnings": "供应商服务告警",
 	"Public Name": "公开名称",
+	"Queued": "排队中",
 	"Quota exhausted · a window is used up": "额度耗尽 · 某个窗口已用尽",
 	"Quota healthy · all windows above 33%": "额度健康 · 所有窗口高于 33%",
 	"Quota low": "额度偏低",

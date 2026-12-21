@@ -2939,6 +2939,48 @@ describe("批次 C — DB 配置进运行时", () => {
 		expect(litellmRouter.getNextFallback("gpt-4o", 0)).toBeNull();
 	});
 
+	it("/config/update 保存 Alias 并发上限后立即唤醒已在等待的请求", async () => {
+		const { db, store } = makeMockConfigDb();
+		await dbConfigProvider.initialize(db as never);
+		const litellmRouter = new LiteLLMRouter({
+			model_list: [{ model_name: "gpt-4o", litellm_params: { model: "openai/gpt-4o" } }],
+			routing_strategy: RoutingStrategyName.SimpleShuffle,
+			num_retries: 0,
+			model_group_alias: {
+				"limited-alias": { targets: ["gpt-4o"], max_parallel_requests: 1 },
+			},
+		});
+		const app = buildAuthedApp(makeConfig(), undefined, undefined, db, litellmRouter);
+
+		const first = await litellmRouter.acquireAliasConcurrency("limited-alias");
+		let secondGranted = false;
+		const second = litellmRouter.acquireAliasConcurrency("limited-alias").then((release) => {
+			secondGranted = true;
+			return release;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(secondGranted).toBe(false);
+
+		const res = await request(app)
+			.post("/config/update")
+			.send({
+				router_settings: {
+					model_group_alias: {
+						"limited-alias": { targets: ["gpt-4o"], max_parallel_requests: 2 },
+					},
+				},
+			});
+		expect(res.status).toBe(200);
+		expect(store.get("router_settings")).toEqual({
+			model_group_alias: { "limited-alias": { targets: ["gpt-4o"], max_parallel_requests: 2 } },
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(secondGranted).toBe(true);
+		const secondRelease = await second;
+		first();
+		secondRelease();
+	});
+
 	it("/router/settings current_values 反映 DB router_settings 覆盖（批次 C4）", async () => {
 		const { db } = makeMockConfigDb({ router_settings: { num_retries: 9, routing_strategy: "least-busy" } });
 		await dbConfigProvider.initialize(db as never);

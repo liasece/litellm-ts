@@ -39,6 +39,10 @@
 	background: #fef3c7;
 	color: #92400e;
 }
+.logs-status-queued {
+	background: #e0f2fe;
+	color: #075985;
+}
 .logs-status-aborted {
 	background: #ffedd5;
 	color: #9a3412;

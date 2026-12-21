@@ -11,6 +11,7 @@ import {
 	type LogDetailsPayload,
 } from "../logic/LogDetailsMergeLogic";
 import { isLogDetailPatch } from "../data/LogDetailsPayloadData";
+import { isActiveLogStatus } from "../logic/LogsIdentityLogic";
 import type { LogEntry } from "../support/LogsModels";
 
 /** 未结算详情仍会被流式补写，只做短缓存；已结算详情不再变化，可长期复用。 */
@@ -83,7 +84,7 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 		cache.delete(cacheKey);
 		cache.set(cacheKey, {
 			payload,
-			expires: payload?.status === "in_progress" ? now() + IN_PROGRESS_CACHE_TIME_MS : Number.POSITIVE_INFINITY,
+			expires: isActiveLogStatus(payload?.status) ? now() + IN_PROGRESS_CACHE_TIME_MS : Number.POSITIVE_INFINITY,
 		});
 		while (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value ?? "");
 	}
@@ -130,7 +131,7 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 				const payload = await api.detail(requestId, startDate || undefined, requestController.signal);
 				if (!enabled || selectedEpoch !== epoch || requestController.signal.aborted) return;
 				if (payload !== null && !isLogDetailPatch(payload)) throw new Error(t("Invalid log detail response"));
-				const settledPayload = payload !== null && payload.status !== "in_progress";
+				const settledPayload = payload !== null && !isActiveLogStatus(payload.status);
 				if (version !== frameVersion) return;
 				state.payload = payload;
 				remember(payload);
@@ -166,7 +167,12 @@ export function createLogDetailsStore(options: LogDetailsStoreOptions = {}) {
 		else void refresh();
 	}
 	function connect() {
-		if (!enabled || !state.row || !isLogEntryInProgress(state.row) || (state.payload != null && state.payload.status !== "in_progress"))
+		if (
+			!enabled ||
+			!state.row ||
+			!isLogEntryInProgress(state.row) ||
+			(state.payload != null && !isActiveLogStatus(state.payload.status))
+		)
 			return;
 		const selectedEpoch = epoch;
 		const requestId = state.row.request_id;

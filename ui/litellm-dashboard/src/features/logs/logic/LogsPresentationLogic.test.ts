@@ -81,6 +81,12 @@ describe("logStatusView 状态映射", () => {
 		expect(logStatusView(log())).toEqual({ label: "Success", color: "success" });
 	});
 
+	it("排队中的在途行显示 Queued，即使详情侧仍标记为活跃也不误报为 In Progress", () => {
+		const queued = log({ status: "in_progress", metadata: { status: "queued" } });
+		expect(logStatusView(queued)).toEqual({ label: "Queued", color: "processing" });
+		expect(logStatusView(queued, true)).toEqual({ label: "Queued", color: "processing" });
+	});
+
 	it("详情侧的实时进行中状态优先于行内已结算状态", () => {
 		expect(logStatusView(log(), true).label).toBe("In Progress");
 	});
@@ -175,6 +181,7 @@ describe("tpsMetrics 分母口径", () => {
 describe("tokenDataPending 占位用量", () => {
 	it("在途请求的三段占位 0 视为无数据", () => {
 		expect(tokenDataPending(log({ status: "in_progress" }))).toBe(true);
+		expect(tokenDataPending(log({ status: "in_progress", metadata: { status: "queued" } }))).toBe(true);
 	});
 
 	it("在途请求已经拿到部分用量时按实测显示", () => {

@@ -29,21 +29,41 @@ describe("upstream Router regressions and strategy additions", () => {
 	afterEach(() => {
 		jest.restoreAllMocks();
 	});
-	it("keeps the parallel slot until stream completion, including return before first next", async () => {
+	it("blocks at the deployment concurrency limit, serves waiters FIFO, and holds the slot until stream completion", async () => {
 		const dep = deployment("a");
 		dep.litellm_params["max_parallel_requests"] = 1;
-		jest.spyOn(global, "fetch").mockImplementation(
-			async () => new Response('data: {"choices":[]}\n\ndata: [DONE]\n\n', { status: 200 }),
-		);
+		let starts = 0;
+		jest.spyOn(global, "fetch").mockImplementation(async () => {
+			starts += 1;
+			return new Response('data: {"choices":[]}\n\ndata: [DONE]\n\n', { status: 200 });
+		});
 		const instance = router([dep]);
 		const first = await instance.acompletion("a", message, { stream: true });
-		await expect(instance.acompletion("a", message, { stream: true })).rejects.toThrow("max_parallel_requests");
+		let secondResolved = false;
+		let thirdResolved = false;
+		const second = instance.acompletion("a", message, { stream: true }).then((result) => {
+			secondResolved = true;
+			return result;
+		});
+		const third = instance.acompletion("a", message, { stream: true }).then((result) => {
+			thirdResolved = true;
+			return result;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(starts).toBe(1);
+		expect(secondResolved).toBe(false);
+		expect(thirdResolved).toBe(false);
 		await (first["stream"] as AsyncGenerator<unknown>).return(undefined);
-		const next = await instance.acompletion("a", message, { stream: true });
-		for await (const _chunk of next["stream"] as AsyncGenerator<unknown>) {
+		const secondResult = await second;
+		expect(starts).toBe(2);
+		expect(thirdResolved).toBe(false);
+		await (secondResult["stream"] as AsyncGenerator<unknown>).return(undefined);
+		const thirdResult = await third;
+		expect(starts).toBe(3);
+		for await (const _chunk of thirdResult["stream"] as AsyncGenerator<unknown>) {
 			/* consume */
 		}
-		await expect(instance.acompletion("a", message, { stream: true })).resolves.toHaveProperty("_stream", true);
+		expect(instance.getActiveRequestCount()).toBe(0);
 	});
 	it("honors request num_retries=0 even over deployment and policy retry defaults", async () => {
 		const dep = deployment("a");

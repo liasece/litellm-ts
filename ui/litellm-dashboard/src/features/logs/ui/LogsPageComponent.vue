@@ -104,6 +104,12 @@ const STATUS_FILTER_OPTIONS: readonly UiTableFilterChoice[] = [
 	},
 	{
 		get label() {
+			return t("Queued");
+		},
+		value: "queued",
+	},
+	{
+		get label() {
 			return t("Success");
 		},
 		value: "success",

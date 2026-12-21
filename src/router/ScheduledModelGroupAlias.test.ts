@@ -1,4 +1,4 @@
-import { getModelGroupAliasTarget, validateModelGroupAliases } from "../shared/ModelGroupAlias";
+import { getModelGroupAliasMaxParallelRequests, getModelGroupAliasTarget, validateModelGroupAliases } from "../shared/ModelGroupAlias";
 import type { ModelGroupAliasConfig } from "../shared/ModelGroupAlias";
 import { FallbackHandler } from "./FallbackHandler";
 import { Router } from "./Router";
@@ -81,6 +81,18 @@ describe("daily model group alias routing", () => {
 		).toThrow(/cycle.*flexible -> back -> flexible/);
 		jest.useFakeTimers().setSystemTime(new Date("2026-10-25T02:00:00Z"));
 		expect(handler.resolveModelGroup("flexible")).toBe("minimax");
+	});
+
+	it("accepts only a positive integer alias concurrency limit", () => {
+		const limited = { targets: ["minimax"], max_parallel_requests: 3 };
+		expect(() => validateModelGroupAliases({ flexible: limited })).not.toThrow();
+		expect(getModelGroupAliasMaxParallelRequests(limited)).toBe(3);
+		expect(getModelGroupAliasMaxParallelRequests({ targets: ["minimax"], max_parallel_requests: null })).toBeUndefined();
+		for (const invalid of [0, -1, 1.5, "2"]) {
+			expect(() => validateModelGroupAliases({ flexible: { targets: ["minimax"], max_parallel_requests: invalid } })).toThrow(
+				/max_parallel_requests/,
+			);
+		}
 	});
 
 	it("invalidates cached fallback resolutions at schedule boundaries and preserves the trace", () => {

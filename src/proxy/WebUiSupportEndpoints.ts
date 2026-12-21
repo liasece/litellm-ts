@@ -23,6 +23,7 @@ import type { DrizzleDb } from "../core/db/Database";
 import { configRepositoryFor } from "../repositories/ConfigRepository";
 import { webUiSupportRepositoryFor } from "../repositories/WebUiSupportRepository";
 import type { Router as LiteLLMRouter } from "../router/Router";
+import type { RouterModelGroupAliasValue } from "../types/router";
 import { buildModelGroupOverrides } from "../router/ModelOverrides";
 import { validateModelGroupAliases } from "../shared/ModelGroupAlias";
 import {
@@ -413,10 +414,12 @@ export function registerWebUiSupportRoutes(
 	 * 更新配置（对齐 Python update_config，proxy_server.py:11930）。
 	 * general_settings / litellm_settings / router_settings / environment_variables
 	 * 各段深合并进现有 DB 值后 upsert（合并不是整段替换）。
-	 * 后续请求会直接查询数据库，不需要刷新或热写进程内 Router。
+	 * 后续请求会直接查询数据库；但并发门禁的等待队列不绑定请求快照，因此
+	 * 写入 model_group_alias 后要立即把生效上限通知 Router，唤醒已有的排队者。
 	 */
 	registerRoute(router, { method: "post", path: "/config/update" }, async (req) => {
 		const body = (req.body ?? {}) as ConfigUpdateRequestBody;
+		let aliasConcurrencyConfigTouched = false;
 		// Reject invalid schedules before writing any section of the request.
 		for (const section of ["general_settings", "router_settings"] as const) {
 			const incoming = body[section];
@@ -459,6 +462,7 @@ export function registerWebUiSupportRoutes(
 				isRecord(incoming.model_group_alias)
 			) {
 				merged["model_group_alias"] = structuredClone(incoming.model_group_alias);
+				aliasConcurrencyConfigTouched = true;
 			}
 			// 引用悬空守卫：模型组与别名是配置里被引用的名字，改配置时把引用改成
 			// 不存在的名字（改名只改一处）会在下一次路由时静默失效。只拦截本次更新
@@ -491,6 +495,20 @@ export function registerWebUiSupportRoutes(
 				}
 			}
 			await configRepository.upsertParam(section, merged);
+		}
+		if (aliasConcurrencyConfigTouched && litellmRouter) {
+			// 与 DatabaseRuntimeConfigService 的生效优先级一致：general_settings 先读，
+			// router_settings 同名项覆盖。别名表每次是完整映射，{} 表示当前没有 alias。
+			const generalSettings = await configRepository.getParam("general_settings");
+			const routerSettings = await configRepository.getParam("router_settings");
+			let effectiveAliases: Record<string, RouterModelGroupAliasValue> = {};
+			if (isRecord(generalSettings) && isRecord(generalSettings["model_group_alias"])) {
+				effectiveAliases = generalSettings["model_group_alias"] as Record<string, RouterModelGroupAliasValue>;
+			}
+			if (isRecord(routerSettings) && isRecord(routerSettings["model_group_alias"])) {
+				effectiveAliases = routerSettings["model_group_alias"] as Record<string, RouterModelGroupAliasValue>;
+			}
+			litellmRouter.applyModelGroupAliasConcurrencyLimits(effectiveAliases);
 		}
 		return { message: "Config updated successfully" };
 	});

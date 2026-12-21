@@ -38,6 +38,8 @@ export interface ModelGroupAliasConfig {
 	recurse?: boolean;
 	/** How sessions pick among equivalent targets; defaults to `ordered`. */
 	allocation?: ModelGroupAliasAllocation;
+	/** 同一公开别名同时在途的请求上限；缺省或 null 表示不限制。 */
+	max_parallel_requests?: number | null;
 	/** Whether the alias should be hidden from model listings. */
 	hidden?: boolean;
 	/** IANA time zone; required for a nonempty schedule. */
@@ -189,6 +191,15 @@ export function getModelGroupAliasAllocation(value: ModelGroupAliasValue | undef
 	return isModelGroupAliasAllocation(value.allocation) ? value.allocation : DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION;
 }
 
+/** 该 alias 声明的并发上限；缺省、null 或脏值按不限制处理。 */
+export function getModelGroupAliasMaxParallelRequests(value: ModelGroupAliasValue | undefined): number | undefined {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return undefined;
+	}
+	const limit = value.max_parallel_requests;
+	return typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? limit : undefined;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -281,6 +292,15 @@ function validateValue(name: string, value: unknown): void {
 	}
 	if (value.allocation !== undefined && !isModelGroupAliasAllocation(value.allocation)) {
 		throw new Error(`${label} allocation must be one of ${MODEL_GROUP_ALIAS_ALLOCATIONS.join(", ")}`);
+	}
+	if (
+		value.max_parallel_requests !== undefined &&
+		value.max_parallel_requests !== null &&
+		(typeof value.max_parallel_requests !== "number" ||
+			!Number.isInteger(value.max_parallel_requests) ||
+			value.max_parallel_requests <= 0)
+	) {
+		throw new Error(`${label} max_parallel_requests must be a positive integer`);
 	}
 	if (value.hidden !== undefined && typeof value.hidden !== "boolean") {
 		throw new Error(`${label} hidden must be a boolean`);

@@ -248,6 +248,35 @@ export class ActiveRequestRepository extends BaseRepository {
 	}
 
 	/**
+	 * 更新在途日志的并发状态（`queued` / `in_progress`）。
+	 *
+	 * 表的 `status` 列始终是 `in_progress`（表示这条 ActiveRequests 行仍在途，列表查询和
+	 * 租约回收都依赖它）；并发排队是同一行的子状态，只写 `metadata.status`，页面日志
+	 * 状态优先读 metadata，因此能显示「排队中」而不破坏在途查询条件。
+	 * @param executor - 数据库或事务句柄
+	 * @param requestId - 请求 ID
+	 * @param state - 排队中或进行中
+	 * @param now - 本次状态变化时间，用于推进列表修订号
+	 * @returns 是否命中仍在途的行
+	 */
+	async setConcurrencyState(
+		executor: ActiveRequestExecutor,
+		requestId: string,
+		state: "queued" | "in_progress",
+		now: Date,
+	): Promise<boolean> {
+		const rows = await executor
+			.update(liteLLM_ActiveRequests)
+			.set({
+				metadata: sql`jsonb_set(COALESCE(${liteLLM_ActiveRequests.metadata}, '{}'::jsonb), '{status}', to_jsonb(${state}::text), true)`,
+				updated_at: now,
+			})
+			.where(and(eq(liteLLM_ActiveRequests.request_id, requestId), eq(liteLLM_ActiveRequests.status, "in_progress")))
+			.returning({ requestId: liteLLM_ActiveRequests.request_id });
+		return rows.length > 0;
+	}
+
+	/**
 	 * 写入流式执行 checkpoint，并推进请求耗时。
 	 *
 	 * checkpoint 是「已经观测到的请求状态」的临时快照，只在流结束时写一次，用于崩溃恢复

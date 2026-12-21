@@ -790,7 +790,22 @@ async function handleStreamingResponse(
 		// 与 /v1/chat/completions 主路径一致：deployment 已确定，发往上游前按生效范围脱敏。
 		applyPrivacyMaskingToUpstream(providerReq.body, privacyScopeTargetOf(deployment), "chat");
 		lastUpstreamLogContext = createUpstreamLogContext(providerReq, undefined, undefined, deployment);
-		litellmRouter.trackActiveRequest(getDeploymentKey(deployment), 1);
+		// 部署并发满额时在这里按 FIFO 等名额；没有配置上限则不等待。
+		const acquireActiveSlot = litellmRouter.acquireActiveRequestSlot;
+		const releaseActiveSlot =
+			typeof acquireActiveSlot === "function"
+				? await acquireActiveSlot.call(litellmRouter, deployment)
+				: (() => {
+						const key = getDeploymentKey(deployment);
+						litellmRouter.trackActiveRequest(key, 1);
+						let released = false;
+						return () => {
+							if (!released) {
+								released = true;
+								litellmRouter.trackActiveRequest(key, -1);
+							}
+						};
+					})();
 		let stopKeepalive: () => void = () => undefined;
 
 		try {
@@ -1093,7 +1108,7 @@ async function handleStreamingResponse(
 			publishModelResolutionTrace(modelResolutionTrace);
 		} finally {
 			stopKeepalive();
-			litellmRouter.trackActiveRequest(getDeploymentKey(deployment), -1);
+			releaseActiveSlot();
 		}
 	}
 

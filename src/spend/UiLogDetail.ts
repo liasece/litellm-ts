@@ -116,11 +116,14 @@ export async function buildActiveRequestDetail(db: NodePgDatabase<typeof schema>
 	const checkpointFirstChunk =
 		typeof checkpoint?.["first_chunk_at"] === "string" ? new Date(checkpoint["first_chunk_at"] as string) : null;
 	const completionStartTime = activeRow.completion_start_time ?? checkpointFirstChunk;
+	// 并发排队是进行中行的子状态；页面按顶层 status 判断是否仍在加载并展示标签，
+	// 这里把 metadata 的 queued 提升出来，列表与详情显示同一状态。
+	const status = metadata["status"] === "queued" ? "queued" : "in_progress";
 	return {
 		messages: undefined,
 		response: (checkpoint?.["response"] as Record<string, unknown> | undefined) ?? null,
 		proxy_server_request: proxyServerRequest,
-		status: "in_progress",
+		status: status,
 		request_id: activeRow.request_id,
 		call_type: activeRow.call_type,
 		startTime: activeRow.startTime.toISOString(),

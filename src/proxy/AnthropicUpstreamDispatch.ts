@@ -94,6 +94,8 @@ export interface UpstreamAttempt {
 export interface FallbackRouterFacade {
 	/** 选取一个可用 deployment（内部已解析 model_group_alias 并排除冷却中的实例） */
 	trackActiveRequest?(deploymentKey: string, delta: number): void;
+	/** 按部署并发上限取得名额（满额时 FIFO 等待）；旧测试替身缺省时退回同步计数。 */
+	acquireActiveRequestSlot?(deployment: Deployment): Promise<() => void>;
 	/**
 	 *
 	 */
@@ -372,12 +374,18 @@ export async function executeWithFallbackChain<T>(
 		while (attempt !== null && !attemptedDeploymentKeys.has(attempt.deploymentKey)) {
 			attemptedDeploymentKeys.add(attempt.deploymentKey);
 			const deploymentKey = attempt.deploymentKey;
-			router.trackActiveRequest?.(deploymentKey, 1);
 			let released = false;
+			let releaseActiveSlot: () => void;
+			if (typeof router.acquireActiveRequestSlot === "function") {
+				releaseActiveSlot = await router.acquireActiveRequestSlot(attempt.deployment);
+			} else {
+				router.trackActiveRequest?.(deploymentKey, 1);
+				releaseActiveSlot = () => router.trackActiveRequest?.(deploymentKey, -1);
+			}
 			const release = (): void => {
 				if (!released) {
 					released = true;
-					router.trackActiveRequest?.(deploymentKey, -1);
+					releaseActiveSlot();
 				}
 			};
 			try {

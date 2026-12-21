@@ -27,6 +27,7 @@ export function createModelEditDraft(model: ProxyModel): ModelEditDraft {
 		organization: params.organization,
 		tpm: params.tpm,
 		rpm: params.rpm,
+		max_parallel_requests: positiveInteger(params.max_parallel_requests),
 		max_retries: params.max_retries,
 		timeout: params.timeout,
 		stream_timeout: params.stream_timeout,
@@ -61,6 +62,12 @@ export function createModelEditDraft(model: ProxyModel): ModelEditDraft {
 function perTokenCost(value: unknown): number | null {
 	const numeric = Number(value);
 	return Number.isFinite(numeric) && numeric > 0 ? numeric / 1_000_000 : null;
+}
+
+/** 并发上限只接受正整数；留空或非法值回显为空，保存时删除（不限制）。 */
+function positiveInteger(value: unknown): number | null {
+	const numeric = Number(value);
+	return Number.isInteger(numeric) && numeric > 0 ? numeric : null;
 }
 
 export function prepareModelUpdate(values: ModelEditDraft, current: ProxyModel): ModelDeploymentRequest {
@@ -113,6 +120,10 @@ export function prepareModelUpdate(values: ModelEditDraft, current: ProxyModel):
 	if (values.cache_control && Array.isArray(values.cache_control_injection_points) && values.cache_control_injection_points.length)
 		params.cache_control_injection_points = values.cache_control_injection_points;
 	else delete params.cache_control_injection_points;
+	// 并发上限留空就发 null（PATCH 合并时删除该键），回到不限流；显式值必须在
+	// extra JSON 覆盖之后再写，否则旧 JSON 里的 max_parallel_requests 会把表单值盖回去。
+	const maxParallelRequests = positiveInteger(values.max_parallel_requests);
+	params.max_parallel_requests = maxParallelRequests;
 	let info: Record<string, unknown>;
 	try {
 		info = values.model_info ? modelRecord(JSON.parse(modelString(values.model_info))) : { ...current.model_info };
@@ -165,6 +176,10 @@ export interface ModelBasicField {
 	placeholder?: string;
 	/** 上游信息里对应的字段名；设置后在标签后显示可 hover 的上游提示。 */
 	hint?: string;
+	/** 数字输入框的可选语义：步长/最小值/小数位；缺省沿用历史 0.01 步长。 */
+	step?: number;
+	min?: number;
+	precision?: number;
 }
 export const basicModelFields: readonly ModelBasicField[] = [
 	{
@@ -353,6 +368,23 @@ export const basicModelFields: readonly ModelBasicField[] = [
 		},
 		kind: "number",
 		source: "rpm",
+	},
+	{
+		key: "max_parallel_requests",
+		get placeholder() {
+			return t("Unlimited");
+		},
+		get label() {
+			return t("Max Concurrent Requests");
+		},
+		get tooltip() {
+			return t("Leave empty for no limit. When the limit is reached, new requests wait and are served in arrival order.");
+		},
+		kind: "number",
+		source: "max_parallel_requests",
+		step: 1,
+		min: 1,
+		precision: 0,
 	},
 	{
 		key: "max_retries",

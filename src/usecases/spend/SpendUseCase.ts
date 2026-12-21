@@ -15,6 +15,7 @@ import type { CustomCostPerToken } from "../../types/pricing";
 import type { DrizzleDb } from "../../core/db/Database";
 import { createModuleLogger } from "../../core/utils/logger";
 import { queueSpendLog } from "../../spend/SpendSettlementQueue";
+import { setRequestConcurrencyReporter } from "../../router/RequestRoutingContext";
 import {
 	createEndpointSpendLifecycle,
 	reserveEndpointSpend,
@@ -65,6 +66,9 @@ export class SpendSession {
 	private readonly _callType: CallType;
 	private readonly _startTime: Date;
 	private readonly _lifecycle: EndpointSpendLifecycle;
+	/** 请求级 alias 并发名额的释放函数；无限或未配置时为无操作。 */
+	private _releaseConcurrency: () => void = () => undefined;
+	private _concurrencyReleased = false;
 
 	/**
 	 * @param db - 数据库实例
@@ -81,6 +85,23 @@ export class SpendSession {
 		this._callType = callType;
 		this._startTime = startTime;
 		this._lifecycle = lifecycle;
+	}
+
+	/**
+	 * 绑定请求结束时归还的 alias 并发名额；由记账用例在会话创建后立即调用。
+	 * @param release - 幂等释放函数
+	 */
+	attachConcurrencyRelease(release: () => void): void {
+		this._releaseConcurrency = release;
+	}
+
+	/** 归还请求级并发名额；成功、失败、断连多条路径共享一次。 */
+	private _releaseConcurrencyOnce(): void {
+		if (this._concurrencyReleased) {
+			return;
+		}
+		this._concurrencyReleased = true;
+		this._releaseConcurrency();
 	}
 
 	/** 本次请求的 request_id。 */
@@ -126,9 +147,13 @@ export class SpendSession {
 			startTime: this._startTime,
 			endTime: endTime ?? new Date(),
 		});
-		await this._lifecycle.finalize(async () => {
-			await queueSpendLog(this._db, log);
-		});
+		try {
+			await this._lifecycle.finalize(async () => {
+				await queueSpendLog(this._db, log);
+			});
+		} finally {
+			this._releaseConcurrencyOnce();
+		}
 		return log;
 	}
 
@@ -158,6 +183,7 @@ export class SpendSession {
 			logger.error("释放费用预留失败", { error: releaseError, requestId: this._requestId });
 		}
 		this._lifecycle.stop();
+		this._releaseConcurrencyOnce();
 	}
 
 	/** 只停止心跳，不释放预留；用于会话被移交给后续流程的场景。 */
@@ -237,6 +263,39 @@ export class SpendUseCase {
 			return undefined;
 		}
 		const lifecycle = createEndpointSpendLifecycle(reservation);
-		return new SpendSession(db, req, reservation.requestId, options.callType, options.startTime ?? requestArrivalTime(req), lifecycle);
+		// 在途行登记后才会有 journal；把并发队列状态写进同一行的 metadata.status，
+		// 列表据此显示「排队中」。登记可能被延迟执行，通知前先等它落地。
+		const journal = req.activeRequestJournal;
+		if (journal !== undefined) {
+			setRequestConcurrencyReporter(async (state) => {
+				await reservation.registration?.catch(() => undefined);
+				await journal.setConcurrencyState(state);
+			});
+		}
+		// alias 名额覆盖整个请求生命周期；普通模型请求直接返回空释放函数。
+		const releaseAlias = (await router.acquireAliasConcurrency?.(model)) ?? (() => undefined);
+		let aliasReleased = false;
+		const releaseOnce = (): void => {
+			if (aliasReleased) {
+				return;
+			}
+			aliasReleased = true;
+			releaseAlias();
+			setRequestConcurrencyReporter(undefined);
+		};
+		const session = new SpendSession(
+			db,
+			req,
+			reservation.requestId,
+			options.callType,
+			options.startTime ?? requestArrivalTime(req),
+			lifecycle,
+		);
+		session.attachConcurrencyRelease(releaseOnce);
+		// 某些失败/断连路径可能不会走到 settle/fail；响应真正结束或连接关闭时兜底归还，
+		// 否则一个已结束的请求会永久占着 alias 名额。
+		req.res?.once("finish", releaseOnce);
+		req.res?.once("close", releaseOnce);
+		return session;
 	}
 }

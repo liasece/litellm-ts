@@ -278,8 +278,15 @@ export class SpendReportingRepository extends BaseRepository {
 				sql`(${activeSessionKey} LIKE ${"s:%"} OR ${activeSessionKey} LIKE ${"c:%"}) AND strpos(lower(${activeSessionKey}), ${needle}) > 0`,
 			);
 		}
-		if (args.statusFilter !== undefined && args.statusFilter !== "in_progress") {
-			conditions.push(sql`FALSE`);
+		if (args.statusFilter !== undefined) {
+			if (args.statusFilter === "in_progress") {
+				// 旧行没有 metadata.status，按进行中处理；排队中的行只有显式选 Queued 才出现。
+				conditions.push(sql`COALESCE(${liteLLM_ActiveRequests.metadata}->>'status', 'in_progress') = 'in_progress'`);
+			} else if (args.statusFilter === "queued") {
+				conditions.push(sql`${liteLLM_ActiveRequests.metadata}->>'status' = 'queued'`);
+			} else {
+				conditions.push(sql`FALSE`);
+			}
 		}
 		if (args.minSpend !== undefined && args.minSpend > 0) {
 			conditions.push(sql`FALSE`);

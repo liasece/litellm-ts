@@ -131,6 +131,13 @@ export interface ActiveRequestJournal {
 	 */
 	markCompletionStart(at?: Date): void;
 	/**
+	 * 写入并发排队状态；排队时显示「排队中」，拿到名额后恢复「进行中」。
+	 *
+	 * 与其它在途补写共用串行队列，保证「排队中」一定先于「进行中」落库。
+	 * @param state - 并发状态
+	 */
+	setConcurrencyState(state: "queued" | "in_progress"): Promise<void>;
+	/**
 	 * 等待已排队的补写落库，用于测试与优雅关闭。
 	 */
 	flush(): Promise<void>;
@@ -277,10 +284,12 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 	let lastRoutingSignature: string | undefined;
 	let completionStartRequested = false;
 
-	const enqueue = (task: () => Promise<void>): void => {
-		queue = queue.then(task).catch((error: unknown) => {
+	const enqueue = (task: () => Promise<void>): Promise<void> => {
+		const next = queue.then(task).catch((error: unknown) => {
 			logger.warn("在途日志补写失败", { error: error, requestId: requestId });
 		});
+		queue = next;
+		return next;
 	};
 
 	const writeRouting = async (resolvedModelGroup: string, routingPatch: Record<string, unknown>): Promise<void> => {
@@ -441,6 +450,13 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 				publishSpendLogChange();
 			});
 		},
+		setConcurrencyState: (state: "queued" | "in_progress"): Promise<void> =>
+			enqueue(async (): Promise<void> => {
+				const written = await spendRepositoryFor(db).setActiveRequestConcurrencyState(db, requestId, state, new Date());
+				if (written) {
+					publishSpendLogChange();
+				}
+			}),
 		flush: (): Promise<void> => queue,
 	};
 }

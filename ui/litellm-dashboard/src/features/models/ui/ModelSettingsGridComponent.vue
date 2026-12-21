@@ -210,7 +210,9 @@ watch(
 				v-else-if="field.kind === 'number'"
 				:model-value="typeof draft[field.key] === 'number' ? (draft[field.key] as number) : null"
 				appearance="tremor"
-				:step="0.01"
+				:step="field.step ?? 0.01"
+				:min="field.min"
+				:precision="field.precision"
 				:placeholder="field.placeholder"
 				:aria-label="field.label"
 				@update:model-value="draft[field.key] = $event" /><UiInput

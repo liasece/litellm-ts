@@ -19,6 +19,8 @@ import {
 	DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
 	expandModelGroupAliases,
 	getModelGroupAliasAllocation,
+	getModelGroupAliasExtraNames,
+	getModelGroupAliasMaxParallelRequests,
 	getModelGroupAliasRecurse,
 	isModelGroupAliasHidden,
 	selectModelGroupAliasTargets,
@@ -66,6 +68,8 @@ export class FallbackHandler {
 	// DIFF-RT-ALIAS-01: alias 值类型扩展为 string | string[] | { model, hidden? }
 	// 之前只支持 string | object，string[] 多值数组报 TS 错。
 	private _modelGroupAlias: ModelGroupAliases;
+	/** 每个公开名字归属的 alias 记录主名字；同一记录共用并发名额。 */
+	private _modelGroupAliasOwners: Map<string, string> = new Map();
 	private _modelOverrides: ModelGroupAliases;
 	private _contextWindowFallbacks: Record<string, string[]>;
 	private _contentPolicyFallbacks: Record<string, string[]>;
@@ -99,6 +103,7 @@ export class FallbackHandler {
 		// 值形态、附加名字和环检测仍然执行。
 		this._validateModelGroupAlias({ ...aliases, ...overrides }, { checkNameUniqueness: false });
 		this._modelGroupAlias = expandModelGroupAliases(aliases);
+		this._modelGroupAliasOwners = this._aliasOwners(aliases);
 		this._modelOverrides = overrides;
 		this._contextWindowFallbacks = contextWindowFallbacks ?? {};
 		this._contentPolicyFallbacks = contentPolicyFallbacks ?? {};
@@ -748,6 +753,59 @@ export class FallbackHandler {
 	}
 
 	/**
+	 * 本次解析路径上带并发配置的公开别名。
+	 *
+	 * 按与真实路由相同的 `_resolveAliasWithTrace` 取路径，时段与分配策略选中的目标一致；
+	 * Model Override 不是 alias 配置，覆盖同名 alias 时也不把 alias 的限制带进来。
+	 * 限制值只从当前快照读取，未配置的别名返回 `limit: undefined`，调用方仍可为其计数，
+	 * 这样运行中新增上限时已有在途请求不会被漏算。
+	 * @param model - 客户端请求的模型名
+	 */
+	getModelGroupAliasConcurrencyTargets(model: string): Array<{ readonly alias: string; readonly limit: number | undefined }> {
+		let resolution: ModelGroupResolution;
+		try {
+			resolution = this._resolveAliasWithTrace(model);
+		} catch {
+			return [];
+		}
+		const targets: Array<{ readonly alias: string; readonly limit: number | undefined }> = [];
+		const seen = new Set<string>();
+		for (const name of resolution.resolutionPath) {
+			if (
+				!Object.prototype.hasOwnProperty.call(this._modelGroupAlias, name) ||
+				Object.prototype.hasOwnProperty.call(this._modelOverrides, name)
+			) {
+				continue;
+			}
+			const owner = this._modelGroupAliasOwners.get(name) ?? name;
+			if (seen.has(owner)) {
+				continue;
+			}
+			seen.add(owner);
+			targets.push({ alias: owner, limit: getModelGroupAliasMaxParallelRequests(this._modelGroupAlias[name]) });
+		}
+		return targets;
+	}
+
+	/**
+	 * 由原始分组配置算出每个公开名字到记录主名字的归属。
+	 * @param aliases - 原始 model_group_alias 配置
+	 */
+	private _aliasOwners(aliases: ModelGroupAliases): Map<string, string> {
+		const expanded = expandModelGroupAliases(aliases);
+		const owners = new Map<string, string>();
+		for (const [owner, value] of Object.entries(aliases)) {
+			owners.set(owner, owner);
+			for (const extra of getModelGroupAliasExtraNames(value)) {
+				if (Object.prototype.hasOwnProperty.call(expanded, extra) && !owners.has(extra)) {
+					owners.set(extra, owner);
+				}
+			}
+		}
+		return owners;
+	}
+
+	/**
 	 * 运行时替换 context window fallback 映射（PY update_settings 白名单项）。
 	 * @param fallbacks - 新的 context window fallback 配置
 	 */
@@ -764,6 +822,7 @@ export class FallbackHandler {
 		const aliases = modelGroupAlias ?? {};
 		this._validateModelGroupAlias({ ...aliases, ...this._modelOverrides }, { checkNameUniqueness: false });
 		this._modelGroupAlias = expandModelGroupAliases(aliases);
+		this._modelGroupAliasOwners = this._aliasOwners(aliases);
 		this.invalidateCache();
 	}
 

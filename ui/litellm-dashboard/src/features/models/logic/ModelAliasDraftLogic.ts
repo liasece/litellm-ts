@@ -6,6 +6,7 @@ import {
 	DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
 	getModelGroupAliasAllocation,
 	getModelGroupAliasExtraNames,
+	getModelGroupAliasMaxParallelRequests,
 	type ModelGroupAliases,
 	type ModelGroupAliasAllocation,
 	type ModelGroupAliasValue,
@@ -28,6 +29,8 @@ export interface ModelAliasDraft {
 	recurse: boolean;
 	/** 多个等价目标之间的分配规则；`ordered` 是历史行为。 */
 	allocation: ModelGroupAliasAllocation;
+	/** 同一公开别名同时在途的请求上限；null 表示不限制。 */
+	maxParallelRequests?: number | null;
 	timezone: string;
 	schedule: ModelGroupAliasWindow[];
 	/**
@@ -70,6 +73,7 @@ export function aliasDraft(name: string, value?: ModelGroupAliasValue, routerSet
 		targets: aliasDraftTargets(value),
 		recurse: config?.recurse !== false,
 		allocation: getModelGroupAliasAllocation(value),
+		maxParallelRequests: getModelGroupAliasMaxParallelRequests(value) ?? null,
 		timezone: config?.timezone ?? DEFAULT_ALIAS_TIMEZONE,
 		schedule: config?.schedule?.map((window) => ({ ...window })) ?? [],
 		fallbackTargets: fallback ? [...fallback.targets] : [],
@@ -125,9 +129,13 @@ export function aliasValueFromDraft(draft: ModelAliasDraft, original?: ModelGrou
 	delete rest["schedule"];
 	delete rest["timezone"];
 	delete rest["allocation"];
+	delete rest["max_parallel_requests"];
 	if (draft.recurse) delete rest["recurse"];
 	else rest["recurse"] = false;
 	if (draft.allocation !== DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION) rest["allocation"] = draft.allocation;
+	if (draft.maxParallelRequests !== undefined && draft.maxParallelRequests !== null) {
+		rest["max_parallel_requests"] = draft.maxParallelRequests;
+	}
 	const names = draft.names.map((extra) => extra.trim()).filter(Boolean);
 	if (names.length) rest["names"] = names;
 	if (draft.schedule.length) {
@@ -158,6 +166,7 @@ export function conversionAliasDraft(model: DisplayProxyModel, routerSettings?: 
 		targets: [target],
 		recurse: true,
 		allocation: DEFAULT_MODEL_GROUP_ALIAS_ALLOCATION,
+		maxParallelRequests: null,
 		timezone: DEFAULT_ALIAS_TIMEZONE,
 		schedule: [],
 		fallbackTargets: fallback ? [...fallback.targets] : [],
@@ -238,6 +247,13 @@ export function aliasDraftError(draft: ModelAliasDraft, aliases: ModelGroupAlias
 	const values = draft.targets.map((target) => target.trim()).filter(Boolean);
 	if (!values.length) return t("At least one target is required");
 	if (values.some((target) => publicNames.includes(target))) return "An alias cannot target itself";
+	if (
+		draft.maxParallelRequests !== undefined &&
+		draft.maxParallelRequests !== null &&
+		(!Number.isInteger(draft.maxParallelRequests) || draft.maxParallelRequests <= 0)
+	) {
+		return t("Max concurrent requests must be a positive integer");
+	}
 	return null;
 }
 

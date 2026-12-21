@@ -29,6 +29,11 @@ export interface RouterExecContext {
 	providerRegistry: { getProvider(model: string, custom?: string): ProviderConfig };
 	/** 各 deployment 活跃请求计数 */
 	activeRequests: Map<string, number>;
+	/**
+	 * 按部署并发上限要求并取得一个名额（满额时 FIFO 等待）。
+	 * 返回幂等释放函数；剖析/统计用的 activeRequests 由门禁同步维护。
+	 */
+	acquireActiveRequestSlot: (deployment: Deployment) => Promise<() => void>;
 	/** 各 deployment 平均延迟（毫秒） */
 	latencies: Map<string, number>;
 	/** 各 deployment 最近 N 次延迟采样（滑动窗口） */

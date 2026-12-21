@@ -24,7 +24,15 @@ export interface RequestRoutingContext {
 	readonly aliasTargets: Map<string, string>;
 	/** 本次请求命中的非默认目标分配规则，随内部请求信息传给订阅账号调度。 */
 	aliasAllocation?: ModelGroupAliasAllocation;
+	/**
+	 * 在途日志并发状态通知器。并发限制把请求挡在队列里时，日志行要能从
+	 * 「进行中」切到「排队中」，拿到名额后再切回去；实现由记账用例在请求级登记后装上。
+	 */
+	concurrencyReporter?: (state: RequestConcurrencyState) => void | Promise<void>;
 }
+
+/** 在途请求在日志里的并发状态：排队等待或已经拿到名额执行。 */
+export type RequestConcurrencyState = "in_progress" | "queued";
 
 /** 会话键保留长度上限：键只用于内存索引，超长内容没有区分度却会放大内存占用。 */
 const SESSION_KEY_MAX_LENGTH = 512;
@@ -82,4 +90,29 @@ export function noteRequestAliasAllocation(allocation: ModelGroupAliasAllocation
 /** 本次请求命中的别名分配规则；没有别名或都是默认规则时为 undefined。 */
 export function currentRequestAliasAllocation(): ModelGroupAliasAllocation | undefined {
 	return contexts.getStore()?.aliasAllocation;
+}
+
+/**
+ * 给当前请求挂上并发状态通知器；不在请求作用域内时忽略（后台任务与单元测试没有日志行）。
+ * @param reporter - 状态变化时调用的异步写入函数
+ */
+export function setRequestConcurrencyReporter(reporter: RequestRoutingContext["concurrencyReporter"]): void {
+	const context = contexts.getStore();
+	if (context !== undefined) {
+		context.concurrencyReporter = reporter;
+	}
+}
+
+/**
+ * 把并发队列状态告诉当前请求的日志行。
+ *
+ * 通知是旁路：没有请求作用域或写入失败都不能影响并发名额的分配。
+ * @param state - 请求现在排队还是已拿到名额
+ */
+export async function reportRequestConcurrencyState(state: RequestConcurrencyState): Promise<void> {
+	const reporter = contexts.getStore()?.concurrencyReporter;
+	if (reporter === undefined) {
+		return;
+	}
+	await reporter(state);
 }

@@ -1,17 +1,18 @@
 import type { LogEntry } from "../support/LogsModels";
 import { assertLogDetailEntry, parseLogUpstreamAccount } from "../data/LogDetailsPayloadData";
+import { isActiveLogStatus } from "./LogsIdentityLogic";
 export type LogDetailsPayload = Record<string, unknown> | null;
 export const LOG_DETAILS_POLL_INTERVAL_MS = 2000;
 export function isLogEntryInProgress(row: LogEntry | null | undefined): boolean {
-	return row?.status === "in_progress" || row?.metadata?.status === "in_progress";
+	return isActiveLogStatus(row?.status) || isActiveLogStatus(row?.metadata?.status);
 }
 export function shouldPollLogDetails(payload: LogDetailsPayload | undefined, streaming: boolean, listRowInProgress: boolean): boolean {
 	if (streaming) return false;
-	if (payload?.status === "in_progress") return true;
+	if (isActiveLogStatus(payload?.status)) return true;
 	return listRowInProgress && payload == null;
 }
 export function isDetailInProgress(row: LogEntry | null, payload: LogDetailsPayload | undefined): boolean {
-	const detailInProgress = payload?.status === "in_progress";
+	const detailInProgress = isActiveLogStatus(payload?.status);
 	const detailSettled = payload != null && !detailInProgress;
 	return !detailSettled && (isLogEntryInProgress(row) || detailInProgress);
 }

@@ -40,6 +40,11 @@ export interface SpendReservationRouterView {
 	 *
 	 */
 	getFallbacks(): Record<string, string[]>;
+	/**
+	 * 取得这次请求经过的 alias 并发名额；满额时按 FIFO 等待，返回释放函数。
+	 * 可选是为了兼容只覆盖记账查询面的测试替身；生产 Router 始终实现。
+	 */
+	acquireAliasConcurrency?(model: string): Promise<() => void>;
 }
 
 const logger = createModuleLogger("SpendReservation");

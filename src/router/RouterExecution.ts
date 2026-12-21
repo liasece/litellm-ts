@@ -347,12 +347,8 @@ export async function executeWithFallback(
 		}
 	}
 
-	const currentActive = ctx.activeRequests.get(depKey) ?? 0;
-	const maxParallel = deployment.litellm_params["max_parallel_requests"];
-	if (typeof maxParallel === "number" && currentActive >= maxParallel) {
-		throw new RouterRateLimitErrorBasic("Deployment max_parallel_requests exceeded", { model: model });
-	}
-	ctx.activeRequests.set(depKey, currentActive + 1);
+	// 并发满额不是上游故障，不能抛 429：在部署门禁上按到达顺序等名额释放后再继续。
+	const releaseActiveSlot = await ctx.acquireActiveRequestSlot(deployment);
 
 	const requestRetries = optionalParams["num_retries"];
 	const hasRequestRetries = typeof requestRetries === "number" && Number.isInteger(requestRetries) && requestRetries >= 0;
@@ -362,7 +358,7 @@ export async function executeWithFallback(
 	const releaseSlot = (): void => {
 		if (!slotReleased) {
 			slotReleased = true;
-			ctx.activeRequests.set(depKey, Math.max(0, (ctx.activeRequests.get(depKey) ?? 1) - 1));
+			releaseActiveSlot();
 		}
 	};
 	const startTime = Date.now();
