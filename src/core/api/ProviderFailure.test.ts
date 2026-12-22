@@ -4,6 +4,7 @@ import { classifyClientError } from "./ClientErrorCode";
 import { providerErrorStatus } from "./ProviderErrorPriority";
 import { providerStreamChunkError } from "../../router/RouterExecutor";
 import { appendRoutingTrace, createModelResolutionTraceCollector, normalizeRoutingTrace } from "../../router/ModelResolutionTrace";
+import { getFailureErrorInformation } from "../../spend/log/SpendLogPrivacy";
 
 describe("structured provider failures", () => {
 	const resolution = classifyProviderStreamEvent("openkodo", {
@@ -23,6 +24,15 @@ describe("structured provider failures", () => {
 			code: "model_unavailable",
 			message: "model is unavailable",
 			stage: "stream",
+		});
+		expect(getFailureErrorInformation(error)).toMatchObject({
+			error_code: 503,
+			error_type: "ServiceUnavailableError",
+			error_stage: "stream",
+			provider: "openkodo",
+			error_kind: "overloaded",
+			upstream_status: 200,
+			provider_error_code: "model_unavailable",
 		});
 	});
 

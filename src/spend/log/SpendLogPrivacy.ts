@@ -249,13 +249,16 @@ export function getFailureErrorInformation(error: unknown): Record<string, unkno
 			error_type: "Error",
 		};
 	}
-	const statusCode = errorLike.statusCode ?? errorLike.status;
-	const code = typeof errorLike.code === "number" || typeof errorLike.code === "string" ? errorLike.code : undefined;
+	const providerFailure = providerFailureOf(error);
+	// LitellmError 家族把 HTTP 等价状态放在 status_code，ApiError 放在 statusCode；
+	// 流内结构化失败还可能只由 provider_failure 携带等价状态。只读其中一处会让
+	// 同一个 model_unavailable 在异常与日志之间丢失 503，复现「错误信息不全」。
+	const statusCode = errorLike.statusCode ?? errorLike.status_code ?? errorLike.status ?? providerFailure?.status;
+	const code = typeof errorLike.code === "number" || typeof errorLike.code === "string" ? errorLike.code : providerFailure?.code;
 	// fetch/undici 的真实原因常在 cause 里（如 "fetch failed" → "connect ECONNREFUSED"），
 	// 只落 error.message 会让日志无法定位，故展开 cause 链并单独保留字段。
 	const cause = describeErrorCause(errorLike.cause);
 	const cooldownContext = projectCooldownContext(errorLike.cooldown_context);
-	const providerFailure = providerFailureOf(error);
 	return {
 		error_message: cause === undefined ? errorLike.message : `${errorLike.message} (cause: ${cause})`,
 		error_type: errorLike.name,
@@ -326,6 +329,7 @@ interface ErrorLike {
 	readonly name: string;
 	readonly message: string;
 	readonly statusCode?: unknown;
+	readonly status_code?: unknown;
 	readonly status?: unknown;
 	readonly code?: unknown;
 	readonly stage?: unknown;
@@ -346,6 +350,7 @@ function toErrorLike(error: unknown): ErrorLike | undefined {
 			name: error.name,
 			message: error.message,
 			statusCode: extra.statusCode,
+			status_code: extra.status_code,
 			status: extra.status,
 			code: extra.code,
 			stage: extra.stage,
@@ -364,6 +369,7 @@ function toErrorLike(error: unknown): ErrorLike | undefined {
 		name: typeof candidate.name === "string" && candidate.name.length > 0 ? candidate.name : "Error",
 		message: candidate.message,
 		statusCode: candidate.statusCode,
+		status_code: candidate.status_code,
 		status: candidate.status,
 		code: candidate.code,
 		stage: candidate.stage,
