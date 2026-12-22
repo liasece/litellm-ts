@@ -8,6 +8,7 @@
 
 import { anthropicErrorTypeForStatus } from "../../core/api/ClientErrorCode";
 import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy";
+import { attachProviderFailure } from "../../core/api/ProviderFailure";
 
 // ========== Patch 7: websearch_override_target_model ==========
 
@@ -340,7 +341,16 @@ export function buildForwardedAnthropicStreamError(payload: Record<string, unkno
 	const resolution = classifyProviderStreamEvent(provider, payload);
 	const status = resolution?.status;
 	if (status === undefined || STANDARD_ANTHROPIC_ERROR_TYPES.has(rawErrorType)) {
+		if (resolution !== undefined) {
+			return attachProviderFailure(new ForwardedAnthropicStreamError(rawErrorType, message, status), resolution, message, {
+				upstreamStatus: 200,
+				stage: "terminal",
+			});
+		}
 		return new ForwardedAnthropicStreamError(rawErrorType, message, status);
 	}
-	return new ForwardedAnthropicStreamError(anthropicErrorTypeForStatus(status), message, status);
+	const mapped = new ForwardedAnthropicStreamError(anthropicErrorTypeForStatus(status), message, status);
+	return resolution === undefined
+		? mapped
+		: attachProviderFailure(mapped, resolution, message, { upstreamStatus: 200, stage: "terminal" });
 }

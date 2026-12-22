@@ -6,8 +6,14 @@ import { noteUpstreamFirstChunk } from "../observability/RequestTrace";
 import { buildThinkingDowngradedAnthropicBody, isThinkingReplayRejection } from "../providers/compatibility/DeepSeekReasoningReplay";
 import { llmThinkingReplayDowngradesTotal } from "../observability/MetricCatalog";
 import { startSseKeepalive } from "./SseKeepalive";
-import { AnthropicCapabilityStream, hasAnthropicContent } from "./AnthropicCapabilityStream";
+import { AnthropicCapabilityStream, hasAnthropicContent, hasAnthropicVisibleAnswer } from "./AnthropicCapabilityStream";
 import { failureSpendOutcome } from "./spendOutcome";
+import { StreamSessionState } from "../core/stream/StreamSemantics";
+import {
+	attachStreamFallbackDecision,
+	recordStreamFallbackDecision,
+	type StreamFallbackDecision,
+} from "../core/stream/StreamFallbackDecision";
 /**
  * Anthropic Messages API 原生端点
  *
@@ -498,6 +504,7 @@ export function registerAnthropicMessagesEndpoints(
 					fallbackModels: [] as string[],
 					modelResolutionTrace: modelResolutionTrace,
 				};
+				let streamFallbackDecision: StreamFallbackDecision | undefined;
 				// PY litellm_overhead_time_ms：请求进入→上游发起前的代理层开销
 				const streamOverheadTimeMs = Date.now() - requestArrivalTimeMs;
 				if (preparedVision || preparedWeb || imageGenerationBinding) {
@@ -664,6 +671,7 @@ export function registerAnthropicMessagesEndpoints(
 				let messageStarted = false;
 				let streamStarted = false;
 				let streamCommitted = false;
+				const streamSession = new StreamSessionState();
 				let pendingStreamChunks: string[] = [];
 				let stopKeepalive: (() => void) | undefined;
 				// 对外保留上游 message_start 的完整 usage，只改写 id/model，避免泄露
@@ -742,6 +750,9 @@ export function registerAnthropicMessagesEndpoints(
 							try {
 								for await (let sseChunk of opened) {
 									const payload = parseSsePayload(sseChunk);
+									if (payload) {
+										streamSession.observe(payload);
+									}
 									if (payload?.["type"] === "error") {
 										recordUpstreamStreamError(payload);
 										const forwardedError = buildForwardedAnthropicStreamError(
@@ -784,8 +795,9 @@ export function registerAnthropicMessagesEndpoints(
 										streamingCheckpointScheduler?.onChunk();
 									}
 									const hasContent = payload !== undefined && hasAnthropicContent(payload);
-									if (!streamCommitted && !hasContent) {
-										// message_start、空块和 ping 都不构成答案；先攒着，允许重播。
+									const hasVisibleAnswer = payload !== undefined && hasAnthropicVisibleAnswer(payload);
+									if (!streamCommitted && !hasVisibleAnswer) {
+										// message_start、空块、ping 与思考内容都不构成答案；先攒着，允许重播。
 										pendingStreamChunks.push(sseChunk);
 										noteUpstreamFirstChunk();
 										continue;
@@ -800,7 +812,7 @@ export function registerAnthropicMessagesEndpoints(
 									}
 									noteUpstreamFirstChunk();
 									res.write(sseChunk);
-									if (hasContent && !res.destroyed) {
+									if (hasContent && hasVisibleAnswer && !res.destroyed) {
 										completionStartTime ??= markFirstContentFrame(req);
 									}
 								}
@@ -821,6 +833,20 @@ export function registerAnthropicMessagesEndpoints(
 					);
 				} catch (error) {
 					if (!streamStarted) {
+						const aborted = isClientAbortError(error);
+						streamFallbackDecision = recordStreamFallbackDecision(
+							{
+								outcome: aborted ? "aborted" : "exhausted",
+								reason: aborted
+									? "client_aborted"
+									: streamFallbackStats.fallbackModels.length <= 1
+										? "no_fallback_plan"
+										: "all_candidates_attempted",
+								attempted_models: streamFallbackStats.fallbackModels,
+							},
+							"anthropic_messages",
+						);
+						attachStreamFallbackDecision(error, streamFallbackDecision);
 						await spend?.fail({
 							model: requestedModel,
 							modelGroup: requestedModel,
@@ -854,6 +880,20 @@ export function registerAnthropicMessagesEndpoints(
 						reported = fallbackError;
 					}
 					streamError = reported;
+					streamFallbackDecision = recordStreamFallbackDecision(
+						{
+							outcome: streamCommitted ? "skipped" : "exhausted",
+							reason: streamCommitted
+								? "answer_committed"
+								: streamFallbackStats.fallbackModels.length <= 1
+									? "no_fallback_plan"
+									: "all_candidates_attempted",
+							attempted_models: streamFallbackStats.fallbackModels,
+							...(streamSession.lockedBy === undefined ? {} : { locked_by: streamSession.lockedBy }),
+						},
+						"anthropic_messages",
+					);
+					attachStreamFallbackDecision(reported, streamFallbackDecision);
 					downstreamError = {
 						type: "error",
 						error: {
@@ -879,6 +919,16 @@ export function registerAnthropicMessagesEndpoints(
 
 				// 即使无 usage 也提交零费用失败/成功日志，确保 reservation 不会遗留。
 				if (spend !== undefined) {
+					if (streamError === undefined && streamFallbackStats.fallbackDepth > 0 && streamFallbackDecision === undefined) {
+						streamFallbackDecision = recordStreamFallbackDecision(
+							{
+								outcome: "fallback_succeeded",
+								reason: "failure_before_answer",
+								attempted_models: streamFallbackStats.fallbackModels,
+							},
+							"anthropic_messages",
+						);
+					}
 					const response = buildNativeStreamResponse(streamAccumulator, requestedModel);
 					// 批次 9: 实际执行 deployment 的 spend 归因（provider/api_base/model_id/model_info 价格）
 					const spendInfo: DeploymentSpendInfo | undefined = executedAttempt
@@ -910,6 +960,8 @@ export function registerAnthropicMessagesEndpoints(
 							usage: streamAccumulator.usage,
 							error: streamError,
 							downstreamError: downstreamError,
+							metadataOverrides:
+								streamFallbackDecision === undefined ? undefined : { stream_fallback: streamFallbackDecision },
 							...(streamError === undefined ? { status: SpendLogStatus.Success } : failureSpendOutcome(streamError)),
 						});
 					} catch (accountingError) {

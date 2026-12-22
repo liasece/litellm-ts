@@ -18,6 +18,8 @@ import { prepareOpenAIImageGenerationRequest } from "../../capabilities/ImageGen
 import { prepareOpenAIVisionRequest } from "../../capabilities/VisionCapability";
 import { prepareOpenAIWebRequest } from "../../capabilities/WebCapability";
 import { ApiError } from "../../core/api/ApiError";
+import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy";
+import { providerErrorFromResolution } from "../../core/api/ProviderFailure";
 import { getResultModelResolutionMetadata } from "../../router/ModelResolutionTrace";
 import { ROUTER_CALL_TYPE_PARAM, ROUTER_RESPONSES_BODY_PARAM } from "../../router/Router";
 import { getUpstreamLogContext, UPSTREAM_STREAM_RESPONSE_KEY } from "../../router/UpstreamLogContext";
@@ -649,12 +651,23 @@ async function relayNativeResponsesStream(
 		}
 		const failure = terminalResponse["error"];
 		const message = isRecord(failure) ? failure["message"] : failure;
-		const terminalError =
-			terminalType === "response.failed"
-				? Object.assign(new Error(errorMessage(message ?? "Responses failed")), {
-						code: isRecord(failure) ? failure["code"] : undefined,
-					})
-				: undefined;
+		let terminalError: Error | undefined;
+		if (terminalType === "response.failed") {
+			const terminalMessage = errorMessage(message ?? "Responses failed");
+			const resolution =
+				spendInfo?.customLlmProvider === undefined
+					? undefined
+					: classifyProviderStreamEvent(spendInfo.customLlmProvider, {
+							type: "response.failed",
+							response: terminalResponse,
+						});
+			terminalError =
+				resolution === undefined
+					? Object.assign(new Error(terminalMessage), {
+							code: isRecord(failure) ? failure["code"] : undefined,
+						})
+					: providerErrorFromResolution(resolution, terminalMessage, { upstreamStatus: 200, stage: "terminal" });
+		}
 		await streamingCheckpointScheduler?.dispose();
 		// 流中错误可能已由协议转换前的上游记录保留，不能再用转换后的 Responses 对象把它覆盖。
 		const upstream = getUpstreamLogContext(streamResult);

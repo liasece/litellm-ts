@@ -17,9 +17,9 @@ import { PrivacyBlockedError } from "../privacy/PrivacyDispatch";
 
 import { ContextWindowExceededError, ContentPolicyViolationError, InternalServerError, RouterRateLimitErrorBasic } from "./RouterErrors";
 import { ApiError, HTTP_STATUS, formatNoDeploymentsAvailableMessage } from "../core/api/ApiError";
+import { categorizeProviderError } from "../core/api/ProviderFailure";
 import { logger } from "../core/utils/logger";
 import {
-	categorizeProviderError,
 	extractRetryAfterFromError,
 	extractRetryAfterFromResponse,
 	checkContentFilterOn200Response,
@@ -42,7 +42,12 @@ import { appendModelResolutionTrace, appendRoutingTrace, copyModelResolutionChai
 import { publishModelResolutionTrace, recordUpstreamStreamError } from "./UpstreamExchange";
 import { noteResolutionAppliedFeatures } from "./AppliedFeatures";
 import { attachUpstreamLogContext, getUpstreamLogContext } from "./UpstreamLogContext";
-import { hasCommittedStreamOutput } from "./StreamOutputVisibility";
+import { StreamSessionState } from "../core/stream/StreamSemantics";
+import {
+	attachStreamFallbackDecision,
+	recordStreamFallbackDecision,
+	type StreamFallbackDecision,
+} from "../core/stream/StreamFallbackDecision";
 import { adaptFallbackStream } from "./RouterStreamWrapper";
 import { streamErrorPayloadMessage } from "./StreamErrorPayload";
 import type {
@@ -522,11 +527,22 @@ export async function executeWithFallback(
 					let closingStream = false;
 					let fallbackStream: AsyncGenerator<unknown> | undefined;
 					const deploymentProvider = resolveDeploymentProvider(deployment);
+					const streamProtocol = responseProtocol === "responses" ? "responses" : "chat_completions";
+					let currentDecision: StreamFallbackDecision | undefined;
+					const decide = (decision: StreamFallbackDecision): StreamFallbackDecision => {
+						currentDecision = recordStreamFallbackDecision(decision, streamProtocol);
+						publicStreamResult["_fallbackDecision"] = currentDecision;
+						return currentDecision;
+					};
+					const preserveDecision = (): void => {
+						if (currentDecision !== undefined) {
+							publicStreamResult["_fallbackDecision"] = currentDecision;
+						}
+					};
 					const ownedStream = (async function* () {
-						// emitted 只表示「已经产出过 chunk」，用于 TTFT 采样；能否换候选另算：
-						// 包络块和思考增量都没给出答案，不阻断中途切换候选。
+						// 单一提交状态机：envelope/思考/usage 不锁定候选，只有真正写出的答案才锁定。
+						const streamSession = new StreamSessionState();
 						let emitted = false;
-						let answerOutputCommitted = false;
 						try {
 							for await (const chunk of stream) {
 								if (typeof chunk === "object" && chunk !== null) {
@@ -548,7 +564,7 @@ export async function executeWithFallback(
 									}
 								}
 								emitted = true;
-								answerOutputCommitted = answerOutputCommitted || hasCommittedStreamOutput(chunk);
+								streamSession.observe(chunk);
 								yield chunk;
 							}
 							invokeRouterCallback(ctx.routerCallbacks, "onSuccess", deployment, body, Date.now() - startTime);
@@ -558,12 +574,29 @@ export async function executeWithFallback(
 								...deployment.litellm_params,
 								...execResult.upstreamLogContext?.request.headers,
 							});
+							const attemptedModels = req.streamAttemptedModels ?? new Set<string>();
+							attemptedModels.add(resolvedModel);
 							if (closingStream || req.streamAbortController?.signal.aborted) {
+								if (!closingStream && req.streamAbortController?.signal.aborted) {
+									const decision = decide({
+										outcome: "aborted",
+										reason: "client_aborted",
+										attempted_models: [...attemptedModels],
+									});
+									attachStreamFallbackDecision(streamFailure, decision);
+								}
 								return;
 							}
 							invokeRouterCallback(ctx.routerCallbacks, "onFailure", deployment, streamFailure);
 							// 只有已经下发答案内容时才能就地终结；包络/思考阶段断流仍然可以换候选。
-							if (answerOutputCommitted) {
+							if (streamSession.answerLocked) {
+								const decision = decide({
+									outcome: "skipped",
+									reason: "answer_committed",
+									attempted_models: [...attemptedModels],
+									...(streamSession.lockedBy === undefined ? {} : { locked_by: streamSession.lockedBy }),
+								});
+								attachStreamFallbackDecision(streamFailure, decision);
 								if (responseProtocol === "responses") {
 									// 原生 Responses 的调用方只认 response.failed 终态；不能在这里注入 chat 的
 									// {error} 块，否则 relay 会把它当成坏帧，重新压成 503。
@@ -573,8 +606,6 @@ export async function executeWithFallback(
 								return;
 							}
 							// Share attempts across nested streams; siblings must never be replayed.
-							const attemptedModels = req.streamAttemptedModels ?? new Set<string>();
-							attemptedModels.add(resolvedModel);
 							// 计划里已经按深度优先排好兄弟与下游候选，这里只需从游标继续；
 							// 旧的「重新查当前模型的第一层链」会丢掉配置里靠后的兄弟目标。
 							const plan = fallbackPlanFor(ctx, req);
@@ -583,6 +614,14 @@ export async function executeWithFallback(
 							releaseSlot();
 							for (let cursor = req.fallbackCursor ?? 0; cursor < plan.length; cursor++) {
 								if (closingStream || req.streamAbortController?.signal.aborted) {
+									if (!closingStream && req.streamAbortController?.signal.aborted) {
+										const decision = decide({
+											outcome: "aborted",
+											reason: "client_aborted",
+											attempted_models: [...attemptedModels],
+										});
+										attachStreamFallbackDecision(streamFailure, decision);
+									}
 									return;
 								}
 								const nextResolution = plan[cursor]!;
@@ -598,7 +637,6 @@ export async function executeWithFallback(
 									error: streamFailure,
 									attemptedDeployment: deployment.model_name,
 								});
-								let fallbackAnswerOutput = false;
 								try {
 									const result = await executeWithFallback(
 										ctx,
@@ -626,19 +664,33 @@ export async function executeWithFallback(
 											nextResolution.resolvedModel,
 										);
 										for await (const chunk of adapted) {
-											fallbackAnswerOutput = fallbackAnswerOutput || hasCommittedStreamOutput(chunk);
+											streamSession.observe(chunk);
 											Object.assign(publicStreamResult, {
 												...result,
 												stream: publicStreamResult["stream"],
 												_responseProtocol: responseProtocol,
 											});
 											attachUpstreamLogContext(publicStreamResult, getUpstreamLogContext(result));
+											preserveDecision();
 											yield chunk;
 										}
+										decide({
+											outcome: "fallback_succeeded",
+											reason: "failure_before_answer",
+											attempted_models: [...attemptedModels],
+										});
 										return;
 									}
 								} catch (failure) {
 									if (closingStream || req.streamAbortController?.signal.aborted) {
+										if (!closingStream && req.streamAbortController?.signal.aborted) {
+											const decision = decide({
+												outcome: "aborted",
+												reason: "client_aborted",
+												attempted_models: [...attemptedModels],
+											});
+											attachStreamFallbackDecision(failure, decision);
+										}
 										return;
 									}
 									// 候选可能在首帧前失败，不能依赖上面循环里的结果复制来保存路由记录。
@@ -655,7 +707,14 @@ export async function executeWithFallback(
 										`[Router] 流式 fallback 候选 ${nextResolution.resolvedModel} 失败` +
 											`（主候选 ${resolvedModel}：${streamFailure.message}）：${fallbackErrorText}`,
 									);
-									if (fallbackAnswerOutput) {
+									if (streamSession.answerLocked) {
+										const decision = decide({
+											outcome: "skipped",
+											reason: "answer_committed",
+											attempted_models: [...attemptedModels],
+											...(streamSession.lockedBy === undefined ? {} : { locked_by: streamSession.lockedBy }),
+										});
+										attachStreamFallbackDecision(failure, decision);
 										if (responseProtocol === "responses") {
 											throw failure;
 										}
@@ -664,7 +723,19 @@ export async function executeWithFallback(
 									}
 								}
 							}
-
+							const remainingCandidates = plan.some((entry) => !attemptedModels.has(entry.resolvedModel));
+							const reason: StreamFallbackDecision["reason"] =
+								plan.length === 0
+									? "no_fallback_plan"
+									: remainingCandidates && attemptedModels.size >= ctx.maxFallbacks
+										? "max_fallbacks"
+										: "all_candidates_attempted";
+							const decision = decide({
+								outcome: "exhausted",
+								reason: reason,
+								attempted_models: [...attemptedModels],
+							});
+							attachStreamFallbackDecision(finalFailure, decision);
 							throw finalFailure;
 						} finally {
 							releaseSlot();

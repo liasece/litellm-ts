@@ -1,4 +1,4 @@
-import { hasCommittedStreamOutput } from "./StreamOutputVisibility";
+import { hasCommittedStreamOutput } from "../core/stream/StreamSemantics";
 
 /**
  * 只有「答案内容已经下发」才锁定当前候选模型。包络块、思考增量与错误块都必须允许继续 fallback。

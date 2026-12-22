@@ -109,6 +109,14 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 | `litellm_llm_tokens_total`               | counter   | `model` `kind`                       | `kind` 为 `prompt` / `completion`，记账成功时累加                                                                                                                                                                                                                                              |
 | `litellm_llm_recovery_probes_total`      | counter   | `scope` `result`                     | 冷却到期后的恢复探针；`scope` 为 `deployment` / `subscription`，`result` 为 `healthy`（探针通过，立刻回到轮转）/ `unhealthy`（探针未通过，按退避延长冷却）/ `invalid`（探针请求本身不被接受或无法构造，按未验证放行、不惩罚目标）/ `skipped`（整组都在待验证、放行给真实请求，同时仍然发探针） |
 
+### 流式 fallback
+
+| 指标                                      | 类型    | 标签                          | 含义                                                                                                                                                                                                                     |
+| ----------------------------------------- | ------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `litellm_stream_fallback_decisions_total` | counter | `outcome` `reason` `protocol` | 流式失败后的最终 fallback 决策。`outcome=fallback_succeeded` 表示切换候选后完成；`exhausted` 区分无计划、候选耗尽与达到上限；`skipped` 且 `reason=answer_committed` 表示已经写出答案，不能再重播；`aborted` 是客户端断开 |
+
+`metadata.stream_fallback` 保存每个请求的最终决策及 `locked_by`（触发答案锁定的上游事件类型、序号）；`metadata.error_information` 同时保留 `error_code`（等价 HTTP 状态）与 `provider_error_code` / `provider_error_type`。只有真正切换候选才写 `routing_trace`；没有切换时看 `stream_fallback`：`answer_committed` 通常是预期行为，`no_fallback_plan` 或 `max_fallbacks` 且响应失败前没有语义输出时，需要检查配置与容量。
+
 ### 数据库
 
 | 指标                                | 类型      | 标签           | 含义                                 |
@@ -226,4 +234,5 @@ HTTP 200 只说明流已建立。订阅桥在协议翻译前读取错误帧，�
 
 - 下游正文开关控制 `response` 和 `proxy_server_request.downstream_error`。Responses 的失败终态保留在 `response`，Chat 和 Messages 的流内错误单独保存，避免覆盖已输出的部分答案。日志能核对网关发出的数据，客户端是否读完仍需客户端证据。
 - 上游详情开关控制 `proxy_server_request.upstream_error_events`，保留每次错误的传输状态、可用的模型名及脱敏后的错误体。最后一次交换仍由 `upstream_response` 表示。列表的 `metadata.upstream_errors` 仅用于摘要，`error_information` 用于诊断。
+- 流内上游错误的最终状态与原始码同时写入 `error_information`（`provider`、`error_kind`、`upstream_status`、`provider_error_code`、`provider_error_type`）；客户端 Responses 终态在下游码无法表达具体语义时保留 `provider_error_code`（例如 `model_unavailable`），429 等可重试状态仍映射为标准客户端错误码。
 - 历史记录无法从内部异常还原丢失的错误帧。使用请求标识和时间对照客户端日志，避免将结算异常误判为供应商返回的错误。

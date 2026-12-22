@@ -11,6 +11,7 @@
  */
 
 import type { Request } from "express";
+import { providerFailureOf } from "../../core/api/ProviderFailure";
 import { getConfig } from "../../core/config";
 import { dbConfigProvider } from "../../core/config/DbConfigProvider";
 import { hashApiKey } from "../../core/utils/crypto";
@@ -254,6 +255,7 @@ export function getFailureErrorInformation(error: unknown): Record<string, unkno
 	// 只落 error.message 会让日志无法定位，故展开 cause 链并单独保留字段。
 	const cause = describeErrorCause(errorLike.cause);
 	const cooldownContext = projectCooldownContext(errorLike.cooldown_context);
+	const providerFailure = providerFailureOf(error);
 	return {
 		error_message: cause === undefined ? errorLike.message : `${errorLike.message} (cause: ${cause})`,
 		error_type: errorLike.name,
@@ -262,7 +264,16 @@ export function getFailureErrorInformation(error: unknown): Record<string, unkno
 		// error_stage 缺省补 "proxy"：只有上游请求中止这类路径才会显式打 stage，
 		// 其余失败若留空，就无法把"客户端取消 / 上游连接中断 / 流解析失败"区分开
 		// （生产曾累计 4,530 条 abort 全部无 stage）。
-		error_stage: typeof errorLike.stage === "string" ? errorLike.stage : "proxy",
+		error_stage: typeof errorLike.stage === "string" ? errorLike.stage : (providerFailure?.stage ?? "proxy"),
+		...(providerFailure === undefined
+			? {}
+			: {
+					provider: providerFailure.provider,
+					error_kind: providerFailure.kind,
+					...(providerFailure.upstreamStatus === undefined ? {} : { upstream_status: providerFailure.upstreamStatus }),
+					...(providerFailure.code === undefined ? {} : { provider_error_code: providerFailure.code }),
+					...(providerFailure.type === undefined ? {} : { provider_error_type: providerFailure.type }),
+				}),
 		// 冷却短路没有上游尝试，真正原因在冷却条目里；随失败日志带出交给 Logs 详情展示。
 		...(cooldownContext.length === 0 ? {} : { cooldown_context: cooldownContext }),
 	};

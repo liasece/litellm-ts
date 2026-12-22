@@ -12,6 +12,7 @@
 import { redactConfiguredSecrets } from "../../core/api/redactConfiguredSecrets";
 import { ApiError } from "../../core/api/ApiError";
 import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy";
+import { providerErrorFromResolution } from "../../core/api/ProviderFailure";
 import { clampUpstreamOutputLimit } from "./upstream/limits";
 import { llmOutputLimitClampedTotal, llmRecoveryProbesTotal } from "../../observability/MetricCatalog";
 import { logger } from "../../core/utils/logger";
@@ -1520,7 +1521,7 @@ export class SubscriptionBridge {
 						if (providerFailure !== undefined && rawPayload !== undefined) {
 							recordUpstreamStreamError(rawPayload);
 							const message = redactConfiguredSecrets(providerFailure.message ?? "上游流式响应失败", plan.headers);
-							throw providerFailure.status === undefined ? new Error(message) : new ApiError(providerFailure.status, message);
+							throw providerErrorFromResolution(providerFailure, message, { upstreamStatus: 200, stage: "stream" });
 						}
 						let event: ProtocolEvent = rawEvent;
 						if (unwrapEvent !== undefined) {

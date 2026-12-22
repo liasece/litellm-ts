@@ -10,6 +10,7 @@ import { filterDeploymentsByTags } from "./TagRouting";
 import { getRetryPolicyOverride } from "./RouterRetryPolicy";
 import { NotFoundError, ServiceUnavailableError } from "./RouterErrors";
 import { runWithAppliedFeatures, snapshotAppliedFeatures } from "./AppliedFeatures";
+import { getResultModelResolutionMetadata } from "./ModelResolutionTrace";
 
 function deployment(name: string, id = name): Deployment {
 	return { model_name: name, litellm_params: { model: `openai/${name}`, api_key: "test-provider-secret" }, model_info: { id: id } };
@@ -133,6 +134,33 @@ describe("upstream Router regressions and strategy additions", () => {
 		expect(fetch).toHaveBeenCalledTimes(2);
 		expect(eventsOut).toContainEqual(expect.objectContaining({ type: "response.output_text.delta", delta: "ok" }));
 		expect(streamResult["_routingTrace"]).toMatchObject([{ error_information: { error_message: reason } }]);
+		expect(streamResult["_fallbackDecision"]).toMatchObject({
+			outcome: "fallback_succeeded",
+			reason: "failure_before_answer",
+			attempted_models: ["primary", "backup"],
+		});
+	});
+	it("records an empty fallback plan on the terminal error", async () => {
+		const reason = "This model is unavailable right now. Please retry in a moment or switch models.";
+		const failed = {
+			type: "response.failed",
+			sequence_number: 0,
+			response: { status: "failed", error: { code: "model_unavailable", message: reason }, output: [], usage: null },
+		};
+		jest.spyOn(global, "fetch").mockResolvedValueOnce(new Response(`data: ${JSON.stringify(failed)}\n\n`));
+		const instance = router([nativeDeployment("primary")]);
+		const streamResult = await instance.acompletion("primary", message, responsesParams);
+		let thrown: unknown;
+		try {
+			await (streamResult["stream"] as AsyncGenerator<unknown>).next();
+		} catch (error) {
+			thrown = error;
+		}
+		expect(getResultModelResolutionMetadata(thrown as Record<string, unknown>).fallbackDecision).toMatchObject({
+			outcome: "exhausted",
+			reason: "no_fallback_plan",
+			attempted_models: ["primary"],
+		});
 	});
 	it("keeps alias sibling fallback available after Open Responses reasoning-only events", async () => {
 		const reason = "This model is unavailable right now. Please retry in a moment or switch models.";
@@ -200,8 +228,24 @@ describe("upstream Router regressions and strategy additions", () => {
 		const result = await instance.acompletion("primary", message, responsesParams);
 		const stream = result["stream"] as AsyncGenerator<unknown>;
 		await expect(stream.next()).resolves.toMatchObject({ value: answer });
-		await expect(stream.next()).rejects.toThrow("interrupted");
+		let thrown: unknown;
+		try {
+			await stream.next();
+		} catch (error) {
+			thrown = error;
+		}
+		expect(thrown).toBeInstanceOf(Error);
+		expect((thrown as Error).message).toContain("interrupted");
 		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(result["_fallbackDecision"]).toMatchObject({
+			outcome: "skipped",
+			reason: "answer_committed",
+			locked_by: { eventType: "response.output_text.delta", kind: "answer" },
+		});
+		expect(getResultModelResolutionMetadata(thrown as Record<string, unknown>).fallbackDecision).toMatchObject({
+			outcome: "skipped",
+			reason: "answer_committed",
+		});
 	});
 	it("blocks at the deployment concurrency limit, serves waiters FIFO, and holds the slot until stream completion", async () => {
 		const dep = deployment("a");

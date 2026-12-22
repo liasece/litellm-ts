@@ -32,6 +32,7 @@ export async function commitResponsesSpend(
 		fallbackModels?: string[];
 		modelResolutionChain?: import("../../router/ModelResolutionTrace").ModelResolutionChainEntry[];
 		routingTrace?: import("../../router/ModelResolutionTrace").RoutingTraceEntry[];
+		fallbackDecision?: import("../../core/stream/StreamFallbackDecision").StreamFallbackDecision;
 		attemptedRetries?: number;
 		error?: unknown;
 		upstreamLogContext?: UpstreamLogContext;
@@ -58,10 +59,16 @@ export async function commitResponsesSpend(
 		upstreamLogContext: context.upstreamLogContext,
 		status: context.status,
 		metadataOverrides:
-			context.error === undefined
+			context.error === undefined && context.fallbackDecision === undefined
 				? undefined
 				: {
-						termination_reason: context.status === SpendLogStatus.Aborted ? "client_disconnected" : "request_failed",
+						...(context.error === undefined
+							? {}
+							: {
+									termination_reason:
+										context.status === SpendLogStatus.Aborted ? "client_disconnected" : "request_failed",
+								}),
+						...(context.fallbackDecision === undefined ? {} : { stream_fallback: context.fallbackDecision }),
 					},
 		fallbackModels: context.fallbackModels,
 		modelResolutionChain: context.modelResolutionChain,

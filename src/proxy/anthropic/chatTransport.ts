@@ -26,6 +26,7 @@ import { resolveDeploymentProvider } from "../../router/RouterSpendInfo";
 import { streamErrorPayloadMessage } from "../../router/StreamErrorPayload";
 import { recordUpstreamStreamError } from "../../router/UpstreamExchange";
 import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy";
+import { attachProviderFailure } from "../../core/api/ProviderFailure";
 import { describeUpstreamErrorBody, executeProviderRequest } from "../../router/ProviderRequestExecutor";
 import { createUpstreamLogContext } from "../../router/UpstreamLogContext";
 import { countInputTokens } from "../../core/utils/inputTokens";
@@ -198,10 +199,11 @@ async function* translateAnthropicChatStream(
 				recordUpstreamStreamError(chunkRecord);
 			}
 			if (resolution?.status !== undefined) {
-				throw new ProviderUpstreamError(
-					resolution.status,
-					resolution.message ?? streamErrorPayloadMessage(chunkRecord["error"] ?? chunkRecord),
-				);
+				const message = resolution.message ?? streamErrorPayloadMessage(chunkRecord["error"] ?? chunkRecord);
+				throw attachProviderFailure(new ProviderUpstreamError(resolution.status, message), resolution, message, {
+					upstreamStatus: 200,
+					stage: "stream",
+				});
 			}
 		}
 		const event: ProtocolEvent = { data: chunk as unknown as Record<string, unknown> };

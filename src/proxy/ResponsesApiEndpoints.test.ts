@@ -3148,6 +3148,68 @@ describe("Responses API contract matrix", () => {
 		expect(events.filter((event) => event.type === "response.failed")).toHaveLength(1);
 	});
 
+	test("preserves a provider unavailable code and records why no fallback ran", async () => {
+		jest.spyOn(dbConfigProvider, "getParam").mockResolvedValue({});
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+			status: "reserved",
+			requestId: "request-unavailable",
+			reserved: 1,
+			actual: null,
+		});
+		const trackSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
+			status: "committed",
+			requestId: "request-unavailable",
+			spend: 0,
+		});
+		const reason = "This model is unavailable right now. Please retry in a moment or switch models.";
+		const primary = deployment("deepseek-flash", "https://primary.example/v1");
+		primary.litellm_params["supported_endpoints"] = ["/v1/responses"];
+		const stream = [
+			"event: response.queued",
+			'data: {"type":"response.queued","sequence_number":0,"response":{"id":"resp-unavailable","status":"queued","output":[]}}',
+			"",
+			"event: response.failed",
+			`data: ${JSON.stringify({
+				type: "response.failed",
+				sequence_number: 1,
+				response: {
+					id: "resp-unavailable",
+					status: "failed",
+					error: { code: "model_unavailable", message: reason },
+					output: [],
+					usage: null,
+				},
+			})}`,
+			"",
+			"",
+		].join("\n");
+		jest.spyOn(global, "fetch").mockResolvedValueOnce(
+			new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } }),
+		);
+		const router = buildDeploymentRouter([primary]);
+
+		const response = await request(buildApp(router, true))
+			.post("/v1/responses")
+			.send({ model: "deepseek-flash", input: "hello", stream: true })
+			.expect(200);
+		const events = parseSseEvents(response.text);
+		const terminal = events.at(-1) as { type: string; response?: { error?: { code?: string; message?: string } } };
+		expect(terminal.type).toBe("response.failed");
+		expect(terminal.response?.error).toMatchObject({ code: "model_unavailable", message: reason });
+		expect(trackSpy.mock.calls[0]?.[1]).toMatchObject({
+			status: "failure",
+			metadata: {
+				error_information: { provider_error_code: "model_unavailable", error_message: reason },
+				stream_fallback: {
+					outcome: "exhausted",
+					reason: "no_fallback_plan",
+					attempted_models: ["deepseek-flash"],
+				},
+			},
+		});
+		expect(events.filter((event) => event.type === "response.failed")).toHaveLength(1);
+	});
+
 	test("capability stream failure without an available fallback ends with one Responses terminal event", async () => {
 		jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
 			param === "builtin_capabilities"

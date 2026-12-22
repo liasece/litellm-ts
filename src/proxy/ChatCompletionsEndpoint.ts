@@ -27,7 +27,12 @@ import { classifyClientError } from "../core/api/ClientErrorCode";
 import { isForwardableUpstreamHeader } from "../core/api/upstreamHeaders";
 import { buildInvalidModelError, formatInvalidModelMessage, CHAT_COMPLETIONS_ROUTE_NAME } from "../router/RouterExecution";
 import { describeUpstreamErrorBody, executeProviderRequest } from "../router/ProviderRequestExecutor";
-import { hasCommittedStreamOutput } from "../router/StreamOutputVisibility";
+import { StreamSessionState } from "../core/stream/StreamSemantics";
+import {
+	attachStreamFallbackDecision,
+	recordStreamFallbackDecision,
+	type StreamFallbackDecision,
+} from "../core/stream/StreamFallbackDecision";
 import type { Router as LiteLLMRouter } from "../router/Router";
 import { createModuleLogger } from "../core/utils/logger";
 import type { Message, ModelResponse, ModelResponseStream, ThinkingBlock, ToolCall, Usage } from "../types/openai";
@@ -43,6 +48,7 @@ import { CallType, SpendLogStatus } from "../types/spend";
 import { buildDeploymentSpendInfo, resolveDeploymentProvider } from "../router/RouterSpendInfo";
 import { providerStreamChunkError } from "../router/RouterExecutor";
 import { chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
+import { carryProviderFailure } from "../core/api/ProviderFailure";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
 import {
 	appendModelResolutionTrace,
@@ -719,6 +725,7 @@ async function handleStreamingResponse(
 	// 避免后面的无状态错误把已经确认的上游 429 掩盖掉。
 	let informativeError: Error | undefined;
 	let lastUpstreamLogContext: UpstreamLogContext | undefined;
+	let streamFallbackDecision: StreamFallbackDecision | undefined;
 	const upstreamAbortController = new AbortController();
 	const abortUpstream = (): void => {
 		// 正常写完响应后 close 也会触发；此时中止会把成功请求误记成 AbortError 失败。
@@ -931,7 +938,7 @@ async function handleStreamingResponse(
 			let downstreamError: unknown;
 			let upstreamFirstChunkSeen = false;
 			let usageChunkSent = false;
-			let semanticOutputEmitted = false;
+			const streamSession = new StreamSessionState();
 			let retryBeforeOutput = false;
 
 			try {
@@ -951,7 +958,7 @@ async function handleStreamingResponse(
 						}
 					}
 					// 包络块和思考增量都没有给出答案；上游在这之前断流时仍应继续尝试下一个 fallback 候选。
-					semanticOutputEmitted = semanticOutputEmitted || hasCommittedStreamOutput(chunk);
+					streamSession.observe(chunk);
 					if (fallbackDepth === 0) {
 						chunk.model = model;
 					}
@@ -1005,11 +1012,48 @@ async function handleStreamingResponse(
 					...providerReq.headers,
 				});
 				streamError = streamFailure;
+				const nextBeforeOutputFallback =
+					!streamSession.answerLocked && !clientDisconnected && !upstreamAbortController.signal.aborted
+						? getNextStreamingFallback(litellmRouter, currentModel, model, fallbackModels)
+						: null;
 				retryBeforeOutput =
-					!semanticOutputEmitted &&
+					!streamSession.answerLocked &&
 					!clientDisconnected &&
 					!upstreamAbortController.signal.aborted &&
-					getNextStreamingFallback(litellmRouter, currentModel, model, fallbackModels) !== null;
+					nextBeforeOutputFallback !== null;
+				if (!retryBeforeOutput) {
+					if (streamSession.answerLocked) {
+						streamFallbackDecision = recordStreamFallbackDecision(
+							{
+								outcome: "skipped",
+								reason: "answer_committed",
+								attempted_models: [...fallbackModels],
+								...(streamSession.lockedBy === undefined ? {} : { locked_by: streamSession.lockedBy }),
+							},
+							"chat_completions",
+						);
+					} else if (upstreamAbortController.signal.aborted) {
+						streamFallbackDecision = recordStreamFallbackDecision(
+							{ outcome: "aborted", reason: "client_aborted", attempted_models: [...fallbackModels] },
+							"chat_completions",
+						);
+					} else if (!clientDisconnected) {
+						streamFallbackDecision = recordStreamFallbackDecision(
+							{
+								outcome: "exhausted",
+								reason:
+									nextBeforeOutputFallback === null && fallbackDepth === 0
+										? "no_fallback_plan"
+										: "all_candidates_attempted",
+								attempted_models: [...fallbackModels],
+							},
+							"chat_completions",
+						);
+					}
+					if (streamFallbackDecision !== undefined) {
+						attachStreamFallbackDecision(streamFailure, streamFallbackDecision);
+					}
+				}
 				if (!retryBeforeOutput && !clientDisconnected) {
 					litellmRouter.recordDeploymentFailure?.(deployment, streamFailure);
 				}
@@ -1036,6 +1080,16 @@ async function handleStreamingResponse(
 						res.end();
 					}
 					if (spend !== undefined) {
+						if (streamError === undefined && fallbackDepth > 0 && streamFallbackDecision === undefined) {
+							streamFallbackDecision = recordStreamFallbackDecision(
+								{
+									outcome: "fallback_succeeded",
+									reason: "failure_before_answer",
+									attempted_models: [...fallbackModels],
+								},
+								"chat_completions",
+							);
+						}
 						const responseForLog = buildAggregatedChatResponse(accumulator, fallbackDepth === 0 ? model : currentModel);
 						const usage =
 							accumulator.usage ??
@@ -1064,6 +1118,8 @@ async function handleStreamingResponse(
 							fallbackModels: fallbackModels,
 							modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
 							routingTrace: copyRoutingTrace(modelResolutionTrace),
+							metadataOverrides:
+								streamFallbackDecision === undefined ? undefined : { stream_fallback: streamFallbackDecision },
 						};
 						// 与旧 finalize 的位置一致：进入结算就算终结动作已发起。
 						spendCommitted = true;
@@ -1149,10 +1205,21 @@ async function handleStreamingResponse(
 		lastError instanceof Error &&
 		providerErrorStatus(lastError) === undefined
 			? attachUpstreamLogContext(
-					new ApiError(informativeStatus, lastError.message),
+					carryProviderFailure(new ApiError(informativeStatus, lastError.message), informativeError ?? lastError),
 					getUpstreamLogContext(lastError) ?? lastUpstreamLogContext,
 				)
 			: terminalError;
+	const finalFallbackDecision =
+		streamFallbackDecision ??
+		recordStreamFallbackDecision(
+			{
+				outcome: "exhausted",
+				reason: modelResolutionTrace.routingTrace.length === 0 ? "no_fallback_plan" : "all_candidates_attempted",
+				attempted_models: [...fallbackModels],
+			},
+			"chat_completions",
+		);
+	attachStreamFallbackDecision(finalError, finalFallbackDecision);
 	await spend?.fail({
 		model: model,
 		modelGroup: model,
@@ -1167,6 +1234,7 @@ async function handleStreamingResponse(
 		fallbackModels: [...modelResolutionTrace.fallbackModels],
 		modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
 		routingTrace: copyRoutingTrace(modelResolutionTrace),
+		metadataOverrides: { stream_fallback: finalFallbackDecision },
 	});
 	throw finalError;
 }

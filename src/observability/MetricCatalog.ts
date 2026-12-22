@@ -184,6 +184,11 @@ export const streamCheckpointWrites = metricsRegistry.register(
 	new Counter("litellm_llm_stream_checkpoint_writes_total", "流式 checkpoint 写库次数", ["outcome"]),
 );
 
+/** 流式 fallback 最终决策；reason=answer_committed 表示已写出答案后失败，无法重播。 */
+export const streamFallbackDecisions = metricsRegistry.register(
+	new Counter("litellm_stream_fallback_decisions_total", "流式 fallback 最终决策（按结果与原因）", ["outcome", "reason", "protocol"]),
+);
+
 /** 事件循环延迟分位数（最近一次采样区间）。 */
 export const eventLoopDelay = metricsRegistry.register(
 	new Gauge("litellm_process_event_loop_delay_seconds", "事件循环延迟分位数（最近采样区间）", ["quantile"]),

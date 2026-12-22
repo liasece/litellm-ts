@@ -1,5 +1,7 @@
 // 轨迹的形状在叶子文件里：记账类型、在途登记与图表都消费它，不能让它们反向依赖路由层。
 import type { ModelResolutionChainEntry, RoutingTraceEntry, RoutingTraceErrorInformation } from "../types/routingTrace";
+import { providerFailureOf } from "../core/api/ProviderFailure";
+import { normalizeStreamFallbackDecision, type StreamFallbackDecision } from "../core/stream/StreamFallbackDecision";
 export type { ModelResolutionChainEntry, RoutingTraceEntry, RoutingTraceErrorInformation };
 
 /** 一次解析跨过的 alias / override 边；只用于能力标记，不进入日志。 */
@@ -67,7 +69,7 @@ function readErrorCode(error: Error): string | number | null {
 			return value;
 		}
 	}
-	return null;
+	return providerFailureOf(error)?.code ?? null;
 }
 
 function inferRoutingReason(error: Error): RoutingTraceEntry["reason"] {
@@ -120,8 +122,27 @@ export function appendRoutingTrace(
 			error_type: input.error.name || "Error",
 			error_code: readErrorCode(input.error),
 			error_message: input.error.message.slice(0, 8_000),
+			...(providerFailureOf(input.error) === undefined ? {} : providerTraceDetails(input.error)),
 		},
 	});
+}
+
+/**
+ * 把结构化 provider 失败的稳定字段并进 trace；不复制可能含敏感内容的 message。
+ * @param error - 带 provider_failure 的异常
+ */
+function providerTraceDetails(error: Error): Partial<RoutingTraceErrorInformation> {
+	const failure = providerFailureOf(error);
+	if (failure === undefined) {
+		return {};
+	}
+	return {
+		provider: failure.provider,
+		error_kind: failure.kind,
+		...(failure.upstreamStatus === undefined ? {} : { upstream_status: failure.upstreamStatus }),
+		...(failure.code === undefined ? {} : { provider_error_code: failure.code }),
+		...(failure.type === undefined ? {} : { provider_error_type: failure.type }),
+	};
 }
 
 /**
@@ -202,6 +223,9 @@ export function attachModelResolutionMetadataToError(error: unknown, collector: 
 		_fallbackModels: [...collector.fallbackModels],
 		_modelResolutionChain: copyModelResolutionChain(collector),
 		_routingTrace: copyRoutingTrace(collector),
+		...(normalizeStreamFallbackDecision((error as Record<string, unknown>)["_fallbackDecision"]) === undefined
+			? {}
+			: { _fallbackDecision: (error as Record<string, unknown>)["_fallbackDecision"] }),
 	};
 	for (const [key, value] of Object.entries(metadata)) {
 		Object.defineProperty(error, key, { configurable: true, value: value, writable: true });
@@ -217,6 +241,7 @@ export function getResultModelResolutionMetadata(result: Record<string, unknown>
 	modelResolutionChain?: ModelResolutionChainEntry[];
 	routingTrace?: RoutingTraceEntry[];
 	attemptedRetries?: number;
+	fallbackDecision?: StreamFallbackDecision;
 } {
 	const fallbackModels = Array.isArray(result["_fallbackModels"])
 		? result["_fallbackModels"].filter((model): model is string => typeof model === "string")
@@ -249,10 +274,12 @@ export function getResultModelResolutionMetadata(result: Record<string, unknown>
 		: undefined;
 	const rawRoutingTrace = result["_routingTrace"];
 	const routingTrace = normalizeRoutingTrace(rawRoutingTrace);
+	const fallbackDecision = normalizeStreamFallbackDecision(result["_fallbackDecision"]);
 	return {
 		fallbackModels: fallbackModels,
 		modelResolutionChain: modelResolutionChain,
 		...(routingTrace.length > 0 ? { routingTrace: routingTrace } : {}),
+		...(fallbackDecision === undefined ? {} : { fallbackDecision: fallbackDecision }),
 		attemptedRetries: fallbackModels ? Math.max(fallbackModels.length - 1, 0) : undefined,
 	};
 }
@@ -300,6 +327,11 @@ export function normalizeRoutingTrace(value: unknown): RoutingTraceEntry[] {
 					error_type: error.error_type,
 					error_code: error.error_code,
 					error_message: error.error_message,
+					...(typeof error.provider === "string" ? { provider: error.provider } : {}),
+					...(typeof error.error_kind === "string" ? { error_kind: error.error_kind } : {}),
+					...(typeof error.upstream_status === "number" ? { upstream_status: error.upstream_status } : {}),
+					...(typeof error.provider_error_code === "string" ? { provider_error_code: error.provider_error_code } : {}),
+					...(typeof error.provider_error_type === "string" ? { provider_error_type: error.provider_error_type } : {}),
 				},
 			},
 		];

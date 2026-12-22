@@ -1,4 +1,5 @@
 import type { Response } from "express";
+import { classifyStreamChunk } from "../core/stream/StreamSemantics";
 
 type Payload = Record<string, unknown>;
 
@@ -21,25 +22,20 @@ function messageUsage(usage: Payload): Payload {
 
 /**
  * A message envelope, empty block, token count or ping carries no model output.
+ * 推理增量算语义输出（TTFT），但不等同于答案；是否已提交答案由 `hasAnthropicVisibleAnswer` 判断。
  * @param payload - Downstream Anthropic SSE event.
  */
 export function hasAnthropicContent(payload: Payload): boolean {
-	if (payload.type === "content_block_start") {
-		const block = record(payload.content_block);
-		return !!block && (nonempty(block.text) || nonempty(block.thinking) || nonempty(block.data) || nonempty(block.name));
-	}
-	if (payload.type === "content_block_delta") {
-		const delta = record(payload.delta);
-		return (
-			!!delta &&
-			(nonempty(delta.text) ||
-				nonempty(delta.thinking) ||
-				nonempty(delta.partial_json) ||
-				nonempty(delta.signature) ||
-				delta.citation != null)
-		);
-	}
-	return false;
+	return classifyStreamChunk(payload).semanticOutput;
+}
+
+/**
+ * 该 Anthropic 事件写出后，客户端是否已经看到不可重放的答案内容。
+ * 思考块、签名和推理增量仍允许切换候选。
+ * @param payload - Downstream Anthropic SSE event.
+ */
+export function hasAnthropicVisibleAnswer(payload: Payload): boolean {
+	return classifyStreamChunk(payload).visibleAnswer;
 }
 
 /** One downstream Messages stream can span several private main-model turns. */

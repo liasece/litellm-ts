@@ -28,6 +28,16 @@ export interface RoutingTraceErrorInformation {
 	readonly error_code: string | number | null;
 	/** Original error message. */
 	readonly error_message: string;
+	/** Provider whose failure triggered this fallback. */
+	readonly provider?: string;
+	/** Normalized provider failure class. */
+	readonly error_kind?: string;
+	/** Transport HTTP status if the upstream answered before the stream failed. */
+	readonly upstream_status?: number;
+	/** Provider-specific error code, preserved alongside the equivalent HTTP code. */
+	readonly provider_error_code?: string;
+	/** Provider-specific error type. */
+	readonly provider_error_type?: string;
 }
 
 /** 请求从一个逻辑模型 fallback 到另一个逻辑模型的单跳决策。 */

@@ -11,6 +11,7 @@
  */
 
 import { mapToApiError } from "./ErrorResponseMapper";
+import { providerFailureOf } from "./ProviderFailure";
 import { ContextWindowExceededError } from "../../router/RouterErrors";
 
 /** 一次错误的客户端可见分类。 */
@@ -99,7 +100,12 @@ export function classifyClientError(error: unknown): ClientErrorClassification {
 			anthropicType: "invalid_request_error",
 		};
 	}
+	const failure = providerFailureOf(error);
 	const status = mapToApiError(error).statusCode;
 	const openAi = openAiErrorForStatus(status);
-	return { status: status, code: openAi.code, openAiType: openAi.type, anthropicType: anthropicErrorTypeForStatus(status) };
+	// 标准状态映射保留可重试语义（429 仍是 rate_limit_exceeded）；只有状态本身只能
+	// 归为泛化 server_error 时，才把供应商的稳定业务码（如 model_unavailable）透给下游。
+	// 这样客户端既不会把限流误判成不可重试，也不需要靠错误文案区分模型不可用。
+	const code = failure?.code !== undefined && openAi.code === "server_error" ? failure.code : openAi.code;
+	return { status: status, code: code, openAiType: openAi.type, anthropicType: anthropicErrorTypeForStatus(status) };
 }

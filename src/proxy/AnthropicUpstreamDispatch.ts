@@ -29,6 +29,7 @@ import { createModuleLogger } from "../core/utils/logger";
 import { APIConnectionError } from "../router/RouterErrors";
 import { buildInvalidModelError, formatInvalidModelMessage } from "../router/RouterExecution";
 import { chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
+import { carryProviderFailure, providerFailureOf } from "../core/api/ProviderFailure";
 import type { FallbackPlanEntry } from "../router/FallbackHandler";
 import { getDeploymentKey } from "../router/RouterModelGroupCache";
 import { noteResolutionAppliedFeatures } from "../router/AppliedFeatures";
@@ -270,10 +271,14 @@ function normalizeProviderFailure(err: unknown): Error {
 		return err;
 	}
 	if (err instanceof ApiError) {
-		return new ProviderUpstreamError(err.statusCode, err.message);
+		return carryProviderFailure(new ProviderUpstreamError(err.statusCode, err.message), err);
 	}
 	if (err instanceof ForwardedAnthropicStreamError) {
 		return err;
+	}
+	const structured = providerFailureOf(err);
+	if (structured?.status !== undefined) {
+		return carryProviderFailure(new ProviderUpstreamError(structured.status, err instanceof Error ? err.message : String(err)), err);
 	}
 	const message = err instanceof Error ? err.message : String(err);
 	return new APIConnectionError(message);
