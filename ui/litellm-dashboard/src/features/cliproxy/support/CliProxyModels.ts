@@ -68,7 +68,7 @@ export interface Account {
 	weight: number | null;
 	priority?: number;
 	status?: string | null;
-	/** 供应商确认的订阅状态；正常订阅与未知状态为 null/缺省。 */
+	/** 账号行保存的订阅状态；取消/未订阅时写入，正常订阅与未知状态为 null/缺省。 */
 	subscription_state?: SubscriptionState | null;
 	last_error?: string | null;
 	refresh_failures?: number;
@@ -104,7 +104,10 @@ export interface QuotaBalance {
 	unit: string;
 }
 
-/** 供应商明确给出的订阅状态；没有这个字段的来源不展示状态。 */
+/**
+ * 供应商明确给出的订阅状态：active 表示没有安排到期取消（自动续期），
+ * canceling 表示到期不续订，canceled 表示没有有效订阅。
+ */
 export type SubscriptionState = "active" | "canceling" | "canceled";
 
 export interface AccountQuota {

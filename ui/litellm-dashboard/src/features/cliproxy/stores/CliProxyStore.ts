@@ -4,6 +4,7 @@ import notificationManager from "../../notifications/logic/NotificationManager";
 import type { LogEntry } from "../../logs/support/LogsModels";
 import { cliProxyApi } from "../api/CliProxyApi";
 import { subscriptionAccountUpdatePayload } from "../logic/AccountEditLogic";
+import { subscriptionStateNeedsAccountRefresh } from "../logic/AccountSubscriptionLogic";
 import type {
 	Account,
 	AccountQuota,
@@ -118,6 +119,9 @@ export function createCliProxyStore() {
 	};
 	const loadQuota = async (account: Account) => {
 		const previous = state.quotaStates[account.auth_index]?.data;
+		const previousSubscriptionState = state.accounts.find(
+			(candidate) => candidate.auth_index === account.auth_index,
+		)?.subscription_state;
 		state.quotaStates[account.auth_index] = { status: "loading", data: previous };
 		try {
 			const value = await cliProxyApi<AccountQuota>("/subscriptions/accounts/" + encodeURIComponent(account.auth_index) + "/quota");
@@ -127,9 +131,9 @@ export function createCliProxyStore() {
 				if (target) target.email = email;
 			}
 			if (!disposed) state.quotaStates[account.auth_index] = { status: "success", data: value };
-			// 供应商确认订阅已取消时后端会把账号禁用；立即重取账号列表，让状态列和
-			// 启用开关与卡片上的结论一致，不必等下一次整页加载。
-			if (value.subscription_state === "canceled" || value.subscription_state === "canceling") void refreshAccounts();
+			// 供应商确认取消/未订阅时后端会同步禁用，续订恢复时又会清除自动禁用；两种
+			// 方向都要立即重取账号列表，让状态列和启用开关与卡片上的结论一致。
+			if (subscriptionStateNeedsAccountRefresh(value.subscription_state, previousSubscriptionState)) void refreshAccounts();
 		} catch (error) {
 			if (!disposed)
 				state.quotaStates[account.auth_index] = {

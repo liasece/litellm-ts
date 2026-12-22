@@ -21,6 +21,7 @@ import CliProxyPasswordInput from "./CliProxyPasswordInputComponent.vue";
 import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityComponent.vue";
 import { accountIdentity } from "../logic/AccountIdentityLogic";
 import { accountHealthBadge } from "../logic/AccountHealthLogic";
+import { effectiveSubscriptionState, subscriptionRenewalLabel } from "../logic/AccountSubscriptionLogic";
 import { SUBSCRIPTION_OAUTH_LOGIN_PROVIDERS } from "../logic/AccountAddLogic";
 import { useRelativeTimeClock } from "../../platform/stores/RelativeTimeClock";
 const props = withDefaults(
@@ -49,8 +50,11 @@ const props = withDefaults(
 const state = props.store.state;
 const now = useRelativeTimeClock();
 const identity = (account: Account) => accountIdentity(account, state.quotaStates[account.auth_index]?.data?.email);
+/** 额度快照比账号行更新；账号行只保存取消/未订阅，自动续期由快照给出。 */
+const subscriptionState = (account: Account) => effectiveSubscriptionState(account, state.quotaStates[account.auth_index]);
 /** 账号当前状态与卡片共用一套判断，表格与卡片不会给出两种说法。 */
-const healthBadge = (account: Account) => accountHealthBadge(account, now.value);
+const healthBadge = (account: Account) => accountHealthBadge(account, now.value, subscriptionState(account));
+const renewalLabel = (account: Account) => subscriptionRenewalLabel(subscriptionState(account));
 const oauthProviders = computed(() =>
 	props.sources
 		? SUBSCRIPTION_OAUTH_LOGIN_PROVIDERS.filter((provider) => props.sources!.includes(provider.source))
@@ -133,6 +137,7 @@ const columns = computed<readonly UiTableColumn[]>(() => {
 		{ key: "account", label: t("Account"), width: 320, sortable: true, filters: accountFilter },
 		{ key: "enabled", label: t("Enabled"), width: 100, filters: enabledFilter },
 		{ key: "status", label: t("Status"), width: 180, sortable: true },
+		{ key: "renewal", label: t("Renewal"), width: 160, sortable: true },
 		{ key: "weight", label: t("Weight"), width: 110, sortable: true, initialSortOrder: "desc" },
 		{ key: "actions", label: t("Action"), width: 220, sticky: "right" },
 	];
@@ -146,6 +151,7 @@ function accountValue(account: Account, key: string): string | number {
 		if (badge) return `${badge.label} ${badge.detail}`;
 		return account.rate_limit?.limited ? "Rate limited" : "";
 	}
+	if (key === "renewal") return renewalLabel(account) ?? "";
 	if (key === "rate_limit") return account.rate_limit?.limited ? "Rate limited" : "";
 	return account.provider ?? "";
 }
@@ -299,6 +305,14 @@ function edit(account: Account) {
 							<UiTag v-if="isTrashed(account)" color="orange">{{ t("trashed") }}</UiTag>
 						</div>
 					</td>
+					<td :data-label="t('Enabled')">
+						<UiSwitch
+							:model-value="!account.disabled"
+							:disabled="isTrashed(account)"
+							:label="t('Enable') + ' ' + (identity(account) ?? account.key)"
+							@update:model-value="store.updateAccount(account, { disabled: !$event })"
+						/>
+					</td>
 					<td
 						:data-label="t('Status')"
 						:class="{ 'ui-table__cell--empty': !healthBadge(account) && !account.rate_limit?.limited }"
@@ -313,13 +327,11 @@ function edit(account: Account) {
 						<UiTag v-else-if="account.rate_limit?.limited" color="orange">{{ t("rate limited") }}</UiTag>
 						<span v-else>—</span>
 					</td>
-					<td :data-label="t('Enabled')">
-						<UiSwitch
-							:model-value="!account.disabled"
-							:disabled="isTrashed(account)"
-							:label="t('Enable') + ' ' + (identity(account) ?? account.key)"
-							@update:model-value="store.updateAccount(account, { disabled: !$event })"
-						/>
+					<td :data-label="t('Renewal')" :class="{ 'ui-table__cell--empty': !renewalLabel(account) }">
+						<UiTag v-if="renewalLabel(account)" :color="subscriptionState(account) === 'active' ? 'green' : 'orange'">{{
+							renewalLabel(account)
+						}}</UiTag>
+						<span v-else>—</span>
 					</td>
 					<td :data-label="t('Weight')">
 						<UiInputNumber

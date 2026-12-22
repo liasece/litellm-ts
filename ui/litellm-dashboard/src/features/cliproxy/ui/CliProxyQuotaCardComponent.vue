@@ -21,6 +21,7 @@ import {
 import { useRelativeTimeClock } from "../../platform/stores/RelativeTimeClock";
 import { activeRequestsForAccount, type ActiveRequestsTarget } from "../logic/ActiveRequestLogic";
 import { accountHealthBadge } from "../logic/AccountHealthLogic";
+import { effectiveSubscriptionState, subscriptionRenewalLabel } from "../logic/AccountSubscriptionLogic";
 const props = withDefaults(defineProps<{ account: Account; quotaState: AccountQuotaState; activeRequests?: readonly LogEntry[] }>(), {
 	activeRequests: () => [],
 });
@@ -33,18 +34,17 @@ const inFlightRequests = computed(() => activeRequestsForAccount(props.activeReq
 /** 卡片标题与在途请求窗口标题共用同一个显示名：邮箱优先，其次 label，最后 auth 文件名。 */
 const identity = computed(() => accountIdentity(props.account, props.quotaState.data?.email) ?? props.account.label ?? props.account.key);
 const now = useRelativeTimeClock();
+/** 额度快照是实时事实，账号行只在取消/未订阅时保存状态；展示时优先取快照。 */
+const subscriptionState = computed(() => effectiveSubscriptionState(props.account, props.quotaState));
 /**
  * 当前限速/错误一行：有禁号、额度耗尽、冷却或刚失败时才有内容，正常情况下卡片不渲染它。
  * 排序与文案在 AccountHealthLogic 里，卡片只负责摆位置。
  */
-const healthBadge = computed(() => accountHealthBadge(props.account, now.value));
+const healthBadge = computed(() => accountHealthBadge(props.account, now.value, subscriptionState.value));
 /** 供应商确认未订阅（取消续订或订阅结束）时，套餐名位置不再显示旧套餐。 */
-const unsubscribed = computed(() => {
-	const state = props.quotaState.data?.subscription_state;
-	return state === "canceled" || state === "canceling";
-});
+const unsubscribed = computed(() => subscriptionState.value === "canceled" || subscriptionState.value === "canceling");
 const subscriptionNotice = computed(() => {
-	switch (props.quotaState.data?.subscription_state) {
+	switch (subscriptionState.value) {
 		case "canceled":
 			return t("The provider reports no active subscription for this account. Renew it before using this account again.");
 		case "canceling":
@@ -53,6 +53,8 @@ const subscriptionNotice = computed(() => {
 			return "";
 	}
 });
+/** 供应商给出 active / canceling 时显示续订结论；canceled 由全宽提示与 health 行负责，不重复。 */
+const renewalLabel = computed(() => subscriptionRenewalLabel(subscriptionState.value));
 const quotaColor = (remaining: number | null) => QUOTA_TONE_COLORS[remainingTone(remaining)];
 const date = (value: string | null) => (value ? new Date(value).toLocaleString() : undefined);
 const exhaustedClass = (remaining: number | null) => (isRemainingExhausted(remaining) ? "cp-quota-window-name--exhausted" : "");
@@ -120,9 +122,9 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 					<span class="cp-secondary">{{ t("Expires") }}</span
 					><span>{{ date(quotaState.data.subscription_expires_at) }}</span>
 				</div>
-				<div v-if="quotaState.data.subscription_state === 'canceling'" class="cp-between cp-mt-4">
+				<div v-if="renewalLabel" class="cp-between cp-mt-4">
 					<span class="cp-secondary">{{ t("Renewal") }}</span
-					><strong>{{ t("Cancels at period end") }}</strong>
+					><strong>{{ renewalLabel }}</strong>
 				</div>
 			</div>
 			<UiAlert v-if="unsubscribed" type="warning" :title="t('Unsubscribed')">{{ subscriptionNotice }}</UiAlert>
@@ -167,11 +169,7 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 				}}</span>
 			</div>
 			<UiAlert
-				v-if="
-					quotaState.data.subscription_state !== 'canceled' &&
-					quotaState.data.windows.length === 0 &&
-					quotaState.data.balances.length === 0
-				"
+				v-if="!unsubscribed && quotaState.data.windows.length === 0 && quotaState.data.balances.length === 0"
 				:title="t('This provider returned no quota windows or balances.')"
 			/>
 			<UiAlert

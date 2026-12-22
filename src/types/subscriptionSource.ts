@@ -34,6 +34,7 @@ export const SUBSCRIPTION_SOURCES: readonly SubscriptionSource[] = [
 /**
  * 订阅账单状态。
  *
+ * `active` 表示供应商确认订阅有效且没有安排到期取消，也就是会自动续期；
  * `canceling` 是供应商明确「当前周期仍有效、到期不再续订」；`canceled` 是没有任何
  * 有效订阅。缺省表示接口没有给出可判定的状态，不能当成已取消。
  */

@@ -46,6 +46,11 @@ describe("账号卡片的当前状态行", () => {
 		expect(canceled).toMatchObject({ tone: "danger", label: "Unsubscribed", detail: "No active subscription" });
 	});
 
+	it("额度快照的取消状态优先于账号行里尚未刷新的旧状态", () => {
+		const badge = accountHealthBadge(account(), NOW, "canceling");
+		expect(badge).toMatchObject({ tone: "warning", label: "Unsubscribed", detail: "Cancels at period end" });
+	});
+
 	it("被禁用的账号排在最前，说明原因并保留刷新错误", () => {
 		const badge = accountHealthBadge(
 			account(

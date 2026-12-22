@@ -231,7 +231,7 @@ export interface CliProxyAccountSummary {
 	 */
 	readonly last_error: string | null;
 	/**
-	 * 供应商最近一次确认的订阅状态；正常订阅与未知状态为 null。
+	 * 账号行保存的订阅状态；取消续订或未订阅时写入，正常订阅与未知状态为 null。
 	 */
 	readonly subscription_state?: SubscriptionBillingState | null;
 	/**
@@ -327,7 +327,8 @@ export interface CliProxyAccountQuota {
 	 */
 	readonly email?: string | null;
 	/**
-	 * 供应商明确给出的订阅状态；仅 CommandCode 的账单接口提供。
+	 * 供应商明确给出的订阅状态；CommandCode / OpenCode Go 提供。
+	 * active 表示没有安排到期取消（自动续期），canceling 表示到期不续订。
 	 */
 	readonly subscription_state?: SubscriptionBillingState;
 	/**

@@ -52,7 +52,7 @@ export interface SubscriptionAccount {
 	readonly priority?: number;
 	/** 管理面展示的状态，例如 disabled (invalid grant)。 */
 	readonly status?: string;
-	/** 供应商最近一次确认的订阅状态；仅取消或到期不续订时写入，正常订阅保持缺省。 */
+	/** 供应商最近一次确认的订阅状态；仅取消或到期不续订时写入，正常订阅由额度快照给出 active。 */
 	readonly subscriptionState?: SubscriptionBillingState;
 	/** 最近一次刷新/上游错误。 */
 	readonly lastError?: string;

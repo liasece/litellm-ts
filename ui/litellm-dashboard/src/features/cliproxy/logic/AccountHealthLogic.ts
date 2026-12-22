@@ -1,7 +1,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { relativeDetailDate } from "../../logs/logic/LogDetailsDisplayLogic";
 import { formatShortResetCountdown } from "../../platform/logic/QuotaDisplayLogic";
-import type { Account, AccountHealth, SubscriptionFailureKind } from "../support/CliProxyModels";
+import type { Account, AccountHealth, SubscriptionFailureKind, SubscriptionState } from "../support/CliProxyModels";
 
 /** 卡片状态行的语气：红色表示需要人工处理，橙色表示等一会儿会自己好。 */
 export type AccountHealthTone = "danger" | "warning";
@@ -76,10 +76,15 @@ function failureTone(kind: SubscriptionFailureKind): AccountHealthTone {
  * 没有问题时返回 null，卡片据此完全不渲染这一行，默认状态保持干净。
  * @param account - 账号（含运行时汇总的 health）
  * @param now - 当前时间（毫秒时间戳）
+ * @param subscriptionState - 有效订阅状态；额度快照可能比账号行更新
  */
-export function accountHealthBadge(account: Account, now = Date.now()): AccountHealthBadge | null {
-	if (account.subscription_state === "canceled" || account.subscription_state === "canceling") {
-		const canceling = account.subscription_state === "canceling";
+export function accountHealthBadge(
+	account: Account,
+	now = Date.now(),
+	subscriptionState: SubscriptionState | null | undefined = account.subscription_state,
+): AccountHealthBadge | null {
+	if (subscriptionState === "canceled" || subscriptionState === "canceling") {
+		const canceling = subscriptionState === "canceling";
 		return {
 			tone: canceling ? "warning" : "danger",
 			label: t("Unsubscribed"),

@@ -20,6 +20,7 @@
 	"90 days": "90 天",
 	"A model executor performs the request through its upstream hosted search. A DeepSeek Search & Fetch executor calls the provider's tools endpoint directly: no worker-model tokens, billed per successful request, and the API key stays in the referenced credential.": "模型执行器使用上游托管搜索。DeepSeek 搜索与抓取执行器直接调用供应商工具接口，按成功请求计费，不消耗工作模型的 Token。密钥保留在引用的凭据中。",
 	"A unique name to identify this search tool configuration (e.g., 'perplexity-search', 'tavily-news-search').": "为此搜索配置指定唯一名称，如 perplexity-search 或 tavily-news-search。",
+	"Auto-renews": "自动续期",
 	"API Key": "API 密钥",
 	"API Reference Docs": "接口参考文档",
 	"API Session: Ready": "接口会话已就绪",
