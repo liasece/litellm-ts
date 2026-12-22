@@ -1,5 +1,16 @@
 import { t } from "@/features/platform/i18n/Locale";
-import type { Account, AccountQuotaState, SubscriptionState } from "../support/CliProxyModels";
+import type { SubscriptionState } from "../support/CliProxyModels";
+
+/** 提供订阅状态的账号视图；订阅账号与 Usage 的最小账号结构都满足。 */
+export interface SubscriptionStateSource {
+	readonly subscription_state?: SubscriptionState | null;
+}
+
+/** 提供订阅状态的额度查询视图；管理面与 Usage 的额度状态都满足。 */
+export interface SubscriptionQuotaStateSource {
+	readonly status: "idle" | "loading" | "success" | "error";
+	readonly data?: { readonly subscription_state?: SubscriptionState } | null;
+}
 
 /**
  * 账号当前有效的订阅状态。
@@ -10,7 +21,10 @@ import type { Account, AccountQuotaState, SubscriptionState } from "../support/C
  * @param account - 账号
  * @param quota - 该账号的额度状态；未查询时为 undefined
  */
-export function effectiveSubscriptionState(account: Account, quota?: AccountQuotaState): SubscriptionState | null {
+export function effectiveSubscriptionState(
+	account: SubscriptionStateSource,
+	quota?: SubscriptionQuotaStateSource,
+): SubscriptionState | null {
 	const fromAccount = account.subscription_state ?? null;
 	const fromQuota = quota?.data?.subscription_state ?? null;
 	return quota?.status === "success" ? (fromQuota ?? fromAccount) : (fromAccount ?? fromQuota);

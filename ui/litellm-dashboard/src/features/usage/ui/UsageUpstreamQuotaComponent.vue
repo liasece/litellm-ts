@@ -13,6 +13,7 @@ import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityCompon
 import UsageQuotaWindows from "./UsageQuotaWindowsComponent.vue";
 import { createUpstreamQuotaStore } from "../stores/UpstreamQuotaStore";
 import { groupQuotaAccountRows, quotaAccountRows, type QuotaAccountRow } from "../logic/UsageQuotaRowsLogic";
+import { subscriptionRenewalLabel } from "../../cliproxy/logic/AccountSubscriptionLogic";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
 const props = defineProps<{ enabled: boolean }>(),
 	store = createUpstreamQuotaStore(),
@@ -36,6 +37,7 @@ const rows = computed(() =>
 	}),
 );
 const groups = computed(() => groupQuotaAccountRows(rows.value));
+const renewalLabel = (row: QuotaAccountRow) => subscriptionRenewalLabel(row.subscriptionState);
 // 点比进度条更亮并带呼吸动画（颜色与动画都在 UsageQuotaStyles.css 里）：
 // 红=有窗口真正用完，黄=有窗口不高于 33%，绿=全部高于 33%。
 function urgencyLabel(row: QuotaAccountRow): string {
@@ -136,12 +138,15 @@ function urgencyLabel(row: QuotaAccountRow): string {
 							<td class="usage-quota-cell--type">
 								<div class="usage-quota-type">
 									<UiTag>{{ row.kind }}</UiTag>
+									<UiTag v-if="row.subscriptionState === 'canceled'" color="orange">{{ t("Unsubscribed") }}</UiTag>
+									<UiTag v-else-if="renewalLabel(row)" :color="row.subscriptionState === 'active' ? 'green' : 'orange'">{{
+										renewalLabel(row)
+									}}</UiTag>
 									<UiTag
-										v-if="row.subscriptionState === 'canceling' || row.subscriptionState === 'canceled'"
-										color="orange"
-										>{{ t("Unsubscribed") }}</UiTag
+										v-if="row.plan && row.subscriptionState !== 'canceled' && row.subscriptionState !== 'canceling'"
+										color="blue"
+										>{{ row.plan }}</UiTag
 									>
-									<UiTag v-else-if="row.plan" color="blue">{{ row.plan }}</UiTag>
 									<small v-if="row.expires">{{ t("Expires") }} {{ new Date(row.expires).toLocaleDateString() }}</small>
 								</div>
 							</td>

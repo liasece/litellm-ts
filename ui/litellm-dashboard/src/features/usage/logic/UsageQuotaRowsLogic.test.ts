@@ -35,4 +35,36 @@ describe("上游账号配额行", () => {
 		expect(rows.find((row) => row.key === "account-canceled")?.subscriptionState).toBe("canceling");
 		expect(rows.find((row) => row.key === "account-active")?.subscriptionState).toBe("active");
 	});
+
+	it("额度刷新失败时用账号行的取消结论，没有账号行状态时才沿用上次快照的自动续期", () => {
+		const rows = quotaAccountRows({
+			providers: [],
+			accounts: [
+				{
+					auth_index: "account-canceling",
+					key: "canceling.json",
+					provider: "opencode-go",
+					email: null,
+					subscription_state: "canceling",
+				},
+				{ auth_index: "account-active", key: "active.json", provider: "opencode-go", email: null },
+			],
+			quotas: {
+				"account-canceling": {
+					status: "error",
+					data: { ...QUOTA, subscription_state: "active" },
+					error: "quota request timed out",
+				},
+				"account-active": {
+					status: "error",
+					data: { ...QUOTA, subscription_state: "active" },
+					error: "quota request timed out",
+				},
+			},
+			formatUsd: (value) => `$${value}`,
+		});
+
+		expect(rows.find((row) => row.key === "account-account-canceling")?.subscriptionState).toBe("canceling");
+		expect(rows.find((row) => row.key === "account-account-active")?.subscriptionState).toBe("active");
+	});
 });

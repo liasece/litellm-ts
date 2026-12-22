@@ -1,5 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { accountIdentity } from "../../cliproxy/logic/AccountIdentityLogic";
+import { effectiveSubscriptionState } from "../../cliproxy/logic/AccountSubscriptionLogic";
 import { isRemainingExhausted } from "../../platform/logic/QuotaDisplayLogic";
 import { getProviderBrand } from "../../providers/logic/ProviderBrands";
 import type { AccountQuota, BuiltInQuotaAccount, QuotaWindow, UpstreamAccount } from "../api/UpstreamQuotaApi";
@@ -139,6 +140,7 @@ export function quotaAccountRows(input: {
 	const subscriptions = input.accounts.map((account) => {
 		const brand = getProviderBrand(account.provider),
 			quota = input.quotas[account.auth_index];
+		const subscriptionState = effectiveSubscriptionState(account, quota);
 		return {
 			key: "account-" + account.auth_index,
 			provider: brand.key,
@@ -148,7 +150,7 @@ export function quotaAccountRows(input: {
 			models: [],
 			kind: t("Subscription account"),
 			plan: quota?.data?.plan ?? null,
-			subscriptionState: quota?.data?.subscription_state ?? account.subscription_state ?? null,
+			subscriptionState,
 			expires: quota?.data?.subscription_expires_at ?? null,
 			windows: quota?.data?.windows ?? [],
 			urgency: quotaUrgency(quota?.data?.windows ?? []),
