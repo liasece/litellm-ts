@@ -21,6 +21,12 @@ describe("provider error policy", () => {
 		[LlmProviders.DevecoCode, { errorCode: 4016, errorMsg: "登录失效" }, 401, "authentication"],
 		[LlmProviders.OpenKodo, { error: { code: "concurrency_limit", message: "in-flight limit" } }, 429, "rate_limit"],
 		[LlmProviders.OpenKodo, { error: { code: "five_hour_credit_limit", message: "quota" } }, 429, "quota"],
+		[
+			LlmProviders.OpenKodo,
+			{ type: "response.failed", response: { status: "failed", error: { code: "model_unavailable", message: "busy" } } },
+			503,
+			"overloaded",
+		],
 	] as const)("classifies %s HTTP-200 body %s -> %i (%s)", (provider, body, status, kind) => {
 		const result = classifyProviderStreamEvent(provider, body as Record<string, unknown>);
 		expect(result).toMatchObject({ provider, status, kind });

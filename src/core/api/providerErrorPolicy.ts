@@ -424,6 +424,9 @@ const OPENCODE_EXTRA_SIGNALS: Record<string, ErrorSignal> = {
 
 // OpenKodo 的 429 套餐窗口耗尽码；与适配器 classifyFailure 的 markers 保持一致。
 const OPENKODO_EXTRA_SIGNALS: Record<string, ErrorSignal> = {
+	// 生产流内样本：HTTP 200 的 response.failed 带 code=model_unavailable，表示模型暂时不可用。
+	// 不映射会退化成无状态裸 Error，冷却与日志都失去 503 语义。
+	model_unavailable: { status: 503, kind: "overloaded" },
 	// 生产错误样本：HTTP 429 + type=rate_limit_error + code=concurrency_limit。
 	// type 缺失时 code 仍是限流事实，不能让路由器把它当成未知错误。
 	concurrency_limit: { status: 429, kind: "rate_limit" },

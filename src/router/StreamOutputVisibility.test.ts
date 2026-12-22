@@ -64,6 +64,25 @@ describe("hasCommittedStreamOutput", () => {
 		expect(hasCommittedStreamOutput({ type: "response.output_text.done", text: "Hi" })).toBe(true);
 	});
 
+	it("treats Open Responses queued and reasoning events as no committed answer", () => {
+		expect(hasCommittedStreamOutput({ type: "response.queued", response: { id: "resp_q", status: "queued", output: [] } })).toBe(false);
+		expect(hasCommittedStreamOutput({ type: "response.reasoning.delta", delta: "思考" })).toBe(false);
+		expect(hasCommittedStreamOutput({ type: "response.reasoning.done", text: "思考" })).toBe(false);
+		expect(hasCommittedStreamOutput({ type: "response.reasoning_summary.delta", delta: "摘要" })).toBe(false);
+		expect(hasCommittedStreamOutput({ type: "response.reasoning_summary.done", text: "摘要" })).toBe(false);
+	});
+
+	it("classifies unrecognized events by their visible payload", () => {
+		expect(hasCommittedStreamOutput({ type: "response.custom_status", status: "waiting", output: [] })).toBe(false);
+		expect(hasCommittedStreamOutput({ type: "response.custom_delta", text: "Hi" })).toBe(true);
+		expect(
+			hasCommittedStreamOutput({
+				type: "response.custom_part",
+				part: { type: "output_text", text: "Hi" },
+			}),
+		).toBe(true);
+	});
+
 	it("treats a whole-text fallback chunk as a committed answer", () => {
 		expect(hasCommittedStreamOutput("provider does not support streaming")).toBe(true);
 		expect(hasCommittedStreamOutput("")).toBe(false);

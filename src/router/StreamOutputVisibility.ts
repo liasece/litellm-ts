@@ -9,8 +9,8 @@ import { collectTextSegments } from "../core/utils/contentFields";
  * 但「已经产出过 chunk」不等于「已经给出答案」，下面几类都不算锁定：
  *
  * 1. 包络块：chat 协议的 `delta: {role: "assistant"}`、只带 `finish_reason` 或 usage 的
- *    收尾块，Responses 协议的 `response.created` / `response.in_progress` /
- *    `response.output_item.added`。它们对客户端没有信息量。
+ *    收尾块，Responses / Open Responses 协议的 `response.created` / `response.queued` /
+ *    `response.in_progress` / `response.output_item.added` 等生命周期事件。它们对客户端没有信息量。
  * 2. 思考增量（reasoning_content / thinking / response.reasoning_text.*）：那是模型的中间
  *    过程，不是答复本身。换候选后客户端继续看到思考、再看到答案，仍是自洽的一份响应。
  * 3. 上游错误透传块：不是模型产出。
@@ -22,6 +22,7 @@ import { collectTextSegments } from "../core/utils/contentFields";
 /** Responses 协议里只承载包络、不含模型产出的语义事件。 */
 const RESPONSES_ENVELOPE_EVENT_TYPES: ReadonlySet<string> = new Set([
 	"response.created",
+	"response.queued",
 	"response.in_progress",
 	"response.output_item.added",
 	"response.content_part.added",
@@ -32,6 +33,10 @@ const RESPONSES_TERMINAL_EVENT_TYPES: ReadonlySet<string> = new Set(["response.c
 
 /** Responses 协议里只承载思考过程的语义事件：不构成已下发的答案。 */
 const RESPONSES_REASONING_EVENT_TYPES: ReadonlySet<string> = new Set([
+	"response.reasoning.delta",
+	"response.reasoning.done",
+	"response.reasoning_summary.delta",
+	"response.reasoning_summary.done",
 	"response.reasoning_text.delta",
 	"response.reasoning_text.done",
 	"response.reasoning_summary_text.delta",
@@ -103,6 +108,29 @@ function itemHasVisibleAnswer(item: unknown): boolean {
 }
 
 /**
+ * 未识别事件自身是否携带可见答案载荷。
+ *
+ * 协议会继续扩生命周期/状态事件（例如 Open Responses 的 `response.queued`），
+ * 它们的 type 不含答案语义；不能让「未知」本身等于「已下发答案」。只有载荷里
+ * 确实有正文、拒绝、工具参数或图片等内容时才锁定候选。
+ * @param event - 未识别的 Responses 事件
+ */
+function unknownEventHasVisibleAnswer(event: Record<string, unknown>): boolean {
+	for (const key of ["delta", "text", "refusal", "arguments", "input", "result", "partial_image_b64", "b64_json"]) {
+		if (hasVisibleText(event[key])) {
+			return true;
+		}
+	}
+	if (event["part"] !== undefined && partHasVisibleContent(event["part"])) {
+		return true;
+	}
+	if (event["item"] !== undefined && itemHasVisibleAnswer(event["item"])) {
+		return true;
+	}
+	return Array.isArray(event["content"]) && event["content"].some(partHasVisibleContent);
+}
+
+/**
  * chat chunk 的 choices 是否已带出答案内容。
  *
  * content / refusal 有可见文本即算；工具调用增量也算，因为工具调用会下发给客户端，
@@ -137,7 +165,7 @@ function choicesHaveAnswerOutput(choices: unknown[]): boolean {
  * 原生 Responses 语义事件是否已带出答案内容。
  *
  * 包络、终态与思考事件排除；增量事件要求 payload 非空白（上游会发只含空白的增量）；
- * 其余未识别事件按「已锁定」处理——宁可放弃一次 fallback，也不重放看不懂的事件。
+ * 未识别事件按其可见载荷判断，纯状态/生命周期事件不锁定候选。
  * @param event - 单个 Responses 语义事件
  */
 function responsesEventHasAnswerOutput(event: Record<string, unknown>): boolean {
@@ -161,7 +189,7 @@ function responsesEventHasAnswerOutput(event: Record<string, unknown>): boolean 
 	if (type.endsWith(".delta")) {
 		return hasVisibleText(event["delta"]);
 	}
-	return true;
+	return unknownEventHasVisibleAnswer(event);
 }
 
 /**

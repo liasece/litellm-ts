@@ -102,6 +102,72 @@ describe("upstream Router regressions and strategy additions", () => {
 		expect(events).toContainEqual(expect.objectContaining({ type: "response.output_text.delta", delta: "ok" }));
 		expect(result["_routingTrace"]).toMatchObject([{ error_information: { error_message: reason } }]);
 	});
+	it("keeps alias sibling fallback available after an Open Responses queued event", async () => {
+		const reason = "This model is unavailable right now. Please retry in a moment or switch models.";
+		const events = [
+			{ type: "response.queued", sequence_number: 0, response: { id: "resp_queued", status: "queued", output: [] } },
+			{
+				type: "response.failed",
+				sequence_number: 1,
+				response: {
+					status: "failed",
+					error: { code: "model_unavailable", message: reason },
+					output: [],
+					usage: null,
+				},
+			},
+		];
+		const fetch = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")))
+			.mockResolvedValueOnce(
+				new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),
+			);
+		const instance = router([nativeDeployment("primary"), deployment("backup")], {
+			model_group_alias: { free: { targets: ["primary", "backup"], recurse: false } },
+			max_fallbacks: 2,
+		});
+		const streamResult = await instance.acompletion("free", message, responsesParams);
+		const eventsOut: unknown[] = [];
+		for await (const chunk of streamResult["stream"] as AsyncGenerator<unknown>) eventsOut.push(chunk);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(eventsOut).toContainEqual(expect.objectContaining({ type: "response.output_text.delta", delta: "ok" }));
+		expect(streamResult["_routingTrace"]).toMatchObject([{ error_information: { error_message: reason } }]);
+	});
+	it("keeps alias sibling fallback available after Open Responses reasoning-only events", async () => {
+		const reason = "This model is unavailable right now. Please retry in a moment or switch models.";
+		const events = [
+			{ type: "response.created", sequence_number: 0, response: { id: "resp_r", status: "in_progress", output: [] } },
+			{ type: "response.reasoning.delta", sequence_number: 1, delta: "思考中" },
+			{ type: "response.reasoning.done", sequence_number: 2, text: "思考中" },
+			{
+				type: "response.failed",
+				sequence_number: 3,
+				response: {
+					status: "failed",
+					error: { code: "model_unavailable", message: reason },
+					output: [],
+					usage: null,
+				},
+			},
+		];
+		const fetch = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")))
+			.mockResolvedValueOnce(
+				new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),
+			);
+		const instance = router([nativeDeployment("primary"), deployment("backup")], {
+			model_group_alias: { free: { targets: ["primary", "backup"], recurse: false } },
+			max_fallbacks: 2,
+		});
+		const streamResult = await instance.acompletion("free", message, responsesParams);
+		for await (const _chunk of streamResult["stream"] as AsyncGenerator<unknown>) {
+			// consume
+		}
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(streamResult["_routingTrace"]).toMatchObject([{ error_information: { error_message: reason } }]);
+	});
 	it("preserves the subscription bridge failure when a Responses fallback provides no status", async () => {
 		const reason = "ModerationBannedWords: Your account has been temporarily suspended";
 		const source = new ReadableStream<Uint8Array>({ start: (controller) => controller.error(new ApiError(403, reason)) });
