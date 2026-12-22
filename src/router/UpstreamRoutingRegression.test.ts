@@ -71,6 +71,37 @@ describe("upstream Router regressions and strategy additions", () => {
 		expect(result["_routingTrace"]).toMatchObject([{ error_information: { error_message: reason } }]);
 		expect(instance.getActiveRequestCount()).toBe(0);
 	});
+	it("keeps alias sibling fallback available after an empty Responses lifecycle done event", async () => {
+		const reason = "This model is unavailable right now. Please retry in a moment or switch models.";
+		const failed = {
+			type: "response.failed",
+			response: { status: "failed", error: { code: "model_unavailable", message: reason }, output: [], usage: null },
+		};
+		const primary = [
+			{ type: "response.created", response: { id: "resp_failed", status: "in_progress" } },
+			// 上游放弃内容部分时会发空收尾；它没有下发任何答案，不能因此放弃 fallback。
+			{ type: "response.content_part.done", part: { type: "output_text", text: "" } },
+			failed,
+		]
+			.map((event) => `data: ${JSON.stringify(event)}\n\n`)
+			.join("");
+		const fetch = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(new Response(primary))
+			.mockResolvedValueOnce(
+				new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),
+			);
+		const instance = router([nativeDeployment("primary"), deployment("backup")], {
+			model_group_alias: { free: { targets: ["primary", "backup"], recurse: false } },
+			max_fallbacks: 2,
+		});
+		const events: unknown[] = [];
+		const result = await instance.acompletion("free", message, responsesParams);
+		for await (const chunk of result["stream"] as AsyncGenerator<unknown>) events.push(chunk);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(events).toContainEqual(expect.objectContaining({ type: "response.output_text.delta", delta: "ok" }));
+		expect(result["_routingTrace"]).toMatchObject([{ error_information: { error_message: reason } }]);
+	});
 	it("preserves the subscription bridge failure when a Responses fallback provides no status", async () => {
 		const reason = "ModerationBannedWords: Your account has been temporarily suspended";
 		const source = new ReadableStream<Uint8Array>({ start: (controller) => controller.error(new ApiError(403, reason)) });

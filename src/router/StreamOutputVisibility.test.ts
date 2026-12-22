@@ -42,7 +42,26 @@ describe("hasCommittedStreamOutput", () => {
 		expect(hasCommittedStreamOutput({ type: "response.output_text.delta", delta: "" })).toBe(false);
 		expect(hasCommittedStreamOutput({ type: "response.output_text.delta", delta: "Hi" })).toBe(true);
 		expect(hasCommittedStreamOutput({ type: "response.function_call_arguments.delta", delta: "{}" })).toBe(true);
-		expect(hasCommittedStreamOutput({ type: "response.output_item.done", item: { type: "message", id: "msg_1" } })).toBe(true);
+		expect(hasCommittedStreamOutput({ type: "response.output_item.done", item: { type: "message", id: "msg_1" } })).toBe(false);
+		expect(
+			hasCommittedStreamOutput({
+				type: "response.output_item.done",
+				item: { type: "message", id: "msg_1", content: [{ type: "output_text", text: "Hi" }] },
+			}),
+		).toBe(true);
+		expect(
+			hasCommittedStreamOutput({
+				type: "response.output_item.done",
+				item: { type: "function_call", id: "fc_1", name: "run_code", arguments: "{}" },
+			}),
+		).toBe(true);
+	});
+
+	it("does not commit on empty lifecycle done events", () => {
+		expect(hasCommittedStreamOutput({ type: "response.content_part.done", part: { type: "output_text", text: "" } })).toBe(false);
+		expect(hasCommittedStreamOutput({ type: "response.content_part.done", part: { type: "output_text", text: "Hi" } })).toBe(true);
+		expect(hasCommittedStreamOutput({ type: "response.output_text.done", text: "" })).toBe(false);
+		expect(hasCommittedStreamOutput({ type: "response.output_text.done", text: "Hi" })).toBe(true);
 	});
 
 	it("treats a whole-text fallback chunk as a committed answer", () => {

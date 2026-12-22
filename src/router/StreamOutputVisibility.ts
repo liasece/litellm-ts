@@ -41,6 +41,17 @@ const RESPONSES_REASONING_EVENT_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Responses 的 `.done` 事件用来收尾已经流出的内容；只有事件自己带回了完整正文时，
+ * 它才代表答案已经下发。空收尾事件（例如内容部分被上游放弃）仍应允许 fallback。
+ */
+const RESPONSES_DONE_CONTENT_FIELDS: ReadonlyMap<string, string> = new Map([
+	["response.output_text.done", "text"],
+	["response.refusal.done", "refusal"],
+	["response.function_call_arguments.done", "arguments"],
+	["response.custom_tool_call_input.done", "input"],
+]);
+
+/**
  * 文本是否含可见字符（纯空白等同于空）。
  * @param value - 待判断的值
  */
@@ -52,6 +63,43 @@ function hasVisibleText(value: unknown): boolean {
 		return collectTextSegments(value).some((segment) => segment.trim().length > 0);
 	}
 	return false;
+}
+
+/**
+ * 内容部分是否带出可见正文。
+ * @param part - Responses 的 content part
+ */
+function partHasVisibleContent(part: unknown): boolean {
+	if (typeof part !== "object" || part === null || Array.isArray(part)) {
+		return false;
+	}
+	const fields = part as Record<string, unknown>;
+	return hasVisibleText(fields["text"]) || hasVisibleText(fields["refusal"]);
+}
+
+/**
+ * output item 是否带出客户端可见的答案（正文、拒绝或工具调用）。
+ *
+ * 只带 id/type 的空 item 是收尾包络，不代表模型产出了内容；思考 item 继续排除。
+ * @param item - Responses 的 output item
+ */
+function itemHasVisibleAnswer(item: unknown): boolean {
+	if (typeof item !== "object" || item === null || Array.isArray(item)) {
+		return false;
+	}
+	const fields = item as Record<string, unknown>;
+	if (fields["type"] === "reasoning") {
+		return false;
+	}
+	if (
+		hasVisibleText(fields["name"]) ||
+		hasVisibleText(fields["arguments"]) ||
+		hasVisibleText(fields["input"]) ||
+		hasVisibleText(fields["result"])
+	) {
+		return true;
+	}
+	return Array.isArray(fields["content"]) && fields["content"].some(partHasVisibleContent);
 }
 
 /**
@@ -100,13 +148,15 @@ function responsesEventHasAnswerOutput(event: Record<string, unknown>): boolean 
 	if (RESPONSES_REASONING_EVENT_TYPES.has(type)) {
 		return false;
 	}
-	// 思考 item 收尾只说明「想完了」，答案还没开始。
 	if (type === "response.output_item.done") {
-		const item = event["item"];
-		if (typeof item === "object" && item !== null && (item as Record<string, unknown>)["type"] === "reasoning") {
-			return false;
-		}
-		return true;
+		return itemHasVisibleAnswer(event["item"]);
+	}
+	if (type === "response.content_part.done") {
+		return partHasVisibleContent(event["part"]);
+	}
+	const doneField = RESPONSES_DONE_CONTENT_FIELDS.get(type);
+	if (doneField !== undefined) {
+		return hasVisibleText(event[doneField]);
 	}
 	if (type.endsWith(".delta")) {
 		return hasVisibleText(event["delta"]);
