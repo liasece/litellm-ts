@@ -121,6 +121,7 @@ LiteLLM TS 是公司内部的统一模型网关与管理面板。所有 AI 客�
 - 生产检查、部署或部署故障：使用 `$deploy-litellm-ts`，先区分只读诊断与已授权部署。
 - 免费模型盘点、增删与能力评测：使用 `$manage-free-models`，先只读盘点并让用户勾选，再写生产。
 - 第三方模型服务商发现、套餐复核与可靠性评估：使用 `$evaluate-model-vendors`，更新台账并按统一口径出性价比与可靠度报告。
+- 线上请求错误与回退的定期巡检：使用 `$audit-request-health`，按水位增量采集、分诊并维护 `.tmp/request-health/` 台账。
 
 ## 实现参考
 
