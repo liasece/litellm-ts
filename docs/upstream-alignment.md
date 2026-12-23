@@ -594,6 +594,18 @@ Mamba 组只保留 prompt 尾部和已知共享前缀 junction 的稀疏 state c
 所以「新会话首请求反复 miss、同会话续轮正常」是稀疏 Mamba checkpoint 在共享前缀学习与竞争淘汰
 之间的波动，不是计费头。
 
+再补一条单请求复核（`92c19785-d105-4673-951d-6338c77f80b9`）：它是同一会话
+`UCkbN49M0HoQ4CmFYiemsA` 在 9 小时 09 分后的续写，但入口 `system` 引用与上一请求
+`9fdc0f62-298a-4215-9010-d62522f29ba7` 完全相同；上游 system 引用从 `SClmFU_d…` 变成
+`Yf-DTON…`，只是因为新代码提前删掉了 74 字符计费头，去掉头后其余 system 内容逐字节一致。
+真正改变前缀的是调用方本身：旧请求带 29 个 tools（44,966 字节），92c 只带 7 个（6,597 字节），
+且第 2 个工具就不同；消息从 29 条变 31 条，前 28 个消息块相同，但第 29 条 user `tool_result`
+换了分支，后面再追加 assistant 与 user 文本。92c 的 `cache_creation=131,712` 正好是
+`49 × 2,688`，即从第 1 个 block 全量重算；9 秒后的同分支请求 `dfa3d32c` 立即读到 131,712。
+这再次说明排查首请求 miss 要先比对入口 `system`、`tools` 与消息分支，而不是只盯计费头；该请求的
+冷启动来自调用方的新 system/tools/分支组合，另有 9 小时内同实例 2,970 个 `/v1/responses` 与
+87 个 `/v1/messages` 参与淘汰。
+
 本轮没有修改 vLLM 基础设施（需要单独授权）。后续若要提高跨会话命中，应围绕 Mamba 共享前缀 state
 的保留/淘汰评估（减少同一实例的竞争流量、增大 KV 容量、验证 vLLM 的 Mamba checkpoint 保留选项及
 其内存代价）；`enable_mamba_shared_prefix_checkpoint` 目前为 False，且其生效前提是 prefix match
