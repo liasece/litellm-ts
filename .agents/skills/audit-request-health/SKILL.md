@@ -93,7 +93,7 @@ ssh -o BatchMode=yes jl3 'docker inspect litellm-prod --format "started={{.State
 
 本轮采集给出三份错误清单：`upstreamErrors`（上游）、`routingErrors`（回退链）、`failures`（最终失败）。三份都要归并，缺一份就会漏掉回退过程中的错误。按「来源 + 错误类型/原因 + 状态码 + 归一化消息 + 同一 model group（+ 部署）」把签名归到 issue：
 
-- 命中已有 issue：累加 `occurrences`，更新 `lastSeen`、`lastWindowOccurrences`、样本；
+- 命中已有 issue：累加 `occurrences`，更新 `lastSeen`、`lastWindowOccurrences`、样本；把新签名按 `source` + 类型/原因 + 模型组并入 `signatures`，保留历史来源；
   - `open` / `investigating` / `monitoring`：保持状态，必要时升级为 `open`；
   - `fixed` / `verified`：置为 `regressed`，注明回归窗口与样本，重新调查（修复被回退、目标配置被改回不兼容、或修复只覆盖了部分路径）；
 - 未命中且满足建案阈值：新建 issue。阈值：
