@@ -137,7 +137,7 @@ Model Group Alias 表仍按记录一行，但 Alias 单元格里每个公开名�
 
 一格要放多个数值时压成一行：用图标区分含义（例如 Costs 的 `ArrowDownToLine` 是输入、`ArrowUpFromLine` 是输出、`Database` 是缓存读取），数值紧跟图标，和日志的 Tokens 列同一套读法。不要用多行 “In: … / Out: …” 文本，窄列里它只会折行或被截断。
 
-同一份数据在列表和详情里的样式必须一致，不能各画一套。日志列表的 Tokens、TPS 与 Feature 列，和请求详情正文顶部的同名字段，用同一个组件（`LogsMetricComponent`、`LogsFeatureCellComponent`）、同一组满格值常量（`LogsPresentationLogic` 的 `TOKEN_USAGE_SCALE`、`TPS_USAGE_SCALE`）和同一份单元格样式（`LogsCellStyles.css`）。详情侧不再自己拼 “输入 → 输出” 文本行，也不另定进度条刻度：刻度不同会让同一个数字在列表里半格、在详情里满格，读者会把它读成两种量级。共用样式由组件自己引入，不要指望调用方恰好加载了某张页面样式表，否则换一个入口挂载就会掉样式。
+同一份数据在列表和详情里的样式必须一致，不能各画一套。日志列表的 Tokens、TPS 与 Feature 列，和请求详情正文顶部的同名字段，用同一个组件（`LogsMetricComponent`、`LogsFeatureCellComponent`）、同一组满格值常量（`LogsPresentationLogic` 的 `TOKEN_USAGE_SCALE`、`TPS_USAGE_SCALE`）和同一份单元格样式（`LogsCellStyles.css`）。详情侧不再自己拼 “输入 → 输出” 文本行，也不另定进度条刻度：刻度不同会让同一个数字在列表里半格、在详情里满格，读者会把它读成两种量级。共用样式由组件自己引入，不要指望调用方恰好加载了某张页面样式表，否则换一个入口挂载就会掉样式。TPS 的展示值统一经 `LogsPresentationLogic` 的 `formatTps` 四舍五入为整数并带千分位，列表 TPS 列与详情 Usage & Cost 的 TPS 字段共用这一格式；进度条与排序继续使用未取整的原始值。
 
 请求详情正文顶部的 `Request Details` 是一次请求全部事实的唯一入口，按 Request（请求身份与落点）、Caller（调用方归属）、Usage & Cost（用量、速度与费用）分三列，列内字段竖排。原来独立的 `Detail Info` 折叠块已经并入这里，不再另设摘要条：同一批字段分成两块、其中一块默认折叠时，读者要展开才知道用量和费用存在，顶部信息区也就不成其为完整入口。费用明细横跨所在列，不跟着字段行分栏。
 

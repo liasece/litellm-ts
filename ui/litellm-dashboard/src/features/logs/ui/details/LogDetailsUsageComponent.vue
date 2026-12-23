@@ -5,6 +5,7 @@ import type { LogEntry } from "../../support/LogsModels";
 import { cacheTokens, costView } from "../../logic/LogDetailsMetricsLogic";
 import { priceBackfill, priceSnapshot, priceSnapshotRows } from "../../support/LogsPriceModels";
 import {
+	formatTps,
 	localLogTime,
 	tokenDataPending,
 	tokenMetrics,
@@ -41,6 +42,11 @@ const ttft = computed(() => ttftMs(props.log));
 // 不在详情侧再推一套口径，免得两处数字对不上。
 const tokens = computed(() => tokenMetrics(props.log));
 const tps = computed(() => tpsMetrics(props.log));
+// 详情顶部与列表列共用同一个 TPS 展示格式：整数四舍五入并带千分位。
+const tpsText = computed(() => {
+	const metrics = tps.value;
+	return metrics ? { input: formatTps(metrics.input.value), output: metrics.output ? formatTps(metrics.output.value) : null } : null;
+});
 const observed = computed(() => (props.log.prompt_tokens ?? 0) + (props.log.completion_tokens ?? 0) + (props.log.total_tokens ?? 0) > 0);
 // 详情侧的在途判断多一层：抽屉可能在行还没结算时就打开，此时列表投影里的 token 字段还是
 // 占位 0。列表只认行状态，详情还要看 inProgress，否则会把占位值画成三段真实用量。
@@ -123,36 +129,29 @@ const showCosts = computed(() => {
 				<UiTag v-if="inProgress" color="processing">{{ t("partial") }}</UiTag>
 			</span>
 		</div>
-		<div v-if="tps">
+		<div v-if="tps && tpsText">
 			<span>TPS</span
 			><span class="ld-descriptions__usage"
 				><span
 					class="logs-tokens logs-tps logs-mono"
-					:aria-label="
-						t('Input TPS') +
-						' ' +
-						tps.input.value.toFixed(1) +
-						t(', output TPS') +
-						' ' +
-						(tps.output ? tps.output.value.toFixed(1) : 'unavailable')
-					"
+					:aria-label="t('Input TPS') + ' ' + tpsText.input + t(', output TPS') + ' ' + (tpsText.output ?? 'unavailable')"
 					><LogsMetricComponent
 						:value="tps.input.value"
 						:max-value="TPS_USAGE_SCALE.input"
 						color="blue"
-						:label="t('Input TPS') + ' ' + tps.input.value.toFixed(1)"
-						:display="tps.input.value.toFixed(1)"
+						:label="t('Input TPS') + ' ' + tpsText.input"
+						:display="tpsText.input"
 						:tooltip="t('Input') + ' ' + tps.input.tokens + ' ' + t('tokens /') + ' ' + tps.input.seconds.toFixed(2) + 's'"
-						><UiLucideIcon name="ArrowDownToLine" :size="12" />{{ tps.input.value.toFixed(1) }}</LogsMetricComponent
+						><UiLucideIcon name="ArrowDownToLine" :size="12" />{{ tpsText.input }}</LogsMetricComponent
 					><LogsMetricComponent
 						v-if="tps.output"
 						:value="tps.output.value"
 						:max-value="TPS_USAGE_SCALE.output"
 						color="blue"
-						:label="t('Output TPS') + ' ' + tps.output.value.toFixed(1)"
-						:display="tps.output.value.toFixed(1)"
+						:label="t('Output TPS') + ' ' + tpsText.output"
+						:display="tpsText.output ?? ''"
 						:tooltip="t('Output') + ' ' + tps.output.tokens + ' ' + t('tokens /') + ' ' + tps.output.seconds.toFixed(2) + 's'"
-						><UiLucideIcon name="ArrowUpFromLine" :size="12" />{{ tps.output.value.toFixed(1) }}</LogsMetricComponent
+						><UiLucideIcon name="ArrowUpFromLine" :size="12" />{{ tpsText.output ?? "" }}</LogsMetricComponent
 					><span v-else class="logs-tps-empty" aria-hidden="true">-</span></span
 				></span
 			>

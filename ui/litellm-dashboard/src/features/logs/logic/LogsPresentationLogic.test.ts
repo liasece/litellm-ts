@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { LogEntry } from "../support/LogsModels";
-import { localLogTime, logStatusView, modelIdentity, tpsMetrics, tokenDataPending, tokenUsageTooltip } from "./LogsPresentationLogic";
+import {
+	formatTps,
+	localLogTime,
+	logStatusView,
+	modelIdentity,
+	tpsMetrics,
+	tokenDataPending,
+	tokenUsageTooltip,
+} from "./LogsPresentationLogic";
 
 function log(overrides: Partial<LogEntry> = {}): LogEntry {
 	return {
@@ -175,6 +183,21 @@ describe("tpsMetrics 分母口径", () => {
 				}),
 			),
 		).toBeNull();
+	});
+});
+
+describe("formatTps 展示格式", () => {
+	it("四舍五入到整数，不显示小数", () => {
+		expect(formatTps(1234.4)).toBe("1,234");
+		expect(formatTps(1234.5)).toBe("1,235");
+		expect(formatTps(999.5)).toBe("1,000");
+		expect(formatTps(12.6)).toBe("13");
+	});
+
+	it("整数也带千分位，保留 0", () => {
+		expect(formatTps(0)).toBe("0");
+		expect(formatTps(1000)).toBe("1,000");
+		expect(formatTps(1234567)).toBe("1,234,567");
 	});
 });
 

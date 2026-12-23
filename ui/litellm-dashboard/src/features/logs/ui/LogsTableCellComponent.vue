@@ -13,6 +13,7 @@ import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
 import { priceBackfill, priceSnapshot, priceSnapshotRows } from "../support/LogsPriceModels";
 import {
 	buildModelResolutionLines,
+	formatTps,
 	localLogTime,
 	logStatus,
 	logStatusView,
@@ -48,6 +49,11 @@ const tokens = computed(() => tokenMetrics(props.log));
 const pendingTokens = computed(() => tokenDataPending(props.log));
 const ttft = computed(() => ttftMs(props.log));
 const tps = computed(() => tpsMetrics(props.log));
+// TPS 单元格的读数统一走 formatTps：整数四舍五入并带千分位，进度条仍用原始值。
+const tpsText = computed(() => {
+	const metrics = tps.value;
+	return metrics ? { input: formatTps(metrics.input.value), output: metrics.output ? formatTps(metrics.output.value) : null } : null;
+});
 const route = computed(() =>
 	buildModelResolutionLines(props.log.metadata?.fallback_models, props.log.metadata?.model_resolution_chain, model.value.executed),
 );
@@ -293,37 +299,30 @@ const costFields = computed(() => [
 	</template>
 	<template v-else-if="column === 'tps'">
 		<span
-			v-if="tps"
+			v-if="tps && tpsText"
 			class="logs-tokens logs-tps logs-mono"
-			:aria-label="
-				t('Input TPS') +
-				' ' +
-				tps.input.value.toFixed(1) +
-				t(', output TPS') +
-				' ' +
-				(tps.output ? tps.output.value.toFixed(1) : 'unavailable')
-			"
+			:aria-label="t('Input TPS') + ' ' + tpsText.input + t(', output TPS') + ' ' + (tpsText.output ?? 'unavailable')"
 		>
 			<LogsMetricComponent
 				:value="tps.input.value"
 				:max-value="TPS_USAGE_SCALE.input"
 				color="blue"
-				:label="t('Input TPS') + ' ' + tps.input.value.toFixed(1)"
-				:display="tps.input.value.toFixed(1)"
+				:label="t('Input TPS') + ' ' + tpsText.input"
+				:display="tpsText.input"
 				:tooltip="t('Input') + ' ' + tps.input.tokens + ' ' + t('tokens /') + ' ' + tps.input.seconds.toFixed(2) + 's'"
 				test-id="input-tps-progress"
-				><UiLucideIcon name="ArrowDownToLine" :size="12" />{{ tps.input.value.toFixed(1) }}</LogsMetricComponent
+				><UiLucideIcon name="ArrowDownToLine" :size="12" />{{ tpsText.input }}</LogsMetricComponent
 			>
 			<LogsMetricComponent
 				v-if="tps.output"
 				:value="tps.output.value"
 				:max-value="TPS_USAGE_SCALE.output"
 				color="blue"
-				:label="t('Output TPS') + ' ' + tps.output.value.toFixed(1)"
-				:display="tps.output.value.toFixed(1)"
+				:label="t('Output TPS') + ' ' + tpsText.output"
+				:display="tpsText.output ?? ''"
 				:tooltip="t('Output') + ' ' + tps.output.tokens + ' ' + t('tokens /') + ' ' + tps.output.seconds.toFixed(2) + 's'"
 				test-id="output-tps-progress"
-				><UiLucideIcon name="ArrowUpFromLine" :size="12" />{{ tps.output.value.toFixed(1) }}</LogsMetricComponent
+				><UiLucideIcon name="ArrowUpFromLine" :size="12" />{{ tpsText.output ?? "" }}</LogsMetricComponent
 			>
 			<span v-else class="logs-tps-empty" aria-hidden="true">-</span>
 		</span>

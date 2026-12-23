@@ -200,6 +200,15 @@ export interface TpsMetrics {
 	output: TpsValue | null;
 }
 /**
+ * TPS 的展示值：四舍五入到整数并带千分位。
+ *
+ * 列表与详情共用这一份格式，避免同一个读数在两处出现一位小数与整数两种写法；
+ * 原始值仍供进度条与排序使用，取整只发生在展示层。
+ */
+export function formatTps(value: number): string {
+	return Math.round(value).toLocaleString("en-US");
+}
+/**
  * 计算输入/输出 TPS。
  *
  * 输入 TPS 用首字等待（TTFT）作分母，输出 TPS 用首字之后的生成时间作分母；
