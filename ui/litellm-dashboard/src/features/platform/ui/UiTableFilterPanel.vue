@@ -68,6 +68,20 @@ const hasFilters = computed(() =>
 	}),
 );
 
+/**
+ * 条件字段是否可见：依赖字段的当前草稿取值落在 visibleWhen.values 内才显示。
+ * 用草稿（而非已提交值）判断，点选依赖项后面板内的条件字段即时出现/消失。
+ */
+function fieldVisible(field: UiTableFilterField): boolean {
+	const gate = field.visibleWhen;
+	if (!gate) return true;
+	const dep = drafts[gate.key];
+	if (!dep) return false;
+	return dep.selections.some((selection) => gate.values.includes(selection.value));
+}
+
+const visibleFields = computed(() => props.fields.filter((field) => fieldVisible(field)));
+
 /** 枚举和远程筛选需要搜索框；选项很少的枚举直接列出，减少一次交互。 */
 function showSearchInput(field: UiTableFilterField): boolean {
 	const control = field.control;
@@ -202,6 +216,11 @@ function commit(): void {
 	const entries: UiTableActiveFilter[] = [];
 	for (const field of props.fields) {
 		const draft = drafts[field.key];
+		// 被条件隐藏字段（如非失败状态下的错误码）不应带着旧值提交；发空值把它清掉。
+		if (!fieldVisible(field)) {
+			entries.push({ key: field.key, label: field.label, value: "", text: "", match: draft.match });
+			continue;
+		}
 		const selections = draft.selections.filter((selection) => selection.value.trim());
 		if (!selections.length) {
 			entries.push({ key: field.key, label: field.label, value: "", text: "", match: draft.match });
@@ -251,7 +270,7 @@ onBeforeUnmount(() => {
 <template>
 	<form ref="root" class="ui-filter-panel" role="group" :aria-label="label + ' ' + t('filters')" tabindex="-1" @submit.prevent="commit">
 		<div
-			v-for="field in fields"
+			v-for="field in visibleFields"
 			:key="field.key"
 			class="ui-filter-field"
 			:class="{ 'ui-filter-field--options': field.control.kind !== 'text' }"

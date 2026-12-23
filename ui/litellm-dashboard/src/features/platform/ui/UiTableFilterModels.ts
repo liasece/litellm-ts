@@ -46,6 +46,11 @@ export interface UiTableFilterField {
 	/** 面板字段名，也是筛选标签的前缀。 */
 	label: string;
 	control: UiTableFilterControl;
+	/**
+	 * 仅当同面板另一字段的当前取值落在 values 内才显示本字段。
+	 * 用于「错误码/错误信息只在失败类状态下有意义」这类条件字段，避免展示无效筛选。
+	 */
+	visibleWhen?: { key: string; values: readonly string[] };
 }
 
 /** 已生效的筛选条件，用于表头激活态、筛选标签与查询参数。 */

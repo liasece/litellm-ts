@@ -169,8 +169,15 @@ const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() 
 			key: FILTER_KEYS.ERROR_CODE,
 			label: t("Error Code"),
 			control: { kind: "select", searchable: true, creatable: true, options: ERROR_CODE_OPTIONS },
+			// 错误码/错误信息只对没成功的请求有意义；仅在失败/中断状态下展示。
+			visibleWhen: { key: FILTER_KEYS.STATUS, values: ["failure", "aborted"] },
 		},
-		{ key: FILTER_KEYS.ERROR_MESSAGE, label: t("Error Message"), control: { kind: "text", placeholder: t("Filter error message") } },
+		{
+			key: FILTER_KEYS.ERROR_MESSAGE,
+			label: t("Error Message"),
+			control: { kind: "text", placeholder: t("Filter error message") },
+			visibleWhen: { key: FILTER_KEYS.STATUS, values: ["failure", "aborted"] },
+		},
 	],
 	team_name: [
 		{
