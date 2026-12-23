@@ -26,6 +26,7 @@ import {
 	SUBSCRIPTION_PROVIDER_ACCOUNT_SOURCES,
 	SUBSCRIPTION_PROVIDER_SLUGS,
 	providerSlugFromValue,
+	subscriptionProviderConsoleUrl,
 } from "../logic/SubscriptionProviderLogic";
 
 const route = useRoute(),
@@ -44,6 +45,7 @@ const providers = SUBSCRIPTION_PROVIDER_SLUGS.map((slug) => {
 		},
 		logo: identity.logo,
 		source: SUBSCRIPTION_PROVIDER_ACCOUNT_SOURCES[slug] ?? "",
+		consoleUrl: subscriptionProviderConsoleUrl(slug),
 	};
 });
 const accountsBySource = computed(() => {
@@ -221,7 +223,20 @@ onBeforeUnmount(store.dispose);
 							fallback-class="provider-identity-logo"
 						/>
 						<div class="subscription-provider-title">
-							<h2>{{ provider.label }}</h2>
+							<div class="subscription-provider-title-line">
+								<h2>{{ provider.label }}</h2>
+								<a
+									v-if="provider.consoleUrl"
+									class="subscription-provider-console"
+									:href="provider.consoleUrl"
+									target="_blank"
+									rel="noopener noreferrer"
+									:aria-label="t('Open the {provider} console (opens in a new tab)', { provider: provider.label })"
+								>
+									{{ t("Console") }}
+									<UiIcon name="ExportOutlined" :size="12" />
+								</a>
+							</div>
 							<span v-if="state.status" class="cp-secondary cp-xs">{{ accountSummary(provider.source) }}</span>
 						</div>
 					</div>
@@ -354,12 +369,37 @@ onBeforeUnmount(store.dispose);
 .subscription-provider-title {
 	min-width: 0;
 }
+.subscription-provider-title-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+}
 .subscription-provider-title h2 {
 	margin: 0;
 	font-size: 16px;
 	line-height: 24px;
 	font-weight: 600;
 	overflow-wrap: anywhere;
+}
+.subscription-provider-console {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--ui-primary);
+	white-space: nowrap;
+}
+.subscription-provider-console:hover {
+	color: var(--ui-primary-hover);
+	text-decoration: underline;
+}
+.subscription-provider-console:focus-visible {
+	outline: 2px solid var(--ui-primary);
+	outline-offset: 2px;
+	border-radius: 2px;
 }
 .subscription-provider-accounts {
 	margin-bottom: 10px;

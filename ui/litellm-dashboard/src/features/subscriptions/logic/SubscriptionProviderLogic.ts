@@ -29,6 +29,37 @@ export const SUBSCRIPTION_PROVIDER_ACCOUNT_SOURCES: Readonly<Record<string, stri
 };
 
 /**
+ * 订阅 Provider 的上游管理入口。
+ *
+ * 套餐、账单和密钥都在供应商自己的控制台里改，网关只负责调用与记账。这里只放各家的
+ * 官方控制台或账单首页，不按账号拼深链：账号标识各家不同，多数入口需要登录态，拼错的
+ * 路径会被上游前端路由吞回首页，链接看起来能用但其实没有落到管理页。
+ *
+ * 两处例外写成账号入口而不是产品首页：DevEco Code 没有网页额度控制台，额度只在 CLI
+ * 内展示，能管理账号与实名状态的是华为开发者个人中心；Antigravity 没有独立控制台域名，
+ * 套餐与用量在它自己的 Web 应用设置里，个人和团队方案的管理入口也不在同一个域名。
+ */
+export const SUBSCRIPTION_PROVIDER_CONSOLE_URLS: Readonly<Record<string, string>> = {
+	[subscription_provider_slugs.codex]: "https://chatgpt.com/settings/usage",
+	[subscription_provider_slugs.commandCode]: "https://commandcode.ai/studio",
+	[subscription_provider_slugs.openCodeGo]: "https://opencode.ai/console",
+	[subscription_provider_slugs.deveco]: "https://developer.huawei.com/consumer/cn/personalcenter/overview",
+	[subscription_provider_slugs.openKodo]: "https://openkodo.ai/dashboard",
+	[subscription_provider_slugs.kimi]: "https://www.kimi.com/code/console",
+	[subscription_provider_slugs.claude]: "https://claude.ai/settings/billing",
+	[subscription_provider_slugs.antigravity]: "https://antigravity.google.com/",
+	[subscription_provider_slugs.xai]: "https://grok.com/?_s=billing",
+};
+
+/**
+ * 取订阅 Provider 的上游控制台地址；未登记的 slug 返回空串，界面据此不渲染入口。
+ * @param providerSlug - 公开 Provider slug
+ */
+export function subscriptionProviderConsoleUrl(providerSlug: string): string {
+	return SUBSCRIPTION_PROVIDER_CONSOLE_URLS[providerSlug.trim().toLowerCase()] ?? "";
+}
+
+/**
  * 账号行保存的是来源名（例如 codex），名称和图标要回到公开 slug 才能从 Provider 目录查询。
  * 未登记的来源返回空串，由调用方按原始值兜底。
  */
