@@ -37,7 +37,7 @@
       },
       "firstSeen": "2026-12-21T16:32:30.487Z",
       "lastSeen": "2026-12-23T06:15:21.425Z",
-      "occurrences": 27, // 累计（跨运行）
+      "occurrences": 27, // 累计受影响请求数（跨运行，不是错误条目数）
       "failedOccurrences": 3,
       "lastWindowOccurrences": 27,
       "runsSeen": 1,
@@ -60,7 +60,7 @@
 约定：
 
 - `id` 用稳定 slug，创建后不要改；同类问题再次出现时更新原 issue，不要新建重复项。
-- `occurrences` 是跨运行累计值，只有分析完成并写台账时才累加；中断的运行不推进水位也不累加。
+- `occurrences` 是跨运行累计的**受影响请求数**，只有分析完成并写台账时才累加；中断的运行不推进水位也不累加。采集器的 `upstreamErrors[].requests` 就是请求数（同一次上游尝试可能被订阅桥和直连各记一条，不能直接用错误条目数）。
 - `sampleRequestIds` 保留最近 5 个；不要把请求正文写进台账。
 - `action.kind = config-proposal` 时，`proposal` 写清「改什么、预期影响、回滚方式」，等用户授权后再改。
 - `regressed` 必须带回归窗口和样本；修复后再次 `fixed` 时更新 `action`，不要清空历史。
@@ -121,10 +121,10 @@
 | `window.rows` | 窗口内行数 |
 | `totals` | `requests` / `success` / `failure` / `aborted` / `other` |
 | `perGroup[]` | 按客户端模型组：`requests`、`success`、`failure`、`aborted`、`fallback_requests` |
-| `upstreamErrors[]` | 上游错误签名：`error_type`、`status_code`、归一化 `message`、`occurrences`、`recovered`、`failed`、`aborted`、`first_seen`、`last_seen`、`model_groups`、`urls`、`sample_request_ids` |
+| `upstreamErrors[]` | 上游错误签名：`error_type`、`status_code`、归一化 `message`、`occurrences`（错误条目数）、`requests`（受影响请求数）、`recovered`、`failed`、`aborted`、`first_seen`、`last_seen`、`model_groups`、`urls`、`sample_request_ids` |
 | `failures[]` | 最终失败签名：`error_code`、`message`、`model_group`、`resolved_model_group`、`occurrences`、`first_seen`、`last_seen`、`sample_request_ids` |
 | `fallbacks.requests` | 窗口内发生过回退（含无可用部署）的请求数 |
-| `fallbacks.pairs[]` | `from_model`、`to_model`、`routing_type`、`reason`、`attempted_deployment`、`occurrences`、`failed`、`last_seen` |
+| `fallbacks.pairs[]` | `from_model`、`to_model`、`routing_type`、`reason`、`attempted_deployment`、`occurrences`（条目数）、`requests`（受影响请求数）、`failed`、`last_seen` |
 
 采集口径：
 

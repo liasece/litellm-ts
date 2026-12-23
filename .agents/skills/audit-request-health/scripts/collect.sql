@@ -51,6 +51,8 @@ ue_sig AS (
               '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '<uuid>', 'gi'),
               '[0-9]{2,}', '<n>', 'g'), 200) AS message,
          count(*) AS occurrences,
+         -- 同一次上游尝试可能被订阅桥与直连各记一条，按 request_id 去重得到受影响请求数。
+         count(DISTINCT request_id) AS requests,
          count(*) FILTER (WHERE status = 'success') AS recovered,
          count(*) FILTER (WHERE status = 'failure') AS failed,
          count(*) FILTER (WHERE status = 'aborted') AS aborted,
@@ -90,6 +92,7 @@ tr AS (
 fb AS (
   SELECT from_model, to_model, routing_type, reason, attempted_deployment,
          count(*) AS occurrences,
+         count(DISTINCT request_id) AS requests,
          count(*) FILTER (WHERE status = 'failure') AS failed,
          to_char(max(started_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_seen
   FROM tr
