@@ -63,8 +63,8 @@ export interface UiSpendLogsWhereArgs {
 	readonly requestId?: string;
 	/** 模型执行名过滤。 */
 	readonly model?: string;
-	/** 部署（model_id）过滤。 */
-	readonly modelId?: string;
+	/** 部署（model_id）过滤；多选时传部署 ID 数组，走 IN 匹配。 */
+	readonly modelId?: string | readonly string[];
 	/** 终端用户过滤。 */
 	readonly endUser?: string;
 	/** 会话 ID（完整 UUID 走规范键，其余保留包含匹配）。 */
@@ -190,7 +190,11 @@ export class SpendReportingRepository extends BaseRepository {
 			conditions.push(eq(spendLogExecutionModelSql(), args.model));
 		}
 		if (args.modelId !== undefined) {
-			conditions.push(eq(liteLLM_SpendLogs.model_id, args.modelId));
+			if (typeof args.modelId === "string") {
+				conditions.push(eq(liteLLM_SpendLogs.model_id, args.modelId));
+			} else {
+				conditions.push(inArray(liteLLM_SpendLogs.model_id, [...args.modelId]));
+			}
 		}
 		if (args.endUser !== undefined) {
 			conditions.push(eq(liteLLM_SpendLogs.end_user, args.endUser));
@@ -266,7 +270,11 @@ export class SpendReportingRepository extends BaseRepository {
 			conditions.push(or(eq(liteLLM_ActiveRequests.model, args.model), eq(liteLLM_ActiveRequests.model_group, args.model)) as SQL);
 		}
 		if (args.modelId !== undefined) {
-			conditions.push(eq(liteLLM_ActiveRequests.model_id, args.modelId));
+			if (typeof args.modelId === "string") {
+				conditions.push(eq(liteLLM_ActiveRequests.model_id, args.modelId));
+			} else {
+				conditions.push(inArray(liteLLM_ActiveRequests.model_id, [...args.modelId]));
+			}
 		}
 		if (args.endUser !== undefined) {
 			conditions.push(eq(liteLLM_ActiveRequests.end_user, args.endUser));

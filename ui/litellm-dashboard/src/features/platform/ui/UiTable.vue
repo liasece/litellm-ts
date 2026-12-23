@@ -95,7 +95,8 @@ const emit = defineEmits<{
 	"update:columnWidths": [widths: Record<string, number>];
 	columnResize: [key: string, width: number];
 	filterChange: [entries: readonly UiTableActiveFilter[]];
-	removeFilter: [key: string];
+	/** 第二个参数是具体取值：同一字段可有多条条件（多选筛选），只传 key 无法区分删哪一条。 */
+	removeFilter: [key: string, value?: string];
 	clearFilters: [];
 }>();
 const header = ref<HTMLTableSectionElement>();
@@ -431,7 +432,7 @@ function resetWidth(column: UiTableColumn) {
 		<UiActiveFilters
 			v-if="activeFilters.length"
 			:filters="activeFilters"
-			@remove="emit('removeFilter', $event)"
+			@remove="(key, value) => emit('removeFilter', key, value)"
 			@clear="emit('clearFilters')"
 		/>
 		<div v-if="mobileCards && (mobileSortable.length || mobileFilterable.length)" class="ui-table__mobile-bar">

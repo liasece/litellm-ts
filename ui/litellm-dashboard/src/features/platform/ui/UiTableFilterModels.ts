@@ -6,6 +6,8 @@ export interface UiTableFilterChoice {
 	value: string;
 	label: string;
 	description?: string;
+	/** 候选值本身是模型（或由模型派生的标识）时用于显示模型图标。 */
+	iconModel?: string;
 }
 
 /** 文本筛选：输入框加包含/等于切换。 */
@@ -21,6 +23,8 @@ export interface UiTableFilterSelectControl {
 	options: readonly UiTableFilterChoice[];
 	searchable?: boolean;
 	creatable?: boolean;
+	/** 允许同时选中多个值；提交时每个值各占一条筛选条件。 */
+	multiple?: boolean;
 }
 
 /** 远程筛选：输入关键字后向调用方请求候选值。 */
@@ -29,6 +33,8 @@ export interface UiTableFilterRemoteControl {
 	placeholder?: string;
 	search: (term: string) => Promise<readonly UiTableFilterChoice[]>;
 	initialOptions?: readonly UiTableFilterChoice[];
+	/** 允许同时选中多个值；提交时每个值各占一条筛选条件。 */
+	multiple?: boolean;
 }
 
 export type UiTableFilterControl = UiTableFilterTextControl | UiTableFilterSelectControl | UiTableFilterRemoteControl;

@@ -13,7 +13,7 @@ import UiAlert from "../../platform/ui/UiAlert.vue";
 import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
 import { createLogsListStore } from "../stores/LogsListStore";
 import { createLogsSettingsStore } from "../stores/LogsSettingsStore";
-import { FILTER_KEYS, type LogFilterState } from "../logic/LogsFilterLogic";
+import { FILTER_KEYS, type LogFilterState, type ScalarFilterKey } from "../logic/LogsFilterLogic";
 import { navigableSessionGroup } from "../logic/LogsIdentityLogic";
 import { filteredLogPosition } from "../logic/LogNavigationLogic";
 import { endUserChoices, endUserChoicesQuery } from "../logic/LogsFilterChoicesLogic";
@@ -128,6 +128,8 @@ const STATUS_FILTER_OPTIONS: readonly UiTableFilterChoice[] = [
 	},
 ];
 const filterTexts = ref<Record<string, string>>({});
+/** Model 多选 chip 的展示文本：部署 ID → 候选项标签；URL 恢复时没有标签，回退到 ID。 */
+const modelFilterTexts = ref<Record<string, string>>({});
 
 function statusLabel(value: string): string {
 	return STATUS_FILTER_OPTIONS.find((option) => option.value === value)?.label ?? value;
@@ -146,7 +148,12 @@ function teamChoices(term: string): UiTableFilterChoice[] {
 }
 async function modelChoices(term: string): Promise<UiTableFilterChoice[]> {
 	const page = await fetchChoicePage("model", 1, 50, term);
-	return page.options.map((option) => ({ value: option.value, label: option.label }));
+	return page.options.map((option) => ({
+		value: option.value,
+		label: option.label,
+		// 部署 ID 用于推断供应方图标；候选项与 chip 都靠它显示模型图标。
+		iconModel: option.modelName || option.value,
+	}));
 }
 async function keyAliasChoices(term: string): Promise<UiTableFilterChoice[]> {
 	const page = await fetchChoicePage("key-alias", 1, 50, term);
@@ -189,7 +196,7 @@ const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() 
 		{
 			key: FILTER_KEYS.MODEL,
 			label: t("Model"),
-			control: { kind: "remote", placeholder: t("Search models…"), search: modelChoices },
+			control: { kind: "remote", placeholder: t("Search models…"), search: modelChoices, multiple: true },
 		},
 	],
 	request_id: [{ key: FILTER_KEYS.REQUEST_ID, label: t("Request ID"), control: { kind: "text", placeholder: t("Filter request ID") } }],
@@ -218,7 +225,7 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 		const text = formatTimeRangeText(time);
 		entries.push({ key: "startTime", label: t("Time"), value: text, text, match: "exact" });
 	}
-	const add = (key: keyof LogFilterState, label: string, text?: string, match: "fuzzy" | "exact" = "exact") => {
+	const add = (key: ScalarFilterKey, label: string, text?: string, match: "fuzzy" | "exact" = "exact") => {
 		const value = filters[key];
 		if (!value) return;
 		entries.push({
@@ -227,7 +234,6 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 			value,
 			text: text || filterTexts.value[key] || value,
 			match,
-			...(key === FILTER_KEYS.MODEL ? { iconModel: value } : {}),
 		});
 	};
 	add(FILTER_KEYS.STATUS, t("Status"), statusLabel(filters[FILTER_KEYS.STATUS]));
@@ -236,21 +242,41 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	add(FILTER_KEYS.TEAM_ID, t("Team ID"), teamLabel(filters[FILTER_KEYS.TEAM_ID]));
 	add(FILTER_KEYS.KEY_HASH, t("Key Hash"), undefined, "fuzzy");
 	add(FILTER_KEYS.KEY_ALIAS, t("Key Alias"), undefined, "fuzzy");
-	add(FILTER_KEYS.MODEL, t("Model"));
 	add(FILTER_KEYS.REQUEST_ID, t("Request ID"), undefined, "fuzzy");
 	add(FILTER_KEYS.SESSION_ID, t("Session ID"), undefined, "fuzzy");
 	add(FILTER_KEYS.USER_ID, t("User ID"), undefined, "fuzzy");
 	add(FILTER_KEYS.END_USER, t("End User"));
+	// Model 多选：每个部署 ID 一条 chip，可单独移除；图标按 ID 推断供应方。
+	for (const model of filters[FILTER_KEYS.MODEL]) {
+		if (!model) continue;
+		entries.push({
+			key: FILTER_KEYS.MODEL,
+			label: t("Model"),
+			value: model,
+			text: modelFilterTexts.value[model] || model,
+			match: "exact",
+			iconModel: model,
+		});
+	}
 	return entries;
 });
 function applyLogFilters(entries: readonly UiTableActiveFilter[]): void {
 	const next: Partial<LogFilterState> = {};
+	const models: string[] = [];
 	for (const entry of entries) {
 		if (entry.key === "startTime") continue;
-		next[entry.key as keyof LogFilterState] = entry.value;
+		if (entry.key === FILTER_KEYS.MODEL) {
+			if (entry.value) {
+				models.push(entry.value);
+				modelFilterTexts.value[entry.value] = entry.text || entry.value;
+			}
+			continue;
+		}
+		next[entry.key as ScalarFilterKey] = entry.value;
 		if (entry.value) filterTexts.value[entry.key] = entry.text || entry.value;
 		else delete filterTexts.value[entry.key];
 	}
+	next[FILTER_KEYS.MODEL] = models;
 	list.applyFilters(next);
 }
 function searchRequest(value: string | number | null) {
@@ -259,16 +285,25 @@ function searchRequest(value: string | number | null) {
 	delete filterTexts.value[FILTER_KEYS.REQUEST_ID];
 	list.applyFilters({ [FILTER_KEYS.REQUEST_ID]: requestId });
 }
-function removeLogFilter(key: string): void {
+function removeLogFilter(key: string, value?: string): void {
 	if (key === "startTime") {
 		list.selectInterval(ALL_TIME_INTERVAL.value, ALL_TIME_INTERVAL.unit);
 		return;
 	}
+	if (key === FILTER_KEYS.MODEL) {
+		// 多选字段：只移除被点的那一个值；不带 value 时清空全部。
+		const remaining = value ? list.state.filters[FILTER_KEYS.MODEL].filter((model) => model !== value) : [];
+		if (value) delete modelFilterTexts.value[value];
+		list.applyFilters({ [FILTER_KEYS.MODEL]: remaining });
+		return;
+	}
 	delete filterTexts.value[key];
-	list.applyFilters({ [key]: "" } as Partial<LogFilterState>);
+	const cleared: Partial<Record<ScalarFilterKey, string>> = { [key as ScalarFilterKey]: "" };
+	list.applyFilters(cleared);
 }
 function clearLogFilters(): void {
 	filterTexts.value = {};
+	modelFilterTexts.value = {};
 	list.clearFilters();
 	// “Clear all” 也清除时间范围；否则 chip 消失后列表仍被旧时间窗约束。
 	list.selectInterval(ALL_TIME_INTERVAL.value, ALL_TIME_INTERVAL.unit);

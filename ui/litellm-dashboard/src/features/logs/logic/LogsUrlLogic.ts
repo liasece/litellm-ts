@@ -7,14 +7,13 @@ import {
 	LOGS_PAGE_SIZE_OPTIONS,
 	QUICK_SELECT_OPTIONS,
 } from "../support/LogsConstants";
-import { createEmptyLogFilters, FILTER_KEYS, type LogFilterState } from "./LogsFilterLogic";
+import { createEmptyLogFilters, FILTER_KEYS, type LogFilterState, type ScalarFilterKey } from "./LogsFilterLogic";
 
-const FILTER_URL_PARAMS: Record<keyof LogFilterState, string> = {
+const FILTER_URL_PARAMS: Record<ScalarFilterKey, string> = {
 	[FILTER_KEYS.TEAM_ID]: "team_id",
 	[FILTER_KEYS.KEY_HASH]: "api_key",
 	[FILTER_KEYS.REQUEST_ID]: "request_id",
 	[FILTER_KEYS.SESSION_ID]: "session_id",
-	[FILTER_KEYS.MODEL]: "model_id",
 	[FILTER_KEYS.USER_ID]: "user_id",
 	[FILTER_KEYS.END_USER]: "end_user",
 	[FILTER_KEYS.STATUS]: "status_filter",
@@ -22,6 +21,8 @@ const FILTER_URL_PARAMS: Record<keyof LogFilterState, string> = {
 	[FILTER_KEYS.ERROR_CODE]: "error_code",
 	[FILTER_KEYS.ERROR_MESSAGE]: "error_message",
 };
+/** Model 是多选字段，用重复的 model_id 参数表达，不能放进单值映射表。 */
+const MODEL_URL_PARAM = "model_id";
 
 const VALID_SORT_FIELDS: LogsSortField[] = ["startTime", "spend", "total_tokens", "request_duration_ms"];
 
@@ -64,9 +65,11 @@ export function readLogsUrlState(search: string, defaults: LogsUrlDefaults): Log
 	const params = new URLSearchParams(search);
 	const filters = createEmptyLogFilters();
 
-	for (const filterName of Object.keys(FILTER_URL_PARAMS) as Array<keyof LogFilterState>) {
+	for (const filterName of Object.keys(FILTER_URL_PARAMS) as Array<ScalarFilterKey>) {
 		filters[filterName] = params.get(FILTER_URL_PARAMS[filterName]) ?? "";
 	}
+	// Model 多选：重复的 model_id 参数逐个收集；空值跳过，避免把空串当成一个部署 ID。
+	filters[FILTER_KEYS.MODEL] = params.getAll(MODEL_URL_PARAM).filter((value) => value !== "");
 
 	// 旧版工具栏的 Request ID 搜索迁移为表头筛选，保证历史链接仍指向同一条请求。
 	const legacySearch = (params.get("logs_search") ?? "").trim();
@@ -158,9 +161,13 @@ export function writeLogsUrlState(params: URLSearchParams, state: LogsUrlState):
 		next.set("page", "logs");
 	}
 
-	for (const filterName of Object.keys(FILTER_URL_PARAMS) as Array<keyof LogFilterState>) {
+	for (const filterName of Object.keys(FILTER_URL_PARAMS) as Array<ScalarFilterKey>) {
 		const value = state.filters[filterName] ?? "";
 		setOptionalParam(next, FILTER_URL_PARAMS[filterName], value, value !== "");
+	}
+	// Model 多选写回重复参数；逐个 append 保留顺序，空值不写入。
+	for (const model of state.filters[FILTER_KEYS.MODEL]) {
+		if (model) next.append(MODEL_URL_PARAM, model);
 	}
 
 	// The selected log is UI state, not a list filter; keep it across refreshes.

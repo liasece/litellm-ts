@@ -16,8 +16,13 @@ const panel = ref<HTMLElement>();
 const open = ref(false);
 const session = ref(0);
 const target = ref<HTMLElement | string>("body");
-const position = ref({ top: 0, left: 0 });
+const position = ref<{ top: number; left: number; maxHeight?: number }>({ top: 0, left: 0 });
 const activeCount = computed(() => props.active.filter((filter) => filter.value).length);
+/**
+ * 多选字段的候选值通常远多于面板高度（例如模型列表），面板改为贴着触发器向下撑满，
+ * 列表在面板内滚动；单选和文本字段保持原来的自适应高度。
+ */
+const fill = computed(() => props.fields.some((field) => field.control.kind !== "text" && field.control.multiple === true));
 
 function measure(): void {
 	const trigger = button.value;
@@ -26,7 +31,7 @@ function measure(): void {
 		trigger.getBoundingClientRect(),
 		{ width: panel.value?.offsetWidth ?? 288, height: panel.value?.offsetHeight ?? 280 },
 		{ width: window.innerWidth, height: window.innerHeight },
-		{ gap: 6, margin: 8 },
+		{ gap: 6, margin: 8, fill: fill.value },
 	);
 }
 
@@ -120,9 +125,14 @@ onBeforeUnmount(() => hide());
 			v-if="open"
 			ref="panel"
 			class="ui-filter-popover"
+			:class="{ 'ui-filter-popover--fill': fill }"
 			role="dialog"
 			:aria-label="label + ' ' + t('filters')"
-			:style="{ top: position.top + 'px', left: position.left + 'px' }"
+			:style="{
+				top: position.top + 'px',
+				left: position.left + 'px',
+				height: fill && position.maxHeight ? position.maxHeight + 'px' : undefined,
+			}"
 		>
 			<!-- 默认面板保持原行为；有 range 等非标量筛选时，由列插槽接管面板内容。 -->
 			<slot :close="close" :session="session">

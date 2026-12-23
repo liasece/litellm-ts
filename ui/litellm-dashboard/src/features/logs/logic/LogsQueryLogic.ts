@@ -1,13 +1,12 @@
-import type { LogFilterState } from "./LogsFilterLogic";
+import { FILTER_KEYS, type ScalarFilterKey } from "./LogsFilterLogic";
 import { utcApiDate } from "./LogsDateLogic";
 import type { LogsUrlState } from "./LogsUrlLogic";
 
-const filterParams: Readonly<Record<keyof LogFilterState, string>> = {
+const filterParams: Readonly<Record<ScalarFilterKey, string>> = {
 	"Team ID": "team_id",
 	"Key Hash": "api_key",
 	"Request ID": "request_id",
 	"Session ID": "session_id",
-	Model: "model_id",
 	"User ID": "user_id",
 	"End User": "end_user",
 	Status: "status_filter",
@@ -38,8 +37,12 @@ export function logsQuery(state: LogsUrlState, scope: { userId: string; role: st
 	if (!state.startUnbounded) params.set("start_date", utcApiDate(state.startTime));
 	if (!state.endUnbounded) params.set("end_date", utcApiDate(state.endTime));
 	for (const [key, param] of Object.entries(filterParams)) {
-		const value = state.filters[key as keyof LogFilterState];
+		const value = state.filters[key as ScalarFilterKey];
 		if (value) params.set(param, value);
+	}
+	// Model 多选：每个部署 ID 各发一个 model_id 参数，后端按 IN 匹配。
+	for (const model of state.filters[FILTER_KEYS.MODEL]) {
+		if (model) params.append("model_id", model);
 	}
 	if (["Internal User", "Internal Viewer"].includes(scope.role) && !params.has("user_id")) params.set("user_id", scope.userId);
 	return params;

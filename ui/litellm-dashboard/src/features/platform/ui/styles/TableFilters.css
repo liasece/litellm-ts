@@ -144,6 +144,24 @@
 }
 
 /*
+ * 多选筛选：面板贴着触发器向下撑满可用高度，顶端不动。
+ * 候选列表吃掉剩余高度并在面板内滚动，选择多行时面板不会向上翻或改变起点。
+ */
+.ui-filter-popover--fill .ui-filter-panel {
+	height: 100%;
+	max-height: none;
+}
+
+.ui-filter-popover--fill .ui-filter-field--options {
+	flex: 1 1 auto;
+}
+
+.ui-filter-popover--fill .ui-filter-options {
+	flex: 1 1 auto;
+	max-height: none;
+}
+
+/*
  * 面板自身不滚动：日志 Status 列一块面板里同时有状态枚举、错误码候选和错误文本三个字段，
  * 旧上限 min(70vh, 520px) 让整张卡片出现滚动条，底部的 Clear/Apply 也一起被滚出视野。
  * 上层高度放宽到 min(80vh, 640px)；再放不下时只压缩带候选列表的字段，

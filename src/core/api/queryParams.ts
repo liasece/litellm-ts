@@ -27,6 +27,24 @@ export function firstQueryString(value: unknown): string | null {
 }
 
 /**
+ * 把 query 原始值归一为字符串数组，支持重复参数（`?model_id=a&model_id=b`）。
+ * Dashboard 的多选筛选用重复参数表达多个值：单值时 Express 给出 string，重复时给出 string[]。
+ * 这里统一成数组并逐项 trim、丢弃空串，调用方据数组长度决定用等值还是 IN 匹配。
+ * @param value - req.query.* 原始值
+ * @returns 未提供（undefined / null / 非数组非字符串）返回 null；否则返回去空后的字符串数组
+ */
+export function stringListQueryParam(value: unknown): string[] | null {
+	if (value === undefined || value === null) {
+		return null;
+	}
+	const items = Array.isArray(value) ? value : [value];
+	return items
+		.filter((item) => item !== undefined && item !== null)
+		.map((item) => String(item).trim())
+		.filter((text) => text.length > 0);
+}
+
+/**
  * 把 query 字符串解析为正整数，非法值/非正数时回退到 fallback。
  * 不做上限钳位——上限由调用方决定（pageSize vs aggregate limit 语义不同）。
  * @param value - req.query.* 原始值

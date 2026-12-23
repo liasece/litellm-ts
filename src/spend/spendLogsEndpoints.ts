@@ -12,6 +12,7 @@
  *   - sort_order 仅允许 asc / desc；非法返回 400。
  *   - 过滤：api_key / user_id / request_id / team_id / min_spend / max_spend /
  *     status_filter / model / model_id / key_alias / session_id / end_user / error_code / error_message。
+ *     其中 model_id 可重复传多个部署 ID（多选），单值等值匹配、多值 IN 匹配。
  *   - 权限裁剪：admin 看全部；非 admin + team_id 时检查 team 可见性；
  *     internal_user 未传 team 时强制只看自己的 user；team member 看不可见 team 返回 403。
  *   - 主查询显式列投影，排除 messages / response / proxy_server_request 重 JSON 列。
@@ -30,6 +31,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "../db/schema";
 import { registerRoute } from "../core/api/registerRoute";
 import { ApiError, HTTP_STATUS } from "../core/api/ApiError";
+import { stringListQueryParam } from "../core/api/queryParams";
 import { costPerToken } from "../cost/CostCalculator";
 import { adjustCost, costTrackingConfigService, resolveCostProvider } from "../cost/CostTrackingConfig";
 import {
@@ -344,7 +346,14 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 		const requestIdFilter = typeof req.query.request_id === "string" ? req.query.request_id : undefined;
 		const teamIdFilter = typeof req.query.team_id === "string" ? req.query.team_id : undefined;
 		const modelFilter = typeof req.query.model === "string" ? req.query.model : undefined;
-		const modelIdFilter = typeof req.query.model_id === "string" ? req.query.model_id : undefined;
+		// model_id 支持多选：重复参数（?model_id=a&model_id=b）归一成数组走 IN，单值保持等值。
+		const modelIdValues = stringListQueryParam(req.query.model_id);
+		const modelIdFilter =
+			modelIdValues === null || modelIdValues.length === 0
+				? undefined
+				: modelIdValues.length === 1
+					? modelIdValues[0]
+					: modelIdValues;
 		const sessionIdFilter = typeof req.query.session_id === "string" ? req.query.session_id.trim() : undefined;
 		const endUserFilter = typeof req.query.end_user === "string" ? req.query.end_user : undefined;
 		const statusFilter = typeof req.query.status_filter === "string" ? req.query.status_filter : undefined;

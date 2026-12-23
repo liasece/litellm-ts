@@ -877,6 +877,35 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				expect(res.status).toBe(200);
 			});
 
+			it("model_id 重复传多个部署 ID 时按 IN 过滤", async () => {
+				// Logs 的 Model 列多选后，URL/查询用重复的 model_id 表达多个部署 ID。
+				// 单值仍是等值；两个及以上必须走 IN，否则「任一命中」会被错误地当成 AND。
+				const { db, calls } = makeMockDb({ data: [SAMPLE_UI_ROW], count: [{ count: 1 }] });
+				const app = makeAppWithAuth(db, PROXY_ADMIN_AUTH);
+				const res = await request(app).get(
+					"/spend/logs/ui?start_date=2025-02-01 00:00:00&end_date=2025-02-15 23:59:59&model_id=dep-1&model_id=dep-2",
+				);
+
+				expect(res.status).toBe(200);
+				const countCall = calls.find((call) => call.hasCount);
+				expect(countCall?.whereSql).toContain("model_id");
+				expect(countCall?.whereSql).toContain("dep-1");
+				expect(countCall?.whereSql).toContain("dep-2");
+			});
+
+			it("model_id 单个值仍按等值过滤", async () => {
+				const { db, calls } = makeMockDb({ data: [SAMPLE_UI_ROW], count: [{ count: 1 }] });
+				const app = makeAppWithAuth(db, PROXY_ADMIN_AUTH);
+				const res = await request(app).get(
+					"/spend/logs/ui?start_date=2025-02-01 00:00:00&end_date=2025-02-15 23:59:59&model_id=dep-1",
+				);
+
+				expect(res.status).toBe(200);
+				const countCall = calls.find((call) => call.hasCount);
+				expect(countCall?.whereSql).toContain("model_id");
+				expect(countCall?.whereSql).toContain("dep-1");
+			});
+
 			it("min_spend / max_spend 范围过滤", async () => {
 				const { db } = makeMockDb({ data: [SAMPLE_UI_ROW], count: [{ count: 1 }] });
 				const app = makeAppWithAuth(db, PROXY_ADMIN_AUTH);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { localDateTime, subtractInterval, utcApiDate } from "./LogsDateLogic";
 import { logsQuery } from "./LogsQueryLogic";
 import { readLogsUrlState, writeLogsUrlState } from "./LogsUrlLogic";
+import { FILTER_KEYS } from "./LogsFilterLogic";
 import {
 	computeTimeWindow,
 	customTimeDraft,
@@ -124,5 +125,37 @@ describe("logs time URL and query", () => {
 		const allQuery = logsQuery(allTime, { userId: "u", role: "Admin" });
 		expect(allQuery.has("start_date")).toBe(false);
 		expect(allQuery.has("end_date")).toBe(false);
+	});
+});
+
+describe("logs model multi-value filter", () => {
+	it("从重复的 model_id 参数恢复多个部署 ID", () => {
+		const state = readLogsUrlState("?model_id=gpt-4-0613&model_id=claude-3-7", DEFAULTS);
+		expect(state.filters[FILTER_KEYS.MODEL]).toEqual(["gpt-4-0613", "claude-3-7"]);
+	});
+
+	it("单个 model_id 也恢复成数组，空值被忽略", () => {
+		expect(readLogsUrlState("?model_id=gpt-4-0613", DEFAULTS).filters[FILTER_KEYS.MODEL]).toEqual(["gpt-4-0613"]);
+		expect(readLogsUrlState("?model_id=", DEFAULTS).filters[FILTER_KEYS.MODEL]).toEqual([]);
+		expect(readLogsUrlState("", DEFAULTS).filters[FILTER_KEYS.MODEL]).toEqual([]);
+	});
+
+	it("把多个部署 ID 写回重复参数并保留顺序", () => {
+		const state = readLogsUrlState("", DEFAULTS);
+		state.filters[FILTER_KEYS.MODEL] = ["gpt-4-0613", "claude-3-7"];
+		const params = writeLogsUrlState(new URLSearchParams("page=logs"), state);
+		expect(params.getAll("model_id")).toEqual(["gpt-4-0613", "claude-3-7"]);
+	});
+
+	it("查询参数为每个部署 ID 各发一个 model_id", () => {
+		const state = readLogsUrlState("?model_id=gpt-4-0613&model_id=claude-3-7", DEFAULTS);
+		const query = logsQuery(state, { userId: "u", role: "Admin" });
+		expect(query.getAll("model_id")).toEqual(["gpt-4-0613", "claude-3-7"]);
+	});
+
+	it("没有模型筛选时不发送 model_id", () => {
+		const state = readLogsUrlState("", DEFAULTS);
+		const query = logsQuery(state, { userId: "u", role: "Admin" });
+		expect(query.has("model_id")).toBe(false);
 	});
 });

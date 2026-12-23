@@ -42,7 +42,8 @@ const emit = defineEmits<{
 	session: [group: SessionGroupRef];
 	sort: [field: LogsSortField, order: "asc" | "desc"];
 	filterChange: [entries: readonly UiTableActiveFilter[]];
-	removeFilter: [key: string];
+	/** 第二个参数是具体取值：多选字段每个值一条 chip，只传 key 无法区分删哪一条。 */
+	removeFilter: [key: string, value?: string];
 	clearFilters: [];
 	timeRange: [value: LogsTimeRangeSelection];
 	refresh: [];
@@ -125,7 +126,7 @@ function changeSort(sort: UiTableSort): void {
 			:empty-text="emptyText"
 			@sort="changeSort"
 			@filter-change="emit('filterChange', $event)"
-			@remove-filter="emit('removeFilter', $event)"
+			@remove-filter="(key, value) => emit('removeFilter', key, value)"
 			@clear-filters="emit('clearFilters')"
 		>
 			<template #empty>

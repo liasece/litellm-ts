@@ -6,12 +6,20 @@ import ProviderLogo from "../../providers/ui/ProviderLogoComponent.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
 
 withDefaults(defineProps<{ filters: readonly UiTableActiveFilter[]; clearLabel?: string }>(), { clearLabel: undefined });
-const emit = defineEmits<{ remove: [key: string]; clear: [] }>();
+const emit = defineEmits<{ remove: [key: string, value?: string]; clear: [] }>();
+
+/**
+ * 同一字段可以有多条条件（多选筛选），所以值也是 chip 身份的一部分。
+ * 只按 key 做 key 会让第二个模型复用第一个 chip 的 vnode，图标和移除按钮都串行到错的行。
+ */
+function chipKey(filter: UiTableActiveFilter): string {
+	return filter.key + "\u0000" + filter.value;
+}
 </script>
 
 <template>
 	<div v-if="filters.length" class="ui-active-filters" role="list" :aria-label="t('Active filters')">
-		<span v-for="filter in filters" :key="filter.key" class="ui-active-filters__chip" role="listitem">
+		<span v-for="filter in filters" :key="chipKey(filter)" class="ui-active-filters__chip" role="listitem">
 			<span class="ui-active-filters__label">{{ filter.label }}</span>
 			<ModelName
 				v-if="filter.iconModel"
@@ -30,7 +38,7 @@ const emit = defineEmits<{ remove: [key: string]; clear: [] }>();
 				type="button"
 				class="ui-active-filters__remove"
 				:aria-label="t('Remove') + ' ' + filter.label + ' ' + t('filter')"
-				@click="emit('remove', filter.key)"
+				@click="emit('remove', filter.key, filter.value)"
 			>
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
 					<path stroke-linecap="round" d="M6 6l12 12M18 6L6 18" />

@@ -3,10 +3,18 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField, UiTableFilterMatch } from "./UiTableFilterModels";
 import { defaultFilterMatch } from "./UiTableFilterModels";
+import ModelName from "../../providers/ui/ModelNameComponent.vue";
 
-interface FilterDraft {
+/** 面板内的一个待提交值；多选字段可以有多项，文本字段最多一项。 */
+interface FilterSelection {
 	value: string;
 	text: string;
+	/** 候选值是模型时携带图标来源；提交后成为筛选标签上的模型图标。 */
+	iconModel?: string;
+}
+
+interface FilterDraft {
+	selections: FilterSelection[];
 	match: UiTableFilterMatch;
 }
 
@@ -27,22 +35,38 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const generations = new Map<string, number>();
 let disposed = false;
 
+/** 同一字段多选时每个值是一条独立条件；文本字段没有候选列表，因此恒为单值。 */
+function multiple(field: UiTableFilterField): boolean {
+	return field.control.kind !== "text" && field.control.multiple === true;
+}
+
+function selectionOf(field: UiTableFilterField, value: string): FilterSelection | undefined {
+	return drafts[field.key]?.selections.find((selection) => selection.value === value);
+}
+
 for (const field of props.fields) {
-	const selected = props.active.find((filter) => filter.key === field.key);
+	const selected = props.active.filter((filter) => filter.key === field.key && filter.value);
 	drafts[field.key] = {
-		value: selected?.value ?? "",
-		text: selected?.text ?? selected?.value ?? "",
-		match: selected?.match ?? defaultFilterMatch(field),
+		selections: selected.map((filter) => ({ value: filter.value, text: filter.text || filter.value, iconModel: filter.iconModel })),
+		match: selected[0]?.match ?? defaultFilterMatch(field),
 	};
 	queries[field.key] = "";
 	const control = field.control;
 	const seeded = control.kind === "select" ? [...control.options] : control.kind === "remote" ? [...(control.initialOptions ?? [])] : [];
-	if (selected?.value && !seeded.some((choice) => choice.value === selected.value))
-		seeded.unshift({ value: selected.value, label: selected.text || selected.value });
+	// 已选值即使不在候选里也要保留，否则重新打开面板时看不到自己选过什么。
+	for (const selection of [...drafts[field.key].selections].reverse()) {
+		if (!seeded.some((choice) => choice.value === selection.value))
+			seeded.unshift({ value: selection.value, label: selection.text || selection.value, iconModel: selection.iconModel });
+	}
 	choices[field.key] = seeded;
 }
 
-const hasFilters = computed(() => props.fields.some((field) => (drafts[field.key]?.value ?? "").trim()));
+const hasFilters = computed(() =>
+	props.fields.some((field) => {
+		const draft = drafts[field.key];
+		return draft ? draft.selections.some((selection) => selection.value.trim()) : false;
+	}),
+);
 
 /** 枚举和远程筛选需要搜索框；选项很少的枚举直接列出，减少一次交互。 */
 function showSearchInput(field: UiTableFilterField): boolean {
@@ -71,29 +95,46 @@ function canCreate(field: UiTableFilterField): boolean {
 	);
 }
 
+/**
+ * 点击候选项。
+ *
+ * 多选字段是勾选语义：再次点击取消该项，其余选择与搜索词都保持不变，用户可以边搜边选。
+ * 单选字段沿用「点已选项即清除、点其它项即替换」，并把搜索词一起清掉。
+ */
 function choose(field: UiTableFilterField, choice: UiTableFilterChoice): void {
 	const draft = drafts[field.key];
-	if (draft.value === choice.value) {
-		draft.value = "";
-		draft.text = "";
-	} else {
-		draft.value = choice.value;
-		draft.text = choice.label;
+	const existing = draft.selections.findIndex((selection) => selection.value === choice.value);
+	if (multiple(field)) {
+		if (existing >= 0) draft.selections.splice(existing, 1);
+		else draft.selections.push({ value: choice.value, text: choice.label, iconModel: choice.iconModel });
+		return;
 	}
+	draft.selections = existing >= 0 ? [] : [{ value: choice.value, text: choice.label, iconModel: choice.iconModel }];
 	queries[field.key] = "";
 }
 
 function useCustom(field: UiTableFilterField): void {
 	const query = (queries[field.key] ?? "").trim();
-	drafts[field.key].value = query;
-	drafts[field.key].text = query;
+	if (!query) return;
+	const draft = drafts[field.key];
+	const selection: FilterSelection = { value: query, text: query };
+	if (multiple(field)) {
+		if (!draft.selections.some((current) => current.value === query)) draft.selections.push(selection);
+		queries[field.key] = "";
+		return;
+	}
+	draft.selections = [selection];
 	queries[field.key] = "";
 }
 
 function onTextInput(field: UiTableFilterField, event: Event): void {
 	const value = (event.target as HTMLInputElement).value;
-	drafts[field.key].value = value;
-	drafts[field.key].text = value;
+	drafts[field.key].selections = value ? [{ value, text: value }] : [];
+}
+
+/** 文本字段的输入框直接编辑唯一值。 */
+function textValue(field: UiTableFilterField): string {
+	return drafts[field.key]?.selections[0]?.value ?? "";
 }
 
 function onQueryInput(field: UiTableFilterField, event: Event): void {
@@ -127,11 +168,11 @@ async function searchRemote(field: UiTableFilterField, term: string): Promise<vo
 	try {
 		const result = await control.search(term);
 		if (disposed || generations.get(field.key) !== generation) return;
-		const selected = drafts[field.key].value;
 		const merged = [...result];
-		if (selected && !merged.some((choice) => choice.value === selected)) {
-			const active = props.active.find((filter) => filter.key === field.key);
-			merged.unshift({ value: selected, label: active?.text || selected });
+		// 已选值可能不匹配当前搜索词；它们仍然有效，必须留在列表里才能取消勾选。
+		for (const selection of [...drafts[field.key].selections].reverse()) {
+			if (!merged.some((choice) => choice.value === selection.value))
+				merged.unshift({ value: selection.value, label: selection.text || selection.value, iconModel: selection.iconModel });
 		}
 		choices[field.key] = merged;
 	} catch {
@@ -147,27 +188,39 @@ function submitField(event: KeyboardEvent) {
 	event.preventDefault();
 	commit();
 }
+
+/**
+ * 提交面板内所有字段：每个已选值各占一条条件，空字段发一条空值让调用方清除它。
+ * 单选字段因此和改造前一样只产生一条；多选字段由列表按同字段「任一命中」处理。
+ */
 function commit(): void {
-	emit(
-		"commit",
-		props.fields.map((field) => {
-			const draft = drafts[field.key];
-			const value = draft.value.trim();
-			return {
+	const entries: UiTableActiveFilter[] = [];
+	for (const field of props.fields) {
+		const draft = drafts[field.key];
+		const selections = draft.selections.filter((selection) => selection.value.trim());
+		if (!selections.length) {
+			entries.push({ key: field.key, label: field.label, value: "", text: "", match: draft.match });
+			continue;
+		}
+		for (const selection of selections) {
+			const value = selection.value.trim();
+			entries.push({
 				key: field.key,
 				label: field.label,
 				value,
-				text: value ? draft.text.trim() || value : "",
+				text: selection.text.trim() || value,
 				match: draft.match,
-			};
-		}),
-	);
+				...(selection.iconModel ? { iconModel: selection.iconModel } : {}),
+			});
+		}
+	}
+	emit("commit", entries);
 }
 
 function clear(): void {
 	for (const field of props.fields) {
-		drafts[field.key].value = "";
-		drafts[field.key].text = "";
+		drafts[field.key].selections = [];
+		queries[field.key] = "";
 	}
 	commit();
 }
@@ -204,7 +257,7 @@ onBeforeUnmount(() => {
 					class="ui-filter-field__input"
 					type="search"
 					autocomplete="off"
-					:value="drafts[field.key].value"
+					:value="textValue(field)"
 					:placeholder="field.control.placeholder ?? t('Filter value')"
 					:aria-label="field.label"
 					@input="onTextInput(field, $event)"
@@ -241,7 +294,12 @@ onBeforeUnmount(() => {
 					@input="onQueryInput(field, $event)"
 					@keydown.enter="submitField"
 				/>
-				<div class="ui-filter-options" role="listbox" :aria-label="field.label + ' ' + t('options')">
+				<div
+					class="ui-filter-options"
+					role="listbox"
+					:aria-label="field.label + ' ' + t('options')"
+					:aria-multiselectable="multiple(field) || undefined"
+				>
 					<div v-if="loading[field.key]" class="ui-filter-options__state">{{ t("Searching…") }}</div>
 					<button
 						v-for="choice in visibleChoices(field)"
@@ -249,15 +307,23 @@ onBeforeUnmount(() => {
 						type="button"
 						role="option"
 						class="ui-filter-option"
-						:class="{ 'is-selected': drafts[field.key].value === choice.value }"
-						:aria-selected="drafts[field.key].value === choice.value"
+						:class="{ 'is-selected': Boolean(selectionOf(field, choice.value)) }"
+						:aria-selected="Boolean(selectionOf(field, choice.value))"
 						@click="choose(field, choice)"
 					>
 						<span class="ui-filter-option__main">
-							<span class="ui-filter-option__label">{{ choice.label }}</span>
+							<span class="ui-filter-option__label">
+								<ModelName
+									v-if="choice.iconModel"
+									:model="choice.iconModel"
+									:name="choice.label"
+									:size="14"
+									:truncate="true"
+								/><template v-else>{{ choice.label }}</template>
+							</span>
 							<span v-if="choice.description" class="ui-filter-option__description">{{ choice.description }}</span>
 						</span>
-						<span v-if="drafts[field.key].value === choice.value" class="ui-filter-option__check" aria-hidden="true">✓</span>
+						<span v-if="selectionOf(field, choice.value)" class="ui-filter-option__check" aria-hidden="true">✓</span>
 					</button>
 					<button
 						v-if="canCreate(field)"

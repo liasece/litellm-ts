@@ -36,6 +36,23 @@ describe("SpendReportingRepository", () => {
 		expect(query.sql).toContain("IS NULL");
 	});
 
+	it("model_id 单值走等值匹配，多值走 IN 匹配", () => {
+		// Logs 的 Model 列支持多选；单个部署 ID 保持等值（与改造前 SQL 一致），
+		// 多个部署 ID 用 IN，避免把「任一命中」错误地写成 AND。
+		const single = dialect.sqlToQuery(repository.uiSpendLogsWhereClause({ modelId: "dep-1" }) as SQL);
+		expect(single.sql).toMatch(/"model_id" =/);
+		expect(single.params).toContain("dep-1");
+
+		const multi = dialect.sqlToQuery(repository.uiSpendLogsWhereClause({ modelId: ["dep-1", "dep-2"] }) as SQL);
+		expect(multi.sql).toMatch(/"model_id" in/);
+		expect(multi.params).toEqual(expect.arrayContaining(["dep-1", "dep-2"]));
+
+		// 「进行中」一侧共用同一份入参，多值同样要走 IN，否则两个口径不一致。
+		const activeMulti = dialect.sqlToQuery(repository.activeRequestsWhereClause({ modelId: ["dep-1", "dep-2"] }) as SQL);
+		expect(activeMulti.sql).toMatch(/"model_id" in/);
+		expect(activeMulti.params).toEqual(expect.arrayContaining(["dep-1", "dep-2"]));
+	});
+
 	it("回表时把跨提交的行从另一张表补齐，并按分页键顺序返回", async () => {
 		const spendRows = [
 			{ request_id: "settled", from: "spend" },
