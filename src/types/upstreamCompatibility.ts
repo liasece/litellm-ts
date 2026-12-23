@@ -31,6 +31,12 @@ export interface ResponsesRequestCompatibility {
 	 * 为 true 时只为当前轮补结构占位，不改动历史轮次。
 	 */
 	readonly reasoningHistoryEcho?: boolean;
+	/**
+	 * 上游无法解密任何 `encrypted_content`（例如 vLLM 没有实现 OpenAI 的加密推理块）。
+	 * 为 true 时删掉 input 里 reasoning/compaction 项的加密载荷，item 与 summary 保留：
+	 * 密文只有产它的上游能解开，目标本来就用不上，留着只会被 400 拒绝。
+	 */
+	readonly stripEncryptedReasoning?: boolean;
 }
 
 /** OpenAI 兼容 Chat Completions 出口的请求体兼容能力。 */

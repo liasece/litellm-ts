@@ -17,6 +17,7 @@ import { MiMoProvider } from "./MiMoProvider";
 import { MiMoOpenAIProvider } from "./MiMoOpenAIProvider";
 import { OpenAICompatProvider } from "./OpenAICompatProvider";
 import { SubscriptionProvider } from "./SubscriptionProvider";
+import { VllmProvider } from "./VllmProvider";
 import { isSubscriptionProvider } from "../types/providerName";
 import { type SubscriptionConnection } from "../subscriptions/SubscriptionProviders";
 
@@ -167,7 +168,7 @@ export class ProviderRegistry {
 			case LlmProviders.LLMux:
 				return new LLMuxProvider(dynamicApiBase ?? DEFAULT_API_BASES[LlmProviders.LLMux]);
 			case LlmProviders.VLLM:
-				return new OpenAICompatProvider(effectiveApiKey, dynamicApiBase ?? DEFAULT_API_BASES[LlmProviders.VLLM]!);
+				return new VllmProvider(effectiveApiKey, dynamicApiBase ?? DEFAULT_API_BASES[LlmProviders.VLLM]!);
 			case LlmProviders.Gemini:
 				return new GeminiProvider(effectiveApiKey, dynamicApiBase ?? DEFAULT_API_BASES[LlmProviders.Gemini]!);
 			default:

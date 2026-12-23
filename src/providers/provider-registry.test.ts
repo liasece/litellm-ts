@@ -6,6 +6,7 @@ import { MiniMaxProvider } from "./MiniMaxProvider";
 import { GLMProvider } from "./GLMProvider";
 import { MiMoProvider } from "./MiMoProvider";
 import { GeminiProvider } from "./GeminiProvider";
+import { VllmProvider } from "./VllmProvider";
 
 describe("ProviderRegistry", () => {
 	let registry: ProviderRegistry;
@@ -57,9 +58,11 @@ describe("ProviderRegistry", () => {
 			expect(provider).toBeInstanceOf(MiMoProvider);
 		});
 
-		it('解析 "vllm/llama-3" 返回 OpenAICompatProvider 实例', () => {
-			const provider = registry.getProvider("vllm/llama-3");
+		it('解析 "vllm/llama-3" 返回声明了 vLLM 兼容能力的 VllmProvider', () => {
+			const provider = registry.getProvider("vllm/llama-3") as VllmProvider;
+			expect(provider).toBeInstanceOf(VllmProvider);
 			expect(provider).toBeInstanceOf(OpenAICompatProvider);
+			expect(provider.upstreamRequestCompatibility().responses?.stripEncryptedReasoning).toBe(true);
 		});
 
 		it('解析 "gemini/gemini-4-hydrogen" 返回 GeminiProvider 实例', () => {
