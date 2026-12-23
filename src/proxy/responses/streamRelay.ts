@@ -20,6 +20,7 @@ import { prepareOpenAIWebRequest } from "../../capabilities/WebCapability";
 import { ApiError } from "../../core/api/ApiError";
 import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy";
 import { providerErrorFromResolution } from "../../core/api/ProviderFailure";
+import { RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE } from "../../core/stream/StreamSemantics";
 import { getResultModelResolutionMetadata } from "../../router/ModelResolutionTrace";
 import { ROUTER_CALL_TYPE_PARAM, ROUTER_RESPONSES_BODY_PARAM } from "../../router/Router";
 import { getUpstreamLogContext, UPSTREAM_STREAM_RESPONSE_KEY } from "../../router/UpstreamLogContext";
@@ -626,7 +627,7 @@ async function relayNativeResponsesStream(
 			}
 		}
 		if (!terminalType || !terminalResponse) {
-			throw ApiError.unavailable("Provider Responses stream 未返回终态事件");
+			throw ApiError.unavailable(RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE);
 		}
 		if (!res.writableEnded) {
 			res.end();

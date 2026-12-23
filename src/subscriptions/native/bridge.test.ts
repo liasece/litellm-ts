@@ -1152,6 +1152,88 @@ describe("上游停用与请求体编码", () => {
 			globalThis.fetch = original;
 		}
 	});
+
+	it("Responses 订阅流在 EOF 没有终态事件时失败并撤回账号成功判定", async () => {
+		// 生产请求 0c854768：上游 HTTP 200 后只发到 response.created，随后 EOF。
+		// 502/503 的最终错误由 Router 汇总；这里守住桥接层不能把该账号当成功清掉冷却。
+		const only = account("commandcode-a.json");
+		const { bridge, scheduler } = harness([only], {
+			route: () => wireDialect("fake.responses", "responses"),
+			planOverride: (context) => ({
+				url: "https://upstream.test/provider/v1/responses",
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: context.upstreamBody,
+				stream: true,
+				protocol: "responses",
+				model: context.model,
+			}),
+		});
+		const original = globalThis.fetch;
+		globalThis.fetch = (async () =>
+			new Response(
+				'data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_cut","status":"in_progress","output":[]}}\n\n',
+				{ status: 200, headers: { "content-type": "text/event-stream" } },
+			)) as unknown as typeof fetch;
+		try {
+			const result = await bridge.execute({
+				...REQUEST,
+				url: "litellm-subscription://commandcode/responses",
+				body: { model: REQUEST.model, input: "hi", stream: true },
+				stream: true,
+			});
+			await expect(result.response.text()).rejects.toThrow("未返回终态事件");
+			expect(scheduler.cooldown("commandcode", only.id)).toMatchObject({
+				status: 503,
+				kind: "upstream",
+				model: REQUEST.model,
+			});
+			expect(scheduler.cooldown("commandcode", only.id)!.until).toBeGreaterThan(Date.now());
+			expect(bridge.lastError(only.id)).toMatchObject({
+				status: 503,
+				kind: "upstream",
+				model: REQUEST.model,
+				detail: expect.stringContaining("未返回终态事件"),
+			});
+		} finally {
+			globalThis.fetch = original;
+		}
+	});
+
+	it("Responses 订阅流以 response.completed 收尾时照常返回且不冷却账号", async () => {
+		const only = account("commandcode-a.json");
+		const { bridge, scheduler } = harness([only], {
+			route: () => wireDialect("fake.responses", "responses"),
+			planOverride: (context) => ({
+				url: "https://upstream.test/provider/v1/responses",
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: context.upstreamBody,
+				stream: true,
+				protocol: "responses",
+				model: context.model,
+			}),
+		});
+		const original = globalThis.fetch;
+		globalThis.fetch = (async () =>
+			new Response(
+				'data: {"type":"response.completed","sequence_number":0,"response":{"id":"resp_ok","status":"completed","output":[]}}\n\n',
+				{ status: 200, headers: { "content-type": "text/event-stream" } },
+			)) as unknown as typeof fetch;
+		try {
+			const result = await bridge.execute({
+				...REQUEST,
+				url: "litellm-subscription://commandcode/responses",
+				body: { model: REQUEST.model, input: "hi", stream: true },
+				stream: true,
+			});
+			await expect(result.response.text()).resolves.toContain("response.completed");
+			expect(scheduler.cooldown("commandcode", only.id)).toBeUndefined();
+			expect(bridge.lastError(only.id)).toBeUndefined();
+		} finally {
+			globalThis.fetch = original;
+		}
+	});
 });
 
 describe("订阅桥的 Claude Code 计费头策略", () => {

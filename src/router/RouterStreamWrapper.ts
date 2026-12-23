@@ -8,6 +8,8 @@
  * 这块逻辑独立于 Router 路由策略与重试链，单独抽出便于测试与降低 Router.ts 行数。
  */
 
+import { ApiError } from "../core/api/ApiError";
+import { classifyStreamChunk, RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE } from "../core/stream/StreamSemantics";
 import type { ProviderConfig, ProviderResponseProtocol } from "../types/provider";
 import { noteUpstreamFirstChunk } from "../observability/RequestTrace";
 import { createStreamTranslator } from "../protocol/translate";
@@ -139,17 +141,20 @@ export async function* adaptFallbackStream(
  *
  * 单帧解析失败时丢弃这一帧而不是抛错：上游把心跳、注释或半截 JSON 混进 200 的流里
  * 属于常见现象，而这里抛错会让一次本来还在正常输出的回答整体失败（生产请求 c07e7787 的同类链路）。
- * 整条流都解析不出终态事件时，下游仍会以「未返回终态事件」失败，不会静默成功。
+ * 但整条流必须出现终态事件：在 EOF 才抛出而不是等中继层收尾，是为了让错误穿过
+ * Router 正在消费的那条流，未下发可见答案时仍能触发 fallback 与账号冷却；
+ * 到中继层再报错时 Router 已经按成功结束，候选不会再切换（生产请求 0c854768 的链路）。
  * @param response - 上游 fetch Response
  * @yields 解析后的 Responses 语义事件
  */
 async function* streamResponsesSse(response: Response): AsyncGenerator<Record<string, unknown>> {
 	const reader = response.body?.getReader();
 	if (!reader) {
-		return;
+		throw ApiError.unavailable(RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE);
 	}
 	const decoder = new TextDecoder();
 	let buffer = "";
+	let sawTerminal = false;
 
 	const parseFrame = (frame: string): Record<string, unknown> | undefined => {
 		const dataLines = frame
@@ -185,6 +190,7 @@ async function* streamResponsesSse(response: Response): AsyncGenerator<Record<st
 				buffer = buffer.slice(boundary + 2);
 				const event = parseFrame(frame);
 				if (event) {
+					sawTerminal ||= classifyStreamChunk(event).terminal;
 					yield event;
 				}
 				boundary = buffer.indexOf("\n\n");
@@ -192,10 +198,14 @@ async function* streamResponsesSse(response: Response): AsyncGenerator<Record<st
 			if (done) {
 				const event = parseFrame(buffer);
 				if (event) {
+					sawTerminal ||= classifyStreamChunk(event).terminal;
 					yield event;
 				}
 				break;
 			}
+		}
+		if (!sawTerminal) {
+			throw ApiError.unavailable(RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE);
 		}
 	} finally {
 		reader.releaseLock();

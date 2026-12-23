@@ -17,6 +17,9 @@
 
 import { collectTextSegments } from "../utils/contentFields";
 
+/** Responses 流在没有终态事件的情况下结束时的统一失败文案。 */
+export const RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE = "Provider Responses stream 未返回终态事件";
+
 /** 一个流事件在网关中的稳定语义分类。 */
 export type StreamFrameKind = "lifecycle" | "reasoning" | "answer" | "usage" | "terminal" | "error";
 

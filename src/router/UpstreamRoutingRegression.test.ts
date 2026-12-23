@@ -162,6 +162,71 @@ describe("upstream Router regressions and strategy additions", () => {
 			attempted_models: ["primary"],
 		});
 	});
+	it("falls back when a Responses stream ends at EOF without a terminal event before any answer", async () => {
+		// 生产请求 0c854768：openkodo 的 Responses 流 HTTP 200 后在 response.created/思考阶段
+		// 直接 EOF，没有 response.completed/incomplete/failed。旧实现把 EOF 当成功流返回，
+		// 错误直到中继层才出现，Router 已失去切换候选的机会。
+		const truncated = [
+			{ type: "response.created", sequence_number: 0, response: { id: "resp_cut", status: "in_progress", output: [] } },
+			{ type: "response.reasoning.delta", sequence_number: 1, delta: "思考中" },
+		]
+			.map((event) => `data: ${JSON.stringify(event)}\n\n`)
+			.join("");
+		const fetch = jest
+			.spyOn(global, "fetch")
+			.mockResolvedValueOnce(new Response(truncated, { status: 200 }))
+			.mockResolvedValueOnce(
+				new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),
+			);
+		const instance = router([nativeDeployment("primary"), deployment("backup")], {
+			model_group_alias: { free: { targets: ["primary", "backup"], recurse: false } },
+			max_fallbacks: 2,
+		});
+		const result = await instance.acompletion("free", message, responsesParams);
+		const events: unknown[] = [];
+		for await (const chunk of result["stream"] as AsyncGenerator<unknown>) events.push(chunk);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(events).toContainEqual(expect.objectContaining({ type: "response.output_text.delta", delta: "ok" }));
+		expect(events.at(-1)).toMatchObject({ type: "response.completed", response: { status: "completed" } });
+		expect(result["_routingTrace"]).toMatchObject([
+			{ error_information: { error_message: expect.stringContaining("未返回终态事件") } },
+		]);
+		expect(result["_fallbackDecision"]).toMatchObject({
+			outcome: "fallback_succeeded",
+			reason: "failure_before_answer",
+			attempted_models: ["primary", "backup"],
+		});
+		expect(instance.getActiveRequestCount()).toBe(0);
+	});
+	it("does not replay a Responses stream that ends without a terminal event after answer text was yielded", async () => {
+		const truncated = [
+			{ type: "response.created", sequence_number: 0, response: { id: "resp_cut", status: "in_progress", output: [] } },
+			{ type: "response.output_text.delta", sequence_number: 1, delta: "partial" },
+		]
+			.map((event) => `data: ${JSON.stringify(event)}\n\n`)
+			.join("");
+		const fetch = jest.spyOn(global, "fetch").mockResolvedValueOnce(new Response(truncated, { status: 200 }));
+		const instance = router([nativeDeployment("primary"), deployment("backup")], {
+			model_group_alias: { free: { targets: ["primary", "backup"], recurse: false } },
+			max_fallbacks: 2,
+		});
+		const result = await instance.acompletion("free", message, responsesParams);
+		const received: unknown[] = [];
+		let thrown: unknown;
+		try {
+			for await (const chunk of result["stream"] as AsyncGenerator<unknown>) received.push(chunk);
+		} catch (error) {
+			thrown = error;
+		}
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(received).toContainEqual(expect.objectContaining({ type: "response.output_text.delta", delta: "partial" }));
+		expect((thrown as Error).message).toContain("未返回终态事件");
+		expect(result["_fallbackDecision"]).toMatchObject({
+			outcome: "skipped",
+			reason: "answer_committed",
+			locked_by: { eventType: "response.output_text.delta", kind: "answer" },
+		});
+	});
 	it("keeps alias sibling fallback available after Open Responses reasoning-only events", async () => {
 		const reason = "This model is unavailable right now. Please retry in a moment or switch models.";
 		const events = [
@@ -412,6 +477,21 @@ describe("upstream Router regressions and strategy additions", () => {
 		const events: unknown[] = [];
 		for await (const chunk of measured.stream) events.push(chunk);
 		expect(events).toEqual([{ type: "response.completed", response: { id: "resp_1" } }]);
+	});
+	it("fails a Responses stream that ends at EOF without any terminal event", async () => {
+		const provider = new OpenAICompatProvider("test-key", "https://example.invalid/v1");
+		const body = 'data: {"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}\n\n';
+		const measured = buildStreamWithTtft(new Response(body, { status: 200 }), Date.now(), provider, "responses");
+		const events: unknown[] = [];
+		let thrown: unknown;
+		try {
+			for await (const chunk of measured.stream) events.push(chunk);
+		} catch (error) {
+			thrown = error;
+		}
+		expect(events).toEqual([{ type: "response.created", response: { id: "resp_1", status: "in_progress", output: [] } }]);
+		expect(thrown).toBeInstanceOf(ApiError);
+		expect((thrown as Error).message).toContain("未返回终态事件");
 	});
 	it("uses percentile TTFT rather than last sample or total latency for streams", () => {
 		const a = deployment("group", "a");

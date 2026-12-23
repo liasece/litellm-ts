@@ -13,6 +13,7 @@ import { redactConfiguredSecrets } from "../../core/api/redactConfiguredSecrets"
 import { ApiError } from "../../core/api/ApiError";
 import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy";
 import { providerErrorFromResolution } from "../../core/api/ProviderFailure";
+import { classifyStreamChunk, RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE } from "../../core/stream/StreamSemantics";
 import { clampUpstreamOutputLimit } from "./upstream/limits";
 import { llmOutputLimitClampedTotal, llmRecoveryProbesTotal } from "../../observability/MetricCatalog";
 import { logger } from "../../core/utils/logger";
@@ -464,6 +465,8 @@ export class SubscriptionBridge {
 	private readonly _streamResponses = new WeakSet<Response>();
 	/** 已经触发过结束钩子的计划；重试与流式关闭可能多次到达。 */
 	private readonly _settledPlans = new WeakSet<SubscriptionUpstreamPlan>();
+	/** 计划实际使用的调度账号；流在响应头之后才失败时据此撤回先前的成功判定。 */
+	private readonly _planAccountIds = new WeakMap<SubscriptionUpstreamPlan, string>();
 
 	/**
 	 * 读取账号最近一次限流快照。
@@ -937,7 +940,9 @@ export class SubscriptionBridge {
 				}),
 			});
 		}
-		return { ...plan, dialect: dialect };
+		const resolved = { ...plan, dialect: dialect };
+		this._planAccountIds.set(resolved, latest.id);
+		return resolved;
 	}
 
 	private _planRequest(plan: SubscriptionUpstreamPlan): ProviderRequest {
@@ -1417,7 +1422,10 @@ export class SubscriptionBridge {
 			hooks?.unwrapEvent !== undefined ||
 			hooks?.patchResponse !== undefined ||
 			hooks?.patchEvent !== undefined;
-		if (sameProtocol && !hasHooks) {
+		// Responses 同协议直通也必须经过流式包装：上游可能 HTTP 200 后在终态事件前就 EOF，
+		// 只有逐帧观察才能把这次账号记为失败；非流式仍走零拷贝的快速返回。
+		const needsResponsesTerminalCheck = plan.protocol === "responses" && plan.stream && context.stream;
+		if (sameProtocol && !hasHooks && !needsResponsesTerminalCheck) {
 			const preserved = aggregatedBody ?? dispatched.body;
 			if (plan.toolNames === undefined || preserved === undefined) {
 				return {
@@ -1498,6 +1506,9 @@ export class SubscriptionBridge {
 		const { context } = execution;
 		const unwrapEvent = plan.dialect?.unwrapEvent;
 		const patchEvent = plan.dialect?.patchEvent;
+		// Responses 上游必须用终态事件闭合流；读到 EOF 还没见到就说明响应被截断，
+		// 不能当成正常结束（生产请求 0c854768：HTTP 200 只有包络事件就结束）。
+		let sawResponsesTerminal = plan.protocol !== "responses";
 		const sameProtocol = plan.protocol === context.inbound;
 		const translator = sameProtocol
 			? undefined
@@ -1552,6 +1563,9 @@ export class SubscriptionBridge {
 							const message = redactConfiguredSecrets(providerFailure.message ?? "上游流式响应失败", plan.headers);
 							throw providerErrorFromResolution(providerFailure, message, { upstreamStatus: 200, stage: "stream" });
 						}
+						if (!sawResponsesTerminal && rawPayload !== undefined && classifyStreamChunk(rawPayload).terminal) {
+							sawResponsesTerminal = true;
+						}
 						let event: ProtocolEvent = rawEvent;
 						if (unwrapEvent !== undefined) {
 							const payload = asRecord(event.data);
@@ -1571,6 +1585,10 @@ export class SubscriptionBridge {
 						} else {
 							emit(event);
 						}
+					}
+					if (!sawResponsesTerminal) {
+						this._recordResponsesStreamFailure(execution, plan);
+						throw ApiError.unavailable(RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE);
 					}
 					if (translator) {
 						for (const translated of translator.flush()) {
@@ -1604,6 +1622,29 @@ export class SubscriptionBridge {
 		const wrapped = new Response(stream, { status: response.status, headers: headers });
 		this._streamResponses.add(wrapped);
 		return wrapped;
+	}
+
+	/**
+	 * 记录 Responses 流缺少终态事件导致的账号失败。
+	 *
+	 * 上游 HTTP 状态已经是 200，主循环按成功清过冷却；响应体到 EOF 才发现截断时
+	 * 必须撤回这次成功判定，否则该账号会持续排在最前面，每个后续请求都重演一次截断。
+	 * 按模型级上游故障冷却，保留同账号上其他模型与后续恢复探针的机会。
+	 * @param execution - 本次请求上下文
+	 * @param plan - 实际流量命中的订阅上游计划
+	 */
+	private _recordResponsesStreamFailure(execution: ExecutionContext, plan: SubscriptionUpstreamPlan): void {
+		const accountId = this._planAccountIds.get(plan);
+		if (accountId === undefined) {
+			return;
+		}
+		const detail = RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE;
+		const kind: SubscriptionFailureKind = "upstream";
+		this._trackLastError(accountId, 503, kind, detail, plan.model);
+		this._scheduler.markClassifiedFailure(execution.target.source, accountId, 503, kind, {
+			model: plan.model,
+			detail: detail,
+		});
 	}
 }
 
