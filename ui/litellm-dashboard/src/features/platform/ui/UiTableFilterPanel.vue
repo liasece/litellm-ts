@@ -100,6 +100,7 @@ function canCreate(field: UiTableFilterField): boolean {
  *
  * 多选字段是勾选语义：再次点击取消该项，其余选择与搜索词都保持不变，用户可以边搜边选。
  * 单选字段沿用「点已选项即清除、点其它项即替换」，并把搜索词一起清掉。
+ * 无论单选还是多选，点击即提交（列表随之刷新），面板不收起，便于继续勾选或设置同面板的其它字段。
  */
 function choose(field: UiTableFilterField, choice: UiTableFilterChoice): void {
 	const draft = drafts[field.key];
@@ -107,10 +108,12 @@ function choose(field: UiTableFilterField, choice: UiTableFilterChoice): void {
 	if (multiple(field)) {
 		if (existing >= 0) draft.selections.splice(existing, 1);
 		else draft.selections.push({ value: choice.value, text: choice.label, iconModel: choice.iconModel });
+		commit();
 		return;
 	}
 	draft.selections = existing >= 0 ? [] : [{ value: choice.value, text: choice.label, iconModel: choice.iconModel }];
 	queries[field.key] = "";
+	commit();
 }
 
 function useCustom(field: UiTableFilterField): void {
@@ -121,10 +124,12 @@ function useCustom(field: UiTableFilterField): void {
 	if (multiple(field)) {
 		if (!draft.selections.some((current) => current.value === query)) draft.selections.push(selection);
 		queries[field.key] = "";
+		commit();
 		return;
 	}
 	draft.selections = [selection];
 	queries[field.key] = "";
+	commit();
 }
 
 function onTextInput(field: UiTableFilterField, event: Event): void {
@@ -350,7 +355,6 @@ onBeforeUnmount(() => {
 			<button type="button" class="ui-filter-panel__clear" :disabled="!active.length && !hasFilters" @click="clear">
 				{{ t("Clear") }}
 			</button>
-			<button type="submit" class="ui-filter-panel__apply">{{ t("Apply") }}</button>
 		</div>
 	</form>
 </template>

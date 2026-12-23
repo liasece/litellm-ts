@@ -86,12 +86,16 @@ function scrolled(event: Event): void {
 	hide();
 }
 
+/**
+ * 面板提交（点选即应用）后只向外发条件，不收起面板：
+ * 多选可继续勾选、同面板多字段可继续设置，列表随每次提交刷新。
+ * 关闭交给点击外部、Escape 或滚动；自定义面板仍走 close()。
+ */
 function change(entries: UiTableActiveFilter[]): void {
 	emit("change", entries);
-	hide(true);
 }
 
-/** 自定义筛选面板的关闭入口；保持默认面板“提交后收起并还给触发器焦点”的行为。 */
+/** 自定义筛选面板（如时间范围）的关闭入口。 */
 function close(): void {
 	hide(true);
 }
