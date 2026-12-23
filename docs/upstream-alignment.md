@@ -531,12 +531,13 @@ healthy、restarts=0、OOM=false，内部与外部 health、Dashboard 均 200；
 
 ## 2026-12-23 非官方 Claude 出站的计费头 system 块清理
 
-生产 `local`（`qwen4-35b-a3b`，直连 vLLM / OpenAI Chat 出口）的新会话首条 `/v1/messages` 请求
+生产 `local`（`qwen4-35b-a3b`，直连 vLLM）的新会话首条 `/v1/messages` 请求
 `cache_read=0`、`cache_creation=110,208`，比同会话后续请求慢 8–9 秒。请求的顶层 `system[0]` 是
 Claude Code 自己写入的 `x-anthropic-billing-header: cc_version=2.1.290.<3 位指纹>; ...`；指纹随首条
-用户消息文本变化，又位于缓存断点之前，所以 vLLM 自动前缀缓存从第一个 token 起全部失配。该头在
+用户消息文本变化。最初据此怀疑它位于缓存断点之前、会让 vLLM 前缀缓存从第一个 token 起失配；该头在
 非官方目的地没有计费用途，其它 system 块与工具定义完全相同。旧代码只在反向 `chat→messages`
-转换时丢弃它，正向 `messages→chat` 与 Messages 直通都没有目的地策略。
+转换时丢弃它，正向 `messages→chat` 与 Messages 直通都没有目的地策略。**这个因果后来被生产回放否定，
+见下文「生产验收与复核」；保留清理仍是因为非官方出口不该携带只有 Anthropic 计费系统消费的字段。**
 
 规则：只有最终出站 URL 为 HTTPS 且 origin 恰为 `https://api.anthropic.com` 才视为官方并原样保留；
 其余目的地（非官方 Messages 兼容、OpenAI Chat、Responses、Gemini、订阅桥）在发送前删掉顶层
@@ -555,10 +556,48 @@ Claude Code 自己写入的 `x-anthropic-billing-header: cc_version=2.1.290.<3 �
 每次 attempt 都从原始入口 body 派生输出副本，fallback 在官方与非官方目的地之间切换时不会继承
 上一次的改写；请求留档仍是客户端原样。
 
-验证：新增 helper 单测、官方目的地分类单测、三个协议对与非官方 Chat 出口的端点/转换回归、
+本地验证：新增 helper 单测、官方目的地分类单测、三个协议对与非官方 Chat 出口的端点/转换回归、
 Messages 直通官方/非官方与 Batch 回归、Claude 默认/自定义 base URL 回归、订阅桥最终 URL 回归。
 显式不处理的边界：唯一 `cache_control` 断点落在被删计费头块上的第三方客户端不搬移断点（观测到的
 Claude Code 计费头块不带 marker）；官方路径零字节改动。
+
+### 生产验收与复核（2026-12-23）
+
+标准部署成功后，用生产记录重建 `caa6588f-3698-4f5e-8e6c-61ef17906157` 与
+`64ca9cee-28c2-4c27-ada1-1b9930ffaf52` 两条新会话首请求回放：均 200、约 8.3 秒、
+`cache_read_input_tokens=0`、`cache_creation_input_tokens=110,208`。同一正文 `36c6f94d` 原样重复
+才命中 110,208（约 0.7 秒）。出站 body 已确认少了计费头（system 从 4 块变 3 块，其余 JSON 与
+tools 不变），但**首请求缓存没有改善**。
+
+直接调用 vLLM 复核：带计费头与清理后的 upstream body 走 `/v1/messages/count_tokens` 都是 110,720；
+把带头的 body 直接发 `/v1/messages` 也得到 `input_tokens=512 + cache_creation=110,208 = 110,720`；
+把头的首字符改掉使它不再被识别为计费头，token 仅增加 30。vLLM 的
+`entrypoints/anthropic/serving.py` 在顶层 `system` 与 inline system 两处都早已有
+`x-anthropic-billing-header` 的 `startswith` 跳过逻辑，容器自 12-21 启动后未重启。因此这条路径的
+失配不是计费头造成的。历史行 `prompt_tokens=111,437` 比按原 body 现在直接调用高 717，差额也与
+74 字符的头无关，不能拿旧 `prompt_tokens` 反推头进入了 prompt。
+
+实际瓶颈在 vLLM 的混合注意力前缀缓存：`qwen4-35b-a3b` 有 GDN/Mamba 循环状态，全注意力组可以
+复用 94,080 token 的公共 `system + tools` 块，但默认 `prefix_cache_retention_interval=0` 的
+Mamba 组只保留 prompt 尾部和已知共享前缀 junction 的稀疏 state checkpoint。首个新会话全量重算；
+下一个共享前缀的请求即使看到了全注意力组命中的 94,080，也因 Mamba 组没有该边界的 state 而回退到
+总命中 0，不过它重算时会把该 junction 的 state 留下，之后不同的新会话首请求就能命中。
+用新随机 `cache_salt` 隔离后实测：A（首条用户文本 1）0、B（用户文本 2）0、C（用户文本 3）
+`cache_read=94,080 + cache_creation=16,128`，D/E 同样命中。也就是说一个 junction 至少要经历一次
+「兄弟请求 miss」来建立，之后才有跨会话命中。
+
+生产里这个 state 还会被同一 vLLM 上其它端点的流量从 LRU block pool 淘汰：01:25:35–03:16:50 UTC
+之间同一实例收到 472 个 `POST /v1/responses`，只收到 8 个 `POST /v1/messages`；03:16 开始回放
+时两条都 miss。此前 12-22 04:40:10 的 `7e381f87` 首请求命中 94,080（当时距上一次会话流量已空闲
+约 6.5 小时），之后 05:19–07:20 的 `/v1/responses` 流量再把 state 冲掉，07:20:11 的
+`aec27979` 又 miss。修复前 6 条大于 10 万 token 的单消息首请求中只有 1 条（`7e381f87`）命中。
+所以「新会话首请求反复 miss、同会话续轮正常」是稀疏 Mamba checkpoint 在共享前缀学习与竞争淘汰
+之间的波动，不是计费头。
+
+本轮没有修改 vLLM 基础设施（需要单独授权）。后续若要提高跨会话命中，应围绕 Mamba 共享前缀 state
+的保留/淘汰评估（减少同一实例的竞争流量、增大 KV 容量、验证 vLLM 的 Mamba checkpoint 保留选项及
+其内存代价）；`enable_mamba_shared_prefix_checkpoint` 目前为 False，且其生效前提是 prefix match
+unit 小于 Mamba block size，当前命中读数均为 2688 的倍数，不能把它当成已可用的开关。
 
 ## 后续维护规则
 
@@ -594,4 +633,4 @@ Claude Code 计费头块不带 marker）；官方路径零字节改动。
 | 2026-12-09 Antigravity 模型目录        | 模型下拉只读 `src/data/subscription-models.json` 的静态快照，而这份快照随 CPA 包发布固化；Google AI Plus 账号在上游 `v1internal:fetchAvailableModels` 里已有 7 个 Gemini 4 Hydrogen 变体，下拉里一个都选不到，只能手填 Custom Model Name                                                                                                                                                                              | `UpstreamModelInfoService` 增开 `models(source)` 只读入口；Antigravity 的 `catalog()` 改为静态快照在前、上游新发现的模型追加在后，跳过 `-disabled`（当前账号没有该模型资格）与 `tab_`（编辑器补全模型）；请求侧 `catalogMaxOutputTokens` 也读上游记录，动态补进来的模型仍有输出上限钳制                                                                                                                                                                                                                                                      | 已部署并线上核验：`GET /subscriptions/antigravity-subscription/models` 返回 23 个模型（静态 11 + 上游 12），其中 Hydrogen 7 个，无 `-disabled` 与 `tab_`；容器 healthy、restarts=0、OOM=false，`/health/liveliness` 与 `/ui/` 均 200；启动日志无新增错误，仅见本次核验用错 provider slug 产生的一条 404                                                                                                                                                                                                                                                      |
 | 2026-12-09 思考档位声明                | `/v1/models` 从不返回思考能力字段，编码客户端退回自己的默认表，通常只认到 `high`；pi 对 `gemini-4-hydrogen` 发 `max` 时在本地就报「does not support reasoning effort max」，请求根本没到网关。另外 `max` 在预算表里查不到，即使发出来也只剩 `includeThoughts`，上游按默认等级跑                                                                                                                                       | 每条模型带 `supports_reasoning` 与 `supported_reasoning_levels`，取值依次取部署配置、Dashboard 分档开关、能力开关；只按能力开关推断时，Gemini 3/4 声明 low 到 max（网关对它们本来就把过高档位收敛到最接近的一档而不报错），其它模型仍只声明三档。`chat-to-gemini` 删掉自己复制的档位预算表改用 `protocol/shared/effort.ts`，该表补 `max: 24576`（与 `xhigh` 同档，超过 Gemini 2.5 Flash 的预算上限会变成 400），Gemini 直连 provider 的档位映射补 `max` 分支                                                                                 | 已部署并线上核验：`/v1/models` 对 `gemini-4-hydrogen` 返回 `supports_reasoning=true` 与档位 `low, medium, high, xhigh, max`，Codex 目录同源；`/v1/chat/completions` 与 `/v1/responses` 带 `max` 均 200，`/v1/responses` 返回 132 个思考 token；容器 healthy、restarts=0、OOM=false。期间上游返回 429 `RESOURCE_EXHAUSTED`（账号周额度仅用 0.17%），部署冷却 60 秒后单次调用即恢复                                                                                                                                                                            |
 | 2026-12-20 /v1/messages 直连 Chat 出口 | Claude Code `local` → `qwen4-35b-a3b`（amperegen 直连，只有 OpenAI Chat Completions）的 `/v1/messages` 400 `Unexpected content part type thinking` / 500 `malformed SSE event`；核对生产日志、model_info、amperegen 模板与 `buildUpstreamAttempt` 的 URL                                                                                                                                                              | `buildUpstreamAttempt` 用 URL pathname 记录 `messagesProtocol`；新增 `chatTransport` 复用 `messages-to-chat` 双向转换器（thinking 历史→reasoning_content、tool_use/tool_result→tool_calls/tool、effort→reasoning_effort），保留 provider transform、输出限缩与脱敏；messages 流式/非流式、能力续轮四处接入，chat 出口 count_tokens 本地估算；qwen4 通用 effort 按官方对照折叠为模板四档（medium→high 等，none→off）                                                                                                                          | `src/proxy/anthropic/chatTransport.ts`、`src/proxy/AnthropicMessagesEndpoint.ts`、`src/proxy/AnthropicUpstreamDispatch.ts`、`AnthropicMessagesEndpoint.test.ts`（3 条）；聚焦测试 64 项、typecheck/test:types/build/diff-check 通过；`make ci`、`make ci-full`、`npm run build` 通过；2026-12-20 14:05 CST 标准部署（image e6338a96）healthy、restarts=0、OOM=false；CLI medium→high 返回 `QWEN_CLAUDE_CODE_OK`，流式/非流式/count_tokens 探针 200                                                                                                           |
-| 2026-12-23 非官方 Claude 计费头 | Claude Code 新会话首条请求 `cache_read=0` / `cache_creation=110208`；`system[0]` 计费头指纹随首条用户消息变化且位于缓存断点之前 | 目的地策略：仅 `https://api.anthropic.com` 官方保留，其余出口在协议翻译/attempt 出站前删整块 `x-anthropic-billing-header`；覆盖三个协议对、Messages 直通、订阅桥最终 URL、Claude 自定义 base URL、count_tokens 与 Batches | 见上文；当前为本地门禁，部署后补线上首请求缓存核验 |
+| 2026-12-23 非官方 Claude 计费头 | Claude Code 新会话首条请求 `cache_read=0` / `cache_creation=110208`；`system[0]` 计费头指纹随首条用户消息变化，最初怀疑它破坏前缀缓存 | 目的地策略：仅 `https://api.anthropic.com` 官方保留，其余出口在协议翻译/attempt 出站前删整块 `x-anthropic-billing-header`；覆盖三个协议对、Messages 直通、订阅桥最终 URL、Claude 自定义 base URL、count_tokens 与 Batches | 已实现、提交（`0a28cb08`）并部署；生产回放与直接调用 vLLM 证明 vLLM 本就清除该头、清理后首请求缓存仍未命中，原因果不成立。实际瓶颈是 GDN/Mamba 稀疏共享前缀 state 被竞争流量淘汰，留给 vLLM 侧评估（见上文） |
