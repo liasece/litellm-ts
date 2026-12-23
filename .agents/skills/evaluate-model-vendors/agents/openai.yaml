@@ -1,0 +1,4 @@
+interface:
+  display_name: "第三方模型服务商评估"
+  short_description: "自主发现并复核模型服务商，刷新套餐与条款，按统一口径出性价比表与跑路、数据风险判断"
+  default_prompt: "使用 $evaluate-model-vendors 发现新服务商并复核已知套餐，按统一口径给出性价比表和可靠度评估。"
