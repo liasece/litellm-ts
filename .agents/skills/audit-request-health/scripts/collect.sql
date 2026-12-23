@@ -46,10 +46,11 @@ ue AS (
          THEN w.metadata->'upstream_errors' ELSE '[]'::jsonb END) e
 ),
 ue_sig AS (
-  SELECT error_type, status_code,
-         left(regexp_replace(regexp_replace(message,
+  SELECT model_group, error_type, status_code,
+         left(regexp_replace(regexp_replace(regexp_replace(message,
               '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '<uuid>', 'gi'),
-              '[0-9]{2,}', '<n>', 'g'), 200) AS message,
+              '\y[0-9a-f]{32,}\y', '<hex>', 'gi'),
+              '\y[0-9]+\y', '<n>', 'g'), 300) AS message,
          count(*) AS occurrences,
          -- 同一次上游尝试可能被订阅桥与直连各记一条，按 request_id 去重得到受影响请求数。
          count(DISTINCT request_id) AS requests,
@@ -58,16 +59,18 @@ ue_sig AS (
          count(*) FILTER (WHERE status = 'aborted') AS aborted,
          to_char(min(started_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS first_seen,
          to_char(max(started_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_seen,
-         (array_agg(DISTINCT model_group))[1:4] AS model_groups,
-         (array_agg(DISTINCT url))[1:3] AS urls,
+         (array_agg(DISTINCT url) FILTER (WHERE url IS NOT NULL))[1:3] AS urls,
          (array_agg(request_id ORDER BY started_at DESC))[1:3] AS sample_request_ids
   FROM ue
-  GROUP BY 1, 2, 3
+  GROUP BY 1, 2, 3, 4
 ),
 -- 最终失败：response.error 是流内失败与直接报错的共同落点；error_code 列可能为空。
 failure_sig AS (
   SELECT COALESCE(NULLIF(error_code, ''), response->'error'->>'code', 'unknown') AS error_code,
-         left(regexp_replace(COALESCE(response->'error'->>'message', ''), '[0-9]{2,}', '<n>', 'g'), 200) AS message,
+         left(regexp_replace(regexp_replace(regexp_replace(COALESCE(response->'error'->>'message', ''),
+              '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '<uuid>', 'gi'),
+              '\y[0-9a-f]{32,}\y', '<hex>', 'gi'),
+              '\y[0-9]+\y', '<n>', 'g'), 300) AS message,
          model_group, resolved_model_group,
          count(*) AS occurrences,
          to_char(min(started_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS first_seen,
@@ -83,11 +86,45 @@ tr AS (
          t->>'to_model' AS to_model,
          t->>'routing_type' AS routing_type,
          t->>'reason' AS reason,
-         t->>'attempted_deployment' AS attempted_deployment
+         t->>'attempted_deployment' AS attempted_deployment,
+         t->'error_information' AS error_information
   FROM win w
   CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof(w.metadata->'routing_trace') = 'array'
          THEN w.metadata->'routing_trace' ELSE '[]'::jsonb END) t
+),
+-- routing_trace 里的错误是 fallback 链路自己的错误：无可用部署、网关限流、
+-- 连接失败等。它们不一定会进 metadata.upstream_errors（后者只记上游响应），
+-- 但同样要进入巡检，否则「回退成功」会把回退过程中的失败全部藏掉。
+rt_err AS (
+  SELECT request_id, status, model_group, started_at, reason,
+         error_information->>'error_type' AS error_type,
+         error_information->>'error_code' AS error_code,
+         COALESCE(error_information->>'error_message', '') AS message,
+         attempted_deployment
+  FROM tr
+  WHERE error_information IS NOT NULL
+),
+rt_sig AS (
+  SELECT model_group, reason, error_type, error_code,
+         count(*) AS occurrences,
+         count(DISTINCT request_id) AS requests,
+         count(*) FILTER (WHERE status = 'success') AS recovered,
+         count(*) FILTER (WHERE status = 'failure') AS failed,
+         count(*) FILTER (WHERE status = 'aborted') AS aborted,
+         to_char(min(started_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS first_seen,
+         to_char(max(started_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_seen,
+         (array_agg(DISTINCT attempted_deployment) FILTER (WHERE attempted_deployment IS NOT NULL))[1:4] AS attempted_deployments,
+         -- 回退链错误按 reason/type/code/模型组 聚合，消息只取最近一条样本；
+         -- 冷却原因、上游报文等细节会随时间变化，不能当分组键。
+         (array_agg(left(regexp_replace(regexp_replace(regexp_replace(message,
+              '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '<uuid>', 'gi'),
+              '\y[0-9a-f]{32,}\y', '<hex>', 'gi'),
+              '\y[0-9]+\y', '<n>', 'g'), 300)
+            ORDER BY started_at DESC) FILTER (WHERE message <> ''))[1] AS sample_message,
+         (array_agg(request_id ORDER BY started_at DESC))[1:3] AS sample_request_ids
+  FROM rt_err
+  GROUP BY 1, 2, 3, 4
 ),
 fb AS (
   SELECT from_model, to_model, routing_type, reason, attempted_deployment,
@@ -130,6 +167,8 @@ SELECT jsonb_pretty(jsonb_build_object(
                      FROM grp LEFT JOIN grp_fb gf USING (model_group)) g),
   'upstreamErrors', (SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.occurrences DESC), '[]'::jsonb)
                      FROM (SELECT * FROM ue_sig ORDER BY occurrences DESC, last_seen DESC LIMIT 60) s),
+  'routingErrors', (SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.requests DESC), '[]'::jsonb)
+                    FROM (SELECT * FROM rt_sig ORDER BY requests DESC, last_seen DESC LIMIT 60) r),
   'failures', (SELECT coalesce(jsonb_agg(to_jsonb(f) ORDER BY f.occurrences DESC), '[]'::jsonb)
                FROM (SELECT * FROM failure_sig ORDER BY occurrences DESC, last_seen DESC LIMIT 40) f),
   'fallbacks', jsonb_build_object(

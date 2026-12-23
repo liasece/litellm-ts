@@ -7,10 +7,11 @@
 
 1. **是不是服务端错误**：`aborted` 是调用方取消，只统计；`success` + `upstream_errors` 是已恢复的回退，计入成本但不建失败案。
 2. **是不是上游拒绝**：出现 4xx（400/404/413/422）且同一请求换一个上游能过，按「上游兼容缺口」处理。
-3. **是不是容量/路由**：`429`、`no_available_deployment`、cooldown、单部署承担绝大多数回退，按「路由与容量」处理。
-4. **是不是账号**：`401/403`、额度耗尽、账号被停用，按「账号与凭据」处理。
-5. **是不是我们自己的错**：网关 5xx、序列化、计费、鉴权实现错误，按「网关缺陷」处理。
-6. 其余按「客户端/协议」记录。
+3. **是不是回退链自己的错误**：`no_available_deployment`、`ApiError 429`（所有订阅账号冷却）、`TypeError: fetch failed`、520/524 只出现在 `routing_trace` 里，按「回退链错误」处理。
+4. **是不是容量/路由**：`429`、cooldown、单部署承担绝大多数回退，按「路由与容量」处理。
+5. **是不是账号**：`401/403`、额度耗尽、账号被停用，按「账号与凭据」处理。
+6. **是不是我们自己的错**：网关 5xx、序列化、计费、鉴权实现错误，按「网关缺陷」处理。
+7. 其余按「客户端/协议」记录。
 
 ## 类别与动作
 
@@ -22,6 +23,22 @@
 | 网关缺陷 | 我们的 5xx、`TypeError`、`fetch failed` 伴随网关内部栈、计费为 0 或异常 | 容器日志、request_id、复现条件 | 按仓库规则修复；属于本次授权范围 |
 | 客户端/协议 | 请求体结构不合法、缺必填字段、客户端主动取消 | `proxy_server_request.body` 的非法部分（不复制正文） | 记录证据与建议，不静默改写请求 |
 | 上游不可用 | `model_unavailable`、`model_backend_unavailable`、流内 `terminated`、供应商 5xx | 上游状态、是否被 fallback 吸收、持续时长 | 观察；若长期化，按路由/容量建议换主候选 |
+
+## 回退链错误（routing_trace）
+
+`routing_trace` 的每个条目都是一次失败尝试或一次跳过；`error_information` 里的错误不一定出现在
+`upstream_errors` 中，必须单独归并。
+
+| reason / 类型 | 含义 | 处置 |
+| --- | --- | --- |
+| `no_available_deployment` / `NoAvailableDeploymentError` 429 | 路由器找不到可用部署，通常由其它部署的冷却级联造成 | 看 `error_information` 里的 `cooldown_list` 与「Most recent cooldown」原因；按容量/账号处理 |
+| `rate_limit` / `ApiError` 429 | 网关侧「所有订阅账号在该模型上都处于冷却中」 | 与账号额度、冷却参数一起看 |
+| `rate_limit` / `RateLimitError` 429 | 上游返回的并发/额度限制 | 与上游 429 合并归因 |
+| `upstream_error` / `TypeError` `fetch failed` | 连接失败，没有 HTTP 响应 | 区分网关网络问题与上游故障；数量大时查 DNS/TLS/超时 |
+| `upstream_error` / 520、524 | 上游或 Cloudflare 超时 | 观察；若集中出现，按上游不可用处理 |
+
+同一请求可能同时出现在 `upstreamErrors` 与 `routingErrors` 里（一次失败的上游尝试会留下两条记录），
+统计受影响请求数时要按 request_id 去重，不能直接相加。
 
 ## 路由评估口径
 
@@ -41,6 +58,7 @@
 ## 常见误判
 
 - 把「fallback 成功」当成「没有问题」：回退率高本身就是路由问题。
+- 只看 `upstream_errors`、忽略 `routing_trace`：会漏掉冷却、无可用部署、网关限流和连接失败。
 - 把 `aborted` 当失败：用户取消不属于服务端错误。
 - 把「上游 200 但流内 `response.failed`」当成功：要看 `response.status` / `response.error`。
 - 看到 429 就只提额：先确认是账号额度、并发上限还是冷却级联，三者处理方式不同。

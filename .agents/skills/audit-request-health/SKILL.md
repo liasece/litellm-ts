@@ -31,10 +31,11 @@ description: 定期巡检 LiteLLM TS 线上请求的错误与 fallback：从上�
 - 一行是**已结算**的一次请求（在途请求在 `LiteLLM_ActiveRequests`，不在这里）。
 - `status`：`success` / `failure` / `aborted`。`aborted` 是调用方取消，只统计，不算服务端错误。
 - 错误必须四处合看，任何一处单独看都会漏：
-  1. `metadata.upstream_errors[]`：本次请求遇到过的上游错误，可能已被 fallback 吸收；
-  2. `status='failure'` 的 `error_code` 与 `response.error`：最终失败，流内失败也可能只有 `response.error`；
-  3. `metadata.routing_trace[]`：fallback、冷却、无可用部署；
+  1. `metadata.upstream_errors[]`：上游拒绝，包含已被 fallback 吸收的错误，也包含 fallback 目标自己失败后继续回退的错误；
+  2. `metadata.routing_trace[]`：回退链自身的错误——无可用部署、冷却、网关限流、连接失败。这些经常没有对应的上游响应，单看 `upstream_errors` 会漏掉；
+  3. `status='failure'` 的 `error_code` 与 `response.error`：最终失败，流内失败也可能只有 `response.error`；
   4. `metadata.applied_features`：别名解析、订阅账号、参数钳制等已生效的处理。
+- **回退成功不等于没有错误**：一个请求从 A 回退到 B 并成功，A 的错误仍然要建案或计入观察项；如果 B 也失败再回退到 C，B 的错误同样要纳入。
 - 时间列是无时区 `timestamp`，值按 UTC 解释。窗口、水位、报告一律用 UTC。
 - **水位键是 `endTime`**（结算时刻）：晚结算的请求不会漏，也不会重复计数；`startTime` 只用来限定索引扫描范围。
 
@@ -90,19 +91,20 @@ ssh -o BatchMode=yes jl3 'docker inspect litellm-prod --format "started={{.State
 
 ### 4. 归并签名，更新台账
 
-按「错误类型 + 状态码 + 归一化消息（+ 同一 model group / 部署）」把本轮签名归到 issue：
+本轮采集给出三份错误清单：`upstreamErrors`（上游）、`routingErrors`（回退链）、`failures`（最终失败）。三份都要归并，缺一份就会漏掉回退过程中的错误。按「来源 + 错误类型/原因 + 状态码 + 归一化消息 + 同一 model group（+ 部署）」把签名归到 issue：
 
 - 命中已有 issue：累加 `occurrences`，更新 `lastSeen`、`lastWindowOccurrences`、样本；
   - `open` / `investigating` / `monitoring`：保持状态，必要时升级为 `open`；
   - `fixed` / `verified`：置为 `regressed`，注明回归窗口与样本，重新调查（修复被回退、目标配置被改回不兼容、或修复只覆盖了部分路径）；
 - 未命中且满足建案阈值：新建 issue。阈值：
   - 出现 `failed > 0`：一律建案；
-  - 只有被 fallback 吸收（`failed = 0`）但 `occurrences >= 20`：建成路由/容量观察项；
+  - 只有被 fallback 吸收（`failed = 0`）但受影响请求数 >= 20：建成路由/容量观察项；
   - 更少的只写本轮报告，不建案，避免台账被一次性抖动污染。
+- 同一 issue 的多份签名可能覆盖同一批请求（例如一次失败的上游尝试同时留下 `upstreamErrors` 与 `routingErrors`）：`occurrences` 用去重后的请求数；无法可靠去重时取各来源请求数的最大值，并在 `notes` 写明口径。
 - 已知问题连续多轮不再出现：`fixed → verified`（至少一个完整窗口无复现）。
 - `aborted` 不建案，只记录数量与涉及的模型组。
 
-每个 issue 必须带：`id`、`title`、`category`、`status`、`signature`、`firstSeen`、`lastSeen`、`occurrences`、`failedOccurrences`、`sampleRequestIds`、`rootCause`（未知就写待确认）、`action`、`notes`。
+每个 issue 必须带：`id`、`title`、`category`、`status`、`signatures`（数组，可同时含上游、回退链、最终失败三种来源）、`firstSeen`、`lastSeen`、`occurrences`、`failedOccurrences`、`sampleRequestIds`、`rootCause`（未知就写待确认）、`action`、`notes`。
 
 ### 5. 分诊与动作
 
@@ -151,6 +153,7 @@ new_watermark=$(jq -r '.window.maxEndTime // .window.until' .tmp/request-health/
 ## 质量约束
 
 - 不把「已 fallback 成功」当成请求失败，但必须计入回退成本：一次恢复型错误仍然意味着多打了一次上游、多花了一份延迟。
+- 回退链里的错误必须纳入：`no_available_deployment`、冷却、网关限流、连接失败与被 fallback 吸收的上游错误一样建案或记观察项，不能只看最终失败。
 - 单次抖动不下结论：恢复型签名至少 3 次命中或 2 个不同请求才建案；出现最终失败的一律建案。
 - 不输出请求正文、密钥、认证头、完整聊天内容；报告只写签名、计数、request_id、模型组、部署名。
 - 不因为「看起来像上游问题」就跳过取证：兼容改写必须能说明上游拒绝的具体字段或形状。
