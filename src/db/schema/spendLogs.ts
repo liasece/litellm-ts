@@ -100,5 +100,11 @@ export const liteLLM_SpendLogs = pgTable(
 		// Error Code 过滤是等值匹配，索引能把「窗口内逐行解压 metadata」换成精确查找。
 		// key_alias 过滤保持 Python 的 LIKE '%x%' 语义，btree 用不上，因此不为它建索引。
 		errorCodeTimeIdx: index("idx_spend_logs_error_code_time").on(table.error_code, table.startTime),
+		// All Time（无时间谓词）下这些等值筛选没有可用索引会全表扫，为常用列补 btree。
+		modelIdIdx: index("idx_spend_logs_model_id").on(table.model_id),
+		teamIdIdx: index("idx_spend_logs_team_id").on(table.team_id),
+		apiKeyIdx: index("idx_spend_logs_api_key").on(table.api_key),
+		userIdx: index("idx_spend_logs_user").on(table.user),
+		statusIdx: index("idx_spend_logs_status").on(table.status),
 	}),
 );
