@@ -9,6 +9,7 @@
 import type { AnthropicContentBlock } from "../../types/anthropic";
 import type { Message } from "../../types/openai";
 import type { AnthropicSystemMessageContent } from "./types";
+import { ANTHROPIC_BILLING_HEADER_PREFIX } from "../../protocol/shared/anthropicBillingHeader";
 
 /**
  * 把 OpenAI chat messages 拆成 system 列表与 Anthropic messages。
@@ -41,7 +42,7 @@ export function toAnthropicMessages(messages: Message[]): {
 				if (!msg.content) {
 					continue;
 				}
-				if (msg.content.startsWith("x-anthropic-billing-header:")) {
+				if (msg.content.startsWith(ANTHROPIC_BILLING_HEADER_PREFIX)) {
 					continue;
 				}
 				const entry: AnthropicSystemMessageContent = { type: "text", text: msg.content };
@@ -55,7 +56,7 @@ export function toAnthropicMessages(messages: Message[]): {
 					if (sub.type === "text" && !textValue) {
 						continue;
 					}
-					if (sub.type === "text" && textValue && textValue.startsWith("x-anthropic-billing-header:")) {
+					if (sub.type === "text" && textValue && textValue.startsWith(ANTHROPIC_BILLING_HEADER_PREFIX)) {
 						continue;
 					}
 					const entry: AnthropicSystemMessageContent = { type: (sub.type as string) ?? "text", text: textValue ?? "" };
@@ -166,7 +167,7 @@ export function translateSystemMessages(messages: Message[]): AnthropicSystemMes
 			if (!msg.content) {
 				continue;
 			}
-			if (msg.content.startsWith("x-anthropic-billing-header:")) {
+			if (msg.content.startsWith(ANTHROPIC_BILLING_HEADER_PREFIX)) {
 				continue;
 			}
 			const entry: AnthropicSystemMessageContent = { type: "text", text: msg.content };
@@ -180,7 +181,7 @@ export function translateSystemMessages(messages: Message[]): AnthropicSystemMes
 				if (sub.type === "text" && !textValue) {
 					continue;
 				}
-				if (sub.type === "text" && textValue && textValue.startsWith("x-anthropic-billing-header:")) {
+				if (sub.type === "text" && textValue && textValue.startsWith(ANTHROPIC_BILLING_HEADER_PREFIX)) {
 					continue;
 				}
 				const entry: AnthropicSystemMessageContent = { type: (sub.type as string) ?? "text", text: textValue ?? "" };

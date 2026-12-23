@@ -26,6 +26,7 @@
 import { ApiError } from "../../../core/api/ApiError";
 import type { CliProxyAccountQuota } from "../../../cliproxy/CliProxyTypes";
 import { createClaudeAuth } from "../auth/claude";
+import { isOfficialAnthropicUrl } from "../../../shared/AnthropicDestination";
 import { sanitizeClaudeMessagesSignatures } from "../../../protocol/signature/targets";
 import { normalizeToolNames } from "../toolNames";
 import { catalogForSource } from "../catalog/catalog";
@@ -107,6 +108,14 @@ export function createClaudeProvider(
 	options: ClaudeProviderOptions = {},
 ): SubscriptionProviderAdapter {
 	const settings = options.settings ?? {};
+	/**
+	 * 计费头只允许 Anthropic 官方目的地：账号 base_url 覆盖可能指向中转，按最终解析的
+	 * base URL 判定；非官方时既删除入站计费头块，也不再生成/签名新的计费头。
+	 * @param context - 上游请求上下文
+	 */
+	const billingHeaderSettings = (context: SubscriptionUpstreamContext): ClaudeRequestSettings => {
+		return isOfficialAnthropicUrl(resolveClaudeBaseUrl(context.account, settings)) ? settings : { ...settings, billingHeader: false };
+	};
 	const auth = createClaudeAuth({
 		accounts: dependencies.accounts,
 		...(dependencies.fetch === undefined ? {} : { fetch: dependencies.fetch }),
@@ -168,7 +177,7 @@ export function createClaudeProvider(
 			context: context,
 			account: context.account,
 			model: model,
-			settings: settings,
+			settings: billingHeaderSettings(context),
 		});
 		return messagesPlan(context, prepared, context.stream, toolNames);
 	};
@@ -188,7 +197,7 @@ export function createClaudeProvider(
 			context: context,
 			account: context.account,
 			model: model,
-			settings: settings,
+			settings: billingHeaderSettings(context),
 		});
 		const headers = claudeRequestHeaders({
 			context: context,
@@ -227,7 +236,7 @@ export function createClaudeProvider(
 			context: { ...context, stream: false },
 			account: context.account,
 			model: model,
-			settings: settings,
+			settings: billingHeaderSettings(context),
 		});
 		return messagesPlan(context, prepared, false);
 	};

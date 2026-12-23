@@ -1153,3 +1153,68 @@ describe("上游停用与请求体编码", () => {
 		}
 	});
 });
+
+describe("订阅桥的 Claude Code 计费头策略", () => {
+	const billing = {
+		type: "text",
+		text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;",
+	};
+	const cached = {
+		type: "text",
+		text: "You are Claude Code.",
+		cache_control: { type: "ephemeral" },
+	};
+	const messagesRequest = {
+		...REQUEST,
+		url: "litellm-subscription://commandcode/messages",
+		body: {
+			model: REQUEST.model,
+			max_tokens: 32,
+			system: [billing, cached],
+			messages: [{ role: "user", content: "hi" }],
+		},
+	};
+
+	/**
+	 * 让假适配器用给定最终 URL 产生 messages 协议计划。
+	 * @param url - 适配器解析后的真实出站 URL
+	 */
+	function messagesHarness(url: string) {
+		return harness([account("commandcode-a.json")], {
+			route: () => wireDialect("fake.messages", "messages"),
+			planOverride: (context) => ({
+				url: url,
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: context.upstreamBody,
+				stream: false,
+				protocol: "messages",
+				model: context.model,
+			}),
+		});
+	}
+
+	it("非官方最终 URL 的 messages 订阅计划清除计费头并保留其它 system 块", async () => {
+		const { bridge } = messagesHarness("https://relay.example/anthropic/v1/messages");
+		const fetchStub = stubFetch([{ status: 200, body: { id: "msg-ok", type: "message" } }]);
+		try {
+			await bridge.execute(messagesRequest);
+			const sent = fetchStub.calls[0]?.body as Record<string, unknown>;
+			expect(sent["system"]).toEqual([cached]);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+
+	it("api.anthropic.com 的 messages 订阅计划保留计费头", async () => {
+		const { bridge } = messagesHarness("https://api.anthropic.com/v1/messages?beta=true");
+		const fetchStub = stubFetch([{ status: 200, body: { id: "msg-ok", type: "message" } }]);
+		try {
+			await bridge.execute(messagesRequest);
+			const sent = fetchStub.calls[0]?.body as Record<string, unknown>;
+			expect(sent["system"]).toEqual([billing, cached]);
+		} finally {
+			fetchStub.restore();
+		}
+	});
+});

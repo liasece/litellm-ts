@@ -14,6 +14,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import { catalogForSource } from "../catalog/catalog";
 import type { SubscriptionAccount, SubscriptionRequestContext } from "../types";
 import { claudeBillingHeader, signClaudeCchBody, type ClaudeCchSignatureHook } from "./claudeCch";
+import { isAnthropicBillingHeaderText } from "../../../protocol/shared/anthropicBillingHeader";
 
 /** Anthropic 官方 API 基址。 */
 export const CLAUDE_DEFAULT_BASE_URL = "https://api.anthropic.com";
@@ -135,6 +136,8 @@ export interface ClaudeRequestSettings {
 	readonly cloaking?: boolean;
 	/** 是否计算 CCH 签名；缺省与 cloaking 同步。 */
 	readonly cchSigning?: boolean;
+	/** 是否是面向 Anthropic 官方上游写 Claude Code 计费头；缺省启用，非官方目的地必须关闭。 */
+	readonly billingHeader?: boolean;
 	/** 追加的 betas。 */
 	readonly extraBetas?: readonly string[];
 	/** 覆盖会话 ID 解析。 */
@@ -418,7 +421,12 @@ export function prepareClaudeMessagesBody(input: ClaudeBodyInput): ClaudePrepare
 	delete body["betas"];
 	const explicitCache = body["prompt_cache_options"] !== undefined;
 	const cloaking = settings.cloaking !== false;
-	const systemBlocks = normalizeSystemBlocks(body["system"]);
+	const includeBillingHeader = settings.billingHeader !== false;
+	// 非官方目的地没有计费头的用途；在 system 被重定位进 messages 之前就整块删掉，
+	// 否则自适应 thinking 模型会把它搬进对话历史，清顶层已来不及。
+	const systemBlocks = normalizeSystemBlocks(body["system"]).filter(
+		(block) => includeBillingHeader || !isAnthropicBillingHeaderText(block.text),
+	);
 	delete body["system"];
 
 	if (body["max_tokens"] === undefined) {
@@ -436,17 +444,22 @@ export function prepareClaudeMessagesBody(input: ClaudeBodyInput): ClaudePrepare
 	if (cloaking) {
 		const version = settings.clientVersion?.trim() || CLAUDE_CODE_VERSION;
 		const signing = settings.cchSigning !== false;
-		const billing = claudeBillingHeader({
-			version: version,
-			messageText: firstUserMessageText(body),
-			cch: signing,
-		});
-		const topLevel: Record<string, unknown>[] = [
-			{ type: "text", text: billing },
+		const billing = includeBillingHeader
+			? claudeBillingHeader({
+					version: version,
+					messageText: firstUserMessageText(body),
+					cch: signing,
+				})
+			: undefined;
+		const topLevel: Record<string, unknown>[] = [];
+		if (billing !== undefined) {
+			topLevel.push({ type: "text", text: billing });
+		}
+		topLevel.push(
 			explicitCache
 				? { type: "text", text: CLAUDE_CODE_CLI_IDENTITY }
 				: { type: "text", text: CLAUDE_CODE_CLI_IDENTITY, cache_control: { type: "ephemeral" } },
-		];
+		);
 		if (isFable51(model.toLowerCase())) {
 			topLevel.push({ type: "text", text: CLAUDE_CODE_FABLE_REPORTING_OUTCOMES });
 		}
@@ -461,7 +474,7 @@ export function prepareClaudeMessagesBody(input: ClaudeBodyInput): ClaudePrepare
 		body["system"] = topLevel;
 		applyClaudeIdentityMetadata(body, { context: input.context, account: input.account, settings: settings });
 		applyClaudeThinkingDisplay(body, model);
-		signable = signing;
+		signable = signing && includeBillingHeader;
 	} else if (systemBlocks.length > 0) {
 		body["system"] = systemBlocks.map((block) => forwardedSystemBlock(block, true));
 	}
@@ -498,7 +511,10 @@ export function prepareClaudeCountTokensBody(input: ClaudeBodyInput): Record<str
 	normalizeClaudeMessages(body);
 	normalizeClaudeTools(body);
 	normalizeStopSequences(body);
-	const systemBlocks = normalizeSystemBlocks(body["system"]);
+	const includeBillingHeader = input.settings.billingHeader !== false;
+	const systemBlocks = normalizeSystemBlocks(body["system"]).filter(
+		(block) => includeBillingHeader || !isAnthropicBillingHeaderText(block.text),
+	);
 	delete body["system"];
 	if (cloaking && systemBlocks.length > 0) {
 		if (CLAUDE_LEGACY_SYSTEM_REMINDER_MODELS.has(input.model.toLowerCase())) {

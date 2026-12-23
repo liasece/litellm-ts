@@ -111,8 +111,40 @@ import {
 	type NativeStreamAccumulator,
 } from "./anthropic/nativeStream";
 import { completeAnthropicChatAttempt, estimateAnthropicChatInputTokens, openAnthropicChatStream } from "./anthropic/chatTransport";
+import {
+	stripAnthropicBillingHeaderFromMessagesBatchBody,
+	stripAnthropicBillingHeaderFromMessagesBody,
+} from "../protocol/shared/anthropicBillingHeader";
+import { isOfficialAnthropicUrl } from "../shared/AnthropicDestination";
 
 const logger = createModuleLogger("AnthropicMsg");
+
+/**
+ * 构造一次 Messages attempt 的上游请求体，并按最终目的地处理 Claude Code 计费头。
+ *
+ * 非官方的 messages 协议出口在发送前删掉计费头块；官方 API 原样保留（Claude 订阅的
+ * Cloaking 计费头由其适配器生成，不能在这里判断）。订阅桥的 attempt URL 是内部伪
+ * 地址，真实目的地与这条规则在桥内按选号后的实际计划 URL 处理，所以这里跳过。
+ * @param body - 入口请求体（仍是 Anthropic Messages 形状）
+ * @param attempt - 已选中的上游 attempt
+ */
+function buildAnthropicAttemptBody(body: Record<string, unknown>, attempt: UpstreamAttempt): Record<string, unknown> {
+	const built = buildAnthropicUpstreamBody(body, attempt.upstreamModel, attempt.deployment, attempt.provider);
+	return shouldStripForeignAnthropicBillingHeader(attempt) ? stripAnthropicBillingHeaderFromMessagesBody(built) : built;
+}
+
+/**
+ * 这个直连 Messages attempt 是否需要在发送前清除计费头。订阅桥和官方目的地都跳过：
+ * 桥内拿到选号后的真实计划 URL 再判；官方路径字节不变。
+ * @param attempt - 已选中的上游 attempt
+ */
+function shouldStripForeignAnthropicBillingHeader(attempt: UpstreamAttempt): boolean {
+	return (
+		attempt.messagesProtocol === "messages" &&
+		!isSubscriptionBridgeUrl(attempt.upstreamUrl) &&
+		!isOfficialAnthropicUrl(attempt.upstreamUrl)
+	);
+}
 
 /** keep-alive ping 间隔（ms） */
 const KEEPALIVE_INTERVAL_MS = 2_000;
@@ -522,7 +554,7 @@ export function registerAnthropicMessagesEndpoints(
 								async (attempt) => {
 									return executeAnthropicAttemptWithThinkingDowngrade(
 										attempt,
-										buildAnthropicUpstreamBody(body, attempt.upstreamModel, attempt.deployment, attempt.provider),
+										buildAnthropicAttemptBody(body, attempt),
 										async (upstreamBody) => {
 											const upstreamHeaders = buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req);
 											const onUpstreamContext = (context: UpstreamLogContext): void => {
@@ -720,7 +752,7 @@ export function registerAnthropicMessagesEndpoints(
 							executedAttempt = attempt;
 							const opened = await executeAnthropicAttemptWithThinkingDowngrade(
 								attempt,
-								buildAnthropicUpstreamBody(cleanBody, attempt.upstreamModel, attempt.deployment, attempt.provider),
+								buildAnthropicAttemptBody(cleanBody, attempt),
 								async (upstreamBody) => {
 									if (attempt.messagesProtocol === "chat") {
 										return await openAnthropicChatStream(
@@ -1005,7 +1037,7 @@ export function registerAnthropicMessagesEndpoints(
 						async (attempt) => {
 							return executeAnthropicAttemptWithThinkingDowngrade(
 								attempt,
-								buildAnthropicUpstreamBody(body, attempt.upstreamModel, attempt.deployment, attempt.provider),
+								buildAnthropicAttemptBody(body, attempt),
 								async (upstreamBody) => {
 									if (attempt.messagesProtocol === "chat") {
 										const responseData = await completeAnthropicChatAttempt(
@@ -1136,12 +1168,7 @@ export function registerAnthropicMessagesEndpoints(
 								return executeAnthropicAttemptWithThinkingDowngrade(
 									attempt,
 									{
-										...buildAnthropicUpstreamBody(
-											cleanBody,
-											attempt.upstreamModel,
-											attempt.deployment,
-											attempt.provider,
-										),
+										...buildAnthropicAttemptBody(cleanBody, attempt),
 										messages: [...originalMessages, ...continuation],
 									},
 									async (upstreamBody) => {
@@ -1344,7 +1371,7 @@ export function registerAnthropicMessagesEndpoints(
 		};
 		// body.model 替换为剥离 provider 前缀后的上游 model 名，并应用
 		// deployment 级 reasoning/output_config override，与 /v1/messages 保持一致。
-		const upstreamCountBody = buildAnthropicUpstreamBody(preparedBody, attempt.upstreamModel, attempt.deployment, attempt.provider);
+		const upstreamCountBody = buildAnthropicAttemptBody(preparedBody, attempt);
 		// Chat 出口没有 Anthropic 的 count_tokens 路由：按翻译后实际会发往上游的 Chat
 		// 消息与工具做本地估算，避免向 /chat/completions 发送 Anthropic 计数请求。
 		if (attempt.messagesProtocol === "chat") {
@@ -1476,10 +1503,14 @@ export function registerAnthropicMessagesEndpoints(
 		const model = getUniformBatchModel(cleanBody);
 		const attempt = requireUpstreamAttempt(litellmRouter, model);
 		const batchesUrl = attempt.upstreamUrl.replace(/\/v1\/messages$/, "/v1/messages/batches");
+		const rewrittenBatchBody = rewriteBatchModels(cleanBody, attempt.upstreamModel, attempt.deployment);
+		const batchBody = shouldStripForeignAnthropicBillingHeader(attempt)
+			? stripAnthropicBillingHeaderFromMessagesBatchBody(rewrittenBatchBody)
+			: rewrittenBatchBody;
 		const result = await fetch(batchesUrl, {
 			method: "POST",
 			headers: { ...buildAnthropicUpstreamHeaders(attempt.upstreamHeaders, req), "Content-Type": "application/json" },
-			body: JSON.stringify(rewriteBatchModels(cleanBody, attempt.upstreamModel, attempt.deployment)),
+			body: JSON.stringify(batchBody),
 		});
 		if (!result.ok) {
 			const errBody = await result.text().catch(() => "");

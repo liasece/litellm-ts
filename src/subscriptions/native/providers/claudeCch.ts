@@ -14,6 +14,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { ANTHROPIC_BILLING_HEADER_PREFIX } from "../../../protocol/shared/anthropicBillingHeader";
 
 /** Claude Code CCH 哈希种子。 */
 const CLAUDE_CCH_SEED = 0x4d659218e32a3268n;
@@ -52,7 +53,7 @@ const CLAUDE_CCH_EXCLUDED_KEYS: ReadonlySet<string> = new Set(["max_tokens", "fa
 const CLAUDE_FINGERPRINT_INDEXES: readonly number[] = [4, 7, 20];
 
 /** 计费头前缀。 */
-export const CLAUDE_BILLING_HEADER_PREFIX = "x-anthropic-billing-header:";
+export const CLAUDE_BILLING_HEADER_PREFIX = ANTHROPIC_BILLING_HEADER_PREFIX;
 
 /** 一个字节级编辑区间。 */
 interface CchEdit {

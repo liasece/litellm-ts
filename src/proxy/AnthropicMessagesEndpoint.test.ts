@@ -22,6 +22,8 @@ function sseResponse(events: Record<string, unknown>[]): Response {
 }
 
 interface BuildAppSettings {
+	/** 覆盖 provider 返回的上游 URL，用来验证目的地相关的计费头策略。 */
+	upstreamUrl?: string;
 	reasoningEffortOverride?: string;
 	forcedReasoningEffort?: string;
 	enabledBuiltinCapabilities?: Array<"vision" | "web" | "image_generation">;
@@ -41,7 +43,7 @@ function buildApp(settings: BuildAppSettings = {}) {
 	};
 	const provider = {
 		transformRequest: jest.fn().mockReturnValue({
-			url: "https://provider.example/v1/messages",
+			url: settings.upstreamUrl ?? "https://provider.example/v1/messages",
 			method: "POST",
 			headers: { "x-api-key": "provider-key" },
 			body: {},
@@ -1180,6 +1182,44 @@ describe("Anthropic/OpenAI Files protocol routing", () => {
 		});
 	});
 
+	it("Message Batches 对非官方出口清除每个 params 的计费头", async () => {
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
+			new Response(JSON.stringify({ id: "msgbatch_1", type: "message_batch" }), {
+				status: 200,
+				headers: { "content-type": "application/json" },
+			}),
+		);
+		const app = buildApp();
+
+		await request(app)
+			.post("/v1/messages/batches")
+			.send({
+				requests: [
+					{
+						custom_id: "request-1",
+						params: {
+							model: "native-group",
+							max_tokens: 32,
+							system: [
+								{ type: "text", text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;" },
+								{ type: "text", text: "按公司规则回答", cache_control: { type: "ephemeral" } },
+							],
+							messages: [{ role: "user", content: "hello" }],
+						},
+					},
+				],
+			})
+			.expect(200);
+
+		const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+		const body = JSON.parse(String(init?.body)) as {
+			requests?: Array<{ params?: { system?: unknown[] } }>;
+		};
+		expect(body.requests?.[0]?.params?.system).toEqual([
+			{ type: "text", text: "按公司规则回答", cache_control: { type: "ephemeral" } },
+		]);
+	});
+
 	it("count_tokens 保留 query/version/beta 且不向上游泄漏内部凭据字段", async () => {
 		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
 			new Response(JSON.stringify({ input_tokens: 7 }), {
@@ -1860,6 +1900,83 @@ describe("Anthropic private web tool call recovery", () => {
 	});
 });
 
+describe("Claude Code 计费头出站策略", () => {
+	let spendSpy: jest.SpyInstance;
+
+	beforeEach(() => {
+		spendSpy = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
+			status: "committed",
+			requestId: "request-1",
+			spend: 0,
+		});
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	const billing = {
+		type: "text",
+		text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;",
+	};
+	const cached = { type: "text", text: "You are Claude Code.", cache_control: { type: "ephemeral" } };
+
+	/**
+	 * 构造一条最小的合法 Messages SSE，只用它让端点走完真实上游调用分支。
+	 */
+	function minimalMessagesSse(): Response {
+		return sseResponse([
+			{
+				type: "message_start",
+				message: {
+					id: "upstream-id",
+					type: "message",
+					role: "assistant",
+					model: "upstream-model",
+					content: [],
+					usage: { input_tokens: 1, output_tokens: 0 },
+				},
+			},
+			{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+			{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hello" } },
+			{ type: "content_block_stop", index: 0 },
+			{ type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+			{ type: "message_stop" },
+		]);
+	}
+
+	/**
+	 * 发一次流式 Messages 请求并把 fetch 看到的 body 解析出来。
+	 */
+	async function sendWithSystem(system: unknown[], upstreamUrl?: string): Promise<Record<string, unknown>> {
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(minimalMessagesSse());
+		const app = buildApp(upstreamUrl === undefined ? {} : { upstreamUrl });
+		await request(app)
+			.post("/v1/messages")
+			.send({
+				model: "native-group",
+				max_tokens: 32,
+				stream: true,
+				system,
+				messages: [{ role: "user", content: "hello" }],
+			})
+			.expect(200);
+		const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+		expect(spendSpy).toHaveBeenCalled();
+		return JSON.parse(String(init?.body)) as Record<string, unknown>;
+	}
+
+	it("非官方 Messages 直连出口清除计费头并保留其它 system 块与缓存标记", async () => {
+		const sent = await sendWithSystem([billing, cached, { type: "text", text: "按公司规则回答" }]);
+		expect(sent["system"]).toEqual([cached, { type: "text", text: "按公司规则回答" }]);
+	});
+
+	it("官方 api.anthropic.com 出口保留计费头原样", async () => {
+		const sent = await sendWithSystem([billing, cached], "https://api.anthropic.com/v1/messages");
+		expect(sent["system"]).toEqual([billing, cached]);
+	});
+});
+
 describe("Anthropic Messages 直连 Chat 出口", () => {
 	let spendSpy: jest.SpyInstance;
 
@@ -2104,6 +2221,49 @@ describe("Anthropic Messages 直连 Chat 出口", () => {
 		expect(sent.model).toBe("qwen4-35b-a3b");
 		expect(sent.messages[0]).toMatchObject({ role: "user", content: "hi" });
 		expect(JSON.stringify(sent)).not.toContain('"thinking"');
+	});
+
+	it("带计费头的 system 在 messages→chat 翻译前清除且保留其它 system 块", async () => {
+		const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
+			new globalThis.Response(
+				JSON.stringify({
+					id: "chatcmpl-billing",
+					object: "chat.completion",
+					created: 1,
+					model: "qwen4-35b-a3b",
+					choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+					usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			),
+		);
+		const app = buildChatApp();
+
+		await request(app)
+			.post("/v1/messages")
+			.send({
+				model: "local",
+				max_tokens: 100,
+				stream: false,
+				system: [
+					{ type: "text", text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;" },
+					{ type: "text", text: "You are Claude Code.", cache_control: { type: "ephemeral" } },
+					{ type: "text", text: "按公司规则回答" },
+				],
+				messages: [{ role: "user", content: "hi" }],
+			})
+			.expect(200);
+
+		const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+		const sent = JSON.parse(String(init.body)) as { messages: Array<Record<string, unknown>> };
+		expect(sent.messages[0]).toEqual({
+			role: "system",
+			content: [
+				{ type: "text", text: "You are Claude Code.", cache_control: { type: "ephemeral" } },
+				{ type: "text", text: "按公司规则回答" },
+			],
+		});
+		expect(JSON.stringify(sent)).not.toContain("x-anthropic-billing-header");
 	});
 
 	it.each([

@@ -529,6 +529,37 @@ healthy、restarts=0、OOM=false，内部与外部 health、Dashboard 均 200；
 均 HTTP 200，SpendLog 均 success、upstream 为 `/v1/chat/completions`，流式事件为
 `message_start` → thinking/text delta → `message_stop`。
 
+## 2026-12-23 非官方 Claude 出站的计费头 system 块清理
+
+生产 `local`（`qwen4-35b-a3b`，直连 vLLM / OpenAI Chat 出口）的新会话首条 `/v1/messages` 请求
+`cache_read=0`、`cache_creation=110,208`，比同会话后续请求慢 8–9 秒。请求的顶层 `system[0]` 是
+Claude Code 自己写入的 `x-anthropic-billing-header: cc_version=2.1.290.<3 位指纹>; ...`；指纹随首条
+用户消息文本变化，又位于缓存断点之前，所以 vLLM 自动前缀缓存从第一个 token 起全部失配。该头在
+非官方目的地没有计费用途，其它 system 块与工具定义完全相同。旧代码只在反向 `chat→messages`
+转换时丢弃它，正向 `messages→chat` 与 Messages 直通都没有目的地策略。
+
+规则：只有最终出站 URL 为 HTTPS 且 origin 恰为 `https://api.anthropic.com` 才视为官方并原样保留；
+其余目的地（非官方 Messages 兼容、OpenAI Chat、Responses、Gemini、订阅桥）在发送前删掉顶层
+`system` 中整块以 `x-anthropic-billing-header:` 开头的 text block。只认「整块只有这一行」的形态，
+不绑定 `cc_version` 值、不扫正文；剩余块的顺序与 `cache_control` 原样保留，删空则移除 `system`。
+不按模型名、别名或 `custom_llm_provider` 判断；订阅账号按选号后最终解析的 base URL 判断。
+
+落点：`src/protocol/shared/anthropicBillingHeader.ts` 是唯一匹配/过滤 helper；`messages→chat`、
+`messages→responses`、`messages→gemini` 三个请求转换入口在展平前统一过滤（协议对本身只在非官方
+出口存在）。Messages 直通在端点按 attempt 的真实 URL 判定（`AnthropicMessagesEndpoint` 的
+`buildAnthropicAttemptBody`，覆盖流式/非流式/能力续轮/count_tokens），Batches 的每个
+`params.system` 用同一 helper；订阅桥在 adapter 构造完计划后按 `plan.url` 再兜底过滤，避免拿
+`litellm-subscription://` 内部伪地址误判。Claude 订阅适配器在账号 `base_url` 指向非官方时关闭
+`prepareClaudeMessagesBody` 的计费头生成与 CCH 签名，并在 system 被重定位进 messages 前过滤入站
+计费头（count_tokens 路径同样处理），确保 Cloaking 不会在非官方出口重新生成一个随消息变化的头。
+每次 attempt 都从原始入口 body 派生输出副本，fallback 在官方与非官方目的地之间切换时不会继承
+上一次的改写；请求留档仍是客户端原样。
+
+验证：新增 helper 单测、官方目的地分类单测、三个协议对与非官方 Chat 出口的端点/转换回归、
+Messages 直通官方/非官方与 Batch 回归、Claude 默认/自定义 base URL 回归、订阅桥最终 URL 回归。
+显式不处理的边界：唯一 `cache_control` 断点落在被删计费头块上的第三方客户端不搬移断点（观测到的
+Claude Code 计费头块不带 marker）；官方路径零字节改动。
+
 ## 后续维护规则
 
 1. 先读本文件，核实当前 TS commit/工作区，再读取对应源码和上游最终 PR/固定版本。不得覆盖用户未提交改动。
@@ -563,3 +594,4 @@ healthy、restarts=0、OOM=false，内部与外部 health、Dashboard 均 200；
 | 2026-12-09 Antigravity 模型目录        | 模型下拉只读 `src/data/subscription-models.json` 的静态快照，而这份快照随 CPA 包发布固化；Google AI Plus 账号在上游 `v1internal:fetchAvailableModels` 里已有 7 个 Gemini 4 Hydrogen 变体，下拉里一个都选不到，只能手填 Custom Model Name                                                                                                                                                                              | `UpstreamModelInfoService` 增开 `models(source)` 只读入口；Antigravity 的 `catalog()` 改为静态快照在前、上游新发现的模型追加在后，跳过 `-disabled`（当前账号没有该模型资格）与 `tab_`（编辑器补全模型）；请求侧 `catalogMaxOutputTokens` 也读上游记录，动态补进来的模型仍有输出上限钳制                                                                                                                                                                                                                                                      | 已部署并线上核验：`GET /subscriptions/antigravity-subscription/models` 返回 23 个模型（静态 11 + 上游 12），其中 Hydrogen 7 个，无 `-disabled` 与 `tab_`；容器 healthy、restarts=0、OOM=false，`/health/liveliness` 与 `/ui/` 均 200；启动日志无新增错误，仅见本次核验用错 provider slug 产生的一条 404                                                                                                                                                                                                                                                      |
 | 2026-12-09 思考档位声明                | `/v1/models` 从不返回思考能力字段，编码客户端退回自己的默认表，通常只认到 `high`；pi 对 `gemini-4-hydrogen` 发 `max` 时在本地就报「does not support reasoning effort max」，请求根本没到网关。另外 `max` 在预算表里查不到，即使发出来也只剩 `includeThoughts`，上游按默认等级跑                                                                                                                                       | 每条模型带 `supports_reasoning` 与 `supported_reasoning_levels`，取值依次取部署配置、Dashboard 分档开关、能力开关；只按能力开关推断时，Gemini 3/4 声明 low 到 max（网关对它们本来就把过高档位收敛到最接近的一档而不报错），其它模型仍只声明三档。`chat-to-gemini` 删掉自己复制的档位预算表改用 `protocol/shared/effort.ts`，该表补 `max: 24576`（与 `xhigh` 同档，超过 Gemini 2.5 Flash 的预算上限会变成 400），Gemini 直连 provider 的档位映射补 `max` 分支                                                                                 | 已部署并线上核验：`/v1/models` 对 `gemini-4-hydrogen` 返回 `supports_reasoning=true` 与档位 `low, medium, high, xhigh, max`，Codex 目录同源；`/v1/chat/completions` 与 `/v1/responses` 带 `max` 均 200，`/v1/responses` 返回 132 个思考 token；容器 healthy、restarts=0、OOM=false。期间上游返回 429 `RESOURCE_EXHAUSTED`（账号周额度仅用 0.17%），部署冷却 60 秒后单次调用即恢复                                                                                                                                                                            |
 | 2026-12-20 /v1/messages 直连 Chat 出口 | Claude Code `local` → `qwen4-35b-a3b`（amperegen 直连，只有 OpenAI Chat Completions）的 `/v1/messages` 400 `Unexpected content part type thinking` / 500 `malformed SSE event`；核对生产日志、model_info、amperegen 模板与 `buildUpstreamAttempt` 的 URL                                                                                                                                                              | `buildUpstreamAttempt` 用 URL pathname 记录 `messagesProtocol`；新增 `chatTransport` 复用 `messages-to-chat` 双向转换器（thinking 历史→reasoning_content、tool_use/tool_result→tool_calls/tool、effort→reasoning_effort），保留 provider transform、输出限缩与脱敏；messages 流式/非流式、能力续轮四处接入，chat 出口 count_tokens 本地估算；qwen4 通用 effort 按官方对照折叠为模板四档（medium→high 等，none→off）                                                                                                                          | `src/proxy/anthropic/chatTransport.ts`、`src/proxy/AnthropicMessagesEndpoint.ts`、`src/proxy/AnthropicUpstreamDispatch.ts`、`AnthropicMessagesEndpoint.test.ts`（3 条）；聚焦测试 64 项、typecheck/test:types/build/diff-check 通过；`make ci`、`make ci-full`、`npm run build` 通过；2026-12-20 14:05 CST 标准部署（image e6338a96）healthy、restarts=0、OOM=false；CLI medium→high 返回 `QWEN_CLAUDE_CODE_OK`，流式/非流式/count_tokens 探针 200                                                                                                           |
+| 2026-12-23 非官方 Claude 计费头 | Claude Code 新会话首条请求 `cache_read=0` / `cache_creation=110208`；`system[0]` 计费头指纹随首条用户消息变化且位于缓存断点之前 | 目的地策略：仅 `https://api.anthropic.com` 官方保留，其余出口在协议翻译/attempt 出站前删整块 `x-anthropic-billing-header`；覆盖三个协议对、Messages 直通、订阅桥最终 URL、Claude 自定义 base URL、count_tokens 与 Batches | 见上文；当前为本地门禁，部署后补线上首请求缓存核验 |

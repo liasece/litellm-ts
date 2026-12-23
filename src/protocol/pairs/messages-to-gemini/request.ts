@@ -26,6 +26,7 @@
  */
 
 import type { RequestTranslator } from "../../types";
+import { stripAnthropicBillingHeaderFromMessagesBody } from "../../shared/anthropicBillingHeader";
 import { asRecord, asRecordArray, booleanAt, numberAt, recordAt, stringAt } from "../../shared/access";
 import { generateId } from "../../shared/ids";
 import { parseArgumentsObject, stringifyArguments } from "../../shared/json";
@@ -454,10 +455,12 @@ function thinkingConfigOf(body: Record<string, unknown>): Record<string, unknown
 
 /**
  * 把 messages 请求体翻译成 gemini 请求体。
- * @param body - messages 请求体
+ * @param inputBody - messages 请求体
  * @param context - 模型映射
  */
-export const convertRequest: RequestTranslator = (body, context) => {
+export const convertRequest: RequestTranslator = (inputBody, context) => {
+	// Gemini 出口必然不是 Anthropic 官方；计费头会在下面进入 systemInstruction，提前整块删掉。
+	const body = stripAnthropicBillingHeaderFromMessagesBody(inputBody);
 	const systemParts: Record<string, unknown>[] = [];
 	for (const text of systemTexts(body["system"])) {
 		if (text.length > 0) {

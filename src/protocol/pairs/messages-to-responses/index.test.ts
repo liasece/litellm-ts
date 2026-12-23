@@ -140,6 +140,22 @@ describe("messages → responses 请求", () => {
 		});
 	});
 
+	it("非官方 Responses 出口清除 Claude Code 计费头 system 块", () => {
+		const body = {
+			model: "claude-3",
+			max_tokens: 128,
+			system: [
+				{ type: "text", text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;" },
+				{ type: "text", text: "按公司规则回答", cache_control: { type: "ephemeral" } },
+			],
+			messages: [{ role: "user", content: "hi" }],
+		};
+		const output = messagesToResponses.request(body, CONTEXT);
+		expect(output["instructions"]).toBe("按公司规则回答");
+		expect(JSON.stringify(output)).not.toContain("x-anthropic-billing-header");
+		expect(JSON.stringify(body)).toContain("x-anthropic-billing-header");
+	});
+
 	it("工具定义、工具调用与成对的工具结果：结果塌缩成字符串", () => {
 		const body = {
 			model: "claude-3",

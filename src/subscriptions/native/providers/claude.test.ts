@@ -587,6 +587,48 @@ describe("Messages 请求", () => {
 		expect(betasOf(plan)).toContain("custom-beta-2031-01-01");
 		expect(bodyOf(plan)["betas"]).toBeUndefined();
 	});
+
+	test("非官方 base_url 不转发客户端计费头，也不再生成新的 Claude Code 计费头", async () => {
+		const defaultAccount = makeAccount();
+		const relay = makeAccount({ raw: { ...defaultAccount.raw, base_url: "https://relay.example/anthropic" } });
+		const provider = makeProvider({ accounts: [relay] });
+		const context = makeContext({
+			body: {
+				model: "claude-sonnet-4-5-20250929",
+				system: [
+					{ type: "text", text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;" },
+					{ type: "text", text: "house rules" },
+				],
+				messages: [{ role: "user", content: "hi" }],
+			},
+		});
+		const plan = await provider.build(makeUpstream(context, "messages", undefined, "sk-ant-oat-test", relay));
+		expect(plan.url).toBe("https://relay.example/anthropic/v1/messages?beta=true");
+		expect(plan.bodyEncoding).toBe("json");
+		const serialized = JSON.stringify(bodyOf(plan));
+		expect(serialized).not.toContain("x-anthropic-billing-header");
+		expect(serialized).not.toContain("cc_version=2.1.290.561");
+		expect(serialized).toContain("house rules");
+		expect(serialized).toContain("Claude Code");
+	});
+
+	test("官方 base_url 仍保留客户端计费头与生成的计费头", async () => {
+		const provider = makeProvider();
+		const context = makeContext({
+			body: {
+				model: "claude-sonnet-4-5-20250929",
+				system: [
+					{ type: "text", text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;" },
+					{ type: "text", text: "house rules" },
+				],
+				messages: [{ role: "user", content: "hi" }],
+			},
+		});
+		const plan = await provider.build(makeUpstream(context, "messages"));
+		expect(plan.url.startsWith("https://api.anthropic.com/")).toBe(true);
+		expect(JSON.stringify(bodyOf(plan))).toContain("cc_version=2.1.290.561");
+		expect(JSON.stringify(bodyOf(plan))).toContain("cc_version=2.1.280.");
+	});
 });
 
 // ---------------------------------------------------------------------------
@@ -631,6 +673,29 @@ describe("count_tokens", () => {
 		expect(body["max_tokens"]).toBeUndefined();
 		const messages = body["messages"] as Record<string, unknown>[];
 		expect(messages.some((message) => message["role"] === "system")).toBe(true);
+	});
+
+	test("非官方 base_url 的 count_tokens 同样不发送计费头", async () => {
+		const defaultAccount = makeAccount();
+		const relay = makeAccount({ raw: { ...defaultAccount.raw, base_url: "https://relay.example/anthropic" } });
+		const provider = makeProvider({ accounts: [relay] });
+		const context = makeContext({
+			operation: "count_tokens",
+			inbound: "messages",
+			source: "claude",
+			body: {
+				model: "claude-sonnet-4-5-20250929",
+				system: [
+					{ type: "text", text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;" },
+					{ type: "text", text: "house rules" },
+				],
+				messages: [{ role: "user", content: "count me" }],
+			},
+		});
+		const plan = await provider.build(makeUpstream(context, "messages", undefined, "sk-ant-oat-test", relay));
+		const serialized = JSON.stringify(bodyOf(plan));
+		expect(serialized).not.toContain("x-anthropic-billing-header");
+		expect(serialized).toContain("house rules");
 	});
 });
 

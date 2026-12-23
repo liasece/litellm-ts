@@ -49,6 +49,8 @@ import type { SubscriptionAccountScheduler, SubscriptionAccountSelection } from 
 import { createStreamTranslator, translateRequest, translateResponse } from "../../protocol/translate";
 import type { ProtocolEvent, ProtocolPayload } from "../../protocol/types";
 import { encodeSseEvent, isSseResponse, readSseEvents } from "../../protocol/sse";
+import { stripAnthropicBillingHeaderFromMessagesBody } from "../../protocol/shared/anthropicBillingHeader";
+import { isOfficialAnthropicUrl } from "../../shared/AnthropicDestination";
 import { resolveSessionKey } from "./session";
 import { restoreToolNames } from "./toolNames";
 import type {
@@ -415,6 +417,32 @@ interface RecoveryProbeFailure {
 
 /** 能安全派生恢复探针的操作；其余操作（图片、视频等）的请求体不适合当连通性探针。 */
 const RECOVERY_PROBE_OPERATIONS = new Set<SubscriptionOperation>(["chat", "messages", "responses"]);
+
+/**
+ * 非官方 Messages 上游的订阅计划去掉 Claude Code 计费头。
+ *
+ * 这个落点拿的是 adapter 解析完账号与 base URL 后的最终 plan.url：官方 Anthropic
+ * 原样保留；其它订阅源的 base_url 即使被覆盖也按真实目的地判。Claude 自己的
+ * Cloaking 计费头已经由适配器按同一 final base URL 关掉，这里只兜底清掉转换后的块。
+ * @param plan - 适配器刚构造好的计划
+ */
+function stripForeignSubscriptionMessagesBillingHeader(plan: SubscriptionUpstreamPlan): SubscriptionUpstreamPlan {
+	if (plan.protocol !== "messages" || isOfficialAnthropicUrl(plan.url)) {
+		return plan;
+	}
+	if (plan.body === null || typeof plan.body !== "object" || Array.isArray(plan.body)) {
+		return plan;
+	}
+	const body = stripAnthropicBillingHeaderFromMessagesBody(plan.body as Record<string, unknown>);
+	if (body === plan.body) {
+		return plan;
+	}
+	return {
+		...plan,
+		body: body,
+		...(plan.logBody === undefined ? {} : { logBody: redactPlanBody(body) }),
+	};
+}
 
 /**
  * 订阅执行桥。
@@ -867,13 +895,14 @@ export class SubscriptionBridge {
 							upstreamModel: upstreamModel,
 						});
 		}
-		const plan = await adapter.build({
+		const builtPlan = await adapter.build({
 			...context,
 			upstream: upstream,
 			upstreamBody: upstreamBody,
 			account: latest,
 			credential: credential,
 		});
+		const plan = stripForeignSubscriptionMessagesBillingHeader(builtPlan);
 		// 方言名随计划流向下游调用点；协议对不上说明适配器路由和构体各说各话，先记下来再继续，
 		// 因为响应方向的翻译已经按 dialect.base 定好了，此时换协议只会把错误推得更远。
 		if (plan.protocol !== dialect.base) {

@@ -32,6 +32,7 @@ import {
 	truncateOpenAIUser,
 } from "../../shared/json";
 import type { RequestTranslator } from "../../types";
+import { stripAnthropicBillingHeaderFromMessagesBody } from "../../shared/anthropicBillingHeader";
 import { budgetToEffort } from "../../shared/effort";
 
 /** Responses 的 `text.format.name` 必填，Anthropic 没有对应字段，缺省补一个稳定名称。 */
@@ -659,10 +660,12 @@ function claudeSessionIdOf(userId: string | undefined): string | undefined {
 
 /**
  * 把 Messages 请求体翻译成 Responses 请求体。
- * @param body - Messages 请求体
+ * @param inputBody - Messages 请求体
  * @param context - 模型映射
  */
-export const convertRequest: RequestTranslator = (body, context) => {
+export const convertRequest: RequestTranslator = (inputBody, context) => {
+	// Responses 出口必然不是 Anthropic 官方；计费头会在下面被拼进 instructions，提前整块删掉。
+	const body = stripAnthropicBillingHeaderFromMessagesBody(inputBody);
 	const metadata = recordAt(body, "metadata");
 	const output: Record<string, unknown> = { model: context.upstreamModel };
 	const systemTexts = systemTextsOf(body["system"]);

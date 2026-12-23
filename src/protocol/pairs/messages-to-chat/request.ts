@@ -27,6 +27,7 @@ import { stringifyArguments } from "../../shared/json";
 import { budgetToEffort } from "../../shared/effort";
 import { stopSequences } from "../../shared/sampling";
 import { anthropicContentParts } from "../../codec/anthropic";
+import { stripAnthropicBillingHeaderFromMessagesBody } from "../../shared/anthropicBillingHeader";
 
 /**
  * Chat Completions 的 `response_format.json_schema.name` 必填；
@@ -505,10 +506,13 @@ function chatResponseFormat(value: unknown): Record<string, unknown> | undefined
 
 /**
  * 翻译入口请求。
- * @param body - 入口请求体
+ * @param inputBody - 入口请求体
  * @param context - 模型映射上下文
  */
-export const convertRequest: RequestTranslator = (body, context) => {
+export const convertRequest: RequestTranslator = (inputBody, context) => {
+	// 非官方 Chat 出口不再发送 Claude Code 的计费头；它在 cache 断点之前，且每次新会话
+	// 都会随首条用户消息变化。转换前按块删除，展平后才不会破坏其它 system 块的缓存标记。
+	const body = stripAnthropicBillingHeaderFromMessagesBody(inputBody);
 	const rawMessages = asRecordArray(body["messages"]);
 	const toolIdCache = new WeakMap<Record<string, unknown>, string>();
 	// 先把所有 assistant 发起的调用 ID 收齐，随后才能判断结果块有没有配对调用。

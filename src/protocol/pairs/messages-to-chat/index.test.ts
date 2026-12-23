@@ -324,6 +324,54 @@ describe("messages 请求转 chat 请求", () => {
 				reasoning_effort: "high",
 			},
 		},
+		{
+			name: "非官方 Chat 出口清除 Claude Code 计费头 system 块并保留其它块",
+			body: {
+				model: "claude-sonnet-4",
+				max_tokens: 1024,
+				stream: false,
+				system: [
+					{
+						type: "text",
+						text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;\n",
+					},
+					{ type: "text", text: "You are Claude Code.", cache_control: { type: "ephemeral" } },
+					{ type: "text", text: "按公司规则回答" },
+				],
+				messages: [{ role: "user", content: "hi" }],
+			},
+			expected: {
+				model: "upstream-model",
+				messages: [
+					{
+						role: "system",
+						content: [
+							{ type: "text", text: "You are Claude Code.", cache_control: { type: "ephemeral" } },
+							{ type: "text", text: "按公司规则回答" },
+						],
+					},
+					{ role: "user", content: "hi" },
+				],
+				max_tokens: 1024,
+				stream: false,
+			},
+		},
+		{
+			name: "只有计费头时不留下空 system 消息",
+			body: {
+				model: "claude-sonnet-4",
+				max_tokens: 1024,
+				stream: false,
+				system: [{ type: "text", text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=cli;" }],
+				messages: [{ role: "user", content: "hi" }],
+			},
+			expected: {
+				model: "upstream-model",
+				messages: [{ role: "user", content: "hi" }],
+				max_tokens: 1024,
+				stream: false,
+			},
+		},
 	];
 
 	for (const item of cases) {

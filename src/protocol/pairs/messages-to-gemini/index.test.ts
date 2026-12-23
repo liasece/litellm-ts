@@ -176,6 +176,20 @@ describe("convertRequest", () => {
 		const output = convertRequest(REQ_SYSTEM_INPUT, CONTEXT);
 		expect(normalizeIds(output)).toEqual(REQ_SYSTEM_EXPECTED);
 	});
+	it("非官方 Gemini 出口清除 Claude Code 计费头 system 块", () => {
+		const output = convertRequest(
+			{
+				model: "client-model",
+				system: [
+					{ type: "text", text: "x-anthropic-billing-header: cc_version=2.1.290.561; cc_entrypoint=sdk-cli;" },
+					{ type: "text", text: "按公司规则回答" },
+				],
+				messages: [{ role: "user", content: "hi" }],
+			},
+			CONTEXT,
+		) as { systemInstruction?: { parts?: Record<string, unknown>[] } };
+		expect(output.systemInstruction?.parts).toEqual([{ text: "按公司规则回答" }]);
+	});
 	const REQ_TOOLS_INPUT = {
 		model: "client-model",
 		max_tokens: 200,
