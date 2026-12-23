@@ -11,6 +11,7 @@
  * 是同一个冻结数组，调用方可以用 `===` 判断本次结果是内置回退。
  */
 
+import { commandCodeWireProtocolFromEntry } from "../commandcodeEndpoints";
 import { openCodeRouteByFamily, openCodeWireProtocol } from "../opencodeProtocol";
 import { isOpenKodoChatEntry, openKodoProtocolFromRecord } from "../openkodoProtocol";
 import type { SubscriptionCatalogModel, SubscriptionWireProtocol } from "../types";
@@ -36,9 +37,22 @@ export const DYNAMIC_CATALOG_TIMEOUT_MS = 15_000;
 /** 有动态目录的来源。 */
 export type DynamicCatalogSource = "commandcode" | "opencode-go" | "openkodo";
 
-/** CommandCode 的默认路由：只有 Claude 家族必须走 messages，其余走 responses。 */
+/** CommandCode 的名称兜底路由：只有 Claude 家族必须走 messages，其余走 responses。 */
 const COMMANDCODE_CLAUDE_ROUTE: SubscriptionWireProtocol = "messages";
 const COMMANDCODE_DEFAULT_ROUTE: SubscriptionWireProtocol = "responses";
+
+/**
+ * 按模型名推断 CommandCode 的路由。
+ *
+ * 只在条目没有声明 `supported_endpoints` 时使用（冷启动、老缓存、测试桩）。线上目录
+ * 每个条目都带声明，按名字猜会把「只能用 chat」的条目判成 responses 并得到上游 400。
+ * @param id - 上游模型 ID（可带 vendor 前缀）
+ */
+function commandCodeRouteByFamily(id: string): SubscriptionWireProtocol {
+	const name = id.trim().toLowerCase();
+	const lastSegment = name.includes("/") ? name.slice(name.lastIndexOf("/") + 1) : name;
+	return lastSegment.startsWith("claude") ? COMMANDCODE_CLAUDE_ROUTE : COMMANDCODE_DEFAULT_ROUTE;
+}
 
 /**
  * 内置回退目录。
@@ -415,9 +429,11 @@ function mapDynamicModels(source: DynamicCatalogSource, entries: readonly unknow
 /**
  * 解析一个上游模型条目的路由协议。
  *
- * OpenCode Go 以条目声明的 `recommended_api` / `api` 为准（见
- * {@link openCodeWireProtocol}），名称前缀只在条目没声明时兜底；CommandCode 仍按
- * Claude 家族分派。
+ * 两家都以条目自身的声明为准：OpenCode Go 读 `recommended_api` / `api`（见
+ * {@link openCodeWireProtocol}），CommandCode 读 `supported_endpoints`（见
+ * {@link commandCodeWireProtocolFromEntry}）。名称只在条目没声明时兜底——上游会用
+ * 400 `Model ... is not available on this endpoint` 拒绝走错端点，按名字猜就必然
+ * 在这类条目上失败。
  * @param source - 来源
  * @param id - 上游模型 ID
  * @param entry - 上游条目原始对象
@@ -425,9 +441,7 @@ function mapDynamicModels(source: DynamicCatalogSource, entries: readonly unknow
  */
 function dynamicProtocol(source: DynamicCatalogSource, id: string, entry: Record<string, unknown>): SubscriptionWireProtocol | undefined {
 	if (source === "commandcode") {
-		const name = id.trim().toLowerCase();
-		const lastSegment = name.includes("/") ? name.slice(name.lastIndexOf("/") + 1) : name;
-		return lastSegment.startsWith("claude") ? COMMANDCODE_CLAUDE_ROUTE : COMMANDCODE_DEFAULT_ROUTE;
+		return commandCodeWireProtocolFromEntry(entry) ?? commandCodeRouteByFamily(id);
 	}
 	// OpenCode Go：以条目声明的 recommended_api / api 为准，名称前缀只兜底。
 	return openCodeWireProtocol(entry) ?? openCodeRouteByFamily(id);

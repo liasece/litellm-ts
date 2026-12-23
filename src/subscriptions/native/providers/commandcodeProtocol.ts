@@ -120,7 +120,11 @@ export function isCommandCodeClaudeModel(model: string): boolean {
 }
 
 /**
- * 按插件 `routeFor`/`DefaultRoute` 选择上游协议。
+ * 名称兜底路由：只在没有上游 `supported_endpoints` 声明时使用。
+ *
+ * 声明优先，因为上游会以 400 `Model ... is not available on this endpoint` 拒绝走错
+ * 端点；实际选择见适配器的 `route()`。这里保留「Claude 走 messages、其余 responses」
+ * 作为冷启动、目录刷新失败与老缓存时的落点，与插件 `routeFor`/`DefaultRoute` 一致。
  * @param model - 模型 ID
  * @returns Claude 走 messages，其余走 responses
  */

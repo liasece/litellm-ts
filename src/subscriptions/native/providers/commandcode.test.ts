@@ -21,6 +21,7 @@ import type {
 } from "../types";
 import { createStreamTranslator, translateRequest, translateResponse } from "../../../protocol/translate";
 import type { ProtocolEvent } from "../../../protocol/types";
+import { registerUpstreamModelInfoService, resetUpstreamModelInfoService } from "../../../types/upstreamModelInfo";
 import { createCommandCodeProvider } from "./commandcode";
 import {
 	COMMANDCODE_ANTHROPIC_VERSION,
@@ -213,6 +214,91 @@ describe("CommandCode 上游错误语义", () => {
 
 		expect(provider.classifyFailure?.(403, "plain text")).toBeUndefined();
 		expect(provider.classifyFailure?.(403, { error: { type: "something_new" } })).toBeUndefined();
+	});
+});
+
+describe("CommandCode 按上游 supported_endpoints 路由", () => {
+	afterEach(() => {
+		resetUpstreamModelInfoService();
+	});
+
+	/** 注册只含给定协议声明的元信息桩；与真实服务一样只回答被问到的模型。 */
+	function registerDeclaredProtocols(entries: Record<string, SubscriptionWireProtocol>): void {
+		registerUpstreamModelInfoService({
+			get: () => undefined,
+			record: (source, modelId) =>
+				source === "commandcode" && modelId in entries
+					? {
+							source: "commandcode",
+							modelId: modelId,
+							status: "ok",
+							metadata: { protocol: entries[modelId] },
+							fetchedAt: new Date(0),
+							expiresAt: new Date(0),
+						}
+					: undefined,
+			metadata: (source, modelId) => (source === "commandcode" && modelId in entries ? { protocol: entries[modelId] } : undefined),
+			models: () => [],
+		});
+	}
+
+	// 回归：`stealth/crux-alpha:free` 只声明 `/chat/completions`，按名字推成 responses 时
+	// 上游返回 400 `Model ... is not available on this endpoint`，整条部署不可用。
+	it("声明只能用 chat 的条目按 chat 路由，不被名称兜底改成 responses", () => {
+		registerDeclaredProtocols({ "stealth/crux-alpha:free": "chat" });
+		const provider = makeProvider();
+
+		expect(provider.route(makeContext({ model: "stealth/crux-alpha:free" })).base).toBe("chat");
+		// public 前缀不影响按声明路由
+		expect(provider.route(makeContext({ model: "commandcode/stealth/crux-alpha:free" })).base).toBe("chat");
+	});
+
+	it("声明里同时有 responses 与 chat 时保留 responses，与默认路由一致", () => {
+		registerDeclaredProtocols({ "reflection/beam-contributor:free": "responses" });
+		const provider = makeProvider();
+
+		expect(provider.route(makeContext({ model: "reflection/beam-contributor:free" })).base).toBe("responses");
+	});
+
+	it("没有上游声明时回落到名称兜底", () => {
+		registerDeclaredProtocols({});
+		const provider = makeProvider();
+
+		expect(provider.route(makeContext({ model: "claude-sonnet-5-5" })).base).toBe("messages");
+		expect(provider.route(makeContext({ model: "deepseek/deepseek-v4.1-flash" })).base).toBe("responses");
+	});
+
+	// 修复上线时库里已有解析器没写 protocol 的旧缓存（TTL 4 小时）。只读 metadata 会让
+	// crux 继续被送去 /responses 并 400；读记录里的原始 supported_endpoints 才能立刻生效。
+	it("旧缓存没有 metadata.protocol 时读原始 supported_endpoints", () => {
+		registerUpstreamModelInfoService({
+			get: () => undefined,
+			record: (source, modelId) =>
+				source === "commandcode" && modelId === "stealth/crux-alpha:free"
+					? {
+							source: "commandcode",
+							modelId: modelId,
+							status: "ok",
+							// 升级前落库的形状：有 metadata，但没有 protocol。
+							metadata: { displayName: "Crux Alpha", contextWindow: 1_048_576, peakPricingEvaluated: true },
+							raw: { id: modelId, supported_endpoints: ["/chat/completions"] },
+							fetchedAt: new Date(0),
+							expiresAt: new Date(0),
+						}
+					: undefined,
+			metadata: () => undefined,
+			models: () => [],
+		});
+		const provider = makeProvider();
+
+		expect(provider.route(makeContext({ model: "stealth/crux-alpha:free" })).base).toBe("chat");
+	});
+
+	it("声明为 messages 的非 Claude 条目按 messages 路由", () => {
+		registerDeclaredProtocols({ "moonshotai/Kimi-K3": "messages" });
+		const provider = makeProvider();
+
+		expect(provider.route(makeContext({ model: "moonshotai/Kimi-K3" })).base).toBe("messages");
 	});
 });
 

@@ -6,26 +6,31 @@
  * 适配器只负责「上游怎么说话」——路由、URL、请求头、会话亲和、工具命名空间与
  * reasoning 的线上形态；账号选择、凭据刷新、协议转换与 HTTP 调用由 bridge 完成。
  *
- * 路由与插件 `catalog.routeFor`/`DefaultRoute` 一致：
+ * 上游端点由模型自己的 `supported_endpoints` 决定，与入口协议无关（入口只影响协议
+ * 转换）。目录里仅 chat 的条目占 20/118，例如 `stealth/crux-alpha:free` 只声明
+ * `/chat/completions`；按模型名猜成 responses 会被上游 400
+ * `Model ... is not available on this endpoint` 拒绝。没有声明时才回到名称兜底：
  *
- * | 入口协议 | Claude 模型 | 其余模型 |
+ * | 入口协议 | Claude 模型（无声明） | 其余模型（无声明） |
  * | --- | --- | --- |
  * | chat | /messages | /responses |
  * | messages | /messages | /responses |
  * | responses | /messages | /responses |
  *
- * 上游 `/responses` 原样承载 Responses 的 `namespace` 工具与思考摘要，因此默认路由
- * 不需要工具拍平；只有显式落到 `/chat/completions` 时（插件 `route-overrides`
- * 的场景）才拍平成 `<namespace>__<name>` 并在响应里还原，规则与 LiteLLM 的
- * Responses 兼容层一致。
+ * 上游 `/responses` 原样承载 Responses 的 `namespace` 工具与思考摘要，因此落到
+ * `/responses` 时不需要工具拍平；落到 `/chat/completions` 时（上游只声明了 chat）
+ * 才拍平成 `<namespace>__<name>` 并在响应里还原，规则与 LiteLLM 的 Responses
+ * 兼容层一致。
  */
 
 import { ApiError } from "../../../core/api/ApiError";
 import type { CliProxyAccountQuota, CliProxyQuotaWindow } from "../../../cliproxy/CliProxyTypes";
 import type { SubscriptionFailureKind } from "../../../shared/SubscriptionFailure";
+import { getUpstreamModelInfoService } from "../../../types/upstreamModelInfo";
 import type { SubscriptionAccountStore } from "../accountStore";
 import { createApiKeyAuth } from "../auth/apiKey";
 import { catalogForSource, refreshDynamicCatalog } from "../catalog/catalog";
+import { commandCodeWireProtocolFromEntry } from "../commandcodeEndpoints";
 import { quotaForAccount } from "../quota/quota";
 import type {
 	SubscriptionAccount,
@@ -199,6 +204,34 @@ function commandCodeFailureKind(status: number, body: unknown): SubscriptionFail
 }
 
 /**
+ * 选择模型的实际上游协议。
+ *
+ * 上游 `/models` 每个条目自带 `supported_endpoints`，元信息服务把归一化后的结论
+ * 缓存在 `metadata.protocol`。有声明时以它为准：`stealth/crux-alpha:free` 只声明
+ * `/chat/completions`，按名字推成 `/responses` 会被上游 400
+ * `Model ... is not available on this endpoint` 拒绝。没有声明时（冷启动、目录刷新
+ * 失败、升级前落库的老记录）才回到名称兜底，避免把上游新上架、没有已知家族前缀的
+ * 模型判成不支持。
+ *
+ * 老缓存不能只靠 `metadata.protocol`：解析器加上这个字段之前落库的记录里没有它，
+ * 而 TTL 是 4 小时。所以像 OpenCode Go 一样再读一次记录里的原始条目
+ * （`raw.supported_endpoints`），让新代码在旧缓存上立刻生效，不必等刷新或清库。
+ * @param model - 请求模型（可带 `commandcode/` 前缀）
+ */
+function commandCodeRouteFromCatalog(model: string): SubscriptionWireProtocol {
+	const trimmed = model.trim();
+	const bare = trimmed.toLowerCase().startsWith(COMMANDCODE_PUBLIC_PREFIX)
+		? trimmed.slice(COMMANDCODE_PUBLIC_PREFIX.length).trim()
+		: trimmed;
+	const record = getUpstreamModelInfoService()?.record(COMMANDCODE_SOURCE, bare);
+	const declared = record?.metadata?.protocol ?? commandCodeWireProtocolFromEntry(record?.raw);
+	if (declared === "chat" || declared === "messages" || declared === "responses") {
+		return declared;
+	}
+	return commandCodeRouteForModel(model);
+}
+
+/**
  * CommandCode 适配器实现。
  */
 class CommandCodeProvider implements SubscriptionProviderAdapter {
@@ -246,10 +279,15 @@ class CommandCodeProvider implements SubscriptionProviderAdapter {
 
 	/**
 	 * 选择上游协议。
+	 *
+	 * 优先按上游目录声明的 `supported_endpoints`：`stealth/crux-alpha:free` 这类条目
+	 * 只声明 `/chat/completions`，按名字推成 `/responses` 会被上游 400
+	 * `Model ... is not available on this endpoint` 拒绝。没有声明时（冷启动、目录
+	 * 刷新失败、老缓存）才回到「Claude 走 messages、其余 responses」的名称兜底。
 	 * @param context - 请求上下文
 	 */
 	route(context: SubscriptionRequestContext): SubscriptionDialect {
-		return providerDialect("commandcode", commandCodeRouteForModel(context.model), COMMANDCODE_DIALECT_HOOKS);
+		return providerDialect("commandcode", commandCodeRouteFromCatalog(context.model), COMMANDCODE_DIALECT_HOOKS);
 	}
 
 	/**

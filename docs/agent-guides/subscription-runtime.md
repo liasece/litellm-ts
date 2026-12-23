@@ -51,10 +51,12 @@
 | Kimi        | `kimi.<inbound>`（count_tokens 固定 messages）                        | 入口协议             | thinking 参数、UUID 形式的签名                                                          |
 | Antigravity | `antigravity.gemini`                                                  | gemini               | Cloud Code `v1internal` 信封与 `response` 解包，`thinkingLevel`、`thoughtSignature`     |
 | xAI         | `xai.responses`                                                       | responses            | `encrypted_content` 回放，只接 Responses                                                |
-| CommandCode | `commandcode.responses`、`commandcode.messages`                       | responses / messages | Claude 家族转走 Messages、工具表单化、响应补 reasoning、`CommandCode-Session-Id` 会话头 |
+| CommandCode | `commandcode.chat`、`commandcode.messages`、`commandcode.responses`   | 模型元信息声明的协议 | 工具表单化、响应补 reasoning、`CommandCode-Session-Id` 会话头                           |
 | OpenCode Go | `opencode-go.chat`、`opencode-go.messages`、`opencode-go.responses`   | 模型元信息声明的协议 | `x-opencode-session` 会话头、按模型挑端点                                               |
 | DevEco Code | `deveco.chat`                                                         | chat                 | 华为会话/任务头、思考开关、HTTP 200 错误体改写                                          |
 | OpenKodo    | `openkodo.chat`、`openkodo.messages`、`openkodo.responses`            | 模型元信息声明的协议 | 模型 ID 改写、`developer`→`system`、Messages 补 `max_tokens`                            |
+
+CommandCode 的端点按上游 `/models` 条目自带的 `supported_endpoints` 选择，规则在 `subscriptions/native/commandcodeEndpoints.ts`，目录解析、上游元信息（`metadata.protocol`）与请求侧 `route()` 三处共用。多协议按 responses → messages → chat 取值，保留 responses 以承载 namespace 工具与思考摘要；条目没有声明时才按名称兜底（Claude 走 messages、其余 responses）。2026-12-23 修复前只按名称路由，`stealth/crux-alpha:free` 这类「仅 `/chat/completions`」的条目（目录中占 20/118）会被送去 `/responses` 并收到上游 400 `Model ... is not available on this endpoint`。
 
 CommandCode Provider API 自 2026-12-23 00:00 UTC 起要求 GOAT、Pro、Max 套餐的对话请求带 `CommandCode-Session-Id`；缺失会返回 400 `session_id_required`，且请求不计费。适配器发送桥接层解析出的会话 ID，既接受上游文档列出的客户端会话头，也接受请求体会话字段、metadata 与首条用户消息摘要；实际头值必须由 1..256 个可打印 ASCII 字符组成，否则改用会话键的 SHA-256，保证同一会话仍得到稳定且合法的值。MOAT API 的 `/inference/v1` 不要求该头。
 

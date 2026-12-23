@@ -98,6 +98,32 @@ describe("CommandCode 动态目录", () => {
 		expect((await fetchCommandCodeCatalog("k", envelope.fetchImpl))[0]).toMatchObject({ id: "gpt-6-sol", protocol: "responses" });
 	});
 
+	// 回归：`stealth/crux-alpha:free` 只声明 `/chat/completions`，按名称兜底会判成
+	// responses，请求被上游以 400 `not available on this endpoint` 拒绝。
+	it("按 supported_endpoints 声明路由，声明缺失时才用名称兜底", async () => {
+		const { fetchImpl } = mockFetch(200, {
+			data: [
+				{ id: "stealth/crux-alpha:free", supported_endpoints: ["/chat/completions"] },
+				{ id: "claude-opus-5", supported_endpoints: ["/messages"] },
+				{ id: "reflection/beam-contributor:free", supported_endpoints: ["/chat/completions", "/responses"] },
+				{ id: "deepseek/deepseek-v4.1-flash", supported_endpoints: ["/chat/completions", "/responses", "/messages"] },
+				{ id: "legacy-no-endpoints" },
+				{ id: "claude-sonnet-5-5" },
+			],
+		});
+
+		const models = await fetchCommandCodeCatalog("cc-key", fetchImpl);
+
+		expect(models.map((model) => `${model.id}=${model.protocol}`)).toEqual([
+			"stealth/crux-alpha:free=chat",
+			"claude-opus-5=messages",
+			"reflection/beam-contributor:free=responses",
+			"deepseek/deepseek-v4.1-flash=responses",
+			"legacy-no-endpoints=responses",
+			"claude-sonnet-5-5=messages",
+		]);
+	});
+
 	it("上游返回空列表时按空目录处理，不回退内置列表", async () => {
 		const { fetchImpl } = mockFetch(200, { data: [] });
 		await expect(fetchCommandCodeCatalog("cc-key", fetchImpl)).resolves.toEqual([]);

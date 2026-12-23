@@ -74,12 +74,36 @@ describe("上游模型元信息解析器", () => {
 
 	it("CommandCode：只有 context_length，输出上限与价格保持缺省", () => {
 		const metadata = commandcodeUpstreamAdapter
-			.parse([{ id: "gpt-6-luna", name: "GPT-6 Luna", context_length: 400_000, supported_endpoints: ["responses"] }])
+			.parse([{ id: "gpt-6-luna", name: "GPT-6 Luna", context_length: 400_000, supported_endpoints: ["/responses"] }])
 			.get("gpt-6-luna");
 		// 目录里没有倍率也要记下「看过并且没有」，计费侧据此才敢接管峰时规则。
-		expect(metadata).toEqual({ displayName: "GPT-6 Luna", contextWindow: 400_000, peakPricingEvaluated: true });
+		expect(metadata).toEqual({
+			displayName: "GPT-6 Luna",
+			contextWindow: 400_000,
+			protocol: "responses",
+			peakPricingEvaluated: true,
+		});
 		expect(metadata?.maxOutputTokens).toBeUndefined();
 		expect(metadata?.inputCostPerToken).toBeUndefined();
+	});
+
+	// 回归：`stealth/crux-alpha:free` 只声明 `/chat/completions`。元信息里不写协议时，
+	// 请求侧只能按名字兜底成 responses，上游回 400 `not available on this endpoint`。
+	it("CommandCode：把 supported_endpoints 归一化成 protocol，供请求侧选端点", () => {
+		const metadata = commandcodeUpstreamAdapter.parse([
+			{ id: "stealth/crux-alpha:free", context_length: 1_048_576, supported_endpoints: ["/chat/completions"] },
+			{ id: "claude-opus-5", supported_endpoints: ["/messages"] },
+			{ id: "reflection/beam-contributor:free", supported_endpoints: ["/chat/completions", "/responses"] },
+			{ id: "embeddings-only", supported_endpoints: ["/embeddings"] },
+			{ id: "legacy-no-endpoints" },
+		]);
+		expect(metadata.get("stealth/crux-alpha:free")?.protocol).toBe("chat");
+		expect(metadata.get("claude-opus-5")?.protocol).toBe("messages");
+		// 多协议保留 responses：与既有默认路由一致，不会改变已在生产使用的条目。
+		expect(metadata.get("reflection/beam-contributor:free")?.protocol).toBe("responses");
+		// 没有可承接的对话端点时不标协议，请求侧据此回到名称兜底而不是硬套端点。
+		expect(metadata.get("embeddings-only")?.protocol).toBeUndefined();
+		expect(metadata.get("legacy-no-endpoints")?.protocol).toBeUndefined();
 	});
 
 	it("Codex：context_window 与 reasoning levels；不臆造输出上限", () => {
