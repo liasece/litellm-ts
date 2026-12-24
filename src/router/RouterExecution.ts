@@ -31,6 +31,7 @@ import { getRetryPolicyOverride, shouldRetryThisError } from "./RouterRetryPolic
 import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
 import { invokeRouterCallback } from "./RouterCallbacks";
 import { buildResponseHeaders } from "./RouterResponseHeaders";
+import { checkReasoningResponse, guardReasoningStream } from "./ReasoningRepetition";
 import { buildDeploymentSpendInfo, resolveDeploymentProvider } from "./RouterSpendInfo";
 import { maskCooldownEntries } from "./CooldownMasking";
 import { buildCooldownDiagnostics } from "./CooldownDiagnostics";
@@ -503,6 +504,10 @@ export async function executeWithFallback(
 					continue;
 				}
 
+				if (!stream) {
+					checkReasoningResponse(deployment, body);
+				}
+
 				// GAP #11: PY checks 200 responses for content_filter finish_reason
 				checkContentFilterOn200Response(body, model, deployment.model_name, ctx.fallbackHandler);
 
@@ -544,7 +549,7 @@ export async function executeWithFallback(
 						const streamSession = new StreamSessionState();
 						let emitted = false;
 						try {
-							for await (const chunk of stream) {
+							for await (const chunk of guardReasoningStream(stream, response, deployment)) {
 								if (typeof chunk === "object" && chunk !== null) {
 									const chunkRecord = chunk as Record<string, unknown>;
 									// provider 策略同时识别 chat 的 {error} 与 Responses 的 response.failed，

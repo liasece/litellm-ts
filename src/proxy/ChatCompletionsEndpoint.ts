@@ -45,6 +45,7 @@ import type { StreamingCheckpoint } from "../spend/StreamingCheckpointScheduler"
 import { SpendUseCase, type SpendSession } from "../usecases/spend/SpendUseCase";
 import { runCommonChecks } from "../auth/AuthChecks";
 import { CallType, SpendLogStatus } from "../types/spend";
+import { guardReasoningStream } from "../router/ReasoningRepetition";
 import { buildDeploymentSpendInfo, resolveDeploymentProvider } from "../router/RouterSpendInfo";
 import { providerStreamChunkError } from "../router/RouterExecutor";
 import { chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
@@ -942,7 +943,11 @@ async function handleStreamingResponse(
 			let retryBeforeOutput = false;
 
 			try {
-				const stream = (provider as unknown as StreamingProvider).streamResponse(response);
+				const stream = guardReasoningStream(
+					(provider as unknown as StreamingProvider).streamResponse(response),
+					response,
+					deployment,
+				);
 				const deploymentProvider = resolveDeploymentProvider(deployment);
 				for await (const chunk of stream) {
 					if (typeof chunk === "object" && chunk !== null) {

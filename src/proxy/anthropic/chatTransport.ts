@@ -2,7 +2,7 @@
  * Anthropic Messages → Chat Completions 的直连翻译通道。
  *
  * `/v1/messages` 的原生路径把 Anthropic 请求体直接透传给说 Messages 协议的上游。
- * 但只有 OpenAI 兼容 Chat Completions 的部署（例如本机 amperegen）无法消费
+ * 但只有 OpenAI 兼容 Chat Completions 的部署无法消费
  * Anthropic 的内容块：上游模板遇到 `thinking` 之类的 part 会直接 400。这里用
  * `src/protocol` 已有的 messages→chat 转换器完成请求、非流式响应与 SSE 流两个
  * 方向的翻译，并保持与 Chat 直连路径相同的口径（响应改写、输出上限限缩、脱敏、
@@ -22,6 +22,7 @@ import { redactConfiguredSecrets } from "../../core/api/redactConfiguredSecrets"
 import { applyPrivacyMaskingToUpstream } from "../../privacy/PrivacyDispatch";
 import { privacyScopeTargetOf } from "../../privacy/PrivacyScope";
 import { clampDeploymentOutputLimit } from "../../router/OutputLimitClamp";
+import { checkReasoningResponse, guardReasoningStream } from "../../router/ReasoningRepetition";
 import { resolveDeploymentProvider } from "../../router/RouterSpendInfo";
 import { streamErrorPayloadMessage } from "../../router/StreamErrorPayload";
 import { recordUpstreamStreamError } from "../../router/UpstreamExchange";
@@ -43,10 +44,10 @@ export interface AnthropicChatRequestContext {
 }
 
 /**
- * qwen4 官方档位到本机 amperegen 模板可接受档位的映射。
+ * qwen4 官方档位到早期本地模板可接受档位的映射。
  *
  * qwen4-35b-a3b 的 Chat API 声明支持 minimal/low/medium/high/xhigh/max/none 并
- * 自行收敛，但 amperegen 的 chat_template 直接拒绝这 4 个之外的字符串；Claude
+ * 自行收敛，但早期本地部署的 chat_template 直接拒绝这 4 个之外的字符串；Claude
  * Code 的 effortLevel=medium 因此会收到 400。映射按 Qwen 官方等价关系折叠，
  * none/off 交给模板的 off 分支关闭思考。
  */
@@ -132,8 +133,7 @@ export function buildAnthropicChatProviderRequest(
 /**
  * 为 Chat 出口估算 /v1/messages/count_tokens 的输入 token 数。
  *
- * Chat Completions 没有标准的 token 计数接口，且本机 amperegen 也没有 tokenize
- * 路由；这里按翻译后真正要发给上游的 Chat 消息与工具做本地估算。结果只用于客户端
+ * Chat Completions 没有标准的 token 计数接口。这里按翻译后真正要发给上游的 Chat 消息与工具做本地估算。结果只用于客户端
  * 的上下文预算提示，不等于上游分词器的精确计数。
  * @param attempt - 当前 Chat attempt
  * @param anthropicBody - 已按原生路径准备好的 Anthropic 请求体
@@ -189,7 +189,7 @@ async function* translateAnthropicChatStream(
 	}
 	const translator = createStreamTranslator("messages", "chat", context);
 	const providerName = resolveDeploymentProvider(attempt.deployment);
-	for await (const chunk of attempt.provider.streamResponse(response)) {
+	for await (const chunk of guardReasoningStream(attempt.provider.streamResponse(response), response, attempt.deployment)) {
 		const chunkRecord = typeof chunk === "object" && chunk !== null ? (chunk as unknown as Record<string, unknown>) : undefined;
 		if (chunkRecord !== undefined) {
 			// 在 messages←chat 翻译前读取供应商原始错误块：翻译器会把 code/type 压成
@@ -285,6 +285,7 @@ export async function completeAnthropicChatAttempt(
 	}
 	const raw = (await response.json()) as unknown;
 	onUpstreamContext?.(createUpstreamLogContext(request, response, raw, attempt.deployment));
+	checkReasoningResponse(attempt.deployment, raw);
 	const chatResponse = attempt.provider.transformResponse(attempt.deployment.litellm_params.model, raw);
 	return translateResponse("messages", "chat", chatResponse as unknown as Record<string, unknown>, {
 		model: context.requestedModel,

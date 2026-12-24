@@ -15,7 +15,7 @@ export const DEEPSEEK_THINKING_DOWNGRADE_PARAM = "__litellm_deepseek_thinking_do
  * 判断错误是否来自“思考模式推理必须回显”的上游拒绝。
  *
  * 除了回显缺失（`must be passed back`），上游模板遇到请求里的 `thinking` 内容块时
- * 也会以 400 拒绝（amperegen/qwen 模板：`Tokenization failed: Unexpected content part
+ * 也会以 400 拒绝（早期 Qwen 模板：`Tokenization failed: Unexpected content part
  * type thinking`）。两者都不能原样重试，只有关闭思考并剔除历史思考块才有可能通过。
  * @param error - 上游抛出的错误
  */

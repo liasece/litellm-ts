@@ -59,6 +59,7 @@ import type { DrizzleDb } from "../core/db/Database";
 import type { Router as LiteLLMRouter } from "../router/Router";
 import type { ModelResponse } from "../types/openai";
 import { ProviderUpstreamError, executeWithFallbackChain, requireUpstreamAttempt, type UpstreamAttempt } from "./AnthropicUpstreamDispatch";
+import { checkReasoningResponse, guardReasoningStream } from "../router/ReasoningRepetition";
 import { buildDeploymentSpendInfo, resolveDeploymentProvider } from "../router/RouterSpendInfo";
 import { providerErrorStatus } from "../core/api/ProviderErrorPriority";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
@@ -369,7 +370,7 @@ async function _openAnthropicStream(
 		);
 	}
 
-	return _streamAnthropicSse(result);
+	return guardReasoningStream(_streamAnthropicSse(result), result, attempt.deployment, parseSsePayload);
 }
 
 // ========== 端点注册 ==========
@@ -1105,6 +1106,7 @@ export function registerAnthropicMessagesEndpoints(
 									}
 									executedNsAttempt = attempt;
 									const responseData = (await result.json()) as Record<string, unknown>;
+									checkReasoningResponse(attempt.deployment, responseData);
 									// 非流式没有「首 token 写回下游」：completionStartTime 取响应完整可用的时刻，
 									// TTFT 因此等于端到端耗时（对齐 PY 非流式口径）。记录即补写在途行。
 									nsCompletionStartTime = markFirstContentFrame(req);
@@ -1230,6 +1232,7 @@ export function registerAnthropicMessagesEndpoints(
 										}
 										executedNsAttempt = attempt;
 										const responseData = (await result.json()) as Record<string, unknown>;
+										checkReasoningResponse(attempt.deployment, responseData);
 										// 同上：非流式以响应完整可用作为 TTFT 终点。
 										nsCompletionStartTime = markFirstContentFrame(req);
 										upstreamLogContext = createUpstreamLogContext(
