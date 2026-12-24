@@ -10,21 +10,22 @@ function enabled(deployment: Deployment): boolean {
 }
 
 // 短语会换序，连续相同的 token 串不一定出现。要求多段持续重复，给正常的列举和演算留出空间。
-function repetitive(text: string): boolean {
+function diversity(text: string): number {
 	const distinct = new Set<string>();
 	const count = text.length - GRAM + 1;
 	for (let i = 0; i < count; i++) {
 		distinct.add(text.slice(i, i + GRAM));
 		if (distinct.size >= count * 0.2) {
-			return false;
+			break;
 		}
 	}
-	return true;
+	return distinct.size / count;
 }
 
 class ReasoningWindow {
 	private _pending = "";
-	private _consecutive = 0;
+	private _lowDiversity = 0;
+	private _veryLowDiversity = 0;
 
 	push(text: unknown): boolean {
 		if (typeof text !== "string") {
@@ -32,9 +33,12 @@ class ReasoningWindow {
 		}
 		this._pending += text;
 		while (this._pending.length >= WINDOW) {
-			this._consecutive = repetitive(this._pending.slice(0, WINDOW)) ? this._consecutive + 1 : 0;
+			const ratio = diversity(this._pending.slice(0, WINDOW));
+			// 工具调用前的长演算也会暂时出现约 15% 的多样性，只有极低时才提前中止。
+			this._lowDiversity = ratio < 0.2 ? this._lowDiversity + 1 : 0;
+			this._veryLowDiversity = ratio < 0.1 ? this._veryLowDiversity + 1 : 0;
 			this._pending = this._pending.slice(WINDOW);
-			if (this._consecutive >= 4) {
+			if (this._veryLowDiversity >= 4 || this._lowDiversity >= 10) {
 				return true;
 			}
 		}

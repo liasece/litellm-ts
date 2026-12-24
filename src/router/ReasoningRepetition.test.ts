@@ -80,6 +80,13 @@ describe("自建 Qwen4 推理重复", () => {
 		expect(() => checkReasoningResponse(target, { choices: choices })).not.toThrow();
 	});
 
+	it("允许工具调用前暂时重复的演算，持续空转仍要中止", () => {
+		const sequence = Array.from({ length: 80 }, (_, i) => String(i).padStart(4, "0")).join("");
+		const window = sequence.repeat(7).slice(0, 2048);
+		const reasoning = (count: number) => ({ choices: [{ message: { reasoning: window.repeat(count) } }] });
+		expect(() => checkReasoningResponse(target, reasoning(8))).not.toThrow();
+		expect(() => checkReasoningResponse(target, reasoning(10))).toThrow("repetition_detected");
+	});
 	it("非流式检查完整思考，跳过其他模型和提供商", () => {
 		const output = { output: [{ type: "reasoning", content: [{ text: repeated }] }] };
 		expect(() => checkReasoningResponse(target, output)).toThrow("repetition_detected");
