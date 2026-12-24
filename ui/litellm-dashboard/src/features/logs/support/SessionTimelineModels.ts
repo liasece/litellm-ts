@@ -27,6 +27,8 @@ export interface SessionTimelineEvent {
 	id: string;
 	/** 事件所属的上下文分支；旧响应可能没有该字段。 */
 	branch_id?: string;
+	/** 结算时归并出的消息序列分支 ID；历史行与在途行没有该字段。 */
+	lineage_branch_id?: string;
 	request_id: string;
 	role: "system" | "user" | "assistant" | "tool" | "request" | "error";
 	label: string;

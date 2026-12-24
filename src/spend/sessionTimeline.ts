@@ -115,6 +115,14 @@ export interface SessionTimelineSourceRow {
 	readonly request_first_system_prompt?: string | null;
 	/** Stable identity of the first system block, available before payload compaction. */
 	readonly request_branch_system_key?: string | null;
+	/**
+	 * 结算时归并出的会话分支 ID（`LiteLLM_SpendLogs.branch_id`，Git 式消息序列血缘）。
+	 *
+	 * 与 `request_branch_system_key` 推导出的展示分支是两套口径：后者只按首条 system
+	 * 提示词区分上下文，前者按完整消息序列的最长公共前缀区分同一上下文内的分叉。
+	 * 历史行与在途行没有该值。
+	 */
+	readonly branch_id?: string | null;
 	/** Prefix of the first system prompt used as a branch tab label. */
 	readonly request_branch_system_prompt?: string | null;
 	/** Prefix of the second system prompt used for auxiliary request classification. */
@@ -179,6 +187,13 @@ export interface SessionTimelineItem {
 	 * 不带该字段的旧响应按单分支处理。
 	 */
 	readonly branch_id?: string;
+	/**
+	 * 结算时归并出的会话分支 ID，与本项的展示分支 `branch_id` 无关。
+	 *
+	 * 展示分支只能区分「不同 system 提示词」的上下文；同一上下文里客户端改写历史产生的
+	 * 分叉，两条请求的 system 完全相同，只有消息序列的前缀能区分。历史行与在途行不带该字段。
+	 */
+	readonly lineage_branch_id?: string;
 	/** Spend-log request identity used to open the underlying request details. */
 	readonly request_id: string;
 	/** Conversation role or synthetic event category used for rendering. */
@@ -1997,6 +2012,7 @@ export class SessionTimelineBuilder {
 	 * @param row - Logged request and optional compact-history classification metadata.
 	 */
 	public add(row: SessionTimelineSourceRow): void {
+		const requestItemStart = this._items.length;
 		if (
 			!this._options.includeAuxiliary &&
 			row.internal_call_type !== "builtin_capability" &&
@@ -2251,6 +2267,16 @@ export class SessionTimelineBuilder {
 		}
 		this._recordThinkingItems(messageItemStart);
 		this._order.addSequence(requestItemIndices);
+		// 本请求新产生的每个事件都归属同一结算分支；历史行没有该值，保持字段缺省。
+		const lineageBranchId = typeof row.branch_id === "string" && row.branch_id.length > 0 ? row.branch_id : null;
+		if (lineageBranchId !== null) {
+			for (let index = requestItemStart; index < this._items.length; index += 1) {
+				const item = this._items[index];
+				if (item !== undefined) {
+					this._items[index] = { ...item, lineage_branch_id: lineageBranchId };
+				}
+			}
+		}
 	}
 
 	/**

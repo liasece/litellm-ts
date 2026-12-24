@@ -71,6 +71,7 @@ import {
 } from "./sessionTimelineImageAssets";
 import { hydrateSpendLogRows } from "./SpendLogBlocks";
 import { spendReportingRepositoryFor } from "../repositories/SpendReportingRepository";
+import { listVisibleSessionBranches } from "../repositories/SessionBranchRepository";
 import {
 	DEFAULT_SESSION_TIMELINE_WINDOW,
 	MAX_SESSION_TIMELINE_WINDOW,
@@ -624,6 +625,18 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 		);
 		res.setHeader("Server-Timing", timings.map((timing) => `${timing.name};dur=${timing.durationMs.toFixed(1)}`).join(", "));
 		return payload;
+	});
+
+	// ========== /spend/logs/session/branches ==========
+	// 会话分支列表（P2）。会话分组仍由 session_group_key 决定，分支是叠加属性：同分组内
+	// 消息序列出现分叉时才会有多条。可见性以 SpendLogs 为准，只返回调用方可见的分支。
+	registerRoute(router, { method: "get", path: "/spend/logs/session/branches" }, async (req) => {
+		const group = parseSessionGroupQuery(req.query as Record<string, unknown>);
+		const requestedTeamId = typeof req.query.team_id === "string" && req.query.team_id.length > 0 ? req.query.team_id : undefined;
+		const visibilityClause = await resolveSpendVisibilityClause(db, req.auth, requestedTeamId);
+		const sessionKey = sessionGroupKey(group);
+		const branches = await listVisibleSessionBranches(db, sessionKey, visibilityClause);
+		return { session_key: sessionKey, branches: branches };
 	});
 
 	// ========== /spend/logs/ui/batch ==========

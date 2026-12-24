@@ -416,3 +416,23 @@
 	line-height: 18px;
 	font-size: 11px;
 }
+
+/* 消息序列分支：与按 system 提示词划分的展示 Tab 并排，用更轻的胶囊表示分叉关系。 */
+.session-simulation__lineage {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 6px;
+}
+.session-simulation__lineage-title {
+	font-size: 12px;
+	color: var(--ld-text-secondary);
+}
+.session-simulation__lineage-branch {
+	cursor: pointer;
+	font-size: 11px;
+}
+.session-simulation__lineage-branch--active {
+	outline: 1px solid var(--ld-primary);
+}

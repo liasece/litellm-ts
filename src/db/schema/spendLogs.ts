@@ -82,6 +82,8 @@ export const liteLLM_SpendLogs = pgTable(
 			() => sql`litellm_session_group_key(metadata, session_id, request_id)`,
 		),
 		status: text("status").$type<SpendLogStatus>(),
+		/** 会话分支 ID（P1）：结算时按消息块前缀归并写入；历史行为 NULL。 */
+		branch_id: text("branch_id"),
 		mcp_namespaced_tool_name: text("mcp_namespaced_tool_name"),
 		/**
 		 * 代理请求端点的路径投影（去掉 query），来源 `proxy_server_request.url`。

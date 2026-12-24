@@ -13,3 +13,4 @@ export { LiteLLM_SubscriptionAccount } from "./subscriptionAccounts";
 export { LiteLLM_SubscriptionAccountState } from "./subscriptionAccountState";
 export { LiteLLM_UpstreamKeyAccount } from "./upstreamKeyAccount";
 export { LiteLLM_HealthCheckLatest } from "./healthChecks";
+export { liteLLM_Sessions, liteLLM_SessionBranches } from "./sessionBranch";

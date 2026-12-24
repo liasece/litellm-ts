@@ -241,6 +241,14 @@
       "tag": "0029_spend_log_filter_indexes",
       "file": "0029_spend_log_filter_indexes.sql",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798100000000,
+      "tag": "0030_session_branches",
+      "file": "0030_session_branches.sql",
+      "breakpoints": true
     }
   ]
 }

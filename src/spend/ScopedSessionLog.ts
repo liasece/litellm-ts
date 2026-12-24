@@ -36,6 +36,8 @@ export async function readOwnSessionLogs(db: DrizzleDb, query: SessionLogQuery) 
 				end_time: row.end_time ? new Date(row.end_time).toISOString() : null,
 				model: row.model,
 				status: row.status,
+				// 结算时归并出的会话分支 ID；在途行与历史行为 null，下游据此判断是否同一分支。
+				branch_id: row.branch_id,
 				request: row.proxy_server_request.body,
 				response: live?.response ?? row.response ?? null,
 			};

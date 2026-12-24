@@ -714,5 +714,8 @@
 	"Select a {entity} series": "选择{entity}系列",
 	"Reset spotlight": "取消聚光",
 	"All {entity} in the selected range": "所选区间的全部{entity}",
-	"Click a column heading to sort. The default order is Token descending. Totals cover the entire selected range.": "点击表头可排序；默认按 Token 降序。数值为整个所选区间的合计。"
+	"Click a column heading to sort. The default order is Token descending. Totals cover the entire selected range.": "点击表头可排序；默认按 Token 降序。数值为整个所选区间的合计。",
+	"Message-sequence branches": "消息序列分支",
+	"Show all branches": "显示全部分支",
+	"Fork depth": "分叉深度"
 }

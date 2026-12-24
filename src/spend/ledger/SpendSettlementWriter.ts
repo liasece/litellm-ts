@@ -27,6 +27,7 @@ import { parseReservationScopeKey } from "../../repositories/SpendReservationRep
 import { spendRepositoryFor } from "../../repositories/SpendRepository";
 import { spendSettlementRepositoryFor } from "../../repositories/SpendSettlementRepository";
 import { upstreamKeyAccountRepositoryFor } from "../../repositories/UpstreamKeyAccountRepository";
+import { resolveSessionBranch } from "../../repositories/SessionBranchRepository";
 import { CallType, SpendLogStatus } from "../../types/spend";
 import type { SpendLog, SpendLogTrackResult } from "../../types/spend";
 import {
@@ -381,6 +382,10 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		},
 		validateSpendMetadataFields(metadataSettings["spend_logs_metadata_fields"]),
 	);
+	// P1 会话分支归并所需的会话键；无会话键或消息不可用时不分支（branch_id 保持 NULL）。
+	const sessionGroupKeyRaw = logEntry.metadata?.["session_group_key"];
+	const sessionGroupKey = typeof sessionGroupKeyRaw === "string" ? sessionGroupKeyRaw : undefined;
+
 	const insertData: SpendLogInsertValues = {
 		request_id: logEntry.request_id,
 		call_type: logEntry.call_type || CallType.ACompletion,
@@ -430,6 +435,7 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		messages: blockEncoding?.messages ?? stripUntrustedBlockRefs(logEntry.messages ?? {}),
 
 		session_id: logEntry.session_id ?? randomUUID(),
+		branch_id: null,
 		request_duration_ms: requestDurationMs,
 		status: logEntry.status ?? SpendLogStatus.Success,
 		request_tags: (logEntry.request_tags ?? logEntry.tags ?? []) as unknown as Record<string, unknown>[],
@@ -460,7 +466,10 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 			// 块与 SpendLog 行同事务：回滚时不留下无主的块，提交后块立即可被后续请求复用。
 			// 分批写入，避免超长会话把绑定参数数量顶到 PostgreSQL 上限；只写判存确认缺失的块。
 			await writeSpendLogBlocks(tx, blocksToInsert);
-			const inserted = await spendRepositoryFor(db).insertSpendLog(tx, insertData);
+			// 分支归并与流水插入同事务：head 推进与 branch_id 必须原子落库，否则结算回滚会
+			// 留下「已推进却没有对应流水」的幽灵分支。无会话键/消息时返回 null。
+			const branchId = await resolveSessionBranch(tx, sessionGroupKey, logEntry.messages, logEntry.request_id);
+			const inserted = await spendRepositoryFor(db).insertSpendLog(tx, { ...insertData, branch_id: branchId });
 			if (!inserted) {
 				// 历史 SpendLog 已经代表另一次已提交 attempt；不得用当前 attempt 的 spend
 				// 终结一个来源不明的 reservation。

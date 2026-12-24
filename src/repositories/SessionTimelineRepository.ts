@@ -335,6 +335,7 @@ export class SessionTimelineRepository extends BaseRepository {
 			startTime: liteLLM_SpendLogs.startTime,
 			endTime: liteLLM_SpendLogs.endTime,
 			model: spendLogExecutionModelSql(),
+			branch_id: liteLLM_SpendLogs.branch_id,
 			status: spendLogStatusSql(liteLLM_SpendLogs.status, liteLLM_SpendLogs.metadata),
 			metadata_status: spendLogStatusSql(
 				sql<string | null>`CASE WHEN jsonb_typeof(${metadata}) = 'object' THEN ${metadata}->>'status' ELSE NULL END`,

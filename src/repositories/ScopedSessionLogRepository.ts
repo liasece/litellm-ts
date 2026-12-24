@@ -34,6 +34,8 @@ export interface SessionLogRow extends Record<string, unknown> {
 	model: string;
 	/** 在途或结算状态。 */
 	status: string;
+	/** 会话分支 ID；在途行与历史行为 null。 */
+	branch_id: string | null;
 	/** 引用别名的还原依据。 */
 	messages: unknown;
 	/** 只保留客户端正文。 */
@@ -63,13 +65,13 @@ export async function listOwnSessionLogs(db: DrizzleDb, query: SessionLogQuery):
 		${cursor}`;
 	const order = sql`ORDER BY "startTime" ${direction}, request_id ${direction} LIMIT ${query.limit + 1}`;
 	const result = await db.execute<SessionLogRow>(sql`
-		SELECT request_id, "startTime" AT TIME ZONE 'UTC' AS start_time, "endTime" AT TIME ZONE 'UTC' AS end_time, model, status, messages,
+		SELECT request_id, "startTime" AT TIME ZONE 'UTC' AS start_time, "endTime" AT TIME ZONE 'UTC' AS end_time, model, status, branch_id, messages,
 			jsonb_build_object('body', proxy_server_request->'body') AS proxy_server_request, response
 		FROM (
-			(SELECT request_id, "startTime", "endTime", model, status, messages, proxy_server_request, response
+			(SELECT request_id, "startTime", "endTime", model, status, branch_id, messages, proxy_server_request, response
 			 FROM ${liteLLM_SpendLogs} WHERE ${scope} AND session_group_key = ${query.group} ${order})
 			UNION ALL
-			(SELECT request_id, "startTime", NULL, model, status, NULL, proxy_server_request,
+			(SELECT request_id, "startTime", NULL, model, status, NULL, NULL, proxy_server_request,
 				coalesce(metadata->'streaming_execution'->'response', metadata->'responses_execution'->'response')
 			 FROM ${liteLLM_ActiveRequests} WHERE ${scope} AND metadata->>'session_group_key' = ${query.group}
 				AND status = 'in_progress' AND expires_at > now() AT TIME ZONE 'UTC' ${order})

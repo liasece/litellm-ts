@@ -59,6 +59,7 @@ const internalCallSchema = z.object({
 const eventSchema = z.object({
 	id: z.string(),
 	branch_id: z.string().optional(),
+	lineage_branch_id: z.string().optional(),
 	request_id: z.string(),
 	role: z.enum(["system", "user", "assistant", "tool", "request", "error"]),
 	label: z.string(),
@@ -124,6 +125,33 @@ const updateSchema = z.object({
 });
 export const parseSessionTimeline = (value: unknown): SessionTimelineResponse => responseSchema.parse(value);
 export const parseSessionTimelineUpdate = (value: unknown): SessionTimelineUpdate => updateSchema.parse(value);
+const lineageBranchSchema = z.object({
+	branch_id: z.string(),
+	parent_branch_id: z.string().nullable(),
+	base_depth: z.number(),
+	head_depth: z.number(),
+	first_request_id: z.string().nullable(),
+	last_request_id: z.string().nullable(),
+	request_count: z.number(),
+	created_at: z.string(),
+	updated_at: z.string(),
+});
+export type SessionLineageBranch = z.infer<typeof lineageBranchSchema>;
+/** 读取会话里按消息序列归并出的分支（与展示用的 system 分支是两套口径）。 */
+export async function fetchSessionLineageBranches(
+	group: SessionGroupRef,
+	teamId: string | undefined,
+	signal?: AbortSignal,
+): Promise<SessionLineageBranch[]> {
+	const params = new URLSearchParams({ session_group_type: group.type, session_group_id: group.id });
+	if (teamId) params.set("team_id", teamId);
+	const response = await dashboardFetch(getApiBaseUrl() + "/spend/logs/session/branches?" + params.toString(), { signal });
+	if (!response.ok) {
+		throw new Error("Session branches request failed with HTTP " + response.status);
+	}
+	const parsed = z.object({ session_key: z.string(), branches: z.array(lineageBranchSchema) }).parse(await response.json());
+	return parsed.branches;
+}
 export interface TimelineSocketCallbacks {
 	open(): void;
 	frame(frame: Record<string, unknown>): void;
