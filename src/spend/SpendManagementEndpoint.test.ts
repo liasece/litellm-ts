@@ -971,6 +971,42 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				});
 			});
 
+			it("status_filter=in_progress 跳过已结算表查询，只查在途", async () => {
+				// 已结算行状态域为 success/failure/cancelled/aborted，不可能命中 in_progress；
+				// 若仍带状态 CASE 扫 LiteLLM_SpendLogs，All Time 下每次全表约 850ms。
+				// 这里断言该筛选下不再发出对 LiteLLM_SpendLogs 的 count。
+				const activeRow = {
+					...SAMPLE_UI_ROW,
+					request_id: "req-active",
+					startTime: new Date("2025-02-09T23:59:00Z"),
+					spend: 0,
+					status: "in_progress",
+					metadata: { status: "in_progress" },
+				};
+				const { db, calls } = makeMockDb({
+					responses: [
+						[{ count: 1 }],
+						[{ request_id: "req-active", startTime: activeRow.startTime }],
+						[],
+						[activeRow],
+						[],
+						[],
+						[],
+						[],
+					],
+				});
+				const app = makeAppWithAuth(db, PROXY_ADMIN_AUTH);
+				const res = await request(app).get(
+					"/spend/logs/ui?start_date=2025-02-01 00:00:00&end_date=2025-02-15 23:59:59&include_active=true&status_filter=in_progress",
+				);
+
+				expect(res.status).toBe(200);
+				const spendCounts = calls.filter((call) => call.hasCount && call.whereSql?.includes("LiteLLM_SpendLogs"));
+				expect(spendCounts).toHaveLength(0);
+				expect(res.body.total).toBe(1);
+				expect(res.body.active_total).toBe(1);
+			});
+
 			it("include_active 缺省时响应不带 active_total", async () => {
 				const { db } = makeMockDb({ data: [SAMPLE_UI_ROW], count: [{ count: 1 }] });
 				const app = makeAppWithAuth(db, PROXY_ADMIN_AUTH);

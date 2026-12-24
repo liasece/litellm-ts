@@ -391,31 +391,37 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 		// where 条件（一次构造复用于 count + select）。可见性裁剪恒有返回值，这里再兜底一次
 		// FALSE，避免条件意外变空时读到全表（All Time 只去掉时间谓词，不放宽可见性）。
 		const repository = spendReportingRepositoryFor(db);
-		const spendLogsWhereClause =
-			and(
-				repository.uiSpendLogsWhereClause({
-					startDate: startDateObj,
-					endDate: endDateObj,
-					teamId: effectiveTeamId,
-					apiKey: effectiveApiKey,
-					user: effectiveUserId,
-					requestId: requestIdFilter,
-					model: modelFilter,
-					modelId: modelIdFilter,
-					endUser: endUserFilter,
-					sessionId: sessionIdFilter || undefined,
-					statusFilter: statusFilter,
-					minSpend: minSpendFilter ?? undefined,
-					maxSpend: maxSpendFilter ?? undefined,
-					keyAlias: keyAliasFilter,
-					errorCode: errorCodeFilter,
-					errorMessage: errorMessageFilter,
-				}),
-				visibilityClause,
-			) ?? sql`FALSE`;
+		// in_progress / queued 只存在于在途表：已结算行状态域为 success/failure/cancelled/aborted，
+		// 永远不可能命中这两种状态。若仍带状态 CASE 去扫已结算表，All Time 下每次全表约 850ms
+		// （服务器慢语句日志实测，且被列表轮询反复触发）。这里把已结算侧直接置为 FALSE，
+		// count / 行键 / 明细分页都立即返回空，只查在途表。
+		const completedExcluded = statusFilter === "in_progress" || statusFilter === "queued";
+		const spendLogsWhereClause = completedExcluded
+			? sql`FALSE`
+			: (and(
+					repository.uiSpendLogsWhereClause({
+						startDate: startDateObj,
+						endDate: endDateObj,
+						teamId: effectiveTeamId,
+						apiKey: effectiveApiKey,
+						user: effectiveUserId,
+						requestId: requestIdFilter,
+						model: modelFilter,
+						modelId: modelIdFilter,
+						endUser: endUserFilter,
+						sessionId: sessionIdFilter || undefined,
+						statusFilter: statusFilter,
+						minSpend: minSpendFilter ?? undefined,
+						maxSpend: maxSpendFilter ?? undefined,
+						keyAlias: keyAliasFilter,
+						errorCode: errorCodeFilter,
+						errorMessage: errorMessageFilter,
+					}),
+					visibilityClause,
+				) ?? sql`FALSE`);
 
 		// count 查询：使用同一 whereClause，避免总数与明细不一致。
-		const completedTotal = await repository.countSpendLogs(spendLogsWhereClause);
+		const completedTotal = completedExcluded ? 0 : await repository.countSpendLogs(spendLogsWhereClause);
 		const activeWhereClause = includeActive
 			? and(
 					repository.activeRequestsWhereClause({
