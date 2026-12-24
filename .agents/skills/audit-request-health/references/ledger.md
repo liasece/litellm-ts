@@ -60,7 +60,7 @@
       "sampleRequestIds": ["54f5a15d-518e-4631-8b3a-36f946c55333"],
       "rootCause": "客户端回放 OpenAI 系 encrypted_content，目标 vLLM 无条件拒绝",
       "action": {
-        "kind": "compat-fix", // compat-fix | config-proposal | account | watch | none
+        "kind": "compat-fix", // compat-fix | bugfix | config-proposal | account | watch | none
         "commit": "0b5f49c5",
         "deployedAt": "2026-12-23T06:15:46.000Z",
         "verifiedAt": null,
