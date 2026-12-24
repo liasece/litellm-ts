@@ -8,6 +8,7 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 | ---------------------------------------- | ----------------------------------------------------------------------- |
 | `GET /spend/logs/session/timeline`       | 快照与前后分页，返回 `data`、`summary`、`window`                        |
 | `WS /spend/logs/session/timeline/stream` | 首帧同快照，之后推 `update` 增量                                        |
+| `GET /spend/logs/session/branches`       | 按消息序列归并出的分支树（`session_key` + `branches`）                  |
 | `GET /spend/cost/session`                | 公司 Key 的账单请求行；内部调用行带分类字段，便于消费方按父请求归集费用 |
 
 时间线读取范围仍由 `session_group_type + session_group_id` 与可见性条件决定；协议不新增权限旁路。
@@ -55,6 +56,21 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 | `event_count`   | 该分支在本次响应内渲染的事件数                |
 
 分支只改变展示组织，不改变 `summary` 的会话总量；窗口、游标和 `active_requests` 仍描述整个 session 分组。
+
+## 消息序列分支（血缘）
+
+上面的 Tab 只按 system 提示词区分上下文。同一上下文内部还可能发生客户端改写历史、重试或平行编辑，两条请求的 system 完全相同，只有 `messages` 序列不同，Tab 无法区分。这类差异由结算时归并出的**消息序列分支**表达，它与 Git 的 blob/commit/branch 同构：
+
+1. 消息按内容寻址（`LiteLLM_SpendLogBlocks`），块 ID 只认内容、不认顺序，顺序由有序块 ID 数组承载。
+2. 一次请求的序列与该会话现有分支的 `head_prefix` 逐位比较。`head` 是序列前缀就推进该分支；有公共前缀但不在延长线上，就以该前缀为分叉点新建子分支；零共享则新建根分支。
+3. 归并与 SpendLogs 行插入在同一事务内，同会话用事务级 advisory lock 串行化；回滚不会留下已推进却没有对应流水的分支。
+4. 分支 ID 由我们生成（`b_<uuid>`），写入 `LiteLLM_SpendLogs.branch_id`。历史行保持 `NULL`，不回溯回填。
+
+事件上的两个字段口径不同，不能混用：`branch_id` 是上面的展示 Tab（system 首行推导），`lineage_branch_id` 是这里的消息序列分支（`SpendLogs.branch_id`）。
+
+血缘身份不能直接用存储层块 ID。客户端对同一条消息可能给出等价但不同的序列化：`content` 有时是字符串、有时是单元素 text 块数组，块上还可能带请求级 `cache_control`。按字节比较会让线性追加的对话每一轮都判成分叉，因此分支比较使用归一化后的身份（去掉 `cache_control`、把字符串内容统一成 text 块数组）。存储层块 ID 不变，它服务去重与寻址。
+
+`GET /spend/logs/session/branches` 以 SpendLogs 的可见性为锚点，只返回调用方可见的分支，`request_count` 是可见行计数而不是全局计数；前缀数组只返回深度（`base_depth` / `head_depth`），不下发完整块 ID 列表。
 
 ## 内部调用的归属
 
