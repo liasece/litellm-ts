@@ -257,6 +257,14 @@
       "tag": "0031_session_prefixes",
       "file": "0031_session_prefixes.sql",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798102000000,
+      "tag": "0032_spend_effective_status",
+      "file": "0032_spend_effective_status.sql",
+      "breakpoints": true
     }
   ]
 }

@@ -36,14 +36,11 @@ describe("SpendReportingRepository", () => {
 		expect(query.sql).toContain("IS NULL");
 	});
 
-	it.each([
-		["failure", "= 'failure'"],
-		["aborted", "IN ('failure', 'aborted')"],
-	])("按 %s 筛选时可先走原始状态索引，仍按历史断开语义判定", (statusFilter, predicate) => {
-		const query = dialect.sqlToQuery(repository.uiSpendLogsWhereClause({ statusFilter }) as SQL);
-		expect(query.sql.split("CASE")[0]).toContain(`"status" ${predicate}`);
+	it.each(["failure", "aborted"] as const)("按 %s 筛选时历史断开与原生中断共享同一判定", (statusFilter) => {
+		const query = dialect.sqlToQuery(repository.uiSpendLogsWhereClause({ statusFilter: statusFilter }) as SQL);
 		expect(query.sql).toContain("termination_reason");
-		expect(query.params).toContain(statusFilter);
+		expect(query.sql).toContain("client aborted");
+		expect(query.params).toEqual([statusFilter]);
 	});
 
 	it("model_id 单值走等值匹配，多值走 IN 匹配", () => {

@@ -217,13 +217,9 @@ export class SpendReportingRepository extends BaseRepository {
 			if (args.statusFilter === "success") {
 				conditions.push(sql`(${liteLLM_SpendLogs.status} = 'success' OR ${liteLLM_SpendLogs.status} IS NULL)`);
 			} else if (args.statusFilter === "failure" || args.statusFilter === "aborted") {
-				// 历史客户端断开写成了 failure。先让状态索引排除无关行，再用兼容表达式判定这两类。
-				conditions.push(
-					args.statusFilter === "failure"
-						? sql`${liteLLM_SpendLogs.status} = 'failure'`
-						: sql`${liteLLM_SpendLogs.status} IN ('failure', 'aborted')`,
-				);
-				conditions.push(sql`${spendLogStatusSql(liteLLM_SpendLogs.status, liteLLM_SpendLogs.metadata)} = ${args.statusFilter}`);
+				// 与 0032 的部分表达式索引对齐。仅内联协议判定的固定常量，筛选输入仍使用参数绑定。
+				const effective = spendLogStatusSql(liteLLM_SpendLogs.status, liteLLM_SpendLogs.metadata).inlineParams();
+				conditions.push(sql`${liteLLM_SpendLogs.status} IN ('failure', 'aborted')`, sql`${effective} = ${args.statusFilter}`);
 			} else {
 				conditions.push(sql`${liteLLM_SpendLogs.status} = ${args.statusFilter}`);
 			}
