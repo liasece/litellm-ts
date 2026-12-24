@@ -54,7 +54,7 @@ async function plan(client, db = drizzle(client)) {
       if (!seen.has(r.physical)) {
         seen.add(r.physical);
         if (r.physical !== r.branch_id) {
-          if (r.session_kind !== "summary" && r.session_kind !== "suggestion")
+          if (!["summary", "suggestion", "compact"].includes(r.session_kind))
             last = r;
           continue;
         }
@@ -66,7 +66,7 @@ async function plan(client, db = drizzle(client)) {
         }
         const d = describeSessionMessages(input.messages, input.dsh);
         let target, kind, checkpoint;
-        if (input.kind !== "main" && last) {
+        if ((input.kind === "summary" || input.kind === "suggestion") && last) {
           const source =
             (await summaryOrigin(db, r.request_id, input)) ?? last.branch_id;
           target = redirects.get(source) ?? source;
@@ -113,7 +113,7 @@ async function plan(client, db = drizzle(client)) {
         }
         if (input.kind !== "main") continue;
       }
-      if (!["summary", "suggestion"].includes(r.session_kind)) last = r;
+      if (!["summary", "suggestion", "compact"].includes(r.session_kind)) last = r;
     }
   }
   const fingerprint = createHash("sha256")

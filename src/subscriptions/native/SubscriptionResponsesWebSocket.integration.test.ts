@@ -5,6 +5,7 @@ import WebSocket from "ws";
 import { ApiError } from "../../core/api/ApiError";
 import type { DrizzleDb } from "../../core/db/Database";
 import { setSubscriptionRequestHandler } from "../../router/SubscriptionDispatch";
+import { buildSessionPath } from "../../spend/sessionBranch";
 import * as settlement from "../../spend/SpendSettlementQueue";
 import type { SpendLog } from "../../types/spend";
 import { SubscriptionBridge } from "./bridge";
@@ -35,6 +36,7 @@ interface Harness {
 	/** 本轮记到 router 上的部署失败（用于验证冷却原因是否保留上游原文） */
 	readonly failures: Array<{ deployment: { model_info?: { id?: string } }; error: Error }>;
 	allow: boolean;
+	userId: string;
 	close: () => Promise<void>;
 }
 
@@ -100,7 +102,7 @@ async function buildHarness(db?: DrizzleDb): Promise<Harness> {
 				next(ApiError.unauthorized("API 密钥无效"));
 				return;
 			}
-			req.auth = { api_key: "sk-test", user_id: "user-1" };
+			req.auth = { api_key: "sk-test", user_id: harness.userId };
 			next();
 		},
 		authorizationGuard: { middleware: () => (_req: unknown, _res: unknown, next: () => void) => next() },
@@ -115,6 +117,7 @@ async function buildHarness(db?: DrizzleDb): Promise<Harness> {
 		calls: calls,
 		failures: failures,
 		allow: true,
+		userId: "user-1",
 		close: async () => {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		},
@@ -147,9 +150,9 @@ class MessageQueue {
 	}
 }
 
-function open(url: string): Promise<WebSocket> {
+function open(url: string, headers: Record<string, string> = {}): Promise<WebSocket> {
 	return new Promise((resolve, reject) => {
-		const socket = new WebSocket(url, { headers: { authorization: "Bearer sk-test" } });
+		const socket = new WebSocket(url, { headers: { ...headers, authorization: "Bearer sk-test" } });
 		socket.once("open", () => resolve(socket));
 		socket.once("error", reject);
 	});
@@ -286,6 +289,87 @@ it("WebSocket 逐帧转发 Responses 事件并支持 previous_response_id 合并
 	}
 });
 
+it("预热、续接与独立轮次分别使用本轮归属，切换线程或调用方时不重放其他上下文", async () => {
+	jest.replaceProperty(process, "env", { ...process.env, STORE_PROMPTS_IN_SPEND_LOGS: "true" });
+	const harness = await buildHarness({} as DrizzleDb);
+	const headerSession = "8fbb7c04-c8ef-4c85-b606-422af63354f4";
+	const thread = "3224a532-5b3f-4b90-a9e6-7bdebde51f46";
+	const socket = await open(harness.url.replace("/v1/responses", "/backend-api/codex/responses"), { "session-id": headerSession });
+	const events = new MessageQueue(socket);
+	const send = (body: Record<string, unknown>) => socket.send(JSON.stringify(body));
+	const first = { role: "user", content: "first" };
+	const follow = { type: "function_call_output", call_id: "tool-1", output: "output" };
+	const reply = { role: "assistant", content: "reply" };
+	const create = { type: "response.create", model: "client-model", input: [first] };
+	try {
+		const upstream = jest.spyOn(globalThis, "fetch");
+		const promptCacheKey = "db3abc9b-cbc0-4b01-9e30-0c1ff2bb9d1b";
+		send({ ...create, generate: false, instructions: "keep context", client_metadata: { thread_id: thread } });
+		expect((await events.next()).type).toBe("response.created");
+		expect((await events.next()).type).toBe("response.completed");
+		expect(upstream).not.toHaveBeenCalled();
+
+		const pending = nextSettledLog();
+		upstream.mockResolvedValueOnce(sse([{ type: "response.completed", response: { id: "resp_1", output: [reply] } }]));
+		send({ type: "response.append", input: [follow], prompt_cache_key: promptCacheKey });
+		expect((await events.next()).type).toBe("response.completed");
+		const log = await pending;
+		expect(log).toMatchObject({
+			call_type: "acompletion",
+			messages: [first, follow],
+			metadata: { session_group_key: "s:" + thread },
+			proxy_server_request: { url: "/backend-api/codex/responses", body: { input: [first, follow], instructions: "keep context" } },
+		});
+		expect(harness.calls[0]?.client_metadata).toBeUndefined();
+		expect(harness.calls[0]?.instructions).toBeUndefined();
+
+		send({ ...create, previous_response_id: "resp_1", client_metadata: { thread_id: headerSession } });
+		expect(await events.next()).toMatchObject({ type: "error", status: 409 });
+		harness.userId = "different-user";
+		send({ type: "response.append", input: [follow] });
+		expect(await events.next()).toMatchObject({ type: "error", status: 409 });
+		expect(harness.calls).toHaveLength(1);
+		harness.userId = "user-1";
+		const failed = nextSettledLog();
+		upstream.mockResolvedValueOnce(
+			sse([
+				{ type: "response.output_text.delta", delta: "partial" },
+				{ type: "response.failed", response: { error: { message: "failed" } } },
+			]),
+		);
+		send({ ...create, previous_response_id: "resp_1" });
+		expect((await events.next()).type).toBe("response.output_text.delta");
+		expect((await events.next()).type).toBe("error");
+		const failedLog = await failed;
+		expect(failedLog).toMatchObject({
+			status: "failure",
+			messages: [first, follow, reply, first],
+			metadata: { session_group_key: "s:" + thread },
+		});
+
+		const path = (row: SpendLog) =>
+			buildSessionPath({
+				...row,
+				groupKey: row.metadata?.session_group_key,
+				messages: row.messages,
+				proxy_server_request: row.proxy_server_request,
+			});
+		const firstPath = path(log);
+		expect(firstPath?.prefixes).toHaveLength(3);
+		expect(path(failedLog)?.prefixes.slice(0, 3)).toEqual(firstPath?.prefixes);
+		const fresh = nextSettledLog();
+		upstream.mockResolvedValueOnce(sse([{ type: "response.completed", response: { id: "resp_2", output: [] } }]));
+		send({ ...create, prompt_cache_key: promptCacheKey });
+		expect((await events.next()).type).toBe("response.completed");
+		const freshLog = await fresh;
+		expect(freshLog).toMatchObject({ status: "success", messages: [first], metadata: { session_group_key: "s:" + headerSession } });
+		expect(path(freshLog)?.system).toBeUndefined();
+	} finally {
+		socket.close();
+		await harness.close();
+	}
+});
+
 it("每轮重新鉴权，撤销密钥后不再发起上游请求", async () => {
 	const harness = await buildHarness();
 	const socket = await open(harness.url);
@@ -336,6 +420,92 @@ it("上游 429 时保留上游原文作为冷却原因，并落一条失败日�
 		const failure = harness.failures[0];
 		expect(failure?.error.message).toContain("model quota exhausted");
 		expect((failure?.error as (Error & { status_code?: number }) | undefined)?.status_code).toBe(429);
+	} finally {
+		socket.close();
+		await harness.close();
+	}
+});
+
+it("完成帧后、记账返回前到达的 append 也能按原会话顺序落账", async () => {
+	jest.replaceProperty(process, "env", { ...process.env, STORE_PROMPTS_IN_SPEND_LOGS: "true" });
+	const harness = await buildHarness({} as DrizzleDb);
+	const socket = await open(harness.url);
+	const events = new MessageQueue(socket);
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const logs: SpendLog[] = [];
+	const thread = "3224a532-5b3f-4b90-a9e6-7bdebde51f46";
+	const first = { role: "user", content: "first" };
+	const follow = { role: "user", content: "next" };
+	try {
+		const recorded = new Promise<void>((done) => {
+			jest.spyOn(settlement, "queueSpendLog").mockImplementation(async (_db, entry) => {
+				logs.push(entry);
+				if (logs.length === 1) await gate;
+				else done();
+			});
+		});
+		const complete = (id: string) => sse([{ type: "response.completed", response: { id, output: [] } }]);
+		jest.spyOn(globalThis, "fetch").mockResolvedValueOnce(complete("resp_one")).mockResolvedValueOnce(complete("resp_two"));
+		socket.send(
+			JSON.stringify({ type: "response.create", model: "client-model", input: [first], client_metadata: { thread_id: thread } }),
+		);
+		expect((await events.next()).type).toBe("response.completed");
+		socket.send(JSON.stringify({ type: "response.append", previous_response_id: "resp_one", input: [follow] }));
+		// pong 证明服务端已收到前面的 append，不依赖数据库或网络延迟。
+		await new Promise<void>((done) => {
+			socket.once("pong", () => done());
+			socket.ping();
+		});
+		expect(harness.calls).toHaveLength(1);
+		release();
+		expect((await events.next()).type).toBe("response.completed");
+		await recorded;
+		expect(logs).toHaveLength(2);
+		expect(logs[1]).toMatchObject({ messages: [first, follow], metadata: { session_group_key: "s:" + thread } });
+	} finally {
+		release();
+		socket.close();
+		await harness.close();
+	}
+});
+
+it("生成中收到 interrupt 即时停止并按当前线程记一次中断", async () => {
+	const harness = await buildHarness({} as DrizzleDb);
+	const socket = await open(harness.url);
+	const events = new MessageQueue(socket);
+	const thread = "3224a532-5b3f-4b90-a9e6-7bdebde51f46";
+	try {
+		const pending = nextSettledLog();
+		jest.spyOn(globalThis, "fetch").mockImplementationOnce(async (_url, options) => {
+			const stream = new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(Buffer.from('data: {"type":"response.created","response":{"id":"resp_busy"}}\n\n'));
+					options?.signal?.addEventListener("abort", () => controller.error(new DOMException("Client aborted", "AbortError")), {
+						once: true,
+					});
+				},
+			});
+			return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+		});
+		socket.send(
+			JSON.stringify({
+				type: "response.create",
+				model: "client-model",
+				input: [{ role: "user", content: "start" }],
+				client_metadata: { thread_id: thread },
+			}),
+		);
+		expect((await events.next()).type).toBe("response.created");
+		socket.send(JSON.stringify({ type: "response.interrupt", response_id: "resp_busy" }));
+		expect(await events.next()).toMatchObject({ type: "response.incomplete", response: { id: "resp_busy" } });
+		expect(await pending).toMatchObject({
+			status: "aborted",
+			metadata: { session_group_key: "s:" + thread, termination_reason: "client_interrupted" },
+		});
+		expect(settlement.queueSpendLog).toHaveBeenCalledTimes(1);
 	} finally {
 		socket.close();
 		await harness.close();

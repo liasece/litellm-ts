@@ -320,12 +320,12 @@ export class SessionTimelineRepository extends BaseRepository {
 
 	/** 辅助请求保留一条审计事件，正文在点开原始请求时才读取。 */
 	private _auditOnlySql(): SQL {
-		return sql`${liteLLM_SpendLogs.session_kind} IN ('summary', 'suggestion')`;
+		return sql`${liteLLM_SpendLogs.session_kind} IN ('summary', 'suggestion', 'compact')`;
 	}
 
 	/** 窗口跨过辅助请求时，基线必须来自它之前的对话快照。 */
 	conversationClause(): SQL {
-		return sql`COALESCE(${liteLLM_SpendLogs.session_kind}, 'main') NOT IN ('summary', 'suggestion', 'internal')`;
+		return sql`COALESCE(${liteLLM_SpendLogs.session_kind}, 'main') NOT IN ('summary', 'suggestion', 'compact', 'internal')`;
 	}
 
 	/** 窗口扫描只取判断窗口边界需要的字段。 */
@@ -503,6 +503,7 @@ export class SessionTimelineRepository extends BaseRepository {
 						THEN jsonb_array_length(${messages} -> ${SPEND_LOG_MESSAGE_REF_KEY})
 					ELSE NULL
 				END
+			WHEN jsonb_typeof(${body} -> 'contents') = 'array' THEN jsonb_array_length(${body} -> 'contents')
 			WHEN jsonb_typeof(${body} -> 'input') = 'array' THEN jsonb_array_length(${body} -> 'input')
 			WHEN jsonb_typeof(${body} -> ${SPEND_LOG_INPUT_REF_KEY}) = 'array'
 				THEN jsonb_array_length(${body} -> ${SPEND_LOG_INPUT_REF_KEY})
@@ -707,7 +708,7 @@ export class SessionTimelineRepository extends BaseRepository {
 		const messages = liteLLM_SpendLogs.messages;
 		const upstreamBody = this._upstreamBodySql();
 		const upstreamMessages = this._selectedMessagesSql(
-			sql`${upstreamBody} -> 'messages'`,
+			sql`COALESCE(${upstreamBody} -> 'messages', ${upstreamBody} -> 'contents')`,
 			sql`${upstreamBody} -> ${SPEND_LOG_MESSAGE_REF_KEY}`,
 			selectedIndicesJson,
 		);
@@ -730,7 +731,8 @@ export class SessionTimelineRepository extends BaseRepository {
 					'messages', NULLIF(${upstreamMessages}, '[]'::jsonb),
 					'input', ${upstreamInput},
 					'system', ${this._upstreamSystemSql()},
-					'instructions', ${upstreamBody} -> 'instructions'
+					'instructions', ${upstreamBody} -> 'instructions',
+					'systemInstruction', COALESCE(${upstreamBody} -> 'systemInstruction', ${upstreamBody} -> 'system_instruction')
 				)
 				WHEN jsonb_typeof(${messages}) = 'array' THEN COALESCE((
 					SELECT jsonb_agg(timeline_item.value ORDER BY timeline_item.ordinality)

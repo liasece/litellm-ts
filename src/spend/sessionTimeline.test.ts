@@ -19,6 +19,97 @@ function makeRow(overrides: Partial<SessionTimelineSourceRow>): SessionTimelineS
 }
 
 describe("SessionTimelineBuilder", () => {
+	it("区分独立压缩、普通回答和续接，保留费用与用户输入，不下发压缩密文或重复回答", () => {
+		const builder = new SessionTimelineBranchBuilder();
+		const question = { type: "message", role: "user", content: [{ type: "input_text", text: "first question" }] };
+		const answer = { type: "message", role: "assistant", content: [{ type: "output_text", text: "real answer" }] };
+		const marker = { type: "compaction", encrypted_content: "opaque-private-value" };
+		builder.add(
+			makeRow({
+				request_id: "source",
+				call_type: "aresponses",
+				session_kind: "source",
+				branch_id: "b_1",
+				request_payload: [question],
+				response_payload: { output: [answer, marker] },
+			}),
+		);
+		builder.add(
+			makeRow({
+				request_id: "compact",
+				call_type: "aresponses",
+				session_kind: "compact",
+				branch_id: "b_1",
+				request_payload: [question, answer],
+				response_payload: { object: "response.compaction", output: [question, answer, marker] },
+				spend: 1.25,
+				total_tokens: 2500,
+			}),
+		);
+		builder.add(
+			makeRow({
+				request_id: "next",
+				call_type: "aresponses",
+				session_kind: "continuation",
+				branch_id: "b_1",
+				request_payload: { input: [question, answer, marker, { role: "user", content: "continue" }] },
+				response_payload: { output: [{ ...answer, content: [{ type: "output_text", text: "finished" }] }] },
+			}),
+		);
+		const result = builder.build();
+		expect(result.data.filter((item) => !item.auxiliary).map((item) => [item.role, item.content])).toEqual([
+			["user", "first question"],
+			["assistant", "real answer"],
+			["user", "continue"],
+			["assistant", "finished"],
+		]);
+		expect(result.data.find((item) => item.context_transition === "source")?.content).toBe("real answer");
+		expect(result.data.find((item) => item.context_transition === "continuation")?.content).toBe("continue");
+		expect(result.data.find((item) => item.auxiliary)).toMatchObject({
+			request_id: "compact",
+			role: "request",
+			lineage_branch_id: "b_1",
+			auxiliary: { kind: "compact", spend: 1.25, total_tokens: 2500 },
+		});
+		expect(result.summary).toMatchObject({ request_count: 3, total_tokens: 2520 });
+		expect(result.summary.total_spend).toBeCloseTo(1.27);
+		expect(JSON.stringify(result)).not.toContain("opaque-private-value");
+	});
+	it("旧压缩响应只作为审计事件，累计历史中的不透明项不冒充助手或用户", () => {
+		const builder = new SessionTimelineBranchBuilder();
+		const marker = { type: "compaction", encrypted_content: "opaque-private-value" };
+		builder.add(makeRow({ request_id: "audit", response_payload: { object: "response.compaction", output: [marker] } }));
+		builder.add(makeRow({ request_id: "history", request_payload: [marker, { role: "user", content: "resume" }] }));
+		const result = builder.build();
+		expect(result.data.map((item) => [item.role, item.auxiliary?.kind])).toEqual([
+			["user", undefined],
+			["request", "compact"],
+		]);
+		expect(JSON.stringify(result)).not.toContain("opaque-private-value");
+	});
+	it("Gemini 原生 contents、缺省角色和模型回复与归一化的 parts 消息呈现一致", () => {
+		const builder = new SessionTimelineBuilder();
+		const initial = { parts: [{ text: "hello" }] };
+		const previous = { role: "model", parts: [{ text: "answer" }] };
+		builder.add(
+			makeRow({
+				request_payload: { body: { systemInstruction: { parts: [{ text: "system rule" }] }, contents: initial } },
+				response_payload: { candidates: [{ content: previous }] },
+			}),
+		);
+		builder.add(
+			makeRow({
+				request_id: "next",
+				request_payload: [{ ...initial, role: "user" }, previous, { role: "user", parts: [{ text: "follow-up" }] }],
+			}),
+		);
+		expect(builder.build().data.map((event) => [event.role, event.content])).toEqual([
+			["system", "system rule"],
+			["user", "hello"],
+			["assistant", "answer"],
+			["user", "follow-up"],
+		]);
+	});
 	it("缺块占位对象作为结构化部件保留，不退化成空消息", () => {
 		const builder = new SessionTimelineBuilder();
 		builder.add(

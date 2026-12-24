@@ -67,12 +67,42 @@ function codexCheckpoint(item: unknown): string | undefined {
 }
 
 /**
+ * 压缩结果可同时回显旧消息、旧检查点和本轮回答。只匹配最后一个有载荷的压缩项，
+ * 不能把可见回答或普通加密推理当作续接证据。
+ * @param response - 原生 Responses 输出或终帧中的 response
+ */
+export function codexOutputCheckpoint(response: unknown): string | undefined {
+	if (!record(response)) {
+		return undefined;
+	}
+	const output = response.output ?? (record(response.response) ? response.response.output : undefined);
+	if (!Array.isArray(output)) {
+		return undefined;
+	}
+	return latestCompaction(output)?.checkpoint;
+}
+
+function latestCompaction(items: readonly unknown[]) {
+	for (let i = items.length - 1; i >= 0; i--) {
+		const checkpoint = codexCheckpoint(items[i]);
+		if (checkpoint) {
+			return { checkpoint: checkpoint, checkpointIndex: i, checkpointKind: "codex" as const };
+		}
+	}
+	return undefined;
+}
+
+/**
  * 仅提取最终可见文本。reasoning 与工具输出即使包含摘要标记也不应成为下一轮的归并依据。
  * @param response - 已还原内容块的下游响应
  */
 export function summaryResponseId(response: unknown): string | undefined {
 	if (!record(response)) {
 		return undefined;
+	}
+	const compact = codexOutputCheckpoint(response);
+	if (compact) {
+		return compact;
 	}
 	let text = "";
 	if (Array.isArray(response.choices)) {
@@ -83,10 +113,6 @@ export function summaryResponseId(response: unknown): string | undefined {
 	} else if (Array.isArray(response.output)) {
 		for (let i = response.output.length - 1; i >= 0; i--) {
 			const item: unknown = response.output[i];
-			const checkpoint = codexCheckpoint(item);
-			if (checkpoint) {
-				return checkpoint;
-			}
 			if (record(item) && item.role === "assistant") {
 				text = textOf(item.content);
 				return text.trim() ? sessionCheckpointId(text) : undefined;
@@ -260,21 +286,20 @@ export function isPrunedToolContinuation(previous: unknown, current: unknown): b
  */
 export function describeSessionMessages(messages: readonly unknown[], isDsh: boolean): SessionMessageDescription {
 	const kind = isDsh ? dshRequestKind(messages.at(-1)) : "main";
-	const hasPrunedToolResult = isDsh && messages.some(isDshPrunedToolMessage);
+	if (!isDsh) {
+		return { kind: kind, hasPrunedToolResult: false, ...latestCompaction(messages) };
+	}
+	const hasPrunedToolResult = messages.some(isDshPrunedToolMessage);
 	for (let index = 0; index < Math.min(messages.length, 16); index++) {
 		const item = messages[index];
-		const checkpoint = isDsh
-			? record(item) && item.role === "user"
-				? dshCheckpoint(textOf(item.content).trim())
-				: undefined
-			: codexCheckpoint(item);
+		const checkpoint = record(item) && item.role === "user" ? dshCheckpoint(textOf(item.content).trim()) : undefined;
 		if (checkpoint) {
 			return {
 				kind: kind,
 				hasPrunedToolResult: hasPrunedToolResult,
 				checkpoint: checkpoint,
 				checkpointIndex: index,
-				checkpointKind: isDsh ? "dsh" : "codex",
+				checkpointKind: "dsh",
 			};
 		}
 	}

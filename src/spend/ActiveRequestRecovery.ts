@@ -5,13 +5,17 @@
  * 心跳已停（租约过期）的孤儿行做同样处理。两条路径都是单条跨表语句：
  * 插入终态日志、释放预留、删除在途行在同一事务内完成（SQL 见 ActiveRequestRepository）。
  *
- * 回收 SQL 用 `INSERT ... SELECT` 直接搬 `proxy_server_request`，绕过正常写路径的内容
+ * 回收 SQL 用 `INSERT ... SELECT` 按策略投影 `proxy_server_request`，绕过正常写路径的内容
  * 寻址编码；这里在同一个事务里补做编码，规则与正常落账完全一致。
  */
 
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "../db/schema";
 import { createModuleLogger } from "../core/utils/logger";
+import { dbConfigProvider } from "../core/config/DbConfigProvider";
+import { effectiveSpendMetadataFields, validateSpendMetadataFields } from "../core/validation/SpendMetadataFields";
+import type { ActiveRequestRecoveryPolicy } from "../repositories/ActiveRequestRepository";
+import { shouldStorePromptsAndResponsesInSpendLogs, shouldStoreUpstreamLogsInSpendLogs } from "./log/SpendLogPrivacy";
 import type { DrizzleDb } from "../core/db/Database";
 import { spendRepositoryFor } from "../repositories/SpendRepository";
 import {
@@ -76,7 +80,7 @@ function spendRepositoryForTx(tx: RecoveryTransaction) {
 /**
  * 把刚回收的 SpendLog 行换成内容寻址引用。
  *
- * 两条回收 SQL 都是 `INSERT ... SELECT`，直接把 `proxy_server_request` 原样搬进
+ * 两条回收 SQL 都是 `INSERT ... SELECT`，直接把允许保留的 `proxy_server_request` 搬进
  * SpendLogs，因此绕过了正常写入路径的块编码 —— 一次重启就能留下几行 1 MB 以上的
  * 完整请求体。这里在同一个事务里补做编码，规则与 {@link collectSpendLogBlocks}
  * 完全一致。
@@ -137,13 +141,62 @@ async function encodeRecoveredRequestPayloads(
 }
 
 /**
+ * 在持有在途行锁前读取配置。即使配置异常也完成中断结算，并按最小保留范围写入。
+ */
+async function recoveryPolicy(): Promise<ActiveRequestRecoveryPolicy> {
+	try {
+		const [storeBody, storeUpstream, settings] = await Promise.all([
+			shouldStorePromptsAndResponsesInSpendLogs(),
+			shouldStoreUpstreamLogsInSpendLogs(),
+			dbConfigProvider.getEffectiveParam("general_settings"),
+		]);
+		return {
+			storeBody: storeBody,
+			storeUpstream: storeUpstream,
+			fields: effectiveSpendMetadataFields(validateSpendMetadataFields(settings.spend_logs_metadata_fields)),
+		};
+	} catch {
+		logger.warn("恢复配置不可用，仅保留中断结算需要的字段");
+		return { storeBody: false, storeUpstream: false, fields: effectiveSpendMetadataFields({ include: [] }) };
+	}
+}
+
+/**
+ * 两种回收使用同一份持久化约束。归并在结算事务外进行，避免辅助查询失败回滚已释放的预算。
+ * @param db - 流水库
+ * @param at - 回收时刻
+ * @param reason - 重启恢复或租约过期
+ */
+async function recover(db: DrizzleDb, at: Date, reason: "server_restart" | "lease_expired"): Promise<number> {
+	const policy = await recoveryPolicy();
+	const repository = spendRepositoryFor(db);
+	const recovered = await db.transaction(async (tx) => {
+		const requestIds =
+			reason === ACTIVE_REQUEST_ABORT_REASON_SERVER_RESTART
+				? await repository.abortOrphanedActiveRequests(tx, at, policy)
+				: await repository.reapExpiredActiveRequests(tx, at, policy);
+		if (policy.storeBody || policy.storeUpstream) {
+			await encodeRecoveredRequestPayloads(tx, requestIds, reason);
+		}
+		return requestIds;
+	});
+	if (recovered.length > 0) {
+		const { include, exclude } = policy.fields;
+		if (policy.storeBody && (include ? include.includes("session_group_key") : !exclude?.includes("session_group_key"))) {
+			await linkRecoveredSessions(db, recovered);
+		}
+		publishSpendLogChange();
+	}
+	return recovered.length;
+}
+
+/**
  * 将进程启动前遗留的在途请求转换为可审计的 aborted SpendLog。
  *
  * 单实例服务只在开始监听端口前调用本函数，因此此时全部 in_progress 行都属于旧进程。
  * 插入终态日志、释放预算预留、删除 ActiveRequests 在同一事务中完成；已 checkpoint 的
- * response/usage 会保留（checkpoint 双 key 兼容：普通流式写 streaming_execution、
- * CLIProxy 写 responses_execution，前者优先），未知 usage 与费用保持为 0。proxy_server_request
- * 列随行保留，使 aborted 日志仍能查看原始 request。
+ * usage 与允许记录的 response 会保留（普通流式写 streaming_execution、
+ * CLIProxy 写 responses_execution，前者优先），未知 usage 与费用保持为 0。
  *
  * checkpoint 载荷只用于还原 response 列与用量列，写日志 metadata 前必须剥掉：那份累计正文
  * 单行可达数兆，留在 metadata 会让列表响应、Session 读取和 metadata 过滤一起背上整份正文。
@@ -152,16 +205,7 @@ async function encodeRecoveredRequestPayloads(
  * @returns 已回收的请求数量
  */
 export async function abortOrphanedActiveRequests(db: NodePgDatabase<typeof schema>, abortedAt: Date = new Date()): Promise<number> {
-	const recovered = await db.transaction(async (tx) => {
-		const requestIds = await spendRepositoryFor(db).abortOrphanedActiveRequests(tx, abortedAt);
-		await encodeRecoveredRequestPayloads(tx, requestIds, ACTIVE_REQUEST_ABORT_REASON_SERVER_RESTART);
-		return requestIds;
-	});
-	if (recovered.length > 0) {
-		publishSpendLogChange();
-	}
-	await linkRecoveredSessions(db, recovered);
-	return recovered.length;
+	return recover(db, abortedAt, ACTIVE_REQUEST_ABORT_REASON_SERVER_RESTART);
 }
 
 /**
@@ -174,14 +218,5 @@ export async function abortOrphanedActiveRequests(db: NodePgDatabase<typeof sche
  * @returns 已回收的请求数量
  */
 export async function reapExpiredActiveRequests(db: NodePgDatabase<typeof schema>, now: Date = new Date()): Promise<number> {
-	const recovered = await db.transaction(async (tx) => {
-		const requestIds = await spendRepositoryFor(db).reapExpiredActiveRequests(tx, now);
-		await encodeRecoveredRequestPayloads(tx, requestIds, ACTIVE_REQUEST_ABORT_REASON_LEASE_EXPIRED);
-		return requestIds;
-	});
-	if (recovered.length > 0) {
-		publishSpendLogChange();
-	}
-	await linkRecoveredSessions(db, recovered);
-	return recovered.length;
+	return recover(db, now, ACTIVE_REQUEST_ABORT_REASON_LEASE_EXPIRED);
 }

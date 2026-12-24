@@ -474,6 +474,7 @@ export function registerAnthropicMessagesEndpoints(
 		const spend = await spendUseCase.begin(req, model, {
 			callType: CallType.AMessages,
 			requestBody: cleanBody,
+			logRequestBody: originalRequestBody,
 			// 在途行与最终 SpendLog 共用到达时刻，避免「进行中」与落账后的 TTFT 跳变。
 			startTime: startTime,
 		});

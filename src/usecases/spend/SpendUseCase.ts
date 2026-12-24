@@ -38,6 +38,8 @@ export interface BeginSpendOptions {
 	readonly callType: CallType;
 	/** 原始请求体；用于估算与在途展示。 */
 	readonly requestBody: Record<string, unknown>;
+	/** 预算估算可能使用恢复过图片的消息，登记和中断回收始终以客户端原始输入为准。 */
+	readonly logRequestBody?: Record<string, unknown>;
 	/** 计费模式；图片与音频端点按件计价。 */
 	readonly costMode?: "token" | "image" | "audio";
 	/** 请求到达时刻；缺省取请求上记录的到达时间。 */
@@ -256,6 +258,7 @@ export class SpendUseCase {
 		}
 		const reservation = await reserveEndpointSpend(db, router, req, model, options.requestBody, {
 			costMode: options.costMode,
+			logRequestBody: options.logRequestBody,
 			callType: options.callType,
 			startTime: options.startTime,
 		});

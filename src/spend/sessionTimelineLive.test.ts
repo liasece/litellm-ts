@@ -234,6 +234,7 @@ describe("session timeline stream state", () => {
 			descriptor("summary", "summary", 2001),
 			descriptor("continue", "continuation", 100),
 			descriptor("suggest", "suggestion", 3000),
+			descriptor("compact", "compact", 5000),
 			descriptor("turn", "main", 102),
 			descriptor("trim", "prune", 104),
 		];

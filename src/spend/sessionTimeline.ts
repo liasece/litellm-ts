@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describeSessionMessages } from "./sessionContinuity";
+import { geminiSessionMessages } from "./sessionProtocol";
 import { SessionTimelineOrder } from "./sessionTimelineOrder";
 import { SPEND_LOG_REF_MISSING_KEY, isMissingSpendLogBlockRef } from "./SpendLogBlocks";
 import { CONTENT_FIELD_RULES, readFieldRule, reasoningTextFromBlock } from "../core/utils/contentFields";
@@ -59,6 +60,8 @@ export interface SessionTimelinePart {
 }
 
 interface ParsedMessage {
+	/** Responses 丢弃不可展示项后仍按原始下标查增量标记。 */
+	readonly inputIndex?: number;
 	readonly role: "system" | "user" | "assistant" | "tool";
 	readonly content: string;
 	readonly toolCalls?: ToolCall[];
@@ -71,6 +74,9 @@ interface ToolCall {
 	readonly name: string;
 	readonly arguments: Record<string, unknown>;
 }
+
+const AUDIT_LABELS = { summary: "上下文摘要", suggestion: "输入建议", compact: "上下文压缩" } as const;
+type SessionAuditKind = keyof typeof AUDIT_LABELS;
 
 /** Spend-log projection and optional classification metadata consumed by the timeline reducer. */
 export interface SessionTimelineSourceRow {
@@ -216,7 +222,9 @@ export interface SessionTimelineItem {
 	/** Block-level or request-level status associated with this event. */
 	readonly status?: string;
 	/** 辅助事件保留可审计的请求标识和用量，不在时间线重复展开已保存的完整输入。 */
-	readonly auxiliary?: { readonly kind: "summary" | "suggestion"; readonly spend: number; readonly total_tokens: number };
+	readonly auxiliary?: { readonly kind: SessionAuditKind; readonly spend: number; readonly total_tokens: number };
+	/** 普通对话同时产生压缩结果或使用已验证的压缩上下文，不向界面传递不透明内容。 */
+	readonly context_transition?: "source" | "continuation";
 	/** True for proxy-generated built-in capability calls; otherwise omitted. */
 	readonly internal_call?: boolean;
 	/** Built-in capability that produced this internal event, when applicable. */
@@ -407,8 +415,20 @@ function safeJsonStringify(value: unknown, pretty = false): string {
  * 客户端辅助任务即使带有完整历史，也不能视为新的用户输入。
  * @param row - 在途或已结算请求的分类结果
  */
-export function isSessionAuditRequest(row: Pick<SessionTimelineSourceRow, "session_kind">): boolean {
-	return row.session_kind === "summary" || row.session_kind === "suggestion";
+function sessionAuditKind(row: Partial<Pick<SessionTimelineSourceRow, "session_kind" | "response_payload">>): SessionAuditKind | undefined {
+	if (row.session_kind === "summary" || row.session_kind === "suggestion" || row.session_kind === "compact") {
+		return row.session_kind;
+	}
+	// 旧流水没有独立分类，明确的压缩响应对象同样不能当作新的助手回答。
+	return row.session_kind !== "source" && asRecord(row.response_payload)?.object === "response.compaction" ? "compact" : undefined;
+}
+
+/**
+ * 共享清单、冷存储读取与展示的审计判断。
+ * @param row - 轻量清单或已还原的流水
+ */
+export function isSessionAuditRequest(row: Partial<Pick<SessionTimelineSourceRow, "session_kind" | "response_payload">>): boolean {
+	return sessionAuditKind(row) !== undefined;
 }
 
 function internalTimelineFields(
@@ -886,6 +906,10 @@ function parseContentBlock(rawBlock: unknown): { part: SessionTimelinePart; tool
 		return { part: { kind: "unknown", label: "Unsupported block", sourceType: "unknown", data: rawBlock } };
 	}
 
+	// 压缩项不是模型生成的文本。即使嵌套在内容数组中，也不能走 unknown 原样展示。
+	if (block.type === "compaction") {
+		return { part: { kind: "text", label: "Context compaction", sourceType: "compaction", text: "[Context compacted]" } };
+	}
 	const functionCall = asRecord(block.functionCall);
 	if (functionCall) {
 		return toolCallPart(block, "Function call", functionCall.name, functionCall.args);
@@ -1256,6 +1280,7 @@ function parseRequestMessage(value: unknown): ParsedMessage {
 
 const RESPONSES_INPUT_ITEM_TYPES = new Set([
 	"additional_tools",
+	"compaction",
 	"message",
 	"reasoning",
 	"custom_tool_call",
@@ -1319,11 +1344,11 @@ function hasRenderableMessageContent(message: ParsedMessage): boolean {
  */
 function parseResponsesInputItems(items: unknown[]): ParsedMessage[] {
 	const result: ParsedMessage[] = [];
-	for (const item of items) {
+	for (const [inputIndex, item] of items.entries()) {
 		if (typeof item === "string") {
 			const message = parseRequestMessage({ role: "user", content: item });
 			if (hasRenderableMessageContent(message)) {
-				result.push(message);
+				result.push({ ...message, inputIndex: inputIndex });
 			}
 			continue;
 		}
@@ -1333,7 +1358,7 @@ function parseResponsesInputItems(items: unknown[]): ParsedMessage[] {
 			continue;
 		}
 		const type = typeof itemRecord.type === "string" ? itemRecord.type : "";
-		if (type === "additional_tools") {
+		if (type === "additional_tools" || type === "compaction") {
 			continue;
 		}
 
@@ -1349,7 +1374,7 @@ function parseResponsesInputItems(items: unknown[]): ParsedMessage[] {
 			message = parseRequestMessage({ role: "assistant", content: [item] });
 		}
 		if (hasRenderableMessageContent(message)) {
-			result.push(message);
+			result.push({ ...message, inputIndex: inputIndex });
 		}
 	}
 	return result;
@@ -1367,7 +1392,8 @@ function requestMessagesFrom(value: unknown): ParsedMessage[] {
 			? parseResponsesInputItems(rawMessages)
 			: rawMessages.map(parseRequestMessage)
 		: [];
-	const systemContent = body.system ?? body.instructions;
+	const geminiSystem = body.systemInstruction ?? body.system_instruction;
+	const systemContent = body.system ?? body.instructions ?? asRecord(geminiSystem)?.parts ?? geminiSystem;
 	// 上游 payload 会显式带 `system: null` / `instructions: null`；`null` 是「没有 system」，
 	// 不能当成一条空 system 消息注入，否则时间线每个窗口的首个请求会多出一条空白系统事件。
 	if (systemContent !== undefined && systemContent !== null && !result.some((message) => message.role === "system")) {
@@ -1383,10 +1409,10 @@ function requestMessagesFrom(value: unknown): ParsedMessage[] {
 			result.push(...parseResponsesInputItems(body.input));
 		}
 	}
-	if (!rawMessages && Array.isArray(body.contents)) {
-		for (const item of body.contents) {
-			const itemRecord = asRecord(item) ?? {};
-			result.push(parseRequestMessage({ role: itemRecord.role, parts: itemRecord.parts }));
+	if (!rawMessages && body.contents !== undefined) {
+		const contents = geminiSessionMessages(body.contents);
+		if (Array.isArray(contents)) {
+			result.push(...contents.map(parseRequestMessage));
 		}
 	}
 	if (result.length === 0 && typeof body.prompt === "string") {
@@ -1449,13 +1475,21 @@ function parseMessages(
 			parts: parsed.parts,
 		};
 	} else if (Array.isArray(response.output)) {
+		// 普通 Responses 可在回答之外返回压缩项。它不能成为助手消息的一部分，
+		// 否则下一轮复用正常回答时指纹不同，会重复显示并把不透明正文发到浏览器。
 		const parts = response.output.flatMap((item) => {
 			const itemRecord = asRecord(item);
+			if (itemRecord?.type === "compaction") {
+				return [];
+			}
 			if (itemRecord?.type === "message") {
 				return parseContent(itemRecord.content ?? []).parts ?? [];
 			}
 			return [parseContentBlock(item).part];
 		});
+		if (!parts.length) {
+			return { requestMessages: requestMessages, responseMessage: null };
+		}
 		const toolCalls = parts
 			.filter((part) => part.kind === "tool_call")
 			.map((part) => ({
@@ -2061,17 +2095,18 @@ export class SessionTimelineBuilder {
 		if (Number.isFinite(endMs)) {
 			this._endMs = this._endMs === null ? endMs : Math.max(this._endMs, endMs);
 		}
-		if (isSessionAuditRequest(row)) {
+		const auditKind = sessionAuditKind(row);
+		if (auditKind) {
 			this._items.push({
 				id: `${row.request_id}:auxiliary`,
 				request_id: row.request_id,
 				role: "request",
-				label: row.session_kind === "summary" ? "上下文摘要" : "输入建议",
+				label: AUDIT_LABELS[auditKind],
 				timestamp: startTimestamp,
 				model: row.model,
 				content: "辅助请求 · " + row.total_tokens + " tokens",
 				auxiliary: {
-					kind: row.session_kind === "summary" ? "summary" : "suggestion",
+					kind: auditKind,
 					spend: Number(row.spend) || 0,
 					total_tokens: Number(row.total_tokens) || 0,
 				},
@@ -2110,7 +2145,8 @@ export class SessionTimelineBuilder {
 		}
 
 		const { requestMessages, responseMessage } = parseMessages(row.request_payload, row.response_payload);
-		// 压缩后的首个 user 块来自客户端保存的上下文，不能作为用户新输入参与快速定位。
+		// 只有能读到 Harness 专用摘要文本时才把 user 块转为上下文。
+		// Codex 的压缩项已经在解析时略去，此处不能把后续真实用户输入误标为摘要。
 		const checkpointIndex =
 			row.session_kind === "continuation" ? describeSessionMessages(requestMessages, true).checkpointIndex : undefined;
 		const messageItemStart = this._items.length;
@@ -2121,13 +2157,14 @@ export class SessionTimelineBuilder {
 		requestMessages.forEach((message, index) => {
 			const fingerprint = messageHistoryFingerprint(message);
 			const snapshotOccurrence = (snapshotOccurrences.get(fingerprint) ?? 0) + 1;
-			const suppliedOccurrence = row.request_message_occurrences?.[index];
+			const originalIndex = message.inputIndex ?? index;
+			const suppliedOccurrence = row.request_message_occurrences?.[originalIndex];
 			let occurrence =
 				typeof suppliedOccurrence === "number" && Number.isSafeInteger(suppliedOccurrence) && suppliedOccurrence > 0
 					? Math.max(snapshotOccurrence, suppliedOccurrence)
 					: snapshotOccurrence;
 			const seenOccurrence = this._seenHistoryOccurrences.get(fingerprint) ?? 0;
-			if (row.request_message_delta_flags?.[index]) {
+			if (row.request_message_delta_flags?.[originalIndex]) {
 				// A copied assistant response is already represented by the
 				// preceding response event. Other tail positions are genuine new
 				// history occurrences, including intentionally repeated user text.
@@ -2299,6 +2336,15 @@ export class SessionTimelineBuilder {
 				status: row.status ?? row.metadata_status ?? undefined,
 				...internalTimelineFields(row),
 			});
+		}
+		// 只标记本次请求的一个可见事件。续接的标记来自已验证的结算归属，
+		// 无需为定位可能在快照中间的 compaction 回读整个历史或再次展示其内容。
+		if (row.session_kind === "source" || (row.session_kind === "continuation" && checkpointIndex === undefined)) {
+			const target = row.session_kind === "source" ? this._items.length - 1 : requestItemStart;
+			const item = this._items[target];
+			if (item && target >= requestItemStart) {
+				this._items[target] = { ...item, context_transition: row.session_kind };
+			}
 		}
 		this._recordThinkingItems(messageItemStart);
 		this._order.addSequence(requestItemIndices);

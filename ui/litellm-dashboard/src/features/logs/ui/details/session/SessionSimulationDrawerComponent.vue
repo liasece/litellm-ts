@@ -47,6 +47,18 @@ const branchItems = computed<UiTabItem[]>(() =>
 		count: branch.request_count,
 	})),
 );
+function eventLabel(item: SessionTimelineEvent) {
+	switch (item.auxiliary?.kind) {
+		case "compact":
+			return t("Context compaction");
+		case "summary":
+			return t("Context summary");
+		case "suggestion":
+			return t("Follow-up suggestions");
+		default:
+			return item.label;
+	}
+}
 /** 吸顶摘要的实际高度：跳转时要把目标条目停在它下方，而不是被摘要盖住。 */
 const summaryEl = ref<HTMLElement | null>(null);
 const lineageBranches = computed(() => orderLineageBranches(state.lineage));
@@ -562,13 +574,10 @@ function date(value: string) {
 						<div class="session-timeline__event-header">
 							<span>{{ date(item.timestamp) }}</span
 							><UiTag :color="tones[item.role].tag"
-								><UiLucideIcon :name="tones[item.role].icon" :size="13" />{{
-									item.auxiliary
-										? item.auxiliary.kind === "summary"
-											? t("Context summary")
-											: t("Follow-up suggestions")
-										: item.label
-								}}</UiTag
+								><UiLucideIcon :name="tones[item.role].icon" :size="13" />{{ eventLabel(item) }}</UiTag
+							><UiTag v-if="item.context_transition" color="blue">{{
+								item.context_transition === "source" ? t("Context compacted") : t("Resumed after compaction")
+							}}</UiTag
 							><UiTag v-if="item.internal_call" color="purple"
 								>{{ t("Built-in capability ·") }} {{ item.builtin_capability ?? "unknown" }}</UiTag
 							><UiTag v-if="item.private_tool_call" color="blue">{{ t("Model-initiated") }}</UiTag

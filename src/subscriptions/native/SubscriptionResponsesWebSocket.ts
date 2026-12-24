@@ -21,6 +21,8 @@ import type { UpstreamIdentity } from "../../router/UpstreamKeyIdentity";
 import type { Router } from "../../router/Router";
 import { buildDeploymentSpendInfo } from "../../router/RouterSpendInfo";
 import { hasNativeResponsesContent } from "../../proxy/NativeResponsesAccumulator";
+import { protectApiKeyForDb } from "../../spend/log/SpendLogPrivacy";
+import { resolveRequestSessionGroupKey } from "../../spend/sessionIdentity";
 import { markFirstContentFrame } from "../../spend/FirstContentFrame";
 import { calculateAndSetCost } from "../../spend/log/SpendCost";
 import { SpendUseCase } from "../../usecases/spend/SpendUseCase";
@@ -80,6 +82,10 @@ interface TurnResult {
  * 在 Dashboard 上完全不可见）。
  */
 interface TurnState {
+	/** 在途请求完成前不能把它的会话归属发布给后续轮次。 */
+	readonly groupKey?: string;
+	/** 已向客户端发出错误帧，落账时不能重复发帧。 */
+	failureSent?: boolean;
 	/** 本轮已经选中的 deployment */
 	deployment?: Deployment;
 	/** 本轮桥接层实际写入的 key/账号；作用域结束前捕获，供随后落账使用。 */
@@ -279,7 +285,7 @@ async function streamTurn(
 		throw ApiError.unavailable("Responses 上游没有返回流");
 	}
 	let result: TurnResult | undefined;
-	let failed = false;
+
 	const outputByIndex = new Map<number, unknown>();
 	const codexClient = isCodexClient(turnReq);
 	for await (const frame of readSseEvents(stream)) {
@@ -298,22 +304,25 @@ async function streamTurn(
 				outputByIndex.set(index, item);
 			}
 		}
-		if (!failed && send(socket, event) && !turnReq.litellmFirstContentFrameAt && hasNativeResponsesContent(event)) {
+		if (send(socket, event) && !turnReq.litellmFirstContentFrameAt && hasNativeResponsesContent(event)) {
 			markFirstContentFrame(turnReq);
 		}
 		const completed = turnResult(event, outputByIndex);
 		if (completed) {
 			result = completed;
+			break;
 		}
 		if (type === "response.failed" || type === "error") {
-			failed = true;
+			state.failureSent = true;
+			const cause = asRecord(asRecord(event["response"])?.["error"] ?? event["error"]);
+			throw ApiError.unavailable(typeof cause?.["message"] === "string" ? cause["message"] : "Responses 上游流返回失败事件");
 		}
 	}
-	if (!result && !failed) {
+	if (!result) {
 		throw ApiError.unavailable("Responses 上游流在完成事件前结束");
 	}
 	router.recordDeploymentSuccess(selected.deployment);
-	return { ...(result ?? { responseId: "", output: [] }), deployment: selected.deployment };
+	return { ...result, deployment: selected.deployment };
 }
 
 /**
@@ -323,7 +332,7 @@ async function streamTurn(
  * @param turn - 本轮结果
  * @param request - 本轮请求体
  * @param startedAt - 开始时间
- * @param identity - 本轮桥接层实际使用的 key/账号；作用域结束后显式传入
+ * @param state - 本轮归属与上游身份
  */
 async function recordTurnSpend(
 	db: DrizzleDb | undefined,
@@ -331,8 +340,9 @@ async function recordTurnSpend(
 	turn: TurnResult,
 	request: Record<string, unknown>,
 	startedAt: Date,
-	identity: UpstreamIdentity | undefined,
+	state: TurnState,
 ): Promise<void> {
+	const { identity } = state;
 	if (!db || !req.auth || !turn.deployment) {
 		return;
 	}
@@ -372,7 +382,9 @@ async function recordTurnSpend(
 			startTime: startedAt,
 			endTime: new Date(),
 			completionStartTime: req.litellmFirstContentFrameAt ?? null,
-			messages: request,
+			messages: request["input"],
+			proxyServerRequestBody: request,
+			metadataOverrides: state.groupKey ? { session_group_key: state.groupKey } : undefined,
 			response: { output: turn.output, usage: turn.usage },
 			usage: usage,
 			status: SpendLogStatus.Success,
@@ -400,7 +412,7 @@ async function recordTurnFailureSpend(
 	deployment: Deployment | undefined,
 	request: Record<string, unknown>,
 	startedAt: Date,
-	failure: { readonly error: unknown; readonly identity: UpstreamIdentity | undefined },
+	failure: TurnState & { readonly error: unknown; readonly disconnected: boolean; readonly interrupted: boolean },
 ): Promise<void> {
 	const { error, identity } = failure;
 	if (!db || !req.auth) {
@@ -428,9 +440,18 @@ async function recordTurnFailureSpend(
 			startTime: startedAt,
 			endTime: new Date(),
 			completionStartTime: req.litellmFirstContentFrameAt ?? null,
-			messages: request,
+			messages: request["input"],
+			proxyServerRequestBody: request,
+			metadataOverrides: {
+				...(failure.groupKey ? { session_group_key: failure.groupKey } : {}),
+				...(failure.interrupted
+					? { termination_reason: "client_interrupted" }
+					: failure.disconnected
+						? { termination_reason: "client_disconnected" }
+						: {}),
+			},
 			error: error,
-			status: SpendLogStatus.Failure,
+			status: failure.disconnected || failure.interrupted ? SpendLogStatus.Aborted : SpendLogStatus.Failure,
 		});
 	} catch (failure) {
 		logger.warn("Responses WebSocket 失败花费提交失败", { error: failure instanceof Error ? failure.message : String(failure) });
@@ -454,6 +475,10 @@ async function authenticateTurn(container: ServiceContainer, base: ExpressReques
 	delete headers["sec-websocket-protocol"];
 	const turnReq = {
 		...base,
+		// UpgradeRequest 的适配属性不可枚举，展开 IncomingMessage 时会丢失。
+		path: base.path,
+		originalUrl: base.path,
+		query: base.query,
 		method: "POST",
 		headers: headers,
 		body: body,
@@ -476,6 +501,57 @@ function hasCompaction(input: unknown[]): boolean {
 }
 
 /**
+ * 客户端在终帧后可以立即续接，此时服务端可能仍在等上一轮流关闭或记账。
+ * 只缓存一轮并按接收时间计时，避免慢上游导致整段历史在连接队列中无限堆积。
+ * @param socket - 当前连接
+ * @param interrupt - 正在生成时立即处理中断，不能等待本轮迭代结束
+ * @yields 收到的轮次请求和接收时间
+ */
+async function* receiveTurns(socket: WebSocket, interrupt: (frame: Record<string, unknown>) => void) {
+	type Frame = { payload: Record<string, unknown>; turnStartedAt: Date };
+	let pending: Frame | undefined;
+	let wake: (() => void) | undefined;
+	const notify = () => wake?.();
+	const receive = (message: WebSocket.RawData) => {
+		const turnStartedAt = new Date();
+		let payload: Record<string, unknown>;
+		try {
+			payload = asRecord(JSON.parse(message.toString()) as unknown) ?? {};
+		} catch {
+			send(socket, errorFrame(400, "WebSocket 消息必须是 JSON 对象"));
+			return;
+		}
+		if (payload.type === "response.interrupt") {
+			interrupt(payload);
+		} else if (pending) {
+			send(socket, errorFrame(409, "已有待处理的轮次"));
+		} else {
+			pending = { payload: payload, turnStartedAt: turnStartedAt };
+			notify();
+		}
+	};
+	socket.on("message", receive);
+	socket.on("close", notify);
+	try {
+		while (socket.readyState === WebSocket.OPEN) {
+			if (!pending) {
+				await new Promise<void>((resolve) => {
+					wake = resolve;
+				});
+				wake = undefined;
+				continue;
+			}
+			const next = pending;
+			pending = undefined;
+			yield next;
+		}
+	} finally {
+		socket.off("message", receive);
+		socket.off("close", notify);
+	}
+}
+
+/**
  * 处理一条客户端的 Responses WebSocket 会话。
  * @param socket - 客户端连接
  * @param container - 服务容器
@@ -483,10 +559,18 @@ function hasCompaction(input: unknown[]): boolean {
  */
 async function runSession(socket: WebSocket, container: ServiceContainer, req: ExpressRequest): Promise<void> {
 	const router = container.router;
-	let lastInput: unknown[] = [];
-	let lastOutput: unknown[] = [];
-	let lastResponseId = "";
-	let lastModel = "";
+	let previous:
+		| {
+				input: unknown[];
+				output: unknown[];
+				responseId: string;
+				model: string;
+				owner: string;
+				threadKey?: string;
+				groupKey?: string;
+				instructions?: unknown;
+		  }
+		| undefined;
 	let active: AbortController | undefined;
 	let interrupted = false;
 	const heartbeat = setInterval(() => {
@@ -504,70 +588,31 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
 	socket.on("error", close);
 	socket.on("pong", () => undefined);
 
+	const turns = receiveTurns(socket, (frame) => {
+		if (active && !active.signal.aborted) {
+			interrupted = true;
+			active.abort();
+			send(socket, {
+				type: "response.incomplete",
+				response: {
+					id: typeof frame.response_id === "string" ? frame.response_id : previous?.responseId,
+					status: "incomplete",
+					incomplete_details: { reason: "interrupted" },
+					output: [],
+				},
+			});
+		}
+	});
 	try {
-		for await (const message of (async function* (): AsyncGenerator<WebSocket.RawData> {
-			for (;;) {
-				const value = await new Promise<WebSocket.RawData | undefined>((resolve) => {
-					const onMessage = (data: WebSocket.RawData): void => {
-						cleanup();
-						resolve(data);
-					};
-					const onClose = (): void => {
-						cleanup();
-						resolve(undefined);
-					};
-					const cleanup = (): void => {
-						socket.off("message", onMessage);
-						socket.off("close", onClose);
-					};
-					socket.once("message", onMessage);
-					socket.once("close", onClose);
-				});
-				if (value === undefined) {
-					return;
-				}
-				yield value;
-			}
-		})()) {
-			// 每个客户端消息独立计时，鉴权与路由等待都属于本轮请求。
-			const turnStartedAt = new Date();
-			const text = message.toString();
-			let payload: Record<string, unknown>;
-			try {
-				const parsed = JSON.parse(text) as unknown;
-				payload = asRecord(parsed) ?? {};
-			} catch {
-				send(socket, errorFrame(400, "WebSocket 消息必须是 JSON 对象"));
-				continue;
-			}
+		for await (const { payload, turnStartedAt } of turns) {
 			const type = typeof payload["type"] === "string" ? payload["type"] : "";
-			if (type === "response.interrupt") {
-				if (active) {
-					interrupted = true;
-					active.abort();
-					send(socket, {
-						type: "response.incomplete",
-						response: {
-							id: typeof payload["response_id"] === "string" ? payload["response_id"] : lastResponseId,
-							status: "incomplete",
-							incomplete_details: { reason: "interrupted" },
-							output: [],
-						},
-					});
-				}
-				continue;
-			}
 			if (type !== "response.create" && type !== "response.append") {
 				send(socket, errorFrame(400, `不支持的 WebSocket 消息类型：${type || "(empty)"}`));
 				continue;
 			}
-			if (active) {
-				send(socket, errorFrame(409, "上一轮尚未结束"));
-				continue;
-			}
 			const request: Record<string, unknown> = { ...payload };
 			delete request["type"];
-			const requestedModel = typeof request["model"] === "string" ? request["model"] : lastModel;
+			const requestedModel = typeof request["model"] === "string" ? request["model"] : (previous?.model ?? "");
 			if (type === "response.create" && !requestedModel) {
 				send(socket, errorFrame(400, "response.create 缺少 model 字段"));
 				continue;
@@ -581,26 +626,14 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
 			}
 			const newInput = inputItems(request["input"]);
 			const previousResponseId = typeof request["previous_response_id"] === "string" ? request["previous_response_id"] : "";
-			if (type === "response.append" && !previousResponseId && !lastModel) {
+			if (type === "response.append" && !previousResponseId && !previous) {
 				send(socket, errorFrame(400, "response.append 还没有可续接的 turn"));
 				continue;
 			}
-			if (previousResponseId && previousResponseId !== lastResponseId) {
+			if (previousResponseId && previousResponseId !== previous?.responseId) {
 				send(socket, errorFrame(409, `previous_response_id 不存在：${previousResponseId}`));
 				continue;
 			}
-			if (hasCompaction(newInput)) {
-				request["input"] = newInput;
-				delete request["previous_response_id"];
-			} else if (previousResponseId || type === "response.append") {
-				request["input"] = continueTranscript(lastInput, lastOutput, newInput);
-				delete request["previous_response_id"];
-			} else {
-				lastInput = newInput;
-				lastOutput = [];
-				lastResponseId = "";
-			}
-			lastModel = requestedModel;
 			let turnReq: ExpressRequest;
 			try {
 				turnReq = await authenticateTurn(container, req, request);
@@ -616,10 +649,50 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
 				send(socket, errorFrame(apiError.statusCode, apiError.message));
 				continue;
 			}
+			// 握手可跨多轮，鉴权结果却可能变化。先核对本轮身份和会话声明，再接入上一轮输入；
+			// 独立 create 不继承上轮的客户端元数据，也不向上游补造请求字段。
+			const auth = turnReq.auth;
+			const owner = JSON.stringify([
+				protectApiKeyForDb(auth.api_key),
+				auth.organization_id,
+				auth.team_id,
+				auth.user_id,
+				auth.end_user_id,
+			]);
+			const continuation = previousResponseId || type === "response.append" ? previous : undefined;
+			const frameKey = resolveRequestSessionGroupKey(turnReq);
+			// 线程声明仅在续接同一轮时沿用。连接上的默认会话头和本帧的缓存键都不能改写它。
+			const threadKey = frameKey?.startsWith("c:")
+				? frameKey
+				: (resolveRequestSessionGroupKey({ body: { client_metadata: request.client_metadata } }) ?? continuation?.threadKey);
+			const groupKey = threadKey ?? frameKey ?? continuation?.groupKey;
+			if (
+				continuation &&
+				(owner !== continuation.owner || (groupKey && continuation.groupKey && groupKey !== continuation.groupKey))
+			) {
+				send(socket, errorFrame(409, "本轮会话或调用方已变更，请重新发送完整输入"));
+				continue;
+			}
+			if (continuation && !hasCompaction(newInput)) {
+				request["input"] = continueTranscript(continuation.input, continuation.output, newInput);
+			}
+			delete request["previous_response_id"];
+			const instructions = request.instructions === undefined ? continuation?.instructions : request.instructions;
+			const snapshot = {
+				owner: owner,
+				threadKey: threadKey,
+				groupKey: groupKey,
+				model: requestedModel,
+				input: inputItems(request["input"]),
+				instructions: instructions,
+			};
+			if (!continuation) {
+				previous = undefined;
+			}
 			if (request["generate"] === false) {
 				delete request["generate"];
 				const prewarmId = `resp_prewarm_${randomUUID()}`;
-				const model = requestedModel || lastModel;
+				const model = requestedModel;
 				send(socket, {
 					type: "response.created",
 					response: { id: prewarmId, object: "response", status: "in_progress", model: model, output: [] },
@@ -641,17 +714,18 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
 						},
 					},
 				});
-				lastResponseId = prewarmId;
-				lastInput = newInput;
-				lastOutput = [];
+				previous = { ...snapshot, responseId: prewarmId, output: [] };
 				continue;
 			}
 			delete request["generate"];
+			// 记账保存展开后的输入，包含客户端在前一轮指定的指令。只补日志副本，保留实际转发语义。
+			const logRequest =
+				instructions !== undefined && request.instructions === undefined ? { ...request, instructions: instructions } : request;
 			const controller = new AbortController();
 			active = controller;
 			interrupted = false;
 			const timeout = setTimeout(() => controller.abort(), TURN_TIMEOUT_MS);
-			const turnState: TurnState = {};
+			const turnState: TurnState = { groupKey: groupKey };
 			try {
 				const result = await container.runtimeConfigService.runWithSnapshot(container.router, async () => {
 					// WS upgrade 不经过 Express 的 upstreamExchangeScope 中间件；每轮单独开作用域，
@@ -665,28 +739,30 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
 						}
 					});
 				});
-				await recordTurnSpend(container.db?.db, turnReq, result, request, turnStartedAt, turnState.identity);
-				if (result.responseId) {
-					lastResponseId = result.responseId;
-				}
-				lastOutput = result.output;
-				lastInput = inputItems(request["input"]);
+				active = undefined;
+				await recordTurnSpend(container.db?.db, turnReq, result, logRequest, turnStartedAt, turnState);
+				previous = { ...snapshot, responseId: result.responseId, output: result.output };
 			} catch (error) {
-				if (!interrupted) {
-					const apiError =
-						error instanceof ApiError ? error : new ApiError(500, error instanceof Error ? error.message : String(error));
-					if (socket.readyState === WebSocket.OPEN) {
-						send(socket, errorFrame(apiError.statusCode, apiError.message));
-					}
-					// 失败轮次同样要落账：WebSocket 入口此前只记成功，上游 429 在 SpendLogs 上
-					// 完全不可见，冷却原因也就无从追查。
-					await recordTurnFailureSpend(container.db?.db, turnReq, turnState.deployment, request, turnStartedAt, {
-						error: apiError,
-						identity: turnState.identity,
-					});
+				active = undefined;
+				const apiError =
+					error instanceof ApiError ? error : new ApiError(500, error instanceof Error ? error.message : String(error));
+				const disconnected = socket.readyState !== WebSocket.OPEN;
+				if (!disconnected && !interrupted && !turnState.failureSent) {
+					send(socket, errorFrame(apiError.statusCode, apiError.message));
+				}
+				// 失败轮次同样要落账：WebSocket 入口此前只记成功，上游 429 在 SpendLogs 上
+				// 完全不可见，冷却原因也就无从追查。
+				await recordTurnFailureSpend(container.db?.db, turnReq, turnState.deployment, logRequest, turnStartedAt, {
+					error: apiError,
+					...turnState,
+					disconnected: disconnected,
+					interrupted: interrupted,
+				});
+				if (interrupted) {
+					continue;
 				}
 				logger.warn("Responses WebSocket turn 失败", {
-					model: lastModel,
+					model: requestedModel,
 					status: error instanceof ApiError ? error.statusCode : undefined,
 					error: error instanceof Error ? error.message : String(error),
 				});

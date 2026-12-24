@@ -51,13 +51,13 @@ function prepare(group, id, messages, options = {}) {
     team_id: "team",
     organization_id: null,
     end_user: null,
-    call_type: "acompletion",
+    call_type: options.callType ?? "acompletion",
     messages,
-    proxy_server_request: {
+    proxy_server_request: options.proxy ?? {
       headers: { "user-agent": "deepseek-harness/1" },
       body: { messages },
     },
-    response: response(options.answer ?? "answer"),
+    response: options.response ?? response(options.answer ?? "answer"),
   };
   const encoded = collectSpendLogBlocks({
     messages,
@@ -134,6 +134,91 @@ async function verify(pg) {
       "returned branch must identify the logical conversation",
     );
     return saved;
+  }
+
+  // 同一会话在原生 WS、HTTP、compact 之间切换。压缩源和还原后的新快照可乱序结算。
+  for (const late of [false, true]) {
+    const group = late ? "codex-late" : "codex-normal";
+    const session = (name, items, route, start, output = [], owner = "owner") =>
+      prepare(group, group + "-" + name, items, {
+        callType: route === "/responses" ? "aresponses" : "acompletion",
+        proxy: {
+          url: route,
+          headers: { "user-agent": "codex-cli" },
+          body: { input: items, instructions: "base" },
+        },
+        response: { output },
+        start,
+        owner,
+      });
+    const firstInput = [
+      user("task"),
+      { type: "function_call", name: "read", call_id: "a", arguments: "{}" },
+    ];
+    const nextInput = [
+      ...firstInput,
+      { type: "function_call_output", call_id: "a", output: "ok" },
+      user("go"),
+    ];
+    const first = await settle(
+      session("ws", firstInput, "/backend-api/codex/responses", 1),
+    );
+    const second = await settle(session("http", nextInput, "/responses", 2));
+    assert.equal(second.branch_id, first.branch_id);
+    const capsule = {
+      type: "compaction",
+      encrypted_content: "test-checkpoint",
+    };
+    const compressed = [
+      ...Array.from({ length: 18 }, (_, n) => user(String(n))),
+      capsule,
+      user("next"),
+    ];
+    const source = session(
+      "compact",
+      nextInput,
+      late ? "/v1/responses/compact" : "/backend-api/codex/responses/compact",
+      3,
+      [capsule, assistant("done")],
+    );
+    const resumed = session("continuation", compressed, "/v1/responses", 4);
+    if (late) await settle(resumed);
+    const compact = await settle(source);
+    assert.equal(compact.session_kind, "compact");
+    assert.equal(compact.branch_id, first.branch_id);
+    assert.ok(compact.session_checkpoint);
+    if (!late) await settle(resumed);
+    const landed = await detail(resumed.row.request_id);
+    assert.equal(landed.session_kind, "continuation");
+    assert.equal(landed.branch_id, first.branch_id);
+    assert.equal(landed.session_checkpoint, compact.session_checkpoint);
+    const more = await settle(
+      session("append", [...compressed, assistant("ok")], "/v1/responses", 5),
+    );
+    assert.equal(more.branch_id, first.branch_id);
+    const unrelated = await settle(
+      session("other", compressed, "/v1/responses", 6, [], "other"),
+    );
+    assert.notEqual(unrelated.branch_id, first.branch_id);
+    const edited = await settle(
+      session(
+        "edit",
+        [...compressed.slice(0, -1), user("different")],
+        "/v1/responses",
+        7,
+      ),
+    );
+    assert.notEqual(
+      edited.branch_id,
+      first.branch_id,
+      "an old checkpoint must not collapse a later edit",
+    );
+    const standalone = await settle(
+      session("unknown", [user("unrelated")], "/v1/responses/compact", 8),
+    );
+    assert.equal(standalone.session_kind, "compact");
+    assert.equal(standalone.session_checkpoint, null);
+    assert.notEqual(standalone.branch_id, first.branch_id);
   }
 
   // 用真实块编码产生缓存键。热追加只传尾部，缓存失效仍能由持久前缀找回原分支。

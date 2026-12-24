@@ -1,3 +1,6 @@
+import { dbConfigProvider } from "../core/config/DbConfigProvider";
+import * as privacy from "./log/SpendLogPrivacy";
+import { subscribeSpendLogChanges } from "./spendLogChangeFeed";
 import { abortOrphanedActiveRequests, reapExpiredActiveRequests } from "./ActiveRequestRecovery";
 
 /** 拼出 drizzle `sql` 模板的文本形态（参数值不参与断言）。 */
@@ -34,7 +37,25 @@ function runWith(execute: jest.Mock) {
 }
 
 describe("active request startup recovery", () => {
+	afterEach(() => jest.restoreAllMocks());
+	it.each([abortOrphanedActiveRequests, reapExpiredActiveRequests])(
+		"下游关闭正文或裁剪会话键时仍完成结算，不再尝试归并",
+		async (recover) => {
+			const store = jest.spyOn(privacy, "shouldStorePromptsAndResponsesInSpendLogs").mockResolvedValue(false);
+			jest.spyOn(privacy, "shouldStoreUpstreamLogsInSpendLogs").mockResolvedValue(false);
+			const config = jest.spyOn(dbConfigProvider, "getEffectiveParam").mockResolvedValue({});
+			const execute = jest.fn().mockResolvedValue({ rows: [{ request_id: "req" }] });
+			const db = runWith(execute);
+			await expect(recover(db)).resolves.toBe(1);
+			store.mockResolvedValue(true);
+			config.mockResolvedValue({ spend_logs_metadata_fields: { exclude: ["session_group_key"] } });
+			await expect(recover(db)).resolves.toBe(1);
+			expect(execute).toHaveBeenCalledTimes(2);
+		},
+	);
+
 	it("中断流水先提交，随后用保留的输入补分支；归并失败不回滚回收", async () => {
+		jest.spyOn(privacy, "shouldStorePromptsAndResponsesInSpendLogs").mockResolvedValue(true);
 		const operations: string[] = [];
 		const execute = jest.fn(async (statement: unknown) => {
 			const text = sqlText(statement);
@@ -64,8 +85,13 @@ describe("active request startup recovery", () => {
 			operations.push("committed");
 			return result;
 		};
-		await expect(abortOrphanedActiveRequests({ transaction: transaction } as never)).resolves.toBe(1);
-		expect(operations).toEqual(["recover", "committed", "link"]);
+		const stop = subscribeSpendLogChanges(() => operations.push("notify"));
+		try {
+			await expect(abortOrphanedActiveRequests({ transaction: transaction } as never)).resolves.toBe(1);
+			expect(operations).toEqual(["recover", "committed", "link", "notify"]);
+		} finally {
+			stop();
+		}
 	});
 
 	it("returns zero when the previous process left no active requests", async () => {

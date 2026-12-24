@@ -73,7 +73,7 @@ export async function readSessionSnapshot(tx: SpendLogTransaction, requestId: st
 		await tx.execute<SessionInput & Record<string, unknown>>(sql`
  SELECT request_id,call_type,api_key,team_id,organization_id,"user",end_user,session_group_key AS "groupKey",messages,
  ${withResponse ? sql`response` : sql`NULL`} AS response,
- jsonb_build_object('headers',jsonb_build_object('user-agent',proxy_server_request#>>'{headers,user-agent}'),
+ jsonb_build_object('url',proxy_server_request->>'url','headers',jsonb_build_object('user-agent',proxy_server_request#>>'{headers,user-agent}'),
  'body', CASE WHEN jsonb_typeof(proxy_server_request->'body')='object'
  THEN (proxy_server_request->'body')-'tools'-'_litellm_ref_tools' END) AS proxy_server_request
  FROM "LiteLLM_SpendLogs" WHERE request_id=${requestId} AND metadata->>'session_group_key'=session_group_key`)
@@ -96,7 +96,7 @@ async function precedingMain(tx: SpendLogTransaction, requestId: string, path: S
 		await tx.execute<{ request_id: string; branch_id: string }>(sql`
  SELECT l.request_id,l.branch_id FROM "LiteLLM_SpendLogs" l JOIN "LiteLLM_SessionBranches" b USING(branch_id)
  WHERE l.session_group_key=${path.groupKey} AND b.scope_id=${path.scopeId}
- AND l.session_kind NOT IN ('internal','summary','suggestion')
+ AND l.session_kind NOT IN ('internal','summary','suggestion','compact')
  AND (l."startTime",l.request_id)<(SELECT "startTime",request_id FROM "LiteLLM_SpendLogs" WHERE request_id=${requestId})
  ORDER BY l."startTime" DESC,l.request_id DESC LIMIT 1`)
 	).rows[0];
@@ -143,7 +143,7 @@ async function linkSegment(
  * @param path - 当前输入的有序前缀
  */
 export async function summaryOrigin(tx: SpendLogTransaction, requestId: string, path: SessionPath): Promise<string | undefined> {
-	if (path.kind === "main" || path.prefixes.length < 3) {
+	if ((path.kind !== "summary" && path.kind !== "suggestion") || path.prefixes.length < 3) {
 		return undefined;
 	}
 	const row = (
@@ -152,7 +152,7 @@ export async function summaryOrigin(tx: SpendLogTransaction, requestId: string, 
  JOIN "LiteLLM_SessionBranches" b USING(branch_id)
  WHERE p.prefix_id IN (${path.prefixes.at(-2)},${path.kind === "suggestion" && path.prefixes.length >= 4 ? path.prefixes.at(-3) : null}) AND b.session_key=${path.groupKey} AND b.scope_id=${path.scopeId}
  AND EXISTS(SELECT 1 FROM "LiteLLM_SpendLogs" l WHERE l.session_group_key=b.session_key
- AND l.branch_id=coalesce(b.logical_branch_id,b.branch_id) AND l.session_kind NOT IN ('internal','summary','suggestion')
+ AND l.branch_id=coalesce(b.logical_branch_id,b.branch_id) AND l.session_kind NOT IN ('internal','summary','suggestion','compact')
  AND l."startTime"<(SELECT "startTime" FROM "LiteLLM_SpendLogs" WHERE request_id=${requestId})) ORDER BY (p.prefix_id=${path.prefixes.at(-2)}) DESC LIMIT 1`)
 	).rows[0];
 	return row?.id;
@@ -160,23 +160,32 @@ export async function summaryOrigin(tx: SpendLogTransaction, requestId: string, 
 
 async function attachAuxiliary(tx: SpendLogTransaction, requestId: string, path: SessionPath) {
 	const target = (await summaryOrigin(tx, requestId, path)) ?? (await precedingMain(tx, requestId, path))?.branch_id ?? null;
-	// 摘要可能在客户端已经发起下一轮后才结算。只认已保存的同范围摘要，不按时间猜测压缩关系。
-	await tx.execute(sql`UPDATE "LiteLLM_SpendLogs" SET session_kind=${path.kind},branch_id=${target},
- session_checkpoint=${path.outputCheckpoint ?? null} WHERE request_id=${requestId} AND branch_id IS NULL`);
-	if (target && path.kind === "summary" && path.outputCheckpoint) {
-		const later = (
-			await tx.execute<{ request_id: string; branch_id: string }>(sql`
+	await saveCheckpoint(tx, requestId, path, target);
+	return target;
+}
+
+// 客户端收到压缩结果即可开始下一轮，网关两个结算任务的提交顺序不一定等同于请求顺序。
+// 只有同一主体、同一会话的确切检查点可以补连，不能按最后一条主请求猜测 Codex 的分支。
+async function saveCheckpoint(tx: SpendLogTransaction, requestId: string, path: SessionPath, target: string | null) {
+	const kind = path.kind === "main" ? "source" : path.kind;
+	const attachToBranch = path.kind === "summary" || path.kind === "suggestion";
+	await tx.execute(sql`UPDATE "LiteLLM_SpendLogs" SET session_kind=${kind},session_checkpoint=${path.outputCheckpoint ?? null}
+ ${attachToBranch ? sql`,branch_id=${target}` : sql``}
+ WHERE request_id=${requestId} AND ${attachToBranch ? sql`branch_id IS NULL` : sql`branch_id=${target}`}`);
+	if (!target || !path.outputCheckpoint) {
+		return;
+	}
+	const later = (
+		await tx.execute<{ request_id: string; branch_id: string }>(sql`
  SELECT l.request_id,l.branch_id FROM "LiteLLM_SpendLogs" l JOIN "LiteLLM_SessionBranches" b USING(branch_id)
  WHERE l.session_group_key=${path.groupKey} AND b.scope_id=${path.scopeId}
  AND l.session_checkpoint=${path.outputCheckpoint} AND l.session_kind='main' AND l.snapshot_branch_id=l.branch_id
  AND l."startTime">=(SELECT "startTime" FROM "LiteLLM_SpendLogs" WHERE request_id=${requestId})
  ORDER BY l."startTime",l.request_id LIMIT 1`)
-		).rows[0];
-		if (later) {
-			await linkSegment(tx, later.request_id, later.branch_id, target, "continuation", path.outputCheckpoint);
-		}
+	).rows[0];
+	if (later) {
+		await linkSegment(tx, later.request_id, later.branch_id, target, "continuation", path.outputCheckpoint);
 	}
-	return target;
 }
 
 async function inspectNewSegment(tx: SpendLogTransaction, requestId: string, path: SessionPath, snapshotId: string) {
@@ -191,7 +200,11 @@ async function inspectNewSegment(tx: SpendLogTransaction, requestId: string, pat
  AND l."startTime"<=(SELECT "startTime" FROM "LiteLLM_SpendLogs" WHERE request_id=${requestId})
  ORDER BY l."startTime" DESC,l.request_id DESC LIMIT 1`)
 		).rows[0];
-		if (previous?.session_kind === "summary" || (description.checkpointKind === "codex" && previous?.session_kind === "source")) {
+		const matches =
+			description.checkpointKind === "dsh"
+				? previous?.session_kind === "summary"
+				: previous?.session_kind === "compact" || previous?.session_kind === "source";
+		if (previous && matches) {
 			return linkSegment(tx, requestId, snapshotId, previous.branch_id, "continuation", checkpoint);
 		}
 		if (!previous) {
@@ -218,7 +231,8 @@ async function inspectNewSegment(tx: SpendLogTransaction, requestId: string, pat
  * @param path - 按消息顺序生成的前缀
  */
 export async function assignSessionBranch(tx: SpendLogTransaction, requestId: string, path: SessionPath): Promise<string | null> {
-	if (path.kind !== "main") {
+	// /compact 没有附加的摘要指令，它提交的是完整输入。按实际前缀归属，也支持首轮就是压缩。
+	if (path.kind === "summary" || path.kind === "suggestion") {
 		return attachAuxiliary(tx, requestId, path);
 	}
 	const proposed = "b_" + randomUUID();
@@ -240,10 +254,8 @@ export async function assignSessionBranch(tx: SpendLogTransaction, requestId: st
 	if (target === proposed) {
 		target = await inspectNewSegment(tx, requestId, path, proposed);
 	}
-	if (path.outputCheckpoint) {
-		await tx.execute(
-			sql`UPDATE "LiteLLM_SpendLogs" SET session_kind='source',session_checkpoint=${path.outputCheckpoint} WHERE request_id=${requestId}`,
-		);
+	if (path.kind === "compact" || path.outputCheckpoint) {
+		await saveCheckpoint(tx, requestId, path, target);
 	}
 	if (result.children) {
 		await attachInternalCalls(tx, requestId);
@@ -259,7 +271,7 @@ export async function assignSessionBranch(tx: SpendLogTransaction, requestId: st
 export async function recoveredSessionInputs(tx: SpendLogTransaction, requestIds: readonly string[]): Promise<SessionInput[]> {
 	const result = await tx.execute<SessionInput & Record<string, unknown>>(sql`
  SELECT request_id,call_type,api_key,team_id,organization_id,"user",end_user,
- session_group_key AS "groupKey", messages,response,jsonb_build_object('headers',jsonb_build_object('user-agent',proxy_server_request#>>'{headers,user-agent}'),'body',proxy_server_request->'body') AS proxy_server_request
+ session_group_key AS "groupKey", messages,response,jsonb_build_object('url',proxy_server_request->>'url','headers',jsonb_build_object('user-agent',proxy_server_request#>>'{headers,user-agent}'),'body',proxy_server_request->'body') AS proxy_server_request
  FROM "LiteLLM_SpendLogs"
  WHERE request_id=ANY(${sql.param([...requestIds])}::text[]) AND branch_id IS NULL
  AND metadata->>'session_group_key'=session_group_key

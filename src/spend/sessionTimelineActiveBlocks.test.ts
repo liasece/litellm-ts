@@ -34,6 +34,30 @@ function createDb(activeRows: readonly Record<string, unknown>[], blockRows: rea
 }
 
 describe("readInProgressSessionRows", () => {
+	it("显式 compact 在途只保留可追溯的审计信息，不还原原始消息块", async () => {
+		const encoded = encodeActiveRequestPayload({
+			url: "/backend-api/codex/responses/compact",
+			body: { input: [{ role: "user", content: "excluded" }] },
+		});
+		const db = createDb(
+			[
+				{
+					request_id: "compact",
+					call_type: "aresponses",
+					startTime: new Date(),
+					updated_at: new Date(),
+					model: "test",
+					metadata: {},
+					proxy_server_request: encoded.proxyServerRequest,
+				},
+			],
+			[],
+		);
+		const [row] = await readInProgressSessionRows(db as never, scope);
+		expect(row).toMatchObject({ session_kind: "compact", request_message_count: 0 });
+		expect(JSON.stringify(row?.request_payload)).not.toContain("excluded");
+		expect(db.select).toHaveBeenCalledTimes(1);
+	});
 	it("DSH 在途快照先裁剪块引用，再根据末尾指令识别辅助任务", async () => {
 		const messages = Array.from({ length: 200 }, (_, index) => ({ role: "user", content: "message " + index }));
 		messages.push({

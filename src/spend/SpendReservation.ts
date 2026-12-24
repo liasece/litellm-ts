@@ -345,7 +345,11 @@ export async function reserveEndpointSpend(
 	req: Request,
 	model: string,
 	requestBody: Record<string, unknown>,
-	optionsOrCostMode: "token" | "image" | "audio" | { costMode?: "token" | "image" | "audio"; callType?: CallType; startTime?: Date } = {},
+	optionsOrCostMode:
+		| "token"
+		| "image"
+		| "audio"
+		| { costMode?: "token" | "image" | "audio"; callType?: CallType; startTime?: Date; logRequestBody?: Record<string, unknown> } = {},
 ): Promise<EndpointSpendReservation | undefined> {
 	if (!db || !req.auth) {
 		return undefined;
@@ -376,7 +380,7 @@ export async function reserveEndpointSpend(
 			model: model,
 			callType: options.callType ?? CallType.ACompletion,
 			startTime: options.startTime,
-			requestBody: requestBody,
+			requestBody: options.logRequestBody ?? requestBody,
 			// 只有必须等登记落库才放行上游的路径（客户端自带 request_id）才推迟正文：
 			// 那时把正文一起等，等于让重复拦截多付一次块判存与大插入。
 			deferBody: deferBody,

@@ -7,6 +7,7 @@
  * 也只有这一处定义。
  */
 
+import { geminiSessionMessages, sessionProtocol } from "../sessionProtocol";
 import { randomUUID } from "node:crypto";
 import type { Request } from "express";
 import { protocolErrorBody } from "../../core/api/ProtocolErrorResponse";
@@ -503,7 +504,13 @@ export async function buildSpendLogFromRequest(ctx: SpendLogBuildContext): Promi
 		cache_hit: ctx.cacheHit ?? false,
 		metadata: metadata as unknown as Record<string, unknown>,
 		requester_ip_address: metadata.requester_ip_address,
-		messages: shouldStoreBody ? sanitizeSpendLogMessagesPayload(ctx.messages) : {},
+		messages: shouldStoreBody
+			? sanitizeSpendLogMessagesPayload(
+					sessionProtocol(ctx.callType, { url: ctx.proxyServerRequestUrl ?? ctx.req.originalUrl ?? ctx.req.url }) === "gemini"
+						? geminiSessionMessages(ctx.messages)
+						: ctx.messages,
+				)
+			: {},
 		response: shouldStoreBody ? sanitizeSpendLogResponsePayload(downstreamResponse) : {},
 		// 顶层列存完整 proxy_server_request（含 body）；metadata 内恒 null（对齐 Python），
 		// 详情端点 /spend/logs/ui/:request_id 从本列读取。

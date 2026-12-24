@@ -22,6 +22,7 @@ import type { DrizzleDb } from "../core/db/Database";
 import { activeRequestRepositoryFor } from "./ActiveRequestRepository";
 import type {
 	ActiveRequestExecutor,
+	ActiveRequestRecoveryPolicy,
 	ActiveRequestRegisterInput,
 	ActiveRequestRepository,
 	ActiveRequestUpstreamUpdate,
@@ -264,20 +265,26 @@ export class SpendRepository {
 	 * 启动恢复：把上个进程遗留的全部 `in_progress` 行转成 aborted SpendLog。
 	 * @param executor - 数据库或事务句柄
 	 * @param abortedAt - 本次恢复时刻
+	 * @param policy - 已解析的结算日志保留策略
 	 * @returns 已回收的请求 ID
 	 */
-	async abortOrphanedActiveRequests(executor: ActiveRequestExecutor, abortedAt: Date): Promise<string[]> {
-		return await this._activeRequests.abortOrphaned(executor, abortedAt);
+	async abortOrphanedActiveRequests(
+		executor: ActiveRequestExecutor,
+		abortedAt: Date,
+		policy: ActiveRequestRecoveryPolicy,
+	): Promise<string[]> {
+		return await this._activeRequests.abortOrphaned(executor, abortedAt, policy);
 	}
 
 	/**
 	 * 运行期巡检：回收租约已过期的在途请求。
 	 * @param executor - 数据库或事务句柄
 	 * @param now - 判定基准时刻
+	 * @param policy - 已解析的结算日志保留策略
 	 * @returns 已回收的请求 ID
 	 */
-	async reapExpiredActiveRequests(executor: ActiveRequestExecutor, now: Date): Promise<string[]> {
-		return await this._activeRequests.reapExpired(executor, now);
+	async reapExpiredActiveRequests(executor: ActiveRequestExecutor, now: Date, policy: ActiveRequestRecoveryPolicy): Promise<string[]> {
+		return await this._activeRequests.reapExpired(executor, now, policy);
 	}
 
 	/**

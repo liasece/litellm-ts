@@ -65,6 +65,19 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 - `LiteLLM_SessionBranches` 维护各内部对话的父节点、分叉深度、当前深度和已结算请求数。列表保留 `session_total_count`，另给出 `branch_total_count`。分支摘要的首末请求、时间和数量取自当前可见行。不可见的父节点不下发。
 - `LiteLLM_SessionPrefixes` 记录每个有序前缀的首次归属。消息块身份只由单条消息的内容决定，额外的路径标识才包含顺序。起点包含会话键、组织、团队、密钥归属、用户与最终用户。协议层的缓存标注和等价文本表示经归一化处理，工具参数保持原义，存储用的块标识不变。
 
+### 识别下游对话
+
+`sessionProtocol.ts` 依据下游路由与日志类型提取消息。计费类型由多个入口共用，不能单独决定消息格式。
+
+| 入口                                            | 归并依据                                                                                                                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat、Cursor、Anthropic Messages                | 原始消息、独立系统指令。Cursor 走 Responses 时按实际协议处理                                                                                                  |
+| Responses HTTP、Codex 原生 WebSocket            | `input` 与 `instructions`。兼容字符串、整包旧日志、只有请求体的回收行。WebSocket 续接时核对调用方和会话，展开上一轮输入与可重放输出，独立新轮不继承前一轮线程 |
+| Responses compact                               | 按压缩前的完整输入确定分支。用输出里最后一个带载荷的 `compaction` 项匹配后续输入，支持结算乱序。普通加密推理不作为压缩证据                                    |
+| Gemini generateContent 与 streamGenerateContent | 统一单个与数组形式的 `contents`、缺省 user 角色，保留 parts、系统指令与缓存上下文                                                                             |
+
+只有明确声明会话并保存了有效消息的请求才参与消息归并。向量、计数、媒体、搜索和文本补全等请求不按同名输入字段推断对话。关闭正文存储时，重启和租约回收也遵循保留策略。
+
 ### 分开保存消息快照和逻辑分支
 
 `snapshot_branch_id` 对应实际的输入序列，`branch_id` 对应用户持续进行的工作。上下文维护可以更换快照，同一逻辑分支下仍可查到每次输入、输出和独立费用。首个快照建立后，如果新的序列改写历史，只有明确的续接证据才会复用已有逻辑分支。
@@ -76,9 +89,9 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 
 常规写入先在事务外准备路径，流水主键确认新增后才在同一事务内归并。已知前缀直接归原快照，较短快照不缩短末端。进程缓存仅保存有界的可信块标识与前缀摘要。热追加只发送锚点和新增部分，数据库按会话锁验证锚点，缓存未命中、并发推进或事务回滚导致不匹配时，回退到完整向量的二分查找。校验通过后仅写新前缀。
 
-服务重启和租约过期先提交中断流水，再按保留下来的请求快照补归属。没有可用输入或会话键时不推测分支。时间线 HTTP 与 WebSocket 通过 `lineage_branch_id` 在服务器上限定分页、统计与增量。选定分支只显示已结算请求。摘要与建议进入「辅助请求」，按请求查看用量和原始详情，不参与主对话的消息位置计算。压缩后重置历史位置，读取检查点与有限的尾部。剪裁后只追加新增位置。
+服务重启和租约过期先提交中断流水，再按保留下来的请求快照补归属。没有可用输入或会话键时不推测分支。时间线 HTTP 与 WebSocket 通过 `lineage_branch_id` 在服务器上限定分页、统计与增量。选定分支只显示已结算请求。摘要、建议与独立的上下文压缩请求进入「辅助请求」，按请求查看用量和原始详情，不参与主对话的消息位置计算。压缩后重置历史位置，读取检查点与有限的尾部。剪裁后只追加新增位置。
 
-实现入口为 `sessionBranch.ts`、`sessionContinuity.ts`、`SessionBranchRepository.ts`、`SessionInternalCallRepository.ts`、迁移 0031 与 0033 及 `SessionTimelineStore.ts`。独立 PostgreSQL 验证入口为 `scripts/test-session-{prefixes,continuity,internal-calls,reconciliation}.cjs`，历史修正见[运维文档](operations.md#会话分支归属修正)。
+实现入口为 `sessionBranch.ts`、`sessionContinuity.ts`、`SessionBranchRepository.ts`、`SessionInternalCallRepository.ts`、迁移 0031 与 0033 及 `SessionTimelineStore.ts`。独立 PostgreSQL 验证入口为 `scripts/test-session-{prefixes,continuity,internal-calls,reconciliation,recovery}.cjs`，历史修正见[运维文档](operations.md#会话分支归属修正)。
 
 ## 内部调用的归属
 

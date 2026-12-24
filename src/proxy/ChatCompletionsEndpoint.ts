@@ -436,6 +436,7 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 		const spend = await spendUseCase.begin(req, model, {
 			callType: CallType.ACompletion,
 			requestBody: req.body,
+			logRequestBody: originalRequestBody,
 			// 在途行与最终 SpendLog 必须共用同一个到达时刻，否则「进行中」与落账后的 TTFT 会跳变。
 			startTime: startTime,
 		});

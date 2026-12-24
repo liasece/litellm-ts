@@ -26,6 +26,7 @@ import type * as schema from "../db/schema";
 import { readLiveResponseSequence, readLiveResponseSnapshot } from "./LiveResponseRegistry";
 import { hydrateSpendLogRows, SPEND_LOG_INPUT_REF_KEY, SPEND_LOG_MESSAGE_REF_KEY } from "./SpendLogBlocks";
 import { describeSessionMessages, isDshClient } from "./sessionContinuity";
+import { geminiSessionMessages, sessionProtocol } from "./sessionProtocol";
 import { createModuleLogger } from "../core/utils/logger";
 import type { CallType } from "../types/spend";
 import { getRequestResponsePayloadFromColdStorage } from "./SpendLogColdStorage";
@@ -675,7 +676,7 @@ export async function readInProgressSessionRows(
 		sessionActiveClause(db, scope),
 	);
 	// 先缩短引用列表再恢复块。DSH 的任务类型只依赖末尾，检查点在开头。
-	const hydratedRows = await hydrateSpendLogRows(db, rows.map(compactActiveDshRequest));
+	const hydratedRows = await hydrateSpendLogRows(db, rows.map(compactActiveTimelineRequest));
 	return hydratedRows.map((row): SessionTimelineSourceRow => buildInProgressTimelineRow(row));
 }
 
@@ -706,11 +707,14 @@ interface SessionActiveRequestSourceRow {
 }
 
 /**
- * 只对 DSH 的累积消息截取开头和尾部，保留其他协议的完整分类输入。
+ * 压缩任务的正文只供原始日志读取。DSH 的累积消息截取开头和尾部，保留其他协议的完整分类输入。
  * @param row - 还未从块表恢复的在途请求
  */
-function compactActiveDshRequest(row: SessionActiveRequestSourceRow): SessionActiveRequestSourceRow {
+function compactActiveTimelineRequest(row: SessionActiveRequestSourceRow): SessionActiveRequestSourceRow {
 	const proxy = row.proxy_server_request;
+	if (isRecord(proxy) && sessionProtocol(row.call_type, proxy) === "compact") {
+		return { ...row, proxy_server_request: { url: proxy.url } };
+	}
 	if (!isRecord(proxy) || !isDshClient(proxy)) {
 		return row;
 	}
@@ -753,7 +757,11 @@ function activeUpstreamRequestBody(proxyServerRequest: unknown): Record<string, 
 	}
 	const messages = body["messages"];
 	const input = body["input"];
-	return (Array.isArray(messages) && messages.length > 0) || (Array.isArray(input) && input.length > 0) ? body : undefined;
+	const contents = body["contents"];
+	return [messages, input, contents].some((items) => Array.isArray(items) && items.length > 0) ||
+		(isRecord(contents) && Array.isArray(contents.parts))
+		? body
+		: undefined;
 }
 
 /**
@@ -794,7 +802,7 @@ function buildInProgressTimelineRow(row: SessionActiveRequestSourceRow): Session
 		request_payload_upstream: upstreamBody !== undefined || undefined,
 		response_payload: response,
 		response_payload_available: response !== null,
-		...classifyActiveRequest(row.proxy_server_request),
+		...classifyActiveRequest(row.proxy_server_request, row.call_type),
 	};
 }
 
@@ -810,13 +818,17 @@ const CLASSIFICATION_PROMPT_PREFIX_LENGTH = 256;
  * 已落库行由 SQL 从 messages/proxy_server_request 投影这些字段；在途行没有 messages，直接在
  * 注册时保存的 proxy_server_request 上计算，使内部调用在进行中与结算后判定一致。
  * @param proxyServerRequest - 注册时保存的下游请求
+ * @param callType - 入口登记的请求协议
  */
-function classifyActiveRequest(proxyServerRequest: unknown): Partial<SessionTimelineSourceRow> {
+function classifyActiveRequest(proxyServerRequest: unknown, callType: string): Partial<SessionTimelineSourceRow> {
 	const proxy = isRecord(proxyServerRequest) ? proxyServerRequest : {};
 	const headers = isRecord(proxy["headers"]) ? proxy["headers"] : {};
 	const body = isRecord(proxy["body"]) ? proxy["body"] : {};
 	const userAgent = typeof headers["user-agent"] === "string" ? headers["user-agent"] : "";
-	const messages = Array.isArray(body["messages"]) ? body["messages"] : Array.isArray(body["input"]) ? body["input"] : null;
+	if (sessionProtocol(callType, proxy) === "compact") {
+		return { session_kind: "compact", request_message_count: 0 };
+	}
+	const messages = [body["messages"], body["input"], geminiSessionMessages(body["contents"])].find(Array.isArray);
 	const description = isDshClient(proxy) ? describeSessionMessages(messages ?? [], true) : undefined;
 	const system = Array.isArray(body["system"]) ? body["system"] : null;
 	const tools = Array.isArray(body["tools"]) ? body["tools"] : null;
@@ -1049,7 +1061,8 @@ function planSessionTimelinePayloads(
 		}
 
 		if (row.session_kind === "continuation") {
-			// 旧快照的下标已经失效。保留 developer 和 checkpoint，尾部历史交给语义去重，
+			// 旧快照的下标已经失效。保留开头两条和尾部历史。Codex 的不透明项可在中间，
+			// 由已验证的归属标记续接，不为查找标记取整份快照。历史交给语义去重，
 			// 不能标为全新输入，否则会把压缩前保留的用户消息再显示一遍。
 			const head = Math.min(messageCount, 2);
 			const start = Math.max(head, messageCount - SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST + head);

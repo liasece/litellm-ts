@@ -16,6 +16,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { BaseRepository } from "../core/db/BaseRepository";
 import type { DrizzleDb } from "../core/db/Database";
+import type { SpendMetadataFields } from "../core/validation/SpendMetadataFields";
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
 import type { UpstreamAccountRef } from "../types/upstreamAccount";
 import type { CallType } from "../types/spend";
@@ -26,6 +27,43 @@ export type ActiveRequestTransaction = Parameters<Parameters<DrizzleDb["transact
 
 /** 可用于读取/写入在途行的句柄：普通连接或事务。 */
 export type ActiveRequestExecutor = DrizzleDb | ActiveRequestTransaction;
+
+/** 回收时的已结算流水保留策略。费用、用量和归属标量始终从原始在途记录提取。 */
+export interface ActiveRequestRecoveryPolicy {
+	/** 是否保留下游正文和响应。 */
+	readonly storeBody: boolean;
+	/** 上游审计独立于下游正文存储。 */
+	readonly storeUpstream: boolean;
+	/** 已合并强制保留字段的元数据投影。 */
+	readonly fields: SpendMetadataFields;
+}
+
+/**
+ * 在途请求的可见内容比最终落账允许的多。先按结算策略投影，不能先持久化再异步清理。
+ * @param policy - 回收时生效的存储配置
+ */
+function recoveryProjection(policy: ActiveRequestRecoveryPolicy) {
+	const { include, exclude } = policy.fields;
+	const raw = sql`(COALESCE(metadata, '{}'::jsonb) - 'streaming_execution' - 'responses_execution')`;
+	const metadata = include
+		? sql`COALESCE((SELECT jsonb_object_agg(field.key,field.value) FROM jsonb_each(${raw}) AS field
+				WHERE field.key = ANY(${sql.param(include)}::text[])), '{}'::jsonb)`
+		: exclude?.length
+			? sql`(${raw} - ${sql.param(exclude)}::text[])`
+			: raw;
+	const alias = (include ? include.includes("user_api_key_alias") : !exclude?.includes("user_api_key_alias"))
+		? sql`metadata ->> 'user_api_key_alias'`
+		: sql`NULL`;
+	const response = policy.storeBody
+		? sql`COALESCE(metadata #> '{streaming_execution,response}', metadata #> '{responses_execution,response}', '{}'::jsonb)`
+		: sql`'{}'::jsonb`;
+	const proxy = sql`COALESCE("proxy_server_request", '{}'::jsonb)`;
+	const downstream = policy.storeBody ? proxy : sql`((${proxy} - 'downstream_error') || '{"body":{}}'::jsonb)`;
+	const request = policy.storeUpstream
+		? downstream
+		: sql`(${downstream} - 'upstream_request' - 'upstream_response' - 'upstream_error_events')`;
+	return { metadata: metadata, alias: alias, response: response, request: request };
+}
 
 /** 登记一条在途请求所需的完整事实（SQL 参数按原样传入）。 */
 export interface ActiveRequestRegisterInput {
@@ -351,9 +389,11 @@ export class ActiveRequestRepository extends BaseRepository {
 	 * 永远不落账」或「预留永久占用」的脏状态。
 	 * @param executor - 数据库或事务句柄
 	 * @param abortedAt - 本次恢复时刻
+	 * @param policy - 已解析的结算日志保留策略
 	 * @returns 已回收的请求 ID
 	 */
-	async abortOrphaned(executor: ActiveRequestExecutor, abortedAt: Date): Promise<string[]> {
+	async abortOrphaned(executor: ActiveRequestExecutor, abortedAt: Date, policy: ActiveRequestRecoveryPolicy): Promise<string[]> {
+		const projection = recoveryProjection(policy);
 		const result = await executor.execute(sql`
 			WITH orphaned AS MATERIALIZED (
 				SELECT *
@@ -434,7 +474,7 @@ export class ActiveRequestRepository extends BaseRepository {
 					custom_llm_provider,
 					'',
 					"user",
-					(COALESCE(metadata, '{}'::jsonb) - 'streaming_execution' - 'responses_execution') || jsonb_build_object(
+					${projection.metadata} || jsonb_build_object(
 						'status', 'aborted',
 						'termination_reason', 'server_restart',
 						'aborted_at', ${abortedAt}::timestamp,
@@ -445,7 +485,7 @@ export class ActiveRequestRepository extends BaseRepository {
 						)
 					),
 					-- 过滤列与 metadata 同源：别名取行内 metadata，错误码即本次恢复写入的常量。
-					metadata ->> 'user_api_key_alias',
+					${projection.alias},
 					'SERVER_RESTART',
 					'',
 					'',
@@ -455,10 +495,10 @@ export class ActiveRequestRepository extends BaseRepository {
 					end_user,
 					requester_ip_address,
 					'{}'::jsonb,
-					COALESCE(metadata #> '{streaming_execution,response}', metadata #> '{responses_execution,response}', '{}'::jsonb),
+					${projection.response},
 					session_id,
 					'aborted',
-					COALESCE("proxy_server_request", '{}'::jsonb),
+					${projection.request},
 					COALESCE(
 						CASE
 							WHEN jsonb_typeof(COALESCE(metadata #> '{streaming_execution,usage,cache_read_input_tokens}', metadata #> '{responses_execution,usage,cache_read_input_tokens}')) = 'number'
@@ -515,9 +555,11 @@ export class ActiveRequestRepository extends BaseRepository {
 	 * 插入 aborted SpendLog、释放预留、删除在途行同样是一条语句。
 	 * @param executor - 数据库或事务句柄
 	 * @param now - 判定基准时刻
+	 * @param policy - 已解析的结算日志保留策略
 	 * @returns 已回收的请求 ID
 	 */
-	async reapExpired(executor: ActiveRequestExecutor, now: Date): Promise<string[]> {
+	async reapExpired(executor: ActiveRequestExecutor, now: Date, policy: ActiveRequestRecoveryPolicy): Promise<string[]> {
+		const projection = recoveryProjection(policy);
 		const result = await executor.execute(sql`
 			WITH expired AS MATERIALIZED (
 				SELECT *
@@ -563,7 +605,7 @@ export class ActiveRequestRepository extends BaseRepository {
 					0,
 					NULL,
 					model, model_id, model_group, custom_llm_provider, '', "user",
-					(COALESCE(metadata, '{}'::jsonb) - 'streaming_execution' - 'responses_execution') || jsonb_build_object(
+					${projection.metadata} || jsonb_build_object(
 						'status', 'aborted',
 						'termination_reason', 'lease_expired',
 						'aborted_at', ${now}::timestamp,
@@ -573,13 +615,13 @@ export class ActiveRequestRepository extends BaseRepository {
 							'error_message', 'Request lease expired without a terminal write; reaped by periodic sweep.'
 						)
 					),
-					metadata ->> 'user_api_key_alias',
+					${projection.alias},
 					'LEASE_EXPIRED',
 					'', '', request_tags, team_id, organization_id, end_user,
 					requester_ip_address, '{}'::jsonb,
-					COALESCE(metadata #> '{streaming_execution,response}', metadata #> '{responses_execution,response}', '{}'::jsonb),
+					${projection.response},
 					session_id, 'aborted',
-					COALESCE("proxy_server_request", '{}'::jsonb),
+					${projection.request},
 					COALESCE(
 						CASE
 							WHEN jsonb_typeof(COALESCE(metadata #> '{streaming_execution,usage,cache_read_input_tokens}', metadata #> '{responses_execution,usage,cache_read_input_tokens}')) = 'number'

@@ -37,13 +37,12 @@ export function validateSpendMetadataFields(value: unknown): SpendMetadataFields
 }
 
 /**
- * Projection is only applied to the persisted metadata column, after billing has been computed.
- * @param metadata
- * @param fields
+ * 在 SQL 回收和常规结算中共享强制保留字段，避免同一请求因结束方式不同而改变投影。
+ * @param fields - 已验证的字段配置
  */
-export function projectSpendMetadata(metadata: Record<string, unknown>, fields?: SpendMetadataFields): Record<string, unknown> {
+export function effectiveSpendMetadataFields(fields?: SpendMetadataFields): SpendMetadataFields {
 	if (!fields) {
-		return { ...metadata };
+		return {};
 	}
 	// 能力标记与 status 同等地位：include/exclude 只裁剪可配置的明细，不能把「这条请求
 	// 被哪些路由能力处理过」裁掉，否则列表的 Feature 列会随配置静默变空。
@@ -57,9 +56,23 @@ export function projectSpendMetadata(metadata: Record<string, unknown>, fields?:
 		"internal_call_type",
 		"parent_request_id",
 	]);
-	const include = fields.include && new Set(fields.include);
-	const exclude = new Set(fields.exclude);
-	return Object.fromEntries(
-		Object.entries(metadata).filter(([key]) => keep.has(key) || (include ? include.has(key) : !exclude.has(key))),
-	);
+	if (fields.include) {
+		return { include: [...new Set([...fields.include, ...keep])] };
+	}
+	return { exclude: fields.exclude?.filter((key) => !keep.has(key)) };
+}
+
+/**
+ * Projection is only applied to the persisted metadata column, after billing has been computed.
+ * @param metadata
+ * @param fields
+ */
+export function projectSpendMetadata(metadata: Record<string, unknown>, fields?: SpendMetadataFields): Record<string, unknown> {
+	if (!fields) {
+		return { ...metadata };
+	}
+	const projected = effectiveSpendMetadataFields(fields);
+	const include = projected.include && new Set(projected.include);
+	const exclude = new Set(projected.exclude);
+	return Object.fromEntries(Object.entries(metadata).filter(([key]) => (include ? include.has(key) : !exclude.has(key))));
 }

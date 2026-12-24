@@ -24,7 +24,7 @@ const ACCOUNT: SubscriptionAccount = {
 	raw: { type: "codex", access_token: "token", account_id: "acct" },
 };
 
-function adapter(protocol: "chat" | "gemini"): SubscriptionProviderAdapter {
+function adapter(protocol: "chat" | "gemini" | "responses"): SubscriptionProviderAdapter {
 	return {
 		source: "codex",
 		displayName: "Codex",
@@ -51,7 +51,7 @@ function adapter(protocol: "chat" | "gemini"): SubscriptionProviderAdapter {
 	};
 }
 
-function buildApp(db?: DrizzleDb, protocol: "chat" | "gemini" = "chat"): express.Express {
+function buildApp(db?: DrizzleDb, protocol: "chat" | "gemini" | "responses" = "chat"): express.Express {
 	const provider = adapter(protocol);
 	const bridge = new SubscriptionBridge({
 		accounts: {
@@ -98,6 +98,84 @@ function nextSettledLog(): Promise<SpendLog> {
 		jest.spyOn(settlement, "queueSpendLog").mockImplementationOnce(async (_db, entry) => resolve(entry));
 	});
 }
+
+const sessionId = "79c81dfb-4ac7-4bb9-90dc-b2017521174d";
+it.each(["/v1/responses/compact", "/backend-api/codex/responses/compact"])(
+	"%s 使用 Responses 输入与真实压缩输出，计费类型保持兼容",
+	async (path) => {
+		jest.replaceProperty(process, "env", { ...process.env, STORE_PROMPTS_IN_SPEND_LOGS: "true" });
+		const app = buildApp({} as DrizzleDb, "responses");
+		const input = [{ type: "function_call_output", call_id: "c", output: "result" }];
+		const output = [{ type: "compaction", encrypted_content: "opaque-fixture" }];
+		const payload = {
+			id: "response-1",
+			object: "response.compaction",
+			output,
+			usage: { input_tokens: 7, output_tokens: 4, total_tokens: 11 },
+		};
+		jest.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(payload));
+		const logged = nextSettledLog();
+		const response = await request(app)
+			.post(path)
+			.send({ model: "client-model", client_metadata: { thread_id: sessionId }, input });
+		expect(response.status).toBe(200);
+		expect(response.body.output).toEqual(output);
+		expect(await logged).toMatchObject({
+			call_type: "acompletion",
+			status: "success",
+			messages: input,
+			response: { output },
+			total_tokens: 11,
+			metadata: { session_group_key: "s:" + sessionId },
+			proxy_server_request: { url: path, body: { input } },
+		});
+	},
+);
+
+it.each(["/v1/responses/compact", "/v1beta/models/client-model:generateContent"])("%s 上游失败只写一条带会话的失败流水", async (path) => {
+	const app = buildApp({} as DrizzleDb, path.includes("compact") ? "responses" : "gemini");
+	jest.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ error: { message: "upstream refused" } }, { status: 429 }));
+	const queued = jest.spyOn(settlement, "queueSpendLog").mockResolvedValue(undefined);
+	const response = await request(app)
+		.post(path)
+		.set("session-id", sessionId)
+		.send({ model: "client-model", input: "prompt", contents: [{ parts: [{ text: "prompt" }] }] });
+	expect(response.status).toBe(429);
+	expect(queued).toHaveBeenCalledTimes(1);
+	expect(queued.mock.calls[0]?.[1]).toMatchObject({
+		status: "failure",
+		metadata: { session_group_key: "s:" + sessionId },
+		model_id: "dep-native",
+	});
+});
+
+it.each(["generateContent", "streamGenerateContent"])("Gemini %s 正常结束未上报 usage 也能按原始对话回查，不推算费用", async (action) => {
+	jest.replaceProperty(process, "env", { ...process.env, STORE_PROMPTS_IN_SPEND_LOGS: "true" });
+	const app = buildApp({} as DrizzleDb, "gemini");
+	const body = { candidates: [{ content: { role: "model", parts: [{ text: "answer" }] }, finishReason: "STOP" }] };
+	const parts = [{ text: "hello" }];
+	const path = "/v1beta/models/client-model:" + action;
+	jest.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+		action === "generateContent"
+			? Response.json(body)
+			: new Response("data: " + JSON.stringify(body) + "\n\n", { headers: { "content-type": "text/event-stream" } }),
+	);
+	const logged = nextSettledLog();
+	const result = await request(app)
+		.post(path)
+		.set("session_id", sessionId)
+		.send({ contents: [{ parts }] });
+	expect(result.status).toBe(200);
+	expect(await logged).toMatchObject({
+		status: "success",
+		call_type: "acompletion",
+		messages: [{ role: "user", parts }],
+		total_tokens: 0,
+		fixed_cost_usd: 0,
+		metadata: { session_group_key: "s:" + sessionId, missing_usage: true },
+		proxy_server_request: { url: path, body: { contents: [{ parts }] } },
+	});
+});
 
 it("Gemini 逐帧转发时忽略心跳与用量，记录首段内容，并使用最后一帧的用量结算", async () => {
 	const server = buildApp({} as DrizzleDb, "gemini").listen(0, "127.0.0.1");
@@ -155,7 +233,8 @@ it("Gemini 逐帧转发时忽略心跳与用量，记录首段内容，并使用
 });
 
 it("Gemini 在内容到达前原样发送心跳，客户端离开就停止读取上游", async () => {
-	const server = buildApp(undefined, "gemini").listen(0, "127.0.0.1");
+	const server = buildApp({} as DrizzleDb, "gemini").listen(0, "127.0.0.1");
+	const logged = nextSettledLog();
 	await once(server, "listening");
 	const clientFetch = globalThis.fetch.bind(globalThis);
 	const heartbeat = ": keep-alive\r\n\r\n";
@@ -181,6 +260,7 @@ it("Gemini 在内容到达前原样发送心跳，客户端离开就停止读取
 		expect(new TextDecoder().decode(first.value)).toBe(heartbeat);
 		controller.abort();
 		await cancelled;
+		expect(await logged).toMatchObject({ status: "aborted", metadata: { termination_reason: "client_disconnected" } });
 	} finally {
 		server.closeAllConnections();
 		await new Promise<void>((resolve) => server.close(() => resolve()));

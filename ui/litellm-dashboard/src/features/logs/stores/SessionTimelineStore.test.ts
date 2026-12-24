@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSessionTimelineStore } from "./SessionTimelineStore";
+import { parseSessionTimeline, parseSessionTimelineUpdate } from "../api/SessionTimelineApi";
 import type { SessionTimelineApi, TimelineSocketCallbacks, SessionLineageBranch } from "../api/SessionTimelineApi";
 import type { SessionTimelineEvent, SessionTimelineResponse } from "../support/SessionTimelineModels";
 
@@ -40,6 +41,24 @@ const response: SessionTimelineResponse = {
 };
 
 describe("SessionTimelineStore branches", () => {
+	it("压缩辅助卡片与普通回答的压缩提示经过快照和实时更新后仍可追溯", () => {
+		const audit = {
+			...event("compact", "auxiliary", "2026-01-01T00:00:03.000Z"),
+			role: "request",
+			auxiliary: { kind: "compact", total_tokens: 500, spend: 0.05 },
+		};
+		const result = parseSessionTimeline({ ...response, data: [audit] });
+		expect(result.data[0]?.auxiliary).toEqual(audit.auxiliary);
+		const update = parseSessionTimelineUpdate({
+			summary: response.summary,
+			active_requests: [],
+			upsert: [
+				{ ...response.data[0], context_transition: "source" },
+				{ ...response.data[2], context_transition: "continuation" },
+			],
+		});
+		expect(update.upsert.map((item) => item.context_transition)).toEqual(["source", "continuation"]);
+	});
 	it("辅助审计事件只在历史页出现时也可点击追溯，默认仍展示主对话", async () => {
 		const first = { ...response, window: { ...response.window!, has_more: true, before: "older" } };
 		const audit = {

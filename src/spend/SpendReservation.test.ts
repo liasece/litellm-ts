@@ -167,6 +167,21 @@ describe("在途登记的等待策略", () => {
 		);
 	});
 
+	it("供预算估算的还原正文不替换客户端在途快照", async () => {
+		const register = jest.spyOn(ActiveRequestStore, "registerActiveRequest").mockResolvedValue({});
+		const { reserveEndpointSpend } = await import("./SpendReservation");
+		const logRequestBody = { messages: [{ role: "user", content: "reference" }] };
+		await reserveEndpointSpend(
+			trackableDb(),
+			router,
+			plainRequest({ "x-request-id": "snapshot" }),
+			"primary",
+			{ messages: [{ role: "user", content: "restored output" }] },
+			{ logRequestBody },
+		);
+		expect(register).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ requestBody: logRequestBody }));
+	});
+
 	it("客户端自带 request_id 时只等登记行，正文推迟补写", async () => {
 		// 正文是纯展示数据，没必要跟着幂等判重一起等：登记只插行，正文走补写队列。
 		const calls: { deferBody?: boolean }[] = [];

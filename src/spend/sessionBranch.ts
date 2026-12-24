@@ -1,4 +1,11 @@
-import { isDshClient, isPrunedToolContinuation, describeSessionMessages, summaryResponseId } from "./sessionContinuity";
+import { sessionConversation } from "./sessionProtocol";
+import {
+	isDshClient,
+	isPrunedToolContinuation,
+	describeSessionMessages,
+	summaryResponseId,
+	codexOutputCheckpoint,
+} from "./sessionContinuity";
 import { createHash } from "node:crypto";
 import { canonicalJson, isMissingSpendLogBlockRef, SPEND_LOG_MESSAGE_REF_KEY } from "./SpendLogBlocks";
 
@@ -103,7 +110,7 @@ export interface SessionPath {
 	/** 专用协议标记，不能赋予额外权限。 */
 	readonly dsh: boolean;
 	/** 维护任务不推进主会话的消息前缀。 */
-	readonly kind: "main" | "summary" | "suggestion";
+	readonly kind: "main" | "summary" | "suggestion" | "compact";
 	/** 供下个上下文精确匹配的摘要标识。 */
 	readonly outputCheckpoint?: string;
 }
@@ -175,24 +182,21 @@ export function buildSessionPath(row: SessionInput, encodedMessages?: unknown): 
 	if (typeof groupKey !== "string" || !/^[sc]:.+/.test(groupKey)) {
 		return null;
 	}
-	if (!["acompletion", "completion", "amessages", "aresponses"].includes(row.call_type)) {
+	const conversation = sessionConversation(row.call_type, row.proxy_server_request, row.messages);
+	if (!conversation) {
 		return null;
 	}
-	const body = record(row.proxy_server_request) && record(row.proxy_server_request.body) ? row.proxy_server_request.body : {};
-	const responses = row.call_type === "aresponses";
-	const source =
-		Array.isArray(row.messages) || typeof row.messages === "string"
-			? row.messages
-			: record(row.messages) && Array.isArray(row.messages.messages)
-				? row.messages.messages
-				: responses
-					? body.input
-					: body.messages;
-	const messages = responses && typeof source === "string" ? [{ role: "user", content: source }] : source;
+	const { protocol, messages, system } = conversation;
+	const responses = protocol === "responses" || protocol === "compact";
 	if (
 		!Array.isArray(messages) ||
 		!messages.length ||
-		messages.some((item) => !record(item) || isMissingSpendLogBlockRef(item) || (!responses && typeof item.role !== "string"))
+		messages.some(
+			(item) =>
+				!record(item) ||
+				isMissingSpendLogBlockRef(item) ||
+				(typeof item.role !== "string" && (!responses || typeof item.type !== "string")),
+		)
 	) {
 		return null;
 	}
@@ -202,13 +206,15 @@ export function buildSessionPath(row: SessionInput, encodedMessages?: unknown): 
 	);
 	// 增量 Responses 若只有 previous_response_id，不能把本次相同的短输入误认成另一上下文。
 	let previous =
-		responses && typeof body.previous_response_id === "string" ? digest(scopeId + "|response|" + body.previous_response_id) : scopeId;
+		typeof conversation.previous === "string" && conversation.previous
+			? digest(scopeId + "|response|" + conversation.previous)
+			: scopeId;
 	const prefixes: string[] = [];
 	const append = (id: string) => {
 		previous = digest(previous + id);
 		prefixes.push(previous);
 	};
-	const system = responses ? body.instructions : body.system;
+
 	if (isMissingSpendLogBlockRef(system)) {
 		return null;
 	}
@@ -231,17 +237,12 @@ export function buildSessionPath(row: SessionInput, encodedMessages?: unknown): 
 		append(cachedMessageId(messages[i], reusable ? refs[i] : undefined));
 	}
 	const dsh = isDshClient(row.proxy_server_request);
-	const kind = dsh ? describeSessionMessages(messages.slice(-1), true).kind : "main";
+	const kind = protocol === "compact" ? "compact" : dsh ? describeSessionMessages(messages.slice(-1), true).kind : "main";
 	if (reusable && kind === "main") {
 		rememberTip(seed, refs, prefixes);
 	}
 	const outputCheckpoint =
-		kind === "summary" ||
-		(record(row.response) &&
-			Array.isArray(row.response.output) &&
-			row.response.output.some((item) => record(item) && item.type === "compaction"))
-			? summaryResponseId(row.response)
-			: undefined;
+		kind === "summary" ? summaryResponseId(row.response) : responses ? codexOutputCheckpoint(row.response) : undefined;
 	return {
 		groupKey: groupKey,
 		scopeId: scopeId,

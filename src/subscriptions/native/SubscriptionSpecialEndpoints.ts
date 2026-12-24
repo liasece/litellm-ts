@@ -15,6 +15,7 @@ import { requestArrivalTime } from "../../core/api/RequestArrival";
 import { executeProviderRequest } from "../../router/ProviderRequestExecutor";
 import type { Router } from "../../router/Router";
 import { buildDeploymentSpendInfo } from "../../router/RouterSpendInfo";
+import { failureSpendOutcome } from "../../proxy/spendOutcome";
 import { calculateAndSetCost } from "../../spend/log/SpendCost";
 import { SpendUseCase } from "../../usecases/spend/SpendUseCase";
 import { markFirstContentFrame } from "../../spend/FirstContentFrame";
@@ -70,7 +71,7 @@ async function dispatch(
 	model: string,
 	body: Record<string, unknown>,
 	headers: Record<string, string>,
-	options: { readonly stream?: boolean; readonly bridgeOperation?: string } = {},
+	options: { readonly stream?: boolean; readonly bridgeOperation?: string; readonly attempt?: ConversationAttempt } = {},
 ): Promise<DispatchResult> {
 	const selected = router.getAvailableDeployment(model);
 	if (!selected) {
@@ -79,6 +80,9 @@ async function dispatch(
 	const source = deploymentSource(selected.deployment);
 	if (!source) {
 		throw ApiError.badRequest(`该端点仅支持订阅模型：${model}`);
+	}
+	if (options.attempt) {
+		options.attempt.deployment = selected.deployment;
 	}
 	try {
 		const stream = options.stream === true;
@@ -147,8 +151,9 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 /**
  * 把 Gemini usageMetadata 转成 SpendCost 认识的 chat usage。
  * @param value - usageMetadata
+ * @param includeZero - 对话区分明确上报零用量与缺失计量
  */
-function geminiUsage(value: unknown): Record<string, unknown> | undefined {
+function geminiUsage(value: unknown, includeZero = false): Record<string, unknown> | undefined {
 	const meta = asRecord(value);
 	if (!meta) {
 		return undefined;
@@ -157,7 +162,15 @@ function geminiUsage(value: unknown): Record<string, unknown> | undefined {
 	const candidates = typeof meta["candidatesTokenCount"] === "number" ? meta["candidatesTokenCount"] : 0;
 	const thoughts = typeof meta["thoughtsTokenCount"] === "number" ? meta["thoughtsTokenCount"] : 0;
 	const total = typeof meta["totalTokenCount"] === "number" ? meta["totalTokenCount"] : prompt + candidates + thoughts;
-	if (prompt + candidates + thoughts + total === 0) {
+	if (
+		prompt + candidates + thoughts + total === 0 &&
+		!(
+			includeZero &&
+			[meta.promptTokenCount, meta.candidatesTokenCount, meta.thoughtsTokenCount, meta.totalTokenCount].some(
+				(n) => typeof n === "number",
+			)
+		)
+	) {
 		return undefined;
 	}
 	const cached = typeof meta["cachedContentTokenCount"] === "number" ? meta["cachedContentTokenCount"] : 0;
@@ -190,73 +203,83 @@ function hasGeminiContent(payload: Record<string, unknown>): boolean {
 	);
 }
 
-/** Gemini 账务输入。 */
-interface GeminiSpendInput {
-	/** 数据库；未启用时为空。 */
-	readonly db: DrizzleDb | undefined;
-	/** 客户端请求。 */
-	readonly req: ExpressRequest;
-	/** 订阅桥结果。 */
-	readonly result: DispatchResult;
-	/** 公开模型名。 */
-	readonly model: string;
-	/** Gemini 请求体。 */
-	readonly requestBody: Record<string, unknown>;
-	/** 请求开始时间。 */
-	readonly startedAt: Date;
-	/** 首个内容帧已写回；无内容的流没有 TTFT。 */
-	readonly completionStartTime: Date | null;
-	/** Gemini usageMetadata。 */
-	readonly usageMetadata: unknown;
-	/** 非流式响应体。 */
-	readonly responseBody?: unknown;
+/** 对话在上游响应前或流中途失败时，保留已经确定的归属和已上报的用量。 */
+interface ConversationAttempt {
+	/** 实际命中的部署。 */
+	deployment?: Deployment;
+	/** 流式按最后一次有效上报计量。 */
+	usage?: Record<string, unknown>;
+	/** 下游可见的最终响应。 */
+	response?: unknown;
+	/** 失败与断开都不能按成功结算。 */
+	error?: unknown;
 }
 
 /**
- * 记录 Gemini 入口的花费；失败只记日志，不影响已经返回给客户端的响应。
- * @param input - 账务输入
+ * Gemini 和 Responses 压缩都有独立的下游输入，沿用公开计费类型。
+ * 只有计量缺失时才以零费用记下诊断事实，不能把请求正文拿来猜测用量。
+ * @param input - 同一轮已鉴权的请求和执行结果
  */
-async function recordGeminiSpend(input: GeminiSpendInput): Promise<void> {
-	const { db, req, result, model, requestBody, startedAt, usageMetadata, responseBody } = input;
+async function recordConversationSpend(input: {
+	readonly db: DrizzleDb | undefined;
+	readonly req: ExpressRequest;
+	readonly model: string;
+	readonly startedAt: Date;
+	readonly protocol: "gemini" | "compact";
+	readonly attempt: ConversationAttempt;
+}): Promise<void> {
+	const { db, req, model, startedAt, protocol, attempt } = input;
 	if (!db || !req.auth) {
 		return;
 	}
-	const usage = geminiUsage(usageMetadata);
-	const source = deploymentSource(result.deployment);
-	if (!usage || !source) {
-		return;
+	const source = attempt.deployment && deploymentSource(attempt.deployment);
+	const info =
+		attempt.deployment && source
+			? buildDeploymentSpendInfo(attempt.deployment, subscriptionBridgeUrl(source, protocol === "gemini" ? "gemini" : "responses"))
+			: undefined;
+	const body = asRecord(req.body);
+	const failure = asRecord(attempt.response)?.error;
+	if (failure && !attempt.error) {
+		const message = asRecord(failure)?.message;
+		attempt.error = ApiError.unavailable(typeof message === "string" ? message : "上游返回错误");
 	}
-	const spendInfo = buildDeploymentSpendInfo(result.deployment, subscriptionBridgeUrl(source, "gemini"));
-	const costResponse = { usage: usage, _spendInfo: spendInfo } as unknown as ModelResponse;
-	calculateAndSetCost(costResponse, model, spendInfo.customCostPerToken);
+	const outcome =
+		attempt.error === undefined ? { status: SpendLogStatus.Success, metadataOverrides: undefined } : failureSpendOutcome(attempt.error);
 	try {
+		if (attempt.usage && info) {
+			calculateAndSetCost({ usage: attempt.usage, _spendInfo: info } as unknown as ModelResponse, model, info.customCostPerToken);
+		}
 		await new SpendUseCase(db).record(req, {
 			callType: CallType.ACompletion,
 			model: model,
 			modelGroup: model,
-			modelId: spendInfo.modelId,
-			customLlmProvider: spendInfo.customLlmProvider,
-			apiBase: spendInfo.apiBase,
-			customCostPerToken: spendInfo.customCostPerToken,
-			deploymentModel: spendInfo.deploymentModel,
+			modelId: info?.modelId,
+			customLlmProvider: info?.customLlmProvider,
+			apiBase: info?.apiBase,
+			customCostPerToken: info?.customCostPerToken,
+			deploymentModel: info?.deploymentModel,
 			startTime: startedAt,
 			endTime: new Date(),
-			completionStartTime: input.completionStartTime,
-			messages: requestBody["contents"] ?? requestBody,
-			response: responseBody,
-			usage: usage,
-			status: SpendLogStatus.Success,
+			completionStartTime: req.litellmFirstContentFrameAt ?? (protocol === "gemini" || attempt.error ? null : undefined),
+			messages: protocol === "gemini" ? body?.contents : body?.input,
+			response: attempt.response,
+			usage: attempt.usage,
+			error: attempt.error,
+			status: outcome.status,
+			metadataOverrides: { ...outcome.metadataOverrides, ...(attempt.usage ? {} : { missing_usage: true }) },
+			...(attempt.usage ? {} : { fixedCostUsd: 0 }),
 		});
 	} catch (error) {
-		logger.warn("Gemini 花费账务提交失败", { error: error instanceof Error ? error.message : String(error) });
+		logger.warn("订阅对话花费账务提交失败", { error: error instanceof Error ? error.message : String(error) });
 	}
 }
 
 /**
  * 把 OpenAI/Responses 风格 usage 规整为 SpendCost 认得的 chat usage。
  * @param value - 响应中的 usage
+ * @param includeZero - 对话区分明确上报零用量与缺失计量
  */
-function openAiUsage(value: unknown): Record<string, unknown> | undefined {
+function openAiUsage(value: unknown, includeZero = false): Record<string, unknown> | undefined {
 	const usage = asRecord(value);
 	if (!usage) {
 		return undefined;
@@ -274,7 +297,15 @@ function openAiUsage(value: unknown): Record<string, unknown> | undefined {
 				? usage["output_tokens"]
 				: 0;
 	const total = typeof usage["total_tokens"] === "number" ? usage["total_tokens"] : prompt + completion;
-	if (prompt + completion + total === 0) {
+	if (
+		prompt + completion + total === 0 &&
+		!(
+			includeZero &&
+			[usage.prompt_tokens, usage.input_tokens, usage.completion_tokens, usage.output_tokens, usage.total_tokens].some(
+				(n) => typeof n === "number",
+			)
+		)
+	) {
 		return undefined;
 	}
 	return {
@@ -345,12 +376,14 @@ async function recordSpecialSpend(input: {
  * @param req - 客户端请求
  * @param res - 客户端响应
  * @param result - 订阅桥返回的流式响应
+ * @param attempt - 中断时仍需保留已经收到的计量
  */
 async function pipeGeminiStream(
 	req: ExpressRequest,
 	res: ExpressResponse,
 	result: DispatchResult,
-): Promise<Record<string, unknown> | undefined> {
+	attempt: ConversationAttempt,
+): Promise<void> {
 	res.status(result.status);
 	res.setHeader("content-type", "text/event-stream; charset=utf-8");
 	res.setHeader("cache-control", "no-cache");
@@ -358,7 +391,8 @@ async function pipeGeminiStream(
 	const body = result.response.body;
 	if (!body) {
 		res.end();
-		return undefined;
+		attempt.error = ApiError.unavailable("Gemini 上游没有返回流");
+		return;
 	}
 	const disconnect = new AbortController();
 	const abort = (): void => disconnect.abort();
@@ -379,17 +413,28 @@ async function pipeGeminiStream(
 		}),
 		{ signal: disconnect.signal },
 	);
-	let usage: Record<string, unknown> | undefined;
+	let terminal = false;
 	try {
 		for await (const frame of readSseEvents(delivered)) {
 			const payload = asRecord(frame.data);
 			if (!payload) {
 				continue;
 			}
-			usage = asRecord(payload["usageMetadata"]) ?? usage;
+			attempt.usage = geminiUsage(payload["usageMetadata"], true) ?? attempt.usage;
+			if (payload.error) {
+				const message = asRecord(payload.error)?.message;
+				attempt.error = ApiError.unavailable(typeof message === "string" ? message : "Gemini 上游流返回错误");
+				attempt.response = payload;
+			}
+			terminal ||=
+				asRecordArray(payload.candidates).some((candidate) => Boolean(candidate.finishReason)) ||
+				Boolean(asRecord(payload.promptFeedback)?.blockReason);
 			if (!req.litellmFirstContentFrameAt && hasGeminiContent(payload)) {
 				markFirstContentFrame(req);
 			}
+		}
+		if (!terminal && !attempt.usage && !attempt.error) {
+			attempt.error = ApiError.unavailable("Gemini 上游流在完成事件前结束");
 		}
 		res.end();
 	} catch (error) {
@@ -398,8 +443,10 @@ async function pipeGeminiStream(
 		}
 	} finally {
 		res.off("close", abort);
+		if (disconnect.signal.aborted && !res.writableFinished) {
+			attempt.error = new DOMException("client aborted", "AbortError");
+		}
 	}
-	return usage;
 }
 
 /**
@@ -439,33 +486,30 @@ async function handleGeminiGenerate(
 			headers[name] = value;
 		}
 	}
-	const result = await dispatch(router, "chat", model, body, headers, { stream: stream, bridgeOperation: "gemini" });
-	if (!stream) {
-		await recordGeminiSpend({
-			db: db,
-			req: req,
-			result: result,
-			model: model,
-			requestBody: rawBody,
-			startedAt: startedAt,
-			completionStartTime: markFirstContentFrame(req),
-			usageMetadata: asRecord(result.body)?.["usageMetadata"],
-			responseBody: result.body,
+	const attempt: ConversationAttempt = {};
+	try {
+		const result = await dispatch(router, "chat", model, body, headers, {
+			stream: stream,
+			bridgeOperation: "gemini",
+			attempt: attempt,
 		});
+		if (stream) {
+			await pipeGeminiStream(req, res, result, attempt);
+			return undefined;
+		}
+		markFirstContentFrame(req);
+		attempt.response = result.body;
+		attempt.usage = geminiUsage(asRecord(result.body)?.usageMetadata, true);
 		return result.body;
+	} catch (error) {
+		attempt.error = error;
+		throw error;
+	} finally {
+		if (res.destroyed && !res.writableFinished) {
+			attempt.error = new DOMException("client aborted", "AbortError");
+		}
+		await recordConversationSpend({ db: db, req: req, model: model, startedAt: startedAt, protocol: "gemini", attempt: attempt });
 	}
-	const usageMetadata = await pipeGeminiStream(req, res, result);
-	await recordGeminiSpend({
-		db: db,
-		req: req,
-		result: result,
-		model: model,
-		requestBody: rawBody,
-		startedAt: startedAt,
-		completionStartTime: req.litellmFirstContentFrameAt ?? null,
-		usageMetadata: usageMetadata,
-	});
-	return undefined;
 }
 
 /**
@@ -728,16 +772,45 @@ export function registerSubscriptionSpecialRoutes(express: ExpressRouter, router
 					}
 				}
 				const startedAt = new Date();
-				const result = await dispatch(router, operation, model, requestBody, headers);
-				await recordSpecialSpend({
-					db: db,
-					req: req,
-					result: result,
-					model: model,
-					requestBody: requestBody,
-					startedAt: startedAt,
-					responseBody: result.body,
-				});
+				let result: DispatchResult;
+				if (operation === "compact") {
+					const attempt: ConversationAttempt = {};
+					try {
+						result = await dispatch(router, operation, model, requestBody, headers, { attempt: attempt });
+						attempt.response = result.body;
+						const output = asRecord(result.body);
+						attempt.usage =
+							openAiUsage(output?.usage, true) ??
+							geminiUsage(output?.usageMetadata, true) ??
+							openAiUsage(asRecord(output?.response)?.usage, true);
+					} catch (error) {
+						attempt.error = error;
+						throw error;
+					} finally {
+						if (res.destroyed && !res.writableFinished) {
+							attempt.error = new DOMException("client aborted", "AbortError");
+						}
+						await recordConversationSpend({
+							db: db,
+							req: req,
+							model: model,
+							startedAt: startedAt,
+							protocol: "compact",
+							attempt: attempt,
+						});
+					}
+				} else {
+					result = await dispatch(router, operation, model, requestBody, headers);
+					await recordSpecialSpend({
+						db: db,
+						req: req,
+						result: result,
+						model: model,
+						requestBody: requestBody,
+						startedAt: startedAt,
+						responseBody: result.body,
+					});
+				}
 				if (result.body === undefined) {
 					const contentType = result.response.headers.get("content-type");
 					if (contentType) {
