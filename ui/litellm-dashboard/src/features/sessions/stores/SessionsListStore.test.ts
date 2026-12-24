@@ -59,7 +59,9 @@ describe("会话列表生命周期", () => {
 		await vi.advanceTimersByTimeAsync(0);
 		channel.frame({ type: "logs_changed" });
 		channel.frame({ type: "logs_changed" });
-		await vi.advanceTimersByTimeAsync(4999);
+		// 调整实时跟踪间隔应重排当前待处理的通知，历史补齐仍使用独立的间隔。
+		store.setIntervalMs(2000);
+		await vi.advanceTimersByTimeAsync(1999);
 		expect(list).toHaveBeenCalledTimes(3);
 		await vi.advanceTimersByTimeAsync(1);
 		expect(list).toHaveBeenCalledTimes(4);

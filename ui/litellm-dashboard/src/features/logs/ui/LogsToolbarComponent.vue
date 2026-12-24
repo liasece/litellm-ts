@@ -24,7 +24,7 @@ const props = defineProps<{
 	customDate: boolean;
 	selectedInterval: { value: number; unit: string };
 	/** 当前 Status 筛选值；Failures only 快速筛选据此回显与撤销。 */
-	statusFilter: string;
+	statusFilter?: string;
 }>();
 const emit = defineEmits<{
 	"live-enabled": [value: boolean];
@@ -78,16 +78,18 @@ function toggleFailures(): void {
 						/>
 					</template>
 				</UiHeaderFilterButton>
-				<button
-					type="button"
-					class="logs-quick-filter"
-					:class="{ 'logs-quick-filter--active': failuresOnly }"
-					:aria-pressed="failuresOnly"
-					:title="t('Show only failed requests')"
-					@click="toggleFailures"
+				<slot name="quick-filters"
+					><button
+						type="button"
+						class="logs-quick-filter"
+						:class="{ 'logs-quick-filter--active': failuresOnly }"
+						:aria-pressed="failuresOnly"
+						:title="t('Show only failed requests')"
+						@click="toggleFailures"
+					>
+						<UiLucideIcon name="AlertTriangle" :size="14" />{{ t("Failures only") }}
+					</button></slot
 				>
-					<UiLucideIcon name="AlertTriangle" :size="14" />{{ t("Failures only") }}
-				</button>
 				<div class="logs-live-switch">
 					<span>{{ t("Live Tail") }}</span
 					><UiSwitch :label="t('Live Tail')" :model-value="liveTailEnabled" @update:model-value="emit('live-enabled', $event)" />

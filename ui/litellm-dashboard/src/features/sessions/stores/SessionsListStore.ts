@@ -1,9 +1,11 @@
 import { shallowReactive } from "vue";
+import { DEFAULT_LIVE_TAIL_INTERVAL_MS, isLiveTailIntervalMs } from "../../logs/support/LogsConstants";
 import { openLogsSocket } from "../../logs/api/LogsSocketApi";
 import { fetchSessions } from "../api/SessionsApi";
 import type { SessionsPage } from "../support/SessionsModels";
 
-const MIN_REFRESH = 5000;
+const INDEX_REFRESH = 5000;
+const RECONNECT_DELAY = 5000;
 const FALLBACK_REFRESH = 60000;
 const hidden = () => typeof document !== "undefined" && document.hidden;
 
@@ -16,6 +18,7 @@ export function createSessionsListStore({
 		loading: false,
 		failed: false,
 		live: true,
+		intervalMs: Number(DEFAULT_LIVE_TAIL_INTERVAL_MS),
 		connected: false,
 		revision: 0,
 		updatedAt: 0,
@@ -36,7 +39,7 @@ export function createSessionsListStore({
 		const indexing = state.page?.indexing === true;
 		if (!indexing && (!state.live || (state.connected && !dirty && !state.failed))) return;
 		// 断线重试也会重新排定计时器，必须以上一次查询为基准，不能让持续断线无限推迟兜底刷新。
-		const interval = dirty || indexing ? MIN_REFRESH : FALLBACK_REFRESH;
+		const interval = indexing ? INDEX_REFRESH : dirty ? state.intervalMs : Math.max(state.intervalMs, FALLBACK_REFRESH);
 		const delay = Math.max(0, lastStart + interval - Date.now());
 		timer = setTimeout(() => void refresh(), delay);
 	}
@@ -81,7 +84,7 @@ export function createSessionsListStore({
 			state.connected = false;
 			schedule();
 			clearTimeout(reconnect);
-			if (started && state.live && !hidden()) reconnect = setTimeout(connect, MIN_REFRESH);
+			if (started && state.live && !hidden()) reconnect = setTimeout(connect, RECONNECT_DELAY);
 		}
 		try {
 			disconnect = socket("/spend/logs/ui/live", {
@@ -106,6 +109,11 @@ export function createSessionsListStore({
 		disconnect?.();
 		disconnect = undefined;
 		state.connected = false;
+	}
+	function setIntervalMs(ms: number) {
+		if (!ms || !isLiveTailIntervalMs(ms)) return;
+		state.intervalMs = ms;
+		schedule();
 	}
 	function toggleLive(value: boolean) {
 		state.live = value;
@@ -150,5 +158,5 @@ export function createSessionsListStore({
 		request?.abort();
 		request = undefined;
 	}
-	return { state, select, start, refresh, toggleLive, dispose };
+	return { state, select, start, refresh, toggleLive, setIntervalMs, dispose };
 }

@@ -6,9 +6,9 @@ import { requestJson } from "../../platform/api/HttpApiClient";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
 import UiTabs from "../../platform/ui/UiTabs.vue";
-import UiInput from "../../platform/ui/UiInput.vue";
+import LogsListHeadingComponent from "./LogsListHeadingComponent.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
-import UiIcon from "../../platform/ui/UiIcon.vue";
+import LogsListCardComponent from "./LogsListCardComponent.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
 import { createLogsListStore } from "../stores/LogsListStore";
@@ -26,13 +26,11 @@ import LogsToolbarComponent from "./LogsToolbarComponent.vue";
 import LogsPaginationComponent from "./LogsPaginationComponent.vue";
 import LogsTableComponent from "./LogsTableComponent.vue";
 import LogsProviderWarningsComponent from "./LogsProviderWarningsComponent.vue";
-import LogsInProgressBadgeComponent from "./LogsInProgressBadgeComponent.vue";
 import LogsSettingsDialogComponent from "./LogsSettingsDialogComponent.vue";
 import KeyDetailDrawerComponent from "../../virtual-keys/ui/KeyDetailDrawerComponent.vue";
 import { keyInfo } from "../../virtual-keys/api/VirtualKeysApi";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import type { VirtualKey } from "../../virtual-keys/support/VirtualKeyModels";
-import "./LogsStyles.css";
 const auth = useAuthenticationStore(),
 	application = useApplicationStore(),
 	route = useRoute();
@@ -421,26 +419,15 @@ watch(
 			@update:model-value="tab"
 		>
 			<template #extra>
-				<div v-if="list.state.activeTab === 'request logs'" class="logs-heading">
-					<UiInput
-						type="search"
-						class="logs-lookup"
-						autocomplete="off"
-						clearable
-						:placeholder="t('Filter request ID')"
-						:aria-label="t('Filter request ID')"
-						:model-value="list.state.filters[FILTER_KEYS.REQUEST_ID]"
-						@update:model-value="searchRequest"
-					>
-						<template #prefix><UiIcon name="SearchOutlined" /></template>
-					</UiInput>
-					<LogsInProgressBadgeComponent v-if="!list.state.loading" :count="list.inProgressCount.value" /><UiButton
-						:title="t('Spend Logs Settings')"
-						:aria-label="t('Spend Logs Settings')"
-						@click="settings.show"
-						><template #icon><UiIcon name="SettingOutlined" /></template
-					></UiButton>
-				</div>
+				<LogsListHeadingComponent
+					v-if="list.state.activeTab === 'request logs'"
+					:label="t('Filter request ID')"
+					:search="list.state.filters[FILTER_KEYS.REQUEST_ID]"
+					:settings-label="t('Spend Logs Settings')"
+					:count="list.state.loading ? undefined : list.inProgressCount.value"
+					@search="searchRequest"
+					@settings="settings.show"
+				/>
 			</template>
 			<div :hidden="list.state.activeTab !== 'request logs'">
 				<LogsProviderWarningsComponent :logs="list.page.value.data" />
@@ -457,32 +444,27 @@ watch(
 							<UiButton size="small" :loading="list.state.fetching" @click="list.refresh()">{{ t("Retry") }}</UiButton>
 						</template>
 					</UiAlert>
-					<div class="logs-card">
-						<div class="logs-controls">
-							<div class="logs-controls-row" data-testid="logs-controls-row">
-								<div class="logs-controls-toolbar">
-									<LogsToolbarComponent
-										:live-tail-interval-ms="list.state.liveTailIntervalMs"
-										:live-tail-enabled="list.state.liveTailEnabled"
-										:live-tail-connected="list.state.connected"
-										:fetching="list.state.fetching"
-										:start-time="list.state.startTime"
-										:end-time="list.state.endTime"
-										:start-unbounded="list.state.startUnbounded"
-										:end-unbounded="list.state.endUnbounded"
-										:custom-date="list.state.isCustomDate"
-										:selected-interval="list.state.selectedTimeInterval"
-										:status-filter="list.state.filters[FILTER_KEYS.STATUS]"
-										@live-enabled="list.setLiveEnabled"
-										@live-interval="list.setLiveInterval"
-										@status-filter="setStatusFilter"
-										@time-range="list.setTimeRange"
-										@refresh="list.refresh"
-									/>
-								</div>
-							</div>
-						</div>
-						<LogsTableComponent
+					<LogsListCardComponent
+						><template #toolbar
+							><LogsToolbarComponent
+								:live-tail-interval-ms="list.state.liveTailIntervalMs"
+								:live-tail-enabled="list.state.liveTailEnabled"
+								:live-tail-connected="list.state.connected"
+								:fetching="list.state.fetching"
+								:start-time="list.state.startTime"
+								:end-time="list.state.endTime"
+								:start-unbounded="list.state.startUnbounded"
+								:end-unbounded="list.state.endUnbounded"
+								:custom-date="list.state.isCustomDate"
+								:selected-interval="list.state.selectedTimeInterval"
+								:status-filter="list.state.filters[FILTER_KEYS.STATUS]"
+								@live-enabled="list.setLiveEnabled"
+								@live-interval="list.setLiveInterval"
+								@status-filter="setStatusFilter"
+								@time-range="list.setTimeRange"
+								@refresh="list.refresh"
+							/> </template
+						><LogsTableComponent
 							:data="list.page.value.data"
 							:loading="list.state.loading"
 							:sort-by="list.state.sortBy"
@@ -507,9 +489,8 @@ watch(
 							@filter-change="applyLogFilters"
 							@remove-filter="removeLogFilter"
 							@clear-filters="clearLogFilters"
-							@refresh="list.refresh"
-						/>
-						<div class="logs-pagination">
+							@refresh="list.refresh" />
+						<template #pagination>
 							<LogsPaginationComponent
 								:current-page="list.state.currentPage"
 								:page-size="list.state.pageSize"
@@ -518,9 +499,8 @@ watch(
 								:loading="list.state.loading"
 								@page="list.setPage"
 								@size="list.setPageSize"
-							/>
-						</div>
-					</div>
+							/> </template
+					></LogsListCardComponent>
 				</div>
 				<KeyDetailDrawerComponent
 					v-model:open="keyDrawerOpen"

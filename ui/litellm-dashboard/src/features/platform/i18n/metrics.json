@@ -459,6 +459,7 @@
 	"Reconnecting": "正在重连",
 	"Updated at {time}": "更新于 {time}",
 	"Per page": "每页条数",
+	"{count} active sessions on this page": "本页有 {count} 个活跃会话",
 	"{count} sessions on this page": "本页 {count} 个会话",
 	"Legacy": "历史记录",
 	"Key alias": "密钥别名",

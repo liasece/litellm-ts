@@ -1,16 +1,3 @@
-.ss-host {
-	min-width: 0;
-	width: 100%;
-}
-.sessions-table :deep(.ui-table-frame) {
-	border-radius: 0 0 var(--ui-panel-radius) var(--ui-panel-radius);
-}
-.sessions-table :deep(.ui-active-filters) {
-	margin: 0;
-	padding: 4px 12px 9px;
-	background: var(--ui-surface);
-	border-inline: 1px solid var(--ui-border);
-}
 .sessions-table :deep(.ui-table__header:has(.ss-number-label)) {
 	justify-content: flex-end;
 }
@@ -18,27 +5,6 @@
 	min-width: 0;
 	max-width: 100%;
 	vertical-align: middle;
-}
-.sessions-table :deep(.ui-table th:first-child),
-.sessions-table :deep(.ui-table td:first-child) {
-	padding-left: 13px;
-}
-.sessions-table :deep(.ui-table th:last-child),
-.sessions-table :deep(.ui-table td:last-child) {
-	padding-right: 12px;
-}
-@media (min-width: 641px) {
-	.sessions-table :deep(.ui-table-scroll) {
-		max-height: max(320px, calc(100dvh - 282px));
-
-		overscroll-behavior-inline: contain;
-	}
-	.sessions-table :deep(.ui-table thead) {
-		position: sticky;
-		top: 0;
-		z-index: 4;
-		box-shadow: 0 1px var(--ui-border-subtle);
-	}
 }
 .ss-title,
 .ss-status,

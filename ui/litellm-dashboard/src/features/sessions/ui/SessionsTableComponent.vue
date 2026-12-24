@@ -6,7 +6,7 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiPopover from "../../platform/ui/UiPopover.vue";
 import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
-import { DEFAULT_TIME_RANGE_PRESETS } from "../../platform/ui/useTimeRangeFilter";
+import { QUICK_SELECT_OPTIONS } from "../../logs/support/LogsConstants";
 import type { UiTableActiveFilter } from "../../platform/ui/UiTableFilterModels";
 import type { UiTableColumn, UiTableRow, UiTableSort } from "../../platform/ui/UiTypes";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
@@ -113,9 +113,9 @@ function directFilter(key: "model_exact" | "client" | "key_alias_exact" | "user_
 }
 </script>
 <template>
-	<div ref="host" class="ss-host" :class="{ 'ss-compact': compact }">
+	<div ref="host" class="logs-table-host" :class="{ 'ss-compact': compact }">
 		<UiTable
-			class="sessions-table"
+			class="logs-table sessions-table"
 			:columns="columns"
 			:rows="rows"
 			:row-key="rowKey"
@@ -141,7 +141,7 @@ function directFilter(key: "model_exact" | "client" | "key_alias_exact" | "user_
 				<UiTimeRangeFilter
 					v-if="entry.column.key === 'last_seen'"
 					v-bind="time"
-					:presets="DEFAULT_TIME_RANGE_PRESETS"
+					:presets="QUICK_SELECT_OPTIONS"
 					:title="t('Last activity')"
 					@apply="(v) => range(sessionTimeFilters(v), slotProps)"
 					@dismiss="dismiss(slotProps)"

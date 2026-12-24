@@ -18,9 +18,15 @@
 .logs-heading > .ui-button {
 	flex: none;
 }
-.logs-lookup {
+/* 动态加载页面时基础输入框的 width: 100% 可能后到，搜索框应始终由页头定宽。 */
+.logs-heading > .logs-lookup {
 	flex: 1 1 auto;
 	width: clamp(150px, 18vw, 300px);
+}
+@media (min-width: 1001px) {
+	.logs-heading > .logs-lookup {
+		flex: 0 0 auto;
+	}
 }
 @media (min-width: 768px) and (max-width: 1000px) {
 	.logs-page .ui-tabs__list {
