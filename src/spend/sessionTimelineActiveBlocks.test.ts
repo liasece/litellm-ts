@@ -34,6 +34,38 @@ function createDb(activeRows: readonly Record<string, unknown>[], blockRows: rea
 }
 
 describe("readInProgressSessionRows", () => {
+	it("Messages 在途摘要携带历史工具结果时只识别末尾任务，避免恢复整个累计历史", async () => {
+		const instruction =
+			"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\nYour task is to create a detailed summary of the conversation so far.\nYour summary should include all decisions.\n<analysis>test</analysis><summary>test</summary>\nPlease provide your summary based on the conversation so far.";
+		const messages = [
+			...Array.from({ length: 100 }, (_, i) => ({ role: "user", content: "old " + i })),
+			{
+				role: "user",
+				content: [
+					{ type: "tool_result", tool_use_id: "result", content: "details" },
+					{ type: "text", text: instruction },
+				],
+			},
+		];
+		const encoded = encodeActiveRequestPayload({ url: "/v1/messages", body: { messages: messages } });
+		const db = createDb(
+			[
+				{
+					request_id: "summary",
+					call_type: "amessages",
+					startTime: new Date(),
+					updated_at: new Date(),
+					model: "test",
+					metadata: {},
+					proxy_server_request: encoded.proxyServerRequest,
+				},
+			],
+			encoded.blocks.map((block) => ({ blockId: block.blockId, payload: block.payload })),
+		);
+		const [row] = await readInProgressSessionRows(db as never, scope);
+		expect(row?.session_kind).toBe("summary");
+		expect(JSON.stringify(row?.request_payload)).not.toContain("old 50");
+	});
 	it("显式 compact 在途只保留可追溯的审计信息，不还原原始消息块", async () => {
 		const encoded = encodeActiveRequestPayload({
 			url: "/backend-api/codex/responses/compact",

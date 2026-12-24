@@ -41,6 +41,34 @@ const response: SessionTimelineResponse = {
 };
 
 describe("SessionTimelineStore branches", () => {
+	it.each([true, false])("跨页修改 system 仍保留同一归属，其他消息分支不跟随合并 (最新优先 %s)", async (newest) => {
+		const page = (tab: string, id: string) => ({
+			...response,
+			data: [{ ...event(id, tab, "2026-01-01T00:00:01.000Z"), lineage_branch_id: "b_main" }],
+			branches: [{ id: tab, label: tab, request_count: 1, message_count: 3, event_count: 1 }],
+			window: { ...response.window!, has_more: true, before: "older", after: "newer" },
+		});
+		const second = page("changed", "second");
+		second.data.push({ ...event("different", "side", "2026-01-01T00:00:02.000Z"), lineage_branch_id: "b_other" });
+		second.branches.push({ ...second.branches[0]!, id: "side", label: "side" });
+		const store = createSessionTimelineStore({
+			api: { fetch: async (_group, _team, params) => (params?.before || params?.after ? second : page("original", "first")) },
+			socket: () => () => {},
+		});
+		store.bind({ type: "session_id", id: "example" }, undefined);
+		await store.refresh();
+		if (!newest) await store.setNewestFirst(false);
+		if (newest) await store.loadEarlier();
+		else await store.loadLater();
+		expect(store.branches.value.map((branch) => [branch.id, branch.request_count])).toEqual([
+			["original", 2],
+			["side", 1],
+		]);
+		expect(store.displayed.value.map((item) => item.request_id)).toEqual(["first", "second"]);
+		store.setBranch("side");
+		expect(store.displayed.value.map((item) => item.request_id)).toEqual(["different"]);
+		store.dispose();
+	});
 	it("压缩辅助卡片与普通回答的压缩提示经过快照和实时更新后仍可追溯", () => {
 		const audit = {
 			...event("compact", "auxiliary", "2026-01-01T00:00:03.000Z"),

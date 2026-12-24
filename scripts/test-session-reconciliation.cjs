@@ -20,7 +20,7 @@ async function verify(pg) {
   };
   await pg.exec(`CREATE TABLE "LiteLLM_SpendLogs"(request_id text primary key,session_id text default 'test',
  session_group_key text generated always as ('s:'||session_id) stored,metadata jsonb default '{"session_group_key":"s:test"}',
- "startTime" timestamp,"endTime" timestamp,call_type text default 'aresponses',api_key text default 'owner',"user" text,
+ "startTime" timestamp,"endTime" timestamp,status text default 'success',call_type text default 'aresponses',api_key text default 'owner',"user" text,
  team_id text,organization_id text,end_user text,messages jsonb,proxy_server_request jsonb,response jsonb,spend float default 1.25);`);
   for (const file of [
     "0030_session_branches",

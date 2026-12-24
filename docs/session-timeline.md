@@ -84,6 +84,8 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 
 - DSH 裁剪工具结果时，逐个核对变化位置的调用标识、保留首尾和非文本字段。任何其他早期变化仍按真实分叉处理。用户消息中引用裁剪标记不算证据。
 - DSH 摘要和建议优先匹配维护指令之前的输入前缀。缺少精确前缀时按同一归属范围内较早的主请求定位。检查点内容必须与摘要响应的最终可见正文匹配，推理内容不参与。Codex 显式压缩项以相同载荷匹配。只有通用 system 开头不能证明压缩续接。
+- Anthropic Messages 的维护指令可能单独出现，也可能追加在工具结果或文本之后。归并只还原指令前的输入，保留尾部独立系统消息参与前缀校验，原始请求保持不变。续接首条 user 必须带客户端完整包装，摘要与成功响应的可见正文一致。截断、失败、重启中断都不提供续接证据。先收到续接、后结算摘要时也会补连。
+- Messages 出现新的快照路径时才核对前一轮。脱敏变化要求逐处验证占位符，并核对后续工具调用和结果或上轮回答。在摘要或追加输入时，如果仅省略或恢复工具调用前的旧思考块，仍需核对其后的全部调用、参数与多组工具往返。系统指令变化须属于同一模板，保留历史并完整复述上轮回答及跟进用户输入。通过校验后沿用原逻辑分支，原系统指令与快照仍可独立复盘。任意工具参数、用户编辑都不能被忽略。
 - 网关内置能力按可信审计标记和父请求标识关联。父子结算顺序都支持，归属不符或父级缺失时不独立建根。增量 Responses 无可验证完整上下文时按前置响应标识隔离。
 - 旧的物理前缀保留原始归属供复盘。历史修正按请求时间而非回填时间建立逻辑对应。可见树只在父分支可见且不晚于子分支时才输出父子关系。
 
@@ -91,7 +93,9 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 
 服务重启和租约过期先提交中断流水，再按保留下来的请求快照补归属。没有可用输入或会话键时不推测分支。时间线 HTTP 与 WebSocket 通过 `lineage_branch_id` 在服务器上限定分页、统计与增量。选定分支只显示已结算请求。摘要、建议与独立的上下文压缩请求进入「辅助请求」，按请求查看用量和原始详情，不参与主对话的消息位置计算。压缩后重置历史位置，读取检查点与有限的尾部。剪裁后只追加新增位置。
 
-实现入口为 `sessionBranch.ts`、`sessionContinuity.ts`、`SessionBranchRepository.ts`、`SessionInternalCallRepository.ts`、迁移 0031 与 0033 及 `SessionTimelineStore.ts`。独立 PostgreSQL 验证入口为 `scripts/test-session-{prefixes,continuity,internal-calls,reconciliation,recovery}.cjs`，历史修正见[运维文档](operations.md#会话分支归属修正)。
+分页游标只按窗口本身的请求推进，补入的窗口外内部审计事件不占用分页位置。跨页展示优先采用同一逻辑分支已有的标签，避免系统词更新造成额外 Tab。
+
+实现入口为 `sessionBranch.ts`、`sessionContinuity.ts`、`anthropicContinuity.ts`、`anthropicSnapshot.ts`、`SessionBranchRepository.ts`、`SessionInternalCallRepository.ts`、迁移 0031 与 0033 及 `SessionTimelineStore.ts`。独立 PostgreSQL 验证入口为 `scripts/test-session-{prefixes,continuity,internal-calls,reconciliation,recovery,anthropic}.cjs`，历史修正见[运维文档](operations.md#会话分支归属修正)。
 
 ## 内部调用的归属
 

@@ -99,10 +99,31 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		const nestedIds = new Set(values.flatMap((event) => event.internal_calls?.map((call) => call.id) ?? []));
 		return [...byId.values()].filter((event) => !(event.internal_call && nestedIds.has(event.id)));
 	});
+	// 服务端在单页内沿用同一消息序列的首个 system 标签。压缩或更新系统提示词恰好
+	// 跨过页界时，以当前窗口已有的归属为准，避免翻页把同一条对话拆到另一个标签。
+	const displayByLineage = computed(() => {
+		const map = new Map<string, string>();
+		if (state.lineageBranchId || !state.pageBranches.length) return map;
+		for (const events of [state.response?.data ?? [], state.earlier, state.later]) {
+			for (const event of events) {
+				if (
+					event.lineage_branch_id &&
+					event.branch_id &&
+					!event.auxiliary &&
+					event.branch_id !== "auxiliary" &&
+					!map.has(event.lineage_branch_id)
+				) {
+					map.set(event.lineage_branch_id, event.branch_id);
+				}
+			}
+		}
+		return map;
+	});
 	// 选中消息序列后，所有 system 根都属于这条对话，只有辅助审计需要单独切换。
 	function displayGroup(event: SessionTimelineEvent) {
 		if (event.auxiliary || event.branch_id === "auxiliary") return "auxiliary";
-		return state.lineageBranchId ? "conversation" : event.branch_id;
+		if (state.lineageBranchId) return "conversation";
+		return event.lineage_branch_id ? (displayByLineage.value.get(event.lineage_branch_id) ?? event.branch_id) : event.branch_id;
 	}
 	const branches = computed(() => {
 		// 跨页追加和实时刷新可能包含同一个请求。计数以实际可见的请求标识为准。
@@ -132,7 +153,9 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			known.delete("auxiliary");
 			known.set("auxiliary", { id: "auxiliary", label: t("Auxiliary requests"), message_count: 0, event_count: 0, request_count: 0 });
 		}
-		return [...known.values()].map((branch) => ({ ...branch, request_count: groups.get(branch.id)?.size ?? branch.request_count }));
+		return [...known.values()]
+			.filter((branch) => !displayByLineage.value.size || groups.has(branch.id))
+			.map((branch) => ({ ...branch, request_count: groups.get(branch.id)?.size ?? branch.request_count }));
 	});
 	/**
 	 * 当前 Tab。

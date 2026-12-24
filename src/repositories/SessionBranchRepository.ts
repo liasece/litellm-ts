@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import type { DrizzleDb } from "../core/db/Database";
+import { describeAnthropicContinuity } from "../spend/anthropicContinuity";
+import { classifyAnthropicContinuation } from "../spend/anthropicSnapshot";
 import { describeSessionMessages } from "../spend/sessionContinuity";
 import { hydrateSpendLogRow } from "../spend/SpendLogBlocks";
 import { attachInternalCalls } from "./SessionInternalCallRepository";
@@ -71,7 +73,7 @@ export async function listVisibleSessionBranches(
 export async function readSessionSnapshot(tx: SpendLogTransaction, requestId: string, withResponse = false): Promise<SessionPath | null> {
 	const row = (
 		await tx.execute<SessionInput & Record<string, unknown>>(sql`
- SELECT request_id,call_type,api_key,team_id,organization_id,"user",end_user,session_group_key AS "groupKey",messages,
+ SELECT request_id,status,call_type,api_key,team_id,organization_id,"user",end_user,session_group_key AS "groupKey",messages,
  ${withResponse ? sql`response` : sql`NULL`} AS response,
  jsonb_build_object('url',proxy_server_request->>'url','headers',jsonb_build_object('user-agent',proxy_server_request#>>'{headers,user-agent}'),
  'body', CASE WHEN jsonb_typeof(proxy_server_request->'body')='object'
@@ -82,7 +84,8 @@ export async function readSessionSnapshot(tx: SpendLogTransaction, requestId: st
 		return null;
 	}
 	const snapshot = await hydrateSpendLogRow(tx, row);
-	return buildSessionPath(snapshot, row.messages);
+	const path = buildSessionPath(snapshot, row.messages);
+	return path && withResponse && row.status === "success" ? { ...path, response: snapshot.response } : path;
 }
 
 /**
@@ -168,7 +171,7 @@ async function attachAuxiliary(tx: SpendLogTransaction, requestId: string, path:
 // 只有同一主体、同一会话的确切检查点可以补连，不能按最后一条主请求猜测 Codex 的分支。
 async function saveCheckpoint(tx: SpendLogTransaction, requestId: string, path: SessionPath, target: string | null) {
 	const kind = path.kind === "main" ? "source" : path.kind;
-	const attachToBranch = path.kind === "summary" || path.kind === "suggestion";
+	const attachToBranch = !path.anthropic && (path.kind === "summary" || path.kind === "suggestion");
 	await tx.execute(sql`UPDATE "LiteLLM_SpendLogs" SET session_kind=${kind},session_checkpoint=${path.outputCheckpoint ?? null}
  ${attachToBranch ? sql`,branch_id=${target}` : sql``}
  WHERE request_id=${requestId} AND ${attachToBranch ? sql`branch_id IS NULL` : sql`branch_id=${target}`}`);
@@ -189,8 +192,9 @@ async function saveCheckpoint(tx: SpendLogTransaction, requestId: string, path: 
 }
 
 async function inspectNewSegment(tx: SpendLogTransaction, requestId: string, path: SessionPath, snapshotId: string) {
-	const description = describeSessionMessages(path.messages, path.dsh);
-	const checkpoint = description.checkpoint;
+	// 只在首次出现的物理快照上读取摘要头。普通追加走前缀索引，不反复解析或散列长摘要。
+	const description = path.anthropic ? undefined : describeSessionMessages(path.messages, path.dsh);
+	const checkpoint = path.anthropic ? describeAnthropicContinuity(path.messages).checkpoint : description?.checkpoint;
 	if (checkpoint) {
 		const previous = (
 			await tx.execute<{ branch_id: string; session_kind: string }>(sql`
@@ -201,7 +205,7 @@ async function inspectNewSegment(tx: SpendLogTransaction, requestId: string, pat
  ORDER BY l."startTime" DESC,l.request_id DESC LIMIT 1`)
 		).rows[0];
 		const matches =
-			description.checkpointKind === "dsh"
+			path.anthropic || description?.checkpointKind === "dsh"
 				? previous?.session_kind === "summary"
 				: previous?.session_kind === "compact" || previous?.session_kind === "source";
 		if (previous && matches) {
@@ -211,11 +215,14 @@ async function inspectNewSegment(tx: SpendLogTransaction, requestId: string, pat
 			await tx.execute(sql`UPDATE "LiteLLM_SpendLogs" SET session_checkpoint=${checkpoint} WHERE request_id=${requestId}`);
 		}
 	}
-	if (description.hasPrunedToolResult) {
+	if (description?.hasPrunedToolResult || (path.anthropic && path.messages.length >= 3)) {
 		const prior = await precedingMain(tx, requestId, path);
 		if (prior) {
-			const old = await readSessionSnapshot(tx, prior.request_id);
-			if (old && isPrunedExtension(old, path)) {
+			const old = await readSessionSnapshot(tx, prior.request_id, path.anthropic);
+			if (
+				old &&
+				(path.anthropic ? old.anthropic && classifyAnthropicContinuation(old, path, old.response) : isPrunedExtension(old, path))
+			) {
 				return linkSegment(tx, requestId, snapshotId, prior.branch_id, "prune");
 			}
 		}
@@ -232,7 +239,8 @@ async function inspectNewSegment(tx: SpendLogTransaction, requestId: string, pat
  */
 export async function assignSessionBranch(tx: SpendLogTransaction, requestId: string, path: SessionPath): Promise<string | null> {
 	// /compact 没有附加的摘要指令，它提交的是完整输入。按实际前缀归属，也支持首轮就是压缩。
-	if (path.kind === "summary" || path.kind === "suggestion") {
+	// Messages 摘要共用源输入的真实路径，不能靠最近请求猜测。同一源的重试仍各自记账。
+	if (!path.anthropic && (path.kind === "summary" || path.kind === "suggestion")) {
 		return attachAuxiliary(tx, requestId, path);
 	}
 	const proposed = "b_" + randomUUID();
@@ -254,7 +262,7 @@ export async function assignSessionBranch(tx: SpendLogTransaction, requestId: st
 	if (target === proposed) {
 		target = await inspectNewSegment(tx, requestId, path, proposed);
 	}
-	if (path.kind === "compact" || path.outputCheckpoint) {
+	if (path.kind === "summary" || path.kind === "compact" || path.outputCheckpoint) {
 		await saveCheckpoint(tx, requestId, path, target);
 	}
 	if (result.children) {
@@ -270,7 +278,7 @@ export async function assignSessionBranch(tx: SpendLogTransaction, requestId: st
  */
 export async function recoveredSessionInputs(tx: SpendLogTransaction, requestIds: readonly string[]): Promise<SessionInput[]> {
 	const result = await tx.execute<SessionInput & Record<string, unknown>>(sql`
- SELECT request_id,call_type,api_key,team_id,organization_id,"user",end_user,
+ SELECT request_id,status,call_type,api_key,team_id,organization_id,"user",end_user,
  session_group_key AS "groupKey", messages,response,jsonb_build_object('url',proxy_server_request->>'url','headers',jsonb_build_object('user-agent',proxy_server_request#>>'{headers,user-agent}'),'body',proxy_server_request->'body') AS proxy_server_request
  FROM "LiteLLM_SpendLogs"
  WHERE request_id=ANY(${sql.param([...requestIds])}::text[]) AND branch_id IS NULL

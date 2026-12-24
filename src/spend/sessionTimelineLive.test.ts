@@ -219,6 +219,43 @@ describe("session timeline stream state", () => {
 		expect(JSON.stringify(result)).not.toContain("full summary");
 	});
 
+	it("Messages 两条短续接保留首个检查点，独立 system 不占用用户位置，紧随的真实提问仍可定位", async () => {
+		const localDb = {} as NodePgDatabase<typeof schema>;
+		const requests = spendReportingRepositoryFor(localDb);
+		const timeline = sessionTimelineRepositoryFor(localDb);
+		const checkpoint =
+			"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nSummary:\nsummary example\n\nIf you need specific details from before compaction (details), read the full transcript at: /tmp/fixture.jsonl\n\nContinue the conversation from where it left off without asking the user any questions, as if the break never happened.";
+		const row = {
+			...settledRequest,
+			call_type: "amessages",
+			session_kind: "continuation",
+			branch_id: "b_main",
+			request_message_count: 2,
+			upstream_message_count: null,
+		};
+		jest.spyOn(requests, "findSessionSnapshotPosition").mockResolvedValue({
+			snapshotStartTime: new Date(row.startTime),
+			snapshotRequestId: row.request_id,
+		});
+		jest.spyOn(requests, "countSpendLogs").mockResolvedValue(1);
+		jest.spyOn(timeline, "listDescriptorRows").mockResolvedValue([row]);
+		jest.spyOn(timeline, "listAuxiliaryRows").mockResolvedValue([{ request_id: row.request_id, request_message_count: 0 }]);
+		jest.spyOn(timeline, "listPayloadRows").mockResolvedValue([
+			{
+				request_id: row.request_id,
+				request_payload: {
+					system: "rules",
+					messages: [
+						{ role: "user", content: checkpoint },
+						{ role: "user", content: "new question" },
+					],
+				},
+			},
+		]);
+		const result = await loadSessionTimeline(localDb, { ...scope, lineageBranchId: "b_main" });
+		expect(result.data.filter((item) => item.role === "user").map((item) => item.content)).toEqual(["new question"]);
+		expect(result.data.find((item) => item.content === checkpoint)).toMatchObject({ role: "system", lineage_branch_id: "b_main" });
+	});
 	it("旧高水位不裁掉压缩后的开头，新的计数用于续接与剪裁，辅助请求不会回表读取大快照", async () => {
 		const localDb = {} as NodePgDatabase<typeof schema>;
 		const requests = spendReportingRepositoryFor(localDb);
@@ -254,6 +291,36 @@ describe("session timeline stream state", () => {
 		expect(selected.turn).toEqual([98, 99, 100, 101]);
 		expect(selected.trim).toEqual([102, 103]);
 		expect(batch.seenMessageCount).toBe(104);
+	});
+	it.each(["forward", "backward"] as const)("补读的内部请求不能移动窗口游标或占用主请求页数 (%s)", async (direction) => {
+		const localDb = {} as NodePgDatabase<typeof schema>;
+		const requests = spendReportingRepositoryFor(localDb);
+		const timeline = sessionTimelineRepositoryFor(localDb);
+		const rows = turnRows(5).map((row) => ({ ...row, request_message_count: 5, upstream_message_count: null, messages_bytes: 200 }));
+		const parent = rows[2]!;
+		const child = {
+			...rows[direction === "forward" ? 4 : 0]!,
+			session_kind: "internal",
+			internal_call_type: "builtin_capability",
+			parent_request_id: parent.request_id,
+		};
+		const neighbor = rows[direction === "forward" ? 3 : 1]!;
+		jest.spyOn(requests, "findSessionSnapshotPosition").mockResolvedValue({
+			snapshotStartTime: new Date(rows[4]!.startTime),
+			snapshotRequestId: rows[4]!.request_id,
+		});
+		jest.spyOn(requests, "countSpendLogs").mockResolvedValue(3);
+		jest.spyOn(timeline, "listWindowScanRows").mockResolvedValue([parent, neighbor]);
+		jest.spyOn(timeline, "listDescriptorRows").mockResolvedValue([parent, neighbor]);
+		jest.spyOn(timeline, "listInternalRowsByParentIds").mockResolvedValue([child]);
+		jest.spyOn(timeline, "listPayloadRows").mockResolvedValue([
+			{ request_id: parent.request_id, request_payload: parent.request_payload },
+		]);
+		const result = await loadSessionTimeline(localDb, { ...scope, lineageBranchId: "b_test" }, {}, { direction: direction, limit: 1 });
+		expect(result.window).toMatchObject({ returned_requests: 1, total_requests: 3, has_more: true });
+		const cursor = direction === "forward" ? result.window?.after : result.window?.before;
+		expect(parseSessionPosition(cursor, "cursor")?.requestId).toBe(parent.request_id);
+		expect(result.summary.request_count).toBe(2);
 	});
 	it.each(["forward", "backward"] as const)("分页边界位于辅助任务之后时，用前一个主请求的消息数去重 (%s)", async (direction) => {
 		const localDb = {} as NodePgDatabase<typeof schema>;

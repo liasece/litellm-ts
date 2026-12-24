@@ -27,7 +27,7 @@ async function setup(pg) {
     session_group_key text GENERATED ALWAYS AS ('s:' || session_id) STORED,
     "startTime" timestamp NOT NULL, "endTime" timestamp NOT NULL,
     api_key text NOT NULL, "user" text, team_id text, organization_id text, end_user text,
-    call_type text, messages jsonb, proxy_server_request jsonb, response jsonb
+    status text default 'success',call_type text, messages jsonb, proxy_server_request jsonb, response jsonb
   );`);
   for (const file of [
     "0030_session_branches.sql",

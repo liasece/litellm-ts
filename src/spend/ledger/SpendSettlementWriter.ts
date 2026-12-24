@@ -455,6 +455,7 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 				{
 					request_id: logEntry.request_id,
 					groupKey: persistedMetadata.session_group_key,
+					status: insertData.status,
 					response: logEntry.response,
 					call_type: insertData.call_type,
 					api_key: protectedApiKey,

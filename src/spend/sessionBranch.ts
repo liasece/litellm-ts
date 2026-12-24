@@ -1,3 +1,4 @@
+import { describeAnthropicContinuity } from "./anthropicContinuity";
 import { sessionConversation } from "./sessionProtocol";
 import {
 	isDshClient,
@@ -90,6 +91,8 @@ export interface SessionInput {
 	readonly groupKey: unknown;
 	/** 摘要与压缩的响应可用于确认下一段快照的起点。 */
 	readonly response?: unknown;
+	/** 失败或中断的部分输出不能用作摘要。 */
+	readonly status?: string | null;
 }
 /** 有序前缀由归属范围与消息序列共同确定。 */
 export interface SessionPath {
@@ -109,6 +112,10 @@ export interface SessionPath {
 	readonly system?: unknown;
 	/** 专用协议标记，不能赋予额外权限。 */
 	readonly dsh: boolean;
+	/** Messages 的摘要指令与工具结果可能在同一条 user 消息里。 */
+	readonly anthropic?: boolean;
+	/** 只在需要校验跨快照续接的读取中提供，不进入缓存。 */
+	readonly response?: unknown;
 	/** 维护任务不推进主会话的消息前缀。 */
 	readonly kind: "main" | "summary" | "suggestion" | "compact";
 	/** 供下个上下文精确匹配的摘要标识。 */
@@ -186,12 +193,12 @@ export function buildSessionPath(row: SessionInput, encodedMessages?: unknown): 
 	if (!conversation) {
 		return null;
 	}
-	const { protocol, messages, system } = conversation;
+	const { protocol, messages: original, system } = conversation;
 	const responses = protocol === "responses" || protocol === "compact";
 	if (
-		!Array.isArray(messages) ||
-		!messages.length ||
-		messages.some(
+		!Array.isArray(original) ||
+		!original.length ||
+		original.some(
 			(item) =>
 				!record(item) ||
 				isMissingSpendLogBlockRef(item) ||
@@ -200,7 +207,22 @@ export function buildSessionPath(row: SessionInput, encodedMessages?: unknown): 
 	) {
 		return null;
 	}
-	const refs = record(encodedMessages) ? encodedMessages[SPEND_LOG_MESSAGE_REF_KEY] : undefined;
+	const dsh = isDshClient(row.proxy_server_request);
+	const anthropic = protocol === "messages" && !dsh;
+	const maintenance = anthropic ? describeAnthropicContinuity(original, row.response, row.status, false) : undefined;
+	const messages = maintenance?.sourceMessages ?? original;
+	if (!messages.length) {
+		return null;
+	}
+	const storedRefs = record(encodedMessages) ? encodedMessages[SPEND_LOG_MESSAGE_REF_KEY] : undefined;
+	// 合并在最后一个 user 块的摘要指令已被移除。原引用仍指向完整请求，
+	// 不能用它缓存改写过的末项，否则普通消息会被误判为摘要或反过来。
+	const refs =
+		Array.isArray(storedRefs) && storedRefs.length === original.length
+			? maintenance?.sourceMessages
+				? storedRefs.slice(0, Math.max(0, messages.length - 2))
+				: storedRefs
+			: undefined;
 	const scopeId = digest(
 		canonicalJson([groupKey, row.organization_id ?? null, row.team_id ?? null, row.api_key, row.user ?? "", row.end_user ?? null]),
 	);
@@ -223,11 +245,11 @@ export function buildSessionPath(row: SessionInput, encodedMessages?: unknown): 
 	}
 	const offset = prefixes.length;
 	const seed = previous;
-	const reusable = Array.isArray(refs) && refs.length === messages.length;
+	const reusable = refs !== undefined;
 	const cached = reusable ? tips.get(seed) : undefined;
 	let shared = 0;
 	if (cached && reusable) {
-		while (shared < messages.length && shared < cached.refs.length && refs[shared] === cached.refs[shared]) {
+		while (shared < refs.length && shared < cached.refs.length && refs[shared] === cached.refs[shared]) {
 			previous = cached.prefixes[offset + shared]!;
 			prefixes.push(previous);
 			shared++;
@@ -236,13 +258,18 @@ export function buildSessionPath(row: SessionInput, encodedMessages?: unknown): 
 	for (let i = shared; i < messages.length; i++) {
 		append(cachedMessageId(messages[i], reusable ? refs[i] : undefined));
 	}
-	const dsh = isDshClient(row.proxy_server_request);
-	const kind = protocol === "compact" ? "compact" : dsh ? describeSessionMessages(messages.slice(-1), true).kind : "main";
+	const kind =
+		protocol === "compact" ? "compact" : dsh ? describeSessionMessages(messages.slice(-1), true).kind : (maintenance?.kind ?? "main");
 	if (reusable && kind === "main") {
 		rememberTip(seed, refs, prefixes);
 	}
-	const outputCheckpoint =
-		kind === "summary" ? summaryResponseId(row.response) : responses ? codexOutputCheckpoint(row.response) : undefined;
+	const outputCheckpoint = anthropic
+		? maintenance?.outputCheckpoint
+		: kind === "summary"
+			? summaryResponseId(row.response)
+			: responses
+				? codexOutputCheckpoint(row.response)
+				: undefined;
 	return {
 		groupKey: groupKey,
 		scopeId: scopeId,
@@ -252,6 +279,7 @@ export function buildSessionPath(row: SessionInput, encodedMessages?: unknown): 
 		messages: messages,
 		system: system,
 		dsh: dsh,
+		anthropic: anthropic,
 		kind: kind,
 		outputCheckpoint: outputCheckpoint,
 	};

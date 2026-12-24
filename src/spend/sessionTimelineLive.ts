@@ -26,6 +26,7 @@ import type * as schema from "../db/schema";
 import { readLiveResponseSequence, readLiveResponseSnapshot } from "./LiveResponseRegistry";
 import { hydrateSpendLogRows, SPEND_LOG_INPUT_REF_KEY, SPEND_LOG_MESSAGE_REF_KEY } from "./SpendLogBlocks";
 import { describeSessionMessages, isDshClient } from "./sessionContinuity";
+import { describeAnthropicContinuity } from "./anthropicContinuity";
 import { geminiSessionMessages, sessionProtocol } from "./sessionProtocol";
 import { createModuleLogger } from "../core/utils/logger";
 import type { CallType } from "../types/spend";
@@ -124,6 +125,8 @@ export interface SessionTimelineUpdate {
 export interface SessionTimelineBatch {
 	/** 本轮读到的已落库行，按 (startTime, request_id) 升序，已完成冷存储回填 */
 	readonly rows: SessionTimelineSourceRow[];
+	/** 分页窗口内的请求数，不包含仅为展示父子关系而补读的审计行。 */
+	readonly windowRequestCount?: number;
 	/** 本轮结束时的位置；空会话为 null */
 	readonly position: SessionPosition | null;
 	/** 快照上界内的会话总行数，用于判断增量追加是否覆盖了全部行 */
@@ -489,6 +492,7 @@ export async function readSessionTimelineBatch(
 
 	const manifestStartedAt = performance.now();
 	let rawDescriptorRows: SessionTimelineDescriptorRow[];
+	let windowRows: SessionTimelineDescriptorRow[] | undefined;
 	let windowHasMore = false;
 	let windowBaselineMessageCount: number | null = null;
 	if (windowed) {
@@ -508,7 +512,9 @@ export async function readSessionTimelineBatch(
 						options.limit as number,
 						options.byteBudget ?? SESSION_TIMELINE_WINDOW_BYTE_BUDGET,
 					);
-		rawDescriptorRows = windowedRows.rows;
+		// 补读的子请求可能落在窗口的任一侧，不能让它把分页游标推过尚未显示的主请求。
+		windowRows = windowedRows.rows;
+		rawDescriptorRows = windowRows;
 		windowHasMore = windowedRows.hasMore;
 		windowBaselineMessageCount = windowedRows.baselineMessageCount;
 		// 内置能力审计行的 startTime 落在父请求执行期间，可能早于窗口下界。只按时间片取
@@ -536,6 +542,8 @@ export async function readSessionTimelineBatch(
 	const auxiliaryCandidateRequestIds = rawDescriptorRows
 		.filter(
 			(row) =>
+				// 已归并的续接不是旧版辅助调用。短快照可能只存引用，旧分类器会将其计成零条。
+				(!row.session_kind || row.session_kind === "main") &&
 				!isSessionAuditRequest(row) &&
 				((typeof row.request_message_count === "number" && row.request_message_count <= 2) || row.request_message_count === null),
 		)
@@ -624,17 +632,19 @@ export async function readSessionTimelineBatch(
 	const rows = await hydrateTimelineRowsFromColdStorage(compactRows);
 	options.recordTiming?.("hydrate", hydrationStartedAt);
 
-	const lastDescriptorRow = rawDescriptorRows.at(-1);
+	const cursorRows = windowRows ?? rawDescriptorRows;
+	const lastDescriptorRow = cursorRows.at(-1);
 	const position: SessionPosition | null = lastDescriptorRow
 		? { startTime: new Date(lastDescriptorRow.startTime), requestId: lastDescriptorRow.request_id }
 		: (options.since ?? options.before ?? options.after ?? null);
-	const firstDescriptorRow = rawDescriptorRows[0];
+	const firstDescriptorRow = cursorRows[0];
 	const oldest: SessionPosition | null = firstDescriptorRow
 		? { startTime: new Date(firstDescriptorRow.startTime), requestId: firstDescriptorRow.request_id }
 		: null;
 	return {
 		rows: rows,
 		position: position,
+		windowRequestCount: cursorRows.length,
 		oldest: oldest,
 		hasMore: windowHasMore,
 		total: total,
@@ -675,7 +685,7 @@ export async function readInProgressSessionRows(
 	const rows = await sessionTimelineRepositoryFor(db).listActiveRequestRows<SessionActiveRequestSourceRow>(
 		sessionActiveClause(db, scope),
 	);
-	// 先缩短引用列表再恢复块。DSH 的任务类型只依赖末尾，检查点在开头。
+	// 先缩短引用列表再恢复块。摘要任务的指令在末尾，检查点在开头。
 	const hydratedRows = await hydrateSpendLogRows(db, rows.map(compactActiveTimelineRequest));
 	return hydratedRows.map((row): SessionTimelineSourceRow => buildInProgressTimelineRow(row));
 }
@@ -707,7 +717,7 @@ interface SessionActiveRequestSourceRow {
 }
 
 /**
- * 压缩任务的正文只供原始日志读取。DSH 的累积消息截取开头和尾部，保留其他协议的完整分类输入。
+ * 压缩任务的正文只供原始日志读取。DSH 和 Messages 的累积快照只需开头和尾部。
  * @param row - 还未从块表恢复的在途请求
  */
 function compactActiveTimelineRequest(row: SessionActiveRequestSourceRow): SessionActiveRequestSourceRow {
@@ -715,7 +725,7 @@ function compactActiveTimelineRequest(row: SessionActiveRequestSourceRow): Sessi
 	if (isRecord(proxy) && sessionProtocol(row.call_type, proxy) === "compact") {
 		return { ...row, proxy_server_request: { url: proxy.url } };
 	}
-	if (!isRecord(proxy) || !isDshClient(proxy)) {
+	if (!isRecord(proxy) || (!isDshClient(proxy) && sessionProtocol(row.call_type, proxy) !== "messages")) {
 		return row;
 	}
 	function compact(body: unknown) {
@@ -825,11 +835,16 @@ function classifyActiveRequest(proxyServerRequest: unknown, callType: string): P
 	const headers = isRecord(proxy["headers"]) ? proxy["headers"] : {};
 	const body = isRecord(proxy["body"]) ? proxy["body"] : {};
 	const userAgent = typeof headers["user-agent"] === "string" ? headers["user-agent"] : "";
-	if (sessionProtocol(callType, proxy) === "compact") {
+	const protocol = sessionProtocol(callType, proxy);
+	if (protocol === "compact") {
 		return { session_kind: "compact", request_message_count: 0 };
 	}
 	const messages = [body["messages"], body["input"], geminiSessionMessages(body["contents"])].find(Array.isArray);
-	const description = isDshClient(proxy) ? describeSessionMessages(messages ?? [], true) : undefined;
+	const description = isDshClient(proxy)
+		? describeSessionMessages(messages ?? [], true)
+		: protocol === "messages"
+			? describeAnthropicContinuity(messages ?? [])
+			: undefined;
 	const system = Array.isArray(body["system"]) ? body["system"] : null;
 	const tools = Array.isArray(body["tools"]) ? body["tools"] : null;
 	const firstTool = isRecord(tools?.[0]) ? tools[0] : undefined;
@@ -1369,7 +1384,7 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 			recordTiming: this._recordTiming,
 		});
 		this._windowInfo = {
-			returned_requests: batch.rows.length,
+			returned_requests: batch.windowRequestCount ?? batch.rows.length,
 			total_requests: batch.total,
 			has_more: batch.hasMore,
 			before: !forward && batch.hasMore && batch.oldest ? encodeSessionPosition(batch.oldest) : null,

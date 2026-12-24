@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describeSessionMessages } from "./sessionContinuity";
+import { describeAnthropicContinuity } from "./anthropicContinuity";
 import { geminiSessionMessages } from "./sessionProtocol";
 import { SessionTimelineOrder } from "./sessionTimelineOrder";
 import { SPEND_LOG_REF_MISSING_KEY, isMissingSpendLogBlockRef } from "./SpendLogBlocks";
@@ -2145,10 +2146,21 @@ export class SessionTimelineBuilder {
 		}
 
 		const { requestMessages, responseMessage } = parseMessages(row.request_payload, row.response_payload);
-		// 只有能读到 Harness 专用摘要文本时才把 user 块转为上下文。
-		// Codex 的压缩项已经在解析时略去，此处不能把后续真实用户输入误标为摘要。
-		const checkpointIndex =
-			row.session_kind === "continuation" ? describeSessionMessages(requestMessages, true).checkpointIndex : undefined;
+		// Messages 的顶层 system 在解析后可能占据首项。只把协议确认的检查点改成
+		// 上下文，不能把 Codex 不透明压缩项之后真正的用户输入当作摘要。
+		let checkpointIndex: number | undefined;
+		if (row.session_kind === "continuation") {
+			const firstUser = requestMessages.findIndex((message) => message.role === "user");
+			if (
+				row.call_type === "amessages" &&
+				firstUser >= 0 &&
+				describeAnthropicContinuity([requestMessages[firstUser]]).checkpointIndex === 0
+			) {
+				checkpointIndex = firstUser;
+			} else {
+				checkpointIndex = describeSessionMessages(requestMessages, true).checkpointIndex;
+			}
+		}
 		const messageItemStart = this._items.length;
 		let addedMessage = false;
 		const snapshotOccurrences = new Map<string, number>();
