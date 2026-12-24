@@ -1,3 +1,4 @@
+import { isDshClient, isPrunedToolContinuation, describeSessionMessages, summaryResponseId } from "./sessionContinuity";
 import { createHash } from "node:crypto";
 import { canonicalJson, isMissingSpendLogBlockRef, SPEND_LOG_MESSAGE_REF_KEY } from "./SpendLogBlocks";
 
@@ -80,6 +81,8 @@ export interface SessionInput {
 	readonly proxy_server_request: unknown;
 	/** 持久化的规范会话键。 */
 	readonly groupKey: unknown;
+	/** 摘要与压缩的响应可用于确认下一段快照的起点。 */
+	readonly response?: unknown;
 }
 /** 有序前缀由归属范围与消息序列共同确定。 */
 export interface SessionPath {
@@ -89,6 +92,76 @@ export interface SessionPath {
 	readonly scopeId: string;
 	/** 逐个消息位置的前缀标识。 */
 	readonly prefixes: string[];
+	/** 上一请求与当前序列相同的前缀长度，仅作为数据库快速探测提示。 */
+	readonly anchorDepth: number;
+	/** 请求级引用，仅发生新分叉时检查，绝不放入跨请求缓存。 */
+	readonly messages: readonly unknown[];
+	/** 已有可信块引用时，可直接跳过未改变的历史位置。 */
+	readonly blockRefs?: readonly string[];
+	/** 顶层系统消息会参与对齐。 */
+	readonly system?: unknown;
+	/** 专用协议标记，不能赋予额外权限。 */
+	readonly dsh: boolean;
+	/** 维护任务不推进主会话的消息前缀。 */
+	readonly kind: "main" | "summary" | "suggestion";
+	/** 供下个上下文精确匹配的摘要标识。 */
+	readonly outputCheckpoint?: string;
+}
+
+// 只保留可信块引用和摘要。缓存即使来自未提交事务，也必须由数据库复核末端。
+const tips = new Map<string, { refs: readonly string[]; prefixes: readonly string[] }>();
+const maxTipItems = 64000;
+let tipItems = 0;
+function rememberTip(seed: string, refs: readonly string[], prefixes: readonly string[]) {
+	const old = tips.get(seed);
+	if (old) {
+		tipItems -= old.refs.length;
+		tips.delete(seed);
+	}
+	if (refs.length > maxTipItems) {
+		return;
+	}
+	while (tipItems + refs.length > maxTipItems || tips.size >= 256) {
+		const first = tips.keys().next().value!;
+		tipItems -= tips.get(first)!.refs.length;
+		tips.delete(first);
+	}
+	tips.set(seed, { refs: refs.slice(), prefixes: prefixes.slice() });
+	tipItems += refs.length;
+}
+
+/**
+ * 仅当原有序列除工具消息的可验证裁剪外完全一致，才能延续。
+ * 同一调用标识的返回值若真的变了，仍须保留分叉。
+ * @param before - 较早的快照
+ * @param after - 可能经过裁剪的新快照
+ */
+export function isPrunedExtension(before: SessionPath, after: SessionPath): boolean {
+	if (
+		!before.dsh ||
+		!after.dsh ||
+		before.scopeId !== after.scopeId ||
+		before.messages.length > after.messages.length ||
+		canonicalJson(before.system) !== canonicalJson(after.system)
+	) {
+		return false;
+	}
+	let changed = false;
+	for (let i = 0; i < before.messages.length; i++) {
+		if (before.blockRefs?.[i] && before.blockRefs[i] === after.blockRefs?.[i]) {
+			continue;
+		}
+		const a = before.messages[i],
+			b = after.messages[i];
+		if (a === b || lineageBlockId(a) === lineageBlockId(b)) {
+			continue;
+		}
+		if (!isPrunedToolContinuation(a, b)) {
+			return false;
+		}
+		changed = true;
+	}
+	return changed;
 }
 
 /**
@@ -142,8 +215,43 @@ export function buildSessionPath(row: SessionInput, encodedMessages?: unknown): 
 	if (typeof system === "string" || Array.isArray(system)) {
 		append(lineageBlockId({ role: "system", content: system }));
 	}
-	for (const [i, message] of messages.entries()) {
-		append(cachedMessageId(message, Array.isArray(refs) ? refs[i] : undefined));
+	const offset = prefixes.length;
+	const seed = previous;
+	const reusable = Array.isArray(refs) && refs.length === messages.length;
+	const cached = reusable ? tips.get(seed) : undefined;
+	let shared = 0;
+	if (cached && reusable) {
+		while (shared < messages.length && shared < cached.refs.length && refs[shared] === cached.refs[shared]) {
+			previous = cached.prefixes[offset + shared]!;
+			prefixes.push(previous);
+			shared++;
+		}
 	}
-	return { groupKey: groupKey, scopeId: scopeId, prefixes: prefixes };
+	for (let i = shared; i < messages.length; i++) {
+		append(cachedMessageId(messages[i], reusable ? refs[i] : undefined));
+	}
+	const dsh = isDshClient(row.proxy_server_request);
+	const kind = dsh ? describeSessionMessages(messages.slice(-1), true).kind : "main";
+	if (reusable && kind === "main") {
+		rememberTip(seed, refs, prefixes);
+	}
+	const outputCheckpoint =
+		kind === "summary" ||
+		(record(row.response) &&
+			Array.isArray(row.response.output) &&
+			row.response.output.some((item) => record(item) && item.type === "compaction"))
+			? summaryResponseId(row.response)
+			: undefined;
+	return {
+		groupKey: groupKey,
+		scopeId: scopeId,
+		prefixes: prefixes,
+		anchorDepth: shared ? offset + shared : 0,
+		blockRefs: reusable ? refs : undefined,
+		messages: messages,
+		system: system,
+		dsh: dsh,
+		kind: kind,
+		outputCheckpoint: outputCheckpoint,
+	};
 }

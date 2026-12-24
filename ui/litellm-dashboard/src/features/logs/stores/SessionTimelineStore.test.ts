@@ -40,6 +40,25 @@ const response: SessionTimelineResponse = {
 };
 
 describe("SessionTimelineStore branches", () => {
+	it("辅助审计事件只在历史页出现时也可点击追溯，默认仍展示主对话", async () => {
+		const first = { ...response, window: { ...response.window!, has_more: true, before: "older" } };
+		const audit = {
+			...response,
+			data: [{ ...event("summary", "auxiliary", "2025-12-31T23:59:59.000Z"), role: "request" }],
+			branches: [{ id: "auxiliary", label: "辅助请求", request_count: 1, message_count: 0, event_count: 1 }],
+		};
+		const store = createSessionTimelineStore({
+			api: { fetch: vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(audit) },
+			socket: () => () => {},
+		});
+		store.bind({ type: "session_id", id: "example" }, undefined);
+		await store.refresh();
+		await store.loadEarlier();
+		expect(store.displayed.value.map((item) => item.request_id)).toEqual(["main-2", "main-1"]);
+		store.setBranch("auxiliary");
+		expect(store.displayed.value.map((item) => item.request_id)).toEqual(["summary"]);
+		store.dispose();
+	});
 	it("默认只显示消息最多的分支，切换后只过滤已加载事件", async () => {
 		const api: SessionTimelineApi = { fetch: vi.fn().mockResolvedValue(response) };
 		const store = createSessionTimelineStore({ api, socket: () => () => {} });
@@ -73,6 +92,25 @@ function branch(id: string): SessionLineageBranch {
 }
 
 describe("消息序列分支", () => {
+	it("选中消息序列后能追溯同一分支的辅助任务，主对话合并所有上下文但不混入辅助请求", async () => {
+		const audit = {
+			...event("summary", "auxiliary", "2026-01-01T00:00:04.000Z"),
+			auxiliary: { kind: "summary" as const, total_tokens: 600, spend: 0.01 },
+		};
+		const data = { ...response, data: [...response.data, audit] };
+		const store = createSessionTimelineStore({
+			api: { fetch: async () => data, lineage: async () => [branch("b_main")] },
+			socket: () => () => {},
+		});
+		store.bind({ type: "session_id", id: "test" }, undefined);
+		await store.refresh();
+		await store.setLineageBranch("b_main");
+		expect(store.displayed.value.map((item) => item.request_id)).toEqual(["main-2", "side-1", "main-1"]);
+		expect(store.branches.value.map((item) => item.request_count)).toEqual([3, 1]);
+		store.setBranch("auxiliary");
+		expect(store.displayed.value.map((item) => item.request_id)).toEqual(["summary"]);
+		store.dispose();
+	});
 	it("选中分支后按新范围分页，丢弃旧连接推送，取消选择后回到全会话", async () => {
 		const group = { type: "session_id" as const, id: "group" };
 		const first = { ...response, window: { ...response.window!, has_more: true, before: "next" } };

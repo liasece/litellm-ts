@@ -44,7 +44,7 @@ const branchItems = computed<UiTabItem[]>(() =>
 	store.branches.value.map((branch) => ({
 		key: branch.id,
 		label: branch.label,
-		count: branch.message_count || branch.event_count,
+		count: branch.request_count,
 	})),
 );
 /** 吸顶摘要的实际高度：跳转时要把目标条目停在它下方，而不是被摘要盖住。 */
@@ -562,7 +562,13 @@ function date(value: string) {
 						<div class="session-timeline__event-header">
 							<span>{{ date(item.timestamp) }}</span
 							><UiTag :color="tones[item.role].tag"
-								><UiLucideIcon :name="tones[item.role].icon" :size="13" />{{ item.label }}</UiTag
+								><UiLucideIcon :name="tones[item.role].icon" :size="13" />{{
+									item.auxiliary
+										? item.auxiliary.kind === "summary"
+											? t("Context summary")
+											: t("Follow-up suggestions")
+										: item.label
+								}}</UiTag
 							><UiTag v-if="item.internal_call" color="purple"
 								>{{ t("Built-in capability ·") }} {{ item.builtin_capability ?? "unknown" }}</UiTag
 							><UiTag v-if="item.private_tool_call" color="blue">{{ t("Model-initiated") }}</UiTag
@@ -583,7 +589,14 @@ function date(value: string) {
 							:class="item.role === 'tool' ? '' : 'session-timeline__content'"
 							:style="{ borderColor: item.role === 'error' ? '#fecaca' : undefined }"
 						>
-							<SessionTimelineLazyContentComponent :item="item" />
+							<div v-if="item.auxiliary" class="ld-inline">
+								<UiTag v-if="item.status === 'failure'" color="red">{{ t("Failed") }}</UiTag>
+								<UiTag v-else-if="item.status === 'aborted'" color="orange">{{ t("Aborted") }}</UiTag>
+								<span>{{ item.auxiliary.total_tokens.toLocaleString() }} {{ t("Tokens") }}</span>
+								<strong>{{ money(item.auxiliary.spend) }}</strong>
+								<UiButton size="small" @click="$emit('open-log', item)">{{ t("View Log") }}</UiButton>
+							</div>
+							<SessionTimelineLazyContentComponent v-else :item="item" />
 						</div>
 					</div>
 				</div>

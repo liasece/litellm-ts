@@ -27,6 +27,7 @@ import { parseReservationScopeKey } from "../../repositories/SpendReservationRep
 import { spendRepositoryFor } from "../../repositories/SpendRepository";
 import { spendSettlementRepositoryFor } from "../../repositories/SpendSettlementRepository";
 import { upstreamKeyAccountRepositoryFor } from "../../repositories/UpstreamKeyAccountRepository";
+import { attachInternalCalls } from "../../repositories/SessionInternalCallRepository";
 import { buildSessionPath } from "../sessionBranch";
 import { assignSessionBranch } from "../../repositories/SessionBranchRepository";
 import { CallType, SpendLogStatus } from "../../types/spend";
@@ -383,7 +384,12 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		},
 		validateSpendMetadataFields(metadataSettings["spend_logs_metadata_fields"]),
 	);
+	const parentRequestId =
+		persistedMetadata.internal_call_type === "builtin_capability" && typeof persistedMetadata.parent_request_id === "string"
+			? persistedMetadata.parent_request_id
+			: undefined;
 	const insertData: SpendLogInsertValues = {
+		...(parentRequestId ? { session_kind: "internal" } : {}),
 		request_id: logEntry.request_id,
 		call_type: logEntry.call_type || CallType.ACompletion,
 		// GAP 9: master key 保护 — 直接明文 master key 转哈希，或在 disable_adding=true 时
@@ -443,21 +449,24 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 	};
 
 	// 在事务外归一化消息。会话键沿用落库投影，避免裁剪后产生无法查询的分支。
-	const sessionPath = buildSessionPath(
-		{
-			request_id: logEntry.request_id,
-			groupKey: persistedMetadata.session_group_key,
-			call_type: insertData.call_type,
-			api_key: protectedApiKey,
-			team_id: insertData.team_id,
-			organization_id: insertData.organization_id,
-			user: insertData.user,
-			end_user: insertData.end_user,
-			messages: logEntry.messages,
-			proxy_server_request: sanitizedProxyServerRequest,
-		},
-		blockEncoding?.messages,
-	);
+	const sessionPath = parentRequestId
+		? null
+		: buildSessionPath(
+				{
+					request_id: logEntry.request_id,
+					groupKey: persistedMetadata.session_group_key,
+					response: logEntry.response,
+					call_type: insertData.call_type,
+					api_key: protectedApiKey,
+					team_id: insertData.team_id,
+					organization_id: insertData.organization_id,
+					user: insertData.user,
+					end_user: insertData.end_user,
+					messages: logEntry.messages,
+					proxy_server_request: sanitizedProxyServerRequest,
+				},
+				blockEncoding?.messages,
+			);
 	const reservationStatus = (logEntry.status ?? SpendLogStatus.Success) === SpendLogStatus.Success || spend > 0 ? "settled" : "released";
 	let result: SpendLogTrackResult;
 	try {
@@ -487,7 +496,9 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 				return { status: "duplicate" as const, requestId: logEntry.request_id, spend: spend };
 			}
 
-			if (sessionPath) {
+			if (parentRequestId) {
+				await attachInternalCalls(tx, parentRequestId, [logEntry.request_id]);
+			} else if (sessionPath) {
 				await assignSessionBranch(tx, logEntry.request_id, sessionPath);
 			}
 

@@ -37,6 +37,7 @@ export interface SessionTimelineEvent {
 	content: string;
 	parts?: MessagePart[];
 	status?: string;
+	auxiliary?: { kind: "summary" | "suggestion"; spend: number; total_tokens: number };
 	internal_call?: boolean;
 	builtin_capability?: string;
 	parent_request_id?: string;

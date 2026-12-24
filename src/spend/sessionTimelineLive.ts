@@ -24,7 +24,8 @@ import { and, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "../db/schema";
 import { readLiveResponseSequence, readLiveResponseSnapshot } from "./LiveResponseRegistry";
-import { hydrateSpendLogRows } from "./SpendLogBlocks";
+import { hydrateSpendLogRows, SPEND_LOG_INPUT_REF_KEY, SPEND_LOG_MESSAGE_REF_KEY } from "./SpendLogBlocks";
+import { describeSessionMessages, isDshClient } from "./sessionContinuity";
 import { createModuleLogger } from "../core/utils/logger";
 import type { CallType } from "../types/spend";
 import { getRequestResponsePayloadFromColdStorage } from "./SpendLogColdStorage";
@@ -35,6 +36,7 @@ import { spendReportingRepositoryFor } from "../repositories/SpendReportingRepos
 import {
 	SessionTimelineBranchBuilder,
 	isClaudeCodeAuxiliaryTimelineRequest,
+	isSessionAuditRequest,
 	type SessionTimelineBranch,
 	type SessionTimelineItem,
 	type SessionTimelinePart,
@@ -244,6 +246,7 @@ function compareTimelinePositions(
 
 /** 窗口候选行：只读位置与压缩体积，`pg_column_size` 不触发 detoast。 */
 interface SessionTimelineWindowScanRow {
+	readonly session_kind?: string | null;
 	readonly request_id: string;
 	readonly startTime: Date;
 	readonly messages_bytes: number;
@@ -315,6 +318,27 @@ export function selectForwardTimelineWindow<
 }
 
 /**
+ * 窗口刚好从摘要/建议/内置能力之后开始时，向前查最近的对话快照。
+ * 不能用辅助任务的消息数裁剪主对话，也不能退回从头重扫。
+ * @param db - 当前数据库
+ * @param range - 含会话、权限和快照上界，不含向后翻页的下界
+ * @param previous - 窗口前一行
+ */
+async function conversationBaseline(db: NodePgDatabase<typeof schema>, range: SQL, previous: SessionTimelineWindowScanRow | null) {
+	if (!previous || (!isSessionAuditRequest(previous) && previous.session_kind !== "internal")) {
+		return previous;
+	}
+	const repository = sessionTimelineRepositoryFor(db);
+	const before = spendReportingRepositoryFor(db).sessionBeforeClause({ startTime: previous.startTime, requestId: previous.request_id });
+	const rows = await repository.listWindowScanRows<SessionTimelineWindowScanRow>(
+		and(range, before, repository.conversationClause()) as SQL,
+		"desc",
+		1,
+	);
+	return rows[0] ?? null;
+}
+
+/**
  * 读取窗口内的清单行，并顺带取窗口前一条请求的消息计数作为去重基线。
  *
  * 基线行只在体积允许时读取：为单独一行多花一次大 detoast 不划算，缺基线时返回 null，
@@ -334,7 +358,7 @@ async function readWindowedDescriptorRows(
 	const scanRows = await repository.listWindowScanRows<SessionTimelineWindowScanRow>(rangeClause, "desc", limit + 1);
 	const window = selectTimelineWindow(scanRows, limit, byteBudget);
 	const windowRequestIds = window.rows.map((row) => row.request_id);
-	const predecessor = window.predecessor;
+	const predecessor = await conversationBaseline(db, rangeClause, window.predecessor);
 	const readablePredecessor =
 		predecessor !== null &&
 		(!Number.isFinite(predecessor.messages_bytes) || predecessor.messages_bytes <= SESSION_TIMELINE_BASELINE_MAX_BYTES);
@@ -389,12 +413,17 @@ async function readForwardWindowedDescriptorRows(
 		// 游标行按主键单行回表，不需要排序：WHERE request_id = $1 已唯一。
 		const cursorClause = and(boundedClause, repository.spendLogRequestIdClause(after.requestId)) as SQL;
 		const cursorScanRows = await repository.listWindowScanRows<SessionTimelineWindowScanRow>(cursorClause, null, 1);
-		const cursorRow = cursorScanRows[0];
+		const cursorRow = await conversationBaseline(db, boundedClause, cursorScanRows[0] ?? null);
 		const readableCursor =
-			cursorRow !== undefined &&
+			cursorRow !== null &&
 			(!Number.isFinite(cursorRow.messages_bytes) || cursorRow.messages_bytes <= SESSION_TIMELINE_BASELINE_MAX_BYTES);
 		if (readableCursor) {
-			const baselineRows = await repository.listDescriptorRows<SessionTimelineDescriptorRow>(cursorClause, null, undefined, 1);
+			const baselineRows = await repository.listDescriptorRows<SessionTimelineDescriptorRow>(
+				boundedClause,
+				null,
+				[cursorRow.request_id],
+				1,
+			);
 			const baselineRow = baselineRows[0];
 			baselineMessageCount = baselineRow ? effectiveTimelineMessageCount(baselineRow) : null;
 		} else {
@@ -506,7 +535,8 @@ export async function readSessionTimelineBatch(
 	const auxiliaryCandidateRequestIds = rawDescriptorRows
 		.filter(
 			(row) =>
-				(typeof row.request_message_count === "number" && row.request_message_count <= 2) || row.request_message_count === null,
+				!isSessionAuditRequest(row) &&
+				((typeof row.request_message_count === "number" && row.request_message_count <= 2) || row.request_message_count === null),
 		)
 		.map((row) => row.request_id);
 	const classificationByRequestId = new Map<string, Partial<SessionTimelineSourceRow>>();
@@ -545,7 +575,9 @@ export async function readSessionTimelineBatch(
 		(requestId) => (payloadPlan.indicesByRequestId.get(requestId)?.length ?? 0) > 0,
 	);
 	const fallbackPayloadRequestIds = descriptorRows
-		.filter((row) => row.internal_call_type !== "builtin_capability" && row.request_message_count === null)
+		.filter(
+			(row) => !isSessionAuditRequest(row) && row.internal_call_type !== "builtin_capability" && row.request_message_count === null,
+		)
 		.map((row) => row.request_id);
 	const payloadRequestIds = Array.from(new Set([...compactArrayPayloadRequestIds, ...fallbackPayloadRequestIds]));
 	options.recordTiming?.("plan", planningStartedAt);
@@ -642,9 +674,8 @@ export async function readInProgressSessionRows(
 	const rows = await sessionTimelineRepositoryFor(db).listActiveRequestRows<SessionActiveRequestSourceRow>(
 		sessionActiveClause(db, scope),
 	);
-	// 在途行正文按内容寻址存块：先组装回完整请求体，分类判定与负载装配才看得到 messages/tools/system。
-	// 块在注册提交后已进入进程缓存，正常路径不会多一次查询。
-	const hydratedRows = await hydrateSpendLogRows(db, rows);
+	// 先缩短引用列表再恢复块。DSH 的任务类型只依赖末尾，检查点在开头。
+	const hydratedRows = await hydrateSpendLogRows(db, rows.map(compactActiveDshRequest));
 	return hydratedRows.map((row): SessionTimelineSourceRow => buildInProgressTimelineRow(row));
 }
 
@@ -672,6 +703,39 @@ interface SessionActiveRequestSourceRow {
 	readonly proxy_server_request: unknown;
 	readonly completion_start_time: Date | null;
 	readonly updated_at: Date;
+}
+
+/**
+ * 只对 DSH 的累积消息截取开头和尾部，保留其他协议的完整分类输入。
+ * @param row - 还未从块表恢复的在途请求
+ */
+function compactActiveDshRequest(row: SessionActiveRequestSourceRow): SessionActiveRequestSourceRow {
+	const proxy = row.proxy_server_request;
+	if (!isRecord(proxy) || !isDshClient(proxy)) {
+		return row;
+	}
+	function compact(body: unknown) {
+		if (!isRecord(body)) {
+			return body;
+		}
+		const result = { ...body };
+		for (const key of ["messages", "input", SPEND_LOG_MESSAGE_REF_KEY, SPEND_LOG_INPUT_REF_KEY]) {
+			const values = body[key];
+			if (Array.isArray(values) && values.length > SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST) {
+				result[key] = [...values.slice(0, 2), ...values.slice(2 - SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST)];
+			}
+		}
+		return result;
+	}
+	const upstream = proxy["upstream_request"];
+	return {
+		...row,
+		proxy_server_request: {
+			...proxy,
+			body: compact(proxy["body"]),
+			...(isRecord(upstream) ? { upstream_request: { ...upstream, body: compact(upstream["body"]) } } : {}),
+		},
+	};
 }
 
 /**
@@ -752,11 +816,13 @@ function classifyActiveRequest(proxyServerRequest: unknown): Partial<SessionTime
 	const headers = isRecord(proxy["headers"]) ? proxy["headers"] : {};
 	const body = isRecord(proxy["body"]) ? proxy["body"] : {};
 	const userAgent = typeof headers["user-agent"] === "string" ? headers["user-agent"] : "";
-	const messages = Array.isArray(body["messages"]) ? body["messages"] : null;
+	const messages = Array.isArray(body["messages"]) ? body["messages"] : Array.isArray(body["input"]) ? body["input"] : null;
+	const description = isDshClient(proxy) ? describeSessionMessages(messages ?? [], true) : undefined;
 	const system = Array.isArray(body["system"]) ? body["system"] : null;
 	const tools = Array.isArray(body["tools"]) ? body["tools"] : null;
 	const firstTool = isRecord(tools?.[0]) ? tools[0] : undefined;
 	return {
+		session_kind: description?.kind === "main" && description.checkpoint ? "continuation" : description?.kind,
 		request_client:
 			headers["x-app"] === CLAUDE_CODE_CLI_APP && userAgent.startsWith(CLAUDE_CODE_CLI_USER_AGENT_PREFIX) ? "claude_code" : null,
 		request_message_count: messages?.length ?? null,
@@ -964,8 +1030,8 @@ function planSessionTimelinePayloads(
 	const deltaFlagsByRequestId = new Map<string, readonly boolean[]>();
 
 	for (const row of rows) {
-		// 内置能力调用只保留审计标记，消息已经由父请求的最终上游请求带回，不再读取。
-		if (row.internal_call_type === "builtin_capability") {
+		// 辅助调用只保留审计标记，既不回表取快照，也不推进主对话的消息数。
+		if (row.internal_call_type === "builtin_capability" || isSessionAuditRequest(row)) {
 			indicesByRequestId.set(row.request_id, []);
 			occurrencesByRequestId.set(row.request_id, []);
 			deltaFlagsByRequestId.set(row.request_id, []);
@@ -982,6 +1048,35 @@ function planSessionTimelinePayloads(
 			continue;
 		}
 
+		if (row.session_kind === "continuation") {
+			// 旧快照的下标已经失效。保留 developer 和 checkpoint，尾部历史交给语义去重，
+			// 不能标为全新输入，否则会把压缩前保留的用户消息再显示一遍。
+			const head = Math.min(messageCount, 2);
+			const start = Math.max(head, messageCount - SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST + head);
+			const indices = [
+				...Array.from({ length: head }, (_, index) => index),
+				...Array.from({ length: messageCount - start }, (_, index) => start + index),
+			];
+			indicesByRequestId.set(row.request_id, indices);
+			deltaFlagsByRequestId.set(
+				row.request_id,
+				indices.map(() => false),
+			);
+			seenMessageCount = messageCount;
+			continue;
+		}
+		if (row.session_kind === "prune" && seenMessageCount > 0 && messageCount >= seenMessageCount) {
+			// 旧工具结果只被剪短，重扫边界会将它误当成另一次工具调用。
+			const start = Math.max(seenMessageCount, messageCount - SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST);
+			const indices = Array.from({ length: messageCount - start }, (_, index) => start + index);
+			indicesByRequestId.set(row.request_id, indices);
+			deltaFlagsByRequestId.set(
+				row.request_id,
+				indices.map(() => true),
+			);
+			seenMessageCount = messageCount;
+			continue;
+		}
 		if (messageCount > seenMessageCount) {
 			const growth = messageCount - seenMessageCount;
 			if (growth >= 4) {
@@ -1039,14 +1134,16 @@ function planSessionTimelinePayloads(
 		);
 	}
 
-	const leadingRow = includeLeadingSystem ? rows[0] : undefined;
+	const leadingRow = includeLeadingSystem
+		? rows.find((row) => !isSessionAuditRequest(row) && row.internal_call_type !== "builtin_capability")
+		: undefined;
 	const leadingIndices = leadingRow ? indicesByRequestId.get(leadingRow.request_id) : undefined;
 	if (
 		leadingRow &&
 		leadingIndices &&
 		leadingIndices.length > 0 &&
 		!leadingIndices.includes(0) &&
-		leadingRow.request_first_message_role === "system"
+		(leadingRow.request_first_message_role === "system" || leadingRow.request_first_message_role === "developer")
 	) {
 		// The first page is the only page where the opening system belongs at the very top;
 		// later pages already have it through history dedup and should not pay for the extra block.
@@ -1082,6 +1179,9 @@ function hasTimelinePayload(value: unknown): boolean {
 
 async function hydrateTimelineRowsFromColdStorage(rows: readonly SessionTimelineSourceRow[]): Promise<SessionTimelineSourceRow[]> {
 	return mapWithConcurrency(rows, COLD_STORAGE_BATCH_CONCURRENCY, async (row) => {
+		if (isSessionAuditRequest(row)) {
+			return row;
+		}
 		const requestPayloadAvailable = row.request_payload_available ?? hasTimelinePayload(row.request_payload);
 		const responsePayloadAvailable = row.response_payload_available ?? hasTimelinePayload(row.response_payload);
 		if (requestPayloadAvailable && responsePayloadAvailable) {

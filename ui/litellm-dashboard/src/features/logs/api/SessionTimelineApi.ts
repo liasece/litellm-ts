@@ -69,6 +69,7 @@ const eventSchema = z.object({
 	image_sources: z.record(z.string(), z.string()).optional(),
 	parts: z.array(partSchema).optional(),
 	status: z.string().optional(),
+	auxiliary: z.object({ kind: z.enum(["summary", "suggestion"]), spend: z.number(), total_tokens: z.number() }).optional(),
 	internal_call: z.boolean().optional(),
 	builtin_capability: z.string().optional(),
 	parent_request_id: z.string().optional(),

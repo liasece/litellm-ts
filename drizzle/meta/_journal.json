@@ -265,6 +265,14 @@
       "tag": "0032_spend_effective_status",
       "file": "0032_spend_effective_status.sql",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798103000000,
+      "tag": "0033_session_continuity",
+      "file": "0033_session_continuity.sql",
+      "breakpoints": true
     }
   ]
 }

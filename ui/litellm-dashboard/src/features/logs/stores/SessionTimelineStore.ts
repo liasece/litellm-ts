@@ -11,7 +11,7 @@ import {
 } from "../api/SessionTimelineApi";
 import { applySessionTimelineUpdate, safeSessionError } from "../logic/SessionTimelineMergeLogic";
 import type { SessionGroupRef } from "../support/LogsModels";
-import type { SessionTimelineEvent, SessionTimelineResponse } from "../support/SessionTimelineModels";
+import type { SessionTimelineBranch, SessionTimelineEvent, SessionTimelineResponse } from "../support/SessionTimelineModels";
 export function createSessionTimelineStore(options: { api?: SessionTimelineApi; socket?: TimelineSocketFactory } = {}) {
 	const api = options.api ?? sessionTimelineApi;
 	const socketFactory = options.socket ?? openSessionTimelineSocket;
@@ -19,6 +19,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		response: undefined as SessionTimelineResponse | undefined,
 		earlier: [] as SessionTimelineEvent[],
 		later: [] as SessionTimelineEvent[],
+		pageBranches: [] as SessionTimelineBranch[],
 		loading: false,
 		refreshing: false,
 		streaming: false,
@@ -98,8 +99,41 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		const nestedIds = new Set(values.flatMap((event) => event.internal_calls?.map((call) => call.id) ?? []));
 		return [...byId.values()].filter((event) => !(event.internal_call && nestedIds.has(event.id)));
 	});
-	// 消息序列分支已经限定了服务端范围，不能再用旧的 system Tab 隐藏其中的事件。
-	const branches = computed(() => (state.lineageBranchId ? [] : (state.response?.branches ?? [])));
+	// 选中消息序列后，所有 system 根都属于这条对话，只有辅助审计需要单独切换。
+	function displayGroup(event: SessionTimelineEvent) {
+		if (event.auxiliary || event.branch_id === "auxiliary") return "auxiliary";
+		return state.lineageBranchId ? "conversation" : event.branch_id;
+	}
+	const branches = computed(() => {
+		// 跨页追加和实时刷新可能包含同一个请求。计数以实际可见的请求标识为准。
+		const groups = new Map<string, Set<string>>();
+		for (const event of combined.value) {
+			const key = displayGroup(event);
+			if (!key) continue;
+			const ids = groups.get(key) ?? new Set<string>();
+			ids.add(event.request_id);
+			for (const call of event.internal_calls ?? []) ids.add(call.request_id);
+			groups.set(key, ids);
+		}
+		const known = new Map([...(state.response?.branches ?? []), ...state.pageBranches].map((branch) => [branch.id, branch]));
+		if (state.lineageBranchId) {
+			if (!groups.has("auxiliary")) return [];
+			known.clear();
+			if (groups.has("conversation"))
+				known.set("conversation", {
+					id: "conversation",
+					label: t("Main conversation"),
+					message_count: 0,
+					event_count: 0,
+					request_count: 0,
+				});
+		}
+		if (groups.has("auxiliary")) {
+			known.delete("auxiliary");
+			known.set("auxiliary", { id: "auxiliary", label: t("Auxiliary requests"), message_count: 0, event_count: 0, request_count: 0 });
+		}
+		return [...known.values()].map((branch) => ({ ...branch, request_count: groups.get(branch.id)?.size ?? branch.request_count }));
+	});
 	/**
 	 * 当前 Tab。
 	 *
@@ -113,7 +147,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		const active = activeBranchId.value,
 			first = branches.value[0]?.id ?? "";
 		const values = active
-			? combined.value.filter((event) => event.branch_id === active || (!event.branch_id && active === first))
+			? combined.value.filter((event) => displayGroup(event) === active || (!displayGroup(event) && active === first))
 			: combined.value;
 		return state.newestFirst ? [...values].reverse() : values;
 	});
@@ -191,6 +225,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			});
 			if (selectedEpoch !== epoch || selectedVersion !== version || requestController.signal.aborted) return;
 			state.earlier = [...page.data, ...state.earlier];
+			state.pageBranches = [...state.pageBranches, ...(page.branches ?? [])];
 			earlierCursor = page.window?.before ?? null;
 			state.earlierHasMore = page.window?.has_more ?? false;
 			state.earlierLoaded = true;
@@ -227,6 +262,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			});
 			if (selectedEpoch !== epoch || selectedVersion !== version || requestController.signal.aborted) return;
 			state.later = [...state.later, ...page.data];
+			state.pageBranches = [...state.pageBranches, ...(page.branches ?? [])];
 			laterCursor = page.window?.after ?? null;
 			state.laterHasMore = page.window?.has_more ?? false;
 			state.laterLoaded = true;
@@ -372,6 +408,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			lineage: [],
 			earlier: [],
 			later: [],
+			pageBranches: [],
 			loading: false,
 			refreshing: false,
 			streaming: false,

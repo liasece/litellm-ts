@@ -12,6 +12,7 @@ import {
 	compactSessionTimelinePayload,
 	createSessionTimelineStreamState,
 	loadSessionTimeline,
+	readSessionTimelineBatch,
 	selectForwardTimelineWindow,
 	selectTimelineWindow,
 	type SessionTimelineBatch,
@@ -171,6 +172,127 @@ const runningRequest = buildRow({
 });
 
 describe("session timeline stream state", () => {
+	it("摘要与建议保留可追溯的审计事件，不复述历史也不抢占主对话", async () => {
+		const main = { ...settledRequest, branch_id: "b_1", request_message_count: 1 };
+		const audit = {
+			...settledRequest,
+			request_id: "summary",
+			session_kind: "summary",
+			request_message_count: 3000,
+			request_payload: conversation("internal instruction"),
+			response_payload: { choices: [{ message: { role: "assistant", content: "full summary" } }] },
+		};
+		const checkpoint =
+			"This is an automatically generated checkpoint condensing an earlier span of the conversation. <compacted-summary>summary</compacted-summary>";
+		const next = {
+			...main,
+			request_id: "continued",
+			request_branch_system_prompt: "rewritten developer header",
+			session_kind: "continuation",
+			request_payload: conversation(checkpoint, "first answer", "continue"),
+			response_payload: null,
+		};
+		const store = new FakeSessionStore(
+			[main, audit, next],
+			[{ ...audit, request_id: "suggest", session_kind: "suggestion", status: "in_progress" }],
+		);
+		const result = await createState(store).snapshot();
+		expect(result.branches?.map((branch) => [branch.id, branch.request_count])).toEqual([
+			["default", 2],
+			["auxiliary", 2],
+		]);
+		expect(result.summary.request_count).toBe(4);
+		expect(result.data.filter((item) => item.role === "user").map((item) => item.content)).toEqual(["first question", "continue"]);
+		expect(result.data.filter((item) => item.content === "first answer")).toHaveLength(1);
+		expect(result.data.find((item) => item.content === checkpoint)).toMatchObject({
+			role: "system",
+			branch_id: "default",
+			lineage_branch_id: "b_1",
+		});
+		expect(result.data.filter((item) => item.request_id === "summary")).toMatchObject([
+			{ role: "request", auxiliary: { kind: "summary", total_tokens: 10 } },
+		]);
+		expect(result.active_requests[0]?.events).toMatchObject([
+			{ role: "request", branch_id: "auxiliary", auxiliary: { kind: "suggestion" } },
+		]);
+		expect(JSON.stringify(result)).not.toContain("internal instruction");
+		expect(JSON.stringify(result)).not.toContain("full summary");
+	});
+
+	it("旧高水位不裁掉压缩后的开头，新的计数用于续接与剪裁，辅助请求不会回表读取大快照", async () => {
+		const localDb = {} as NodePgDatabase<typeof schema>;
+		const requests = spendReportingRepositoryFor(localDb);
+		const timeline = sessionTimelineRepositoryFor(localDb);
+		const descriptor = (id: string, kind: string, count: number) => ({
+			...settledRequest,
+			request_id: id,
+			session_kind: kind,
+			request_message_count: count,
+			upstream_message_count: null,
+		});
+		const rows = [
+			descriptor("summary", "summary", 2001),
+			descriptor("continue", "continuation", 100),
+			descriptor("suggest", "suggestion", 3000),
+			descriptor("turn", "main", 102),
+			descriptor("trim", "prune", 104),
+		];
+		jest.spyOn(requests, "findSessionSnapshotPosition").mockResolvedValue({
+			snapshotStartTime: new Date(settledRequest.startTime),
+			snapshotRequestId: "trim",
+		});
+		jest.spyOn(requests, "countSpendLogs").mockResolvedValue(rows.length);
+		jest.spyOn(timeline, "listDescriptorRows").mockResolvedValue(rows);
+		const payload = jest.spyOn(timeline, "listPayloadRows").mockResolvedValue([]);
+		const batch = await readSessionTimelineBatch(localDb, scope, { seenMessageCount: 2000 });
+		const selected = JSON.parse(payload.mock.calls[0]![1]);
+		expect(Object.keys(selected)).toEqual(["continue", "turn", "trim"]);
+		expect(selected.continue).toHaveLength(40);
+		expect(selected.continue.slice(0, 2)).toEqual([0, 1]);
+		expect(selected.continue.at(-1)).toBe(99);
+		expect(selected.turn).toEqual([98, 99, 100, 101]);
+		expect(selected.trim).toEqual([102, 103]);
+		expect(batch.seenMessageCount).toBe(104);
+	});
+	it.each(["forward", "backward"] as const)("分页边界位于辅助任务之后时，用前一个主请求的消息数去重 (%s)", async (direction) => {
+		const localDb = {} as NodePgDatabase<typeof schema>;
+		const requests = spendReportingRepositoryFor(localDb);
+		const timeline = sessionTimelineRepositoryFor(localDb);
+		const descriptor = (id: string, kind: string, count: number, seconds: number) => ({
+			...settledRequest,
+			request_id: id,
+			session_kind: kind,
+			request_message_count: count,
+			upstream_message_count: null,
+			startTime: new Date(2026, 0, 1, 0, 0, seconds),
+			messages_bytes: 1024,
+		});
+		const prior = descriptor("prior", "main", 120, 1);
+		const cursor = descriptor("suggest", "suggestion", 1000, 2);
+		const next = descriptor("next", "main", 121, 3);
+		jest.spyOn(requests, "findSessionSnapshotPosition").mockResolvedValue({
+			snapshotStartTime: next.startTime,
+			snapshotRequestId: next.request_id,
+		});
+		jest.spyOn(requests, "countSpendLogs").mockResolvedValue(3);
+		const scan = jest.spyOn(timeline, "listWindowScanRows");
+		const manifest = jest.spyOn(timeline, "listDescriptorRows");
+		if (direction === "forward") {
+			scan.mockResolvedValueOnce([next]).mockResolvedValueOnce([cursor]);
+			manifest.mockResolvedValueOnce([next]).mockResolvedValueOnce([prior]);
+		} else {
+			scan.mockResolvedValueOnce([next, cursor]);
+			manifest.mockResolvedValueOnce([prior, next]);
+		}
+		scan.mockResolvedValueOnce([prior]);
+		jest.spyOn(timeline, "listInternalRowsByParentIds").mockResolvedValue([]);
+		const payload = jest.spyOn(timeline, "listPayloadRows").mockResolvedValue([]);
+		const after = direction === "forward" ? { startTime: cursor.startTime, requestId: cursor.request_id } : null;
+		const result = await readSessionTimelineBatch(localDb, scope, { direction: direction, limit: 1, after: after });
+		expect(JSON.parse(payload.mock.calls[0]![1])).toEqual({ next: [118, 119, 120] });
+		expect(result.rows.map((row) => row.request_id)).toEqual(["next"]);
+		expect(result.seenMessageCount).toBe(121);
+	});
 	it("指定消息分支后，窗口、计数与正文都受分支和可见性限制，继承的早期消息保留且不混入在途请求", async () => {
 		const localDb = {} as NodePgDatabase<typeof schema>;
 		const requests = spendReportingRepositoryFor(localDb);

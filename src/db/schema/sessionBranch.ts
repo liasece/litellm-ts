@@ -27,6 +27,7 @@ export const liteLLM_SessionBranches = pgTable(
 		// 分叉父分支；观测性字段不设 FK（避免自引用循环类型），完整性由写入侧保证。
 		parentBranchId: text("parent_branch_id"),
 		scopeId: text("scope_id"),
+		logicalBranchId: text("logical_branch_id"),
 		baseDepth: integer("base_depth").notNull().default(0),
 		headDepth: integer("head_depth").notNull().default(0),
 		basePrefix: text("base_prefix").array().notNull().default([]),

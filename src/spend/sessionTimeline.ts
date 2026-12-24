@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { describeSessionMessages } from "./sessionContinuity";
 import { SessionTimelineOrder } from "./sessionTimelineOrder";
 import { SPEND_LOG_REF_MISSING_KEY, isMissingSpendLogBlockRef } from "./SpendLogBlocks";
 import { CONTENT_FIELD_RULES, readFieldRule, reasoningTextFromBlock } from "../core/utils/contentFields";
@@ -73,6 +74,8 @@ interface ToolCall {
 
 /** Spend-log projection and optional classification metadata consumed by the timeline reducer. */
 export interface SessionTimelineSourceRow {
+	/** 摘要和建议只留下审计事件，不参与主对话去重和排序。 */
+	readonly session_kind?: string | null;
 	/** Spend-log request identity used to link timeline events to their request. */
 	readonly request_id: string;
 	/** Recorded API call type, also used when no conversation body is available. */
@@ -212,6 +215,8 @@ export interface SessionTimelineItem {
 	readonly image_sources?: Readonly<Record<string, string>>;
 	/** Block-level or request-level status associated with this event. */
 	readonly status?: string;
+	/** 辅助事件保留可审计的请求标识和用量，不在时间线重复展开已保存的完整输入。 */
+	readonly auxiliary?: { readonly kind: "summary" | "suggestion"; readonly spend: number; readonly total_tokens: number };
 	/** True for proxy-generated built-in capability calls; otherwise omitted. */
 	readonly internal_call?: boolean;
 	/** Built-in capability that produced this internal event, when applicable. */
@@ -396,6 +401,14 @@ function safeJsonStringify(value: unknown, pretty = false): string {
 	} catch {
 		return "[Unserializable content]";
 	}
+}
+
+/**
+ * 客户端辅助任务即使带有完整历史，也不能视为新的用户输入。
+ * @param row - 在途或已结算请求的分类结果
+ */
+export function isSessionAuditRequest(row: Pick<SessionTimelineSourceRow, "session_kind">): boolean {
+	return row.session_kind === "summary" || row.session_kind === "suggestion";
 }
 
 function internalTimelineFields(
@@ -2048,6 +2061,25 @@ export class SessionTimelineBuilder {
 		if (Number.isFinite(endMs)) {
 			this._endMs = this._endMs === null ? endMs : Math.max(this._endMs, endMs);
 		}
+		if (isSessionAuditRequest(row)) {
+			this._items.push({
+				id: `${row.request_id}:auxiliary`,
+				request_id: row.request_id,
+				role: "request",
+				label: row.session_kind === "summary" ? "上下文摘要" : "输入建议",
+				timestamp: startTimestamp,
+				model: row.model,
+				content: "辅助请求 · " + row.total_tokens + " tokens",
+				auxiliary: {
+					kind: row.session_kind === "summary" ? "summary" : "suggestion",
+					spend: Number(row.spend) || 0,
+					total_tokens: Number(row.total_tokens) || 0,
+				},
+				status: row.status ?? row.metadata_status ?? undefined,
+				lineage_branch_id: row.branch_id ?? undefined,
+			});
+			return;
+		}
 		if (row.internal_call_type === "builtin_capability") {
 			// 内置能力的内部调用是 Proxy 自己发起的旁路请求，不是会话中的一轮对话。
 			// 这些消息已经由父请求的最终上游请求带回（私有工具调用与工具结果都在里面），
@@ -2078,6 +2110,9 @@ export class SessionTimelineBuilder {
 		}
 
 		const { requestMessages, responseMessage } = parseMessages(row.request_payload, row.response_payload);
+		// 压缩后的首个 user 块来自客户端保存的上下文，不能作为用户新输入参与快速定位。
+		const checkpointIndex =
+			row.session_kind === "continuation" ? describeSessionMessages(requestMessages, true).checkpointIndex : undefined;
 		const messageItemStart = this._items.length;
 		let addedMessage = false;
 		const snapshotOccurrences = new Map<string, number>();
@@ -2152,13 +2187,13 @@ export class SessionTimelineBuilder {
 			});
 
 			if (remainingParts.length > 0 || (messageParts.length === 0 && message.content.trim())) {
-				const role = message.role;
+				const role = index === checkpointIndex ? "system" : message.role;
 				addedMessage = true;
 				this._items.push({
 					id: `${row.request_id}:request:${index}`,
 					request_id: row.request_id,
 					role: role,
-					label: roleLabel(role),
+					label: index === checkpointIndex ? "压缩后上下文" : roleLabel(role),
 					timestamp: startTimestamp,
 					model: row.model,
 					content: contentFromTimelineParts(remainingParts, message.content),
@@ -2355,6 +2390,7 @@ export class SessionTimelineBranchBuilder {
 		}
 	>();
 	private _branchByRequestId = new Map<string, string>();
+	private _displayByLineage = new Map<string, string>();
 	private _pendingInternalRows: SessionTimelineSourceRow[] = [];
 
 	public constructor(private readonly _options: SessionTimelineBuilderOptions = {}) {}
@@ -2368,10 +2404,19 @@ export class SessionTimelineBranchBuilder {
 			this._pendingInternalRows.push(row);
 			return;
 		}
-		this._addToBranch(
-			row,
-			sessionTimelineBranchIdentity(row.request_payload, row.request_branch_system_key, row.request_branch_system_prompt),
-		);
+		if (isSessionAuditRequest(row)) {
+			this._addToBranch(row, { id: "auxiliary", label: "辅助请求" });
+			return;
+		}
+		// 同一消息序列在压缩后可能重写 developer，优先沿用该序列已有的展示分组。
+		const known = row.branch_id ? this._displayByLineage.get(row.branch_id) : undefined;
+		const identity =
+			(known && this._branches.get(known)?.identity) ||
+			sessionTimelineBranchIdentity(row.request_payload, row.request_branch_system_key, row.request_branch_system_prompt);
+		this._addToBranch(row, identity);
+		if (row.branch_id) {
+			this._displayByLineage.set(row.branch_id, identity.id);
+		}
 	}
 
 	/**
@@ -2387,6 +2432,7 @@ export class SessionTimelineBranchBuilder {
 			});
 		}
 		fork._branchByRequestId = new Map(this._branchByRequestId);
+		fork._displayByLineage = new Map(this._displayByLineage);
 		fork._pendingInternalRows = [...this._pendingInternalRows];
 		return fork;
 	}
@@ -2398,6 +2444,9 @@ export class SessionTimelineBranchBuilder {
 			.map((branch) => ({ ...branch, response: branch.builder.build() }))
 			.filter((branch) => branch.response.data.length > 0)
 			.sort((left, right) => {
+				if (left.identity.id === "auxiliary" || right.identity.id === "auxiliary") {
+					return Number(left.identity.id === "auxiliary") - Number(right.identity.id === "auxiliary");
+				}
 				if (right.messageCount !== left.messageCount) {
 					return right.messageCount - left.messageCount;
 				}
@@ -2472,7 +2521,7 @@ export class SessionTimelineBranchBuilder {
 			branch = { identity: identity, builder: new SessionTimelineBuilder(this._options), messageCount: 0 };
 			this._branches.set(identity.id, branch);
 		}
-		const count = row.request_message_count;
+		const count = identity.id === "auxiliary" ? 0 : row.request_message_count;
 		if (typeof count === "number" && Number.isSafeInteger(count) && count > branch.messageCount) {
 			branch.messageCount = count;
 		}

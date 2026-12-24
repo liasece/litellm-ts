@@ -34,6 +34,32 @@ function createDb(activeRows: readonly Record<string, unknown>[], blockRows: rea
 }
 
 describe("readInProgressSessionRows", () => {
+	it("DSH 在途快照先裁剪块引用，再根据末尾指令识别辅助任务", async () => {
+		const messages = Array.from({ length: 200 }, (_, index) => ({ role: "user", content: "message " + index }));
+		messages.push({
+			role: "user",
+			content: "You are performing a CONTEXT CHECKPOINT COMPACTION. Output only the checkpoint text: do not call any tool.",
+		});
+		const encoded = encodeActiveRequestPayload({ headers: { "user-agent": "deepseek-harness/1.2" }, body: { messages: messages } });
+		const db = createDb(
+			[
+				{
+					request_id: "dsh",
+					call_type: "acompletion",
+					startTime: new Date(),
+					updated_at: new Date(),
+					model: "test",
+					metadata: {},
+					proxy_server_request: encoded.proxyServerRequest,
+				},
+			],
+			encoded.blocks.map((block) => ({ blockId: block.blockId, payload: block.payload })),
+		);
+		const [row] = await readInProgressSessionRows(db as never, scope);
+		expect(row?.session_kind).toBe("summary");
+		expect(row?.request_message_count).toBe(40);
+		expect(JSON.stringify(row?.request_payload)).not.toContain("message 100");
+	});
 	it("把在途行的块引用组装回请求体后再分类，进行中与结算后的展示一致", async () => {
 		const tools = [{ name: "litellm__image_create", description: "生成图片", input_schema: { type: "object" } }];
 		const system = [

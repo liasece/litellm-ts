@@ -84,6 +84,10 @@ export const liteLLM_SpendLogs = pgTable(
 		status: text("status").$type<SpendLogStatus>(),
 		/** 内部分支标识。未保留有效消息快照或尚未归并时为空。 */
 		branch_id: text("branch_id"),
+		/** 原始快照的分支可因上下文维护而变化，界面仍按逻辑分支聚合。 */
+		snapshot_branch_id: text("snapshot_branch_id"),
+		session_kind: text("session_kind").notNull().default("main"),
+		session_checkpoint: text("session_checkpoint"),
 		mcp_namespaced_tool_name: text("mcp_namespaced_tool_name"),
 		/**
 		 * 代理请求端点的路径投影（去掉 query），来源 `proxy_server_request.url`。

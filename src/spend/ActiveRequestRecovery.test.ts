@@ -42,7 +42,7 @@ describe("active request startup recovery", () => {
 				operations.push("recover");
 				return { rows: [{ request_id: "req-a" }] };
 			}
-			if (text.includes("litellm_assign_branch")) {
+			if (text.includes("litellm_assign_snapshot")) {
 				operations.push("link");
 				throw new Error("simulated failure");
 			}

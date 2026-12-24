@@ -318,12 +318,23 @@ export class SessionTimelineRepository extends BaseRepository {
 	`;
 	}
 
+	/** 辅助请求保留一条审计事件，正文在点开原始请求时才读取。 */
+	private _auditOnlySql(): SQL {
+		return sql`${liteLLM_SpendLogs.session_kind} IN ('summary', 'suggestion')`;
+	}
+
+	/** 窗口跨过辅助请求时，基线必须来自它之前的对话快照。 */
+	conversationClause(): SQL {
+		return sql`COALESCE(${liteLLM_SpendLogs.session_kind}, 'main') NOT IN ('summary', 'suggestion', 'internal')`;
+	}
+
 	/** 窗口扫描只取判断窗口边界需要的字段。 */
 	private _windowScanSelection() {
 		return {
 			request_id: liteLLM_SpendLogs.request_id,
 			startTime: liteLLM_SpendLogs.startTime,
-			messages_bytes: this._messagesBytesSql(),
+			session_kind: liteLLM_SpendLogs.session_kind,
+			messages_bytes: sql<number>`CASE WHEN ${this._auditOnlySql()} THEN 0 ELSE ${this._messagesBytesSql()} END`.mapWith(Number),
 		};
 	}
 
@@ -344,6 +355,7 @@ export class SessionTimelineRepository extends BaseRepository {
 			endTime: liteLLM_SpendLogs.endTime,
 			model: spendLogExecutionModelSql(),
 			branch_id: liteLLM_SpendLogs.branch_id,
+			session_kind: liteLLM_SpendLogs.session_kind,
 			status: spendLogStatusSql(liteLLM_SpendLogs.status, liteLLM_SpendLogs.metadata),
 			metadata_status: spendLogStatusSql(
 				sql<string | null>`CASE WHEN jsonb_typeof(${metadata}) = 'object' THEN ${metadata}->>'status' ELSE NULL END`,
@@ -382,6 +394,7 @@ export class SessionTimelineRepository extends BaseRepository {
 			request_payload: sql<unknown>`NULL`,
 			request_message_count: sql<number | null>`
 			CASE
+				WHEN ${this._auditOnlySql()} THEN 0
 				WHEN jsonb_typeof(${messages}) = 'array' THEN jsonb_array_length(${messages})
 				WHEN jsonb_typeof(${messages} -> ${SPEND_LOG_MESSAGE_REF_KEY}) = 'array'
 					THEN jsonb_array_length(${messages} -> ${SPEND_LOG_MESSAGE_REF_KEY})
@@ -397,22 +410,23 @@ export class SessionTimelineRepository extends BaseRepository {
 			 */
 			request_branch_system_key: sql<string | null>`
 			CASE
+				WHEN ${this._auditOnlySql()} THEN NULL
 				WHEN jsonb_typeof(${proxy}#>'{body,system}') IS NOT NULL
 					THEN md5((${proxy}#>'{body,system}')::text)
-				WHEN ${messages}#>>'{0,role}' = 'system'
+				WHEN ${messages}#>>'{0,role}' IN ('system', 'developer')
 					THEN md5((${messages}#>'{0}')::text)
 				ELSE (
 					SELECT md5(payload::text)
 					FROM ${liteLLM_SpendLogBlocks}
 					WHERE block_id = ${messages}#>>'{_litellm_ref_messages,0}'
-						AND payload->>'role' = 'system'
+						AND payload->>'role' IN ('system', 'developer')
 					LIMIT 1
 				)
 			END
 		`,
 			/** 供分支 Tab 显示的首个 system 提示词前缀，和 key 来自同一位置。 */
 			request_branch_system_prompt: sql<string | null>`
-			COALESCE(
+			CASE WHEN ${this._auditOnlySql()} THEN NULL ELSE COALESCE(
 				LEFT(
 					COALESCE(
 						${proxy}#>>'{body,system,0,text}',
@@ -420,20 +434,20 @@ export class SessionTimelineRepository extends BaseRepository {
 					),
 					256
 				),
-				CASE WHEN ${messages}#>>'{0,role}' = 'system'
+				CASE WHEN ${messages}#>>'{0,role}' IN ('system', 'developer')
 					THEN LEFT(${messages}#>>'{0,content}', 256)
 				END,
 				(
 					SELECT LEFT(payload->>'content', 256)
 					FROM ${liteLLM_SpendLogBlocks}
 					WHERE block_id = ${messages}#>>'{_litellm_ref_messages,0}'
-						AND payload->>'role' = 'system'
+						AND payload->>'role' IN ('system', 'developer')
 					LIMIT 1
 				)
-			)
+			) END
 		`,
 			request_first_message_role: sql<string | null>`
-			COALESCE(
+			CASE WHEN ${this._auditOnlySql()} THEN NULL ELSE COALESCE(
 				${messages}#>>'{0,role}',
 				(
 					SELECT payload->>'role'
@@ -442,15 +456,18 @@ export class SessionTimelineRepository extends BaseRepository {
 					LIMIT 1
 				),
 				${proxy}#>>'{body,messages,0,role}'
-			)
+			) END
 		`,
-			upstream_message_count: this._upstreamMessageCountSql(),
-			response_payload: liteLLM_SpendLogs.response,
+			upstream_message_count: sql<
+				number | null
+			>`CASE WHEN ${this._auditOnlySql()} THEN NULL ELSE ${this._upstreamMessageCountSql()} END`,
+			response_payload: sql<unknown>`CASE WHEN ${this._auditOnlySql()} THEN NULL ELSE ${liteLLM_SpendLogs.response} END`,
 			response_payload_available: sql<boolean>`
+			CASE WHEN ${this._auditOnlySql()} THEN FALSE ELSE
 			${liteLLM_SpendLogs.response} IS NOT NULL
 			AND ${liteLLM_SpendLogs.response} <> 'null'::jsonb
 			AND ${liteLLM_SpendLogs.response} <> '{}'::jsonb
-			AND ${liteLLM_SpendLogs.response} <> '[]'::jsonb
+			AND ${liteLLM_SpendLogs.response} <> '[]'::jsonb END
 		`,
 		};
 	}
