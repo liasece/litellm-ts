@@ -51,6 +51,7 @@ import { createCodexApiManagementRoutes } from "./management/CodexApiEndpoint";
 
 // 消费端点
 import { registerSpendManagementEndpoints } from "./spend/SpendManagementEndpoint";
+import { startSessionCatalogRefresh } from "./spend/sessionCatalogRefresh";
 import { registerSessionTimelineImageEndpoint } from "./spend/spendLogsEndpoints";
 import { spendRequestIdHeaderMiddleware } from "./spend/SpendRequestIdHeader";
 
@@ -123,6 +124,7 @@ export class LiteLLMServer {
 	private readonly _app: express.Express;
 	private _httpServer: HttpServer | null = null;
 	private _stopPromise: Promise<void> | null = null;
+	private _stopSessionCatalog?: () => Promise<void>;
 	/** 在途请求租约巡检定时器；unref 后不阻止进程退出。 */
 	private _activeRequestReaper: NodeJS.Timeout | null = null;
 
@@ -154,6 +156,7 @@ export class LiteLLMServer {
 			logger.warn("已将旧进程遗留的在途请求标记为 aborted", { requestCount: abortedRequestCount });
 		}
 		this._startActiveRequestReaper();
+		this._stopSessionCatalog = startSessionCatalogRefresh(this._container.db.db);
 		this._assemblyExpress();
 		await new Promise<void>((resolve, reject) => {
 			const server = this._app.listen(port, host, () => {
@@ -203,6 +206,7 @@ export class LiteLLMServer {
 			// 先清空结算队列再关数据库：退出瞬间还在队列里的账目必须落库，否则会随进程消失。
 			await flushSpendSettlementQueue(5000);
 			await this._container?.cliProxyRuntime.shutdown();
+			await this._stopSessionCatalog?.();
 			await this._container?.db.close();
 		})();
 		return this._stopPromise;

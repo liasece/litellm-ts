@@ -11,6 +11,7 @@
  */
 
 import { and, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
+import { activeSessionKey } from "./SessionFactsRepository";
 import { BaseRepository } from "../core/db/BaseRepository";
 import type { DrizzleDb } from "../core/db/Database";
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
@@ -98,7 +99,7 @@ export class SessionTimelineRepository extends BaseRepository {
 		return and(
 			eq(liteLLM_ActiveRequests.status, "in_progress"),
 			gt(liteLLM_ActiveRequests.expires_at, new Date()),
-			sql`${liteLLM_ActiveRequests.metadata}->>'session_group_key' = ${groupKey}`,
+			sql`${activeSessionKey()} = ${groupKey}`,
 			activeVisibilityClause,
 		) as SQL;
 	}

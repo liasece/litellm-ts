@@ -19,6 +19,7 @@ const views: Readonly<Record<string, string>> = {
 	"usage-accounts": "../../usage/ui/UsagePageComponent.vue",
 	"usage-quota": "../../usage/ui/UsagePageComponent.vue",
 	logs: "../../logs/ui/LogsPageComponent.vue",
+	sessions: "../../sessions/ui/SessionsPageComponent.vue",
 	speed: "../../speed/ui/SpeedPageComponent.vue",
 	privacy: "../../privacy/ui/PrivacyPageComponent.vue",
 	teams: "../../access-control/ui/TeamsPageComponent.vue",

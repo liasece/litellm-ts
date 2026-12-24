@@ -25,6 +25,12 @@ export interface SessionBranchSummary extends Record<string, unknown> {
 	readonly last_request_id: string | null;
 	/** 可见请求数。 */
 	readonly request_count: number;
+	/** 可见范围内的首个分支、共享前缀分叉，或缺少可验证的父级信息。 */
+	readonly reason: "root" | "fork" | "unknown";
+	/** 当前分支可见流水的实际费用。 */
+	readonly spend: number;
+	/** 当前分支可见流水的总用量。 */
+	readonly total_tokens: number;
 	/** 可见请求的最早开始时间。 */
 	readonly created_at: Date;
 	/** 可见请求的最晚结束时间。 */
@@ -43,16 +49,25 @@ export async function listVisibleSessionBranches(
 	visibilityClause: SQL,
 ): Promise<SessionBranchSummary[]> {
 	const result = await db.execute<SessionBranchSummary>(sql`
- WITH visible AS (
- SELECT branch_id,count(*)::int AS request_count,
- (array_agg(request_id ORDER BY "startTime",request_id))[1] AS first_request_id,
- (array_agg(request_id ORDER BY "startTime" DESC,request_id DESC))[1] AS last_request_id,
- min("startTime") AS created_at,max("endTime") AS updated_at
+ WITH members AS (
+ SELECT branch_id,request_id,"startTime","endTime",spend,total_tokens,
+ min("startTime") OVER branch AS first_seen,max("startTime") OVER branch AS last_seen
  FROM "LiteLLM_SpendLogs"
  WHERE session_group_key=${sessionKey} AND branch_id IS NOT NULL AND ${visibilityClause}
+ WINDOW branch AS (PARTITION BY branch_id)
+ ), visible AS (
+ SELECT branch_id,count(*)::int AS request_count,
+ coalesce(sum(spend),0)::float8 AS spend,coalesce(sum(total_tokens),0)::float8 AS total_tokens,
+ min(request_id) FILTER (WHERE "startTime"=first_seen) AS first_request_id,
+ max(request_id) FILTER (WHERE "startTime"=last_seen) AS last_request_id,
+ min("startTime") AS created_at,max("endTime") AS updated_at
+ FROM members
  GROUP BY branch_id
  )
  SELECT v.*,p.branch_id AS parent_branch_id,
+ CASE WHEN p.branch_id IS NOT NULL THEN 'fork'
+ WHEN b.parent_branch_id IS NULL AND b.scope_id IS NOT NULL AND v.request_count=b.request_count THEN 'root'
+ ELSE 'unknown' END AS reason,
  CASE WHEN p.branch_id IS NULL THEN 0 ELSE b.base_depth END AS base_depth,
  CASE WHEN b.scope_id IS NOT NULL AND v.request_count=b.request_count THEN b.head_depth ELSE 0 END AS head_depth
  FROM visible v JOIN "LiteLLM_SessionBranches" b ON b.branch_id=v.branch_id

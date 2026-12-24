@@ -12,7 +12,9 @@ import {
 import { applySessionTimelineUpdate, safeSessionError } from "../logic/SessionTimelineMergeLogic";
 import type { SessionGroupRef } from "../support/LogsModels";
 import type { SessionTimelineBranch, SessionTimelineEvent, SessionTimelineResponse } from "../support/SessionTimelineModels";
-export function createSessionTimelineStore(options: { api?: SessionTimelineApi; socket?: TimelineSocketFactory } = {}) {
+export function createSessionTimelineStore(
+	options: { api?: SessionTimelineApi; socket?: TimelineSocketFactory; managedLineage?: boolean } = {},
+) {
 	const api = options.api ?? sessionTimelineApi;
 	const socketFactory = options.socket ?? openSessionTimelineSocket;
 	const state = shallowReactive({
@@ -56,7 +58,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 	let lineageDirty = false;
 	// 流式正文每秒都可能变化，分支表只在结算时更新。请求未结束时把多次结算合并为一次补读。
 	async function refreshLineage() {
-		if (!enabled || !group || !api.lineage) return;
+		if (options.managedLineage || !enabled || !group || !api.lineage) return;
 		if (lineageController) {
 			lineageDirty = true;
 			return;
@@ -384,11 +386,20 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			state.streaming = false;
 		}
 	}
-	function bind(nextGroup: SessionGroupRef | null, nextTeamId: string | undefined, open = true) {
-		if (open && enabled && group?.type === nextGroup?.type && group?.id === nextGroup?.id && teamId === nextTeamId) return;
+	function bind(nextGroup: SessionGroupRef | null, nextTeamId: string | undefined, open = true, lineageBranchId?: string) {
+		if (
+			open &&
+			enabled &&
+			group?.type === nextGroup?.type &&
+			group?.id === nextGroup?.id &&
+			teamId === nextTeamId &&
+			(!options.managedLineage || state.lineageBranchId === lineageBranchId)
+		)
+			return;
 		close();
 		if (!open || !nextGroup) return;
 		group = nextGroup;
+		state.lineageBranchId = lineageBranchId;
 		teamId = nextTeamId;
 		enabled = true;
 		connect();

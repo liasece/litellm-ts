@@ -74,50 +74,49 @@ export async function resolveSpendVisibilityClause(
 	auth: UserAPIKeyAuth | undefined,
 	requestedTeamId?: string,
 ): Promise<VisibilityClause> {
-	if (isSpendAdminView(auth)) {
-		return requestedTeamId === undefined ? visibleToAllClause() : spendTeamVisibilityClause(requestedTeamId);
+	return (await resolveSpendReadScope(db, auth, requestedTeamId)).settled;
+}
+
+// 会话投影只可选用调用者有权读取的那一份。同一决策同时约束标题回查和在途行。
+function spendScope(auth: UserAPIKeyAuth | undefined, requestedTeamId?: string) {
+	if (isSpendAdminView(auth) && requestedTeamId === undefined) {
+		return { audience: "all", settled: visibleToAllClause(), active: visibleToAllClause() };
 	}
-	if (requestedTeamId !== undefined) {
-		if (!(await canTeamMemberViewLog(db, auth, requestedTeamId))) {
-			throw new ApiError(HTTP_FORBIDDEN, "Not authorized to view requested team spend");
-		}
-		return spendTeamVisibilityClause(requestedTeamId);
-	}
-	if (isInternalUserRole(auth) && auth?.user_id) {
-		return spendUserVisibilityClause(auth.user_id);
-	}
-	if (auth?.team_id) {
-		return spendTeamVisibilityClause(auth.team_id);
+	const team = requestedTeamId ?? (isInternalUserRole(auth) && auth?.user_id ? undefined : auth?.team_id);
+	if (team !== undefined && team !== null && (team || requestedTeamId !== undefined)) {
+		return { audience: "t:" + team, settled: spendTeamVisibilityClause(team), active: activeRequestTeamVisibilityClause(team) };
 	}
 	if (auth?.user_id) {
-		return spendUserVisibilityClause(auth.user_id);
+		return {
+			audience: "u:" + auth.user_id,
+			settled: spendUserVisibilityClause(auth.user_id),
+			active: activeRequestUserVisibilityClause(auth.user_id),
+		};
 	}
-	return visibleToNothingClause();
+	return { audience: "none", settled: visibleToNothingClause(), active: visibleToNothingClause() };
 }
 
 /**
- * ActiveRequests 使用与 SpendLogs 相同的可见性决策。requestedTeamId 的成员校验已由
- * resolveSpendVisibilityClause 完成，此处只把同一决策映射到活跃表列。
+ * 在读取投影前沿用日志的团队访问检查。
+ * @param db - 日志库
+ * @param auth - 已认证的主体
+ * @param requestedTeamId - 显式选择的团队
+ * @throws {ApiError} 没有指定团队的日志访问权限
+ */
+export async function resolveSpendReadScope(db: NodePgDatabase<typeof schema>, auth: UserAPIKeyAuth | undefined, requestedTeamId?: string) {
+	if (requestedTeamId !== undefined && !isSpendAdminView(auth) && !(await canTeamMemberViewLog(db, auth, requestedTeamId))) {
+		throw new ApiError(HTTP_FORBIDDEN, "Not authorized to view requested team spend");
+	}
+	return spendScope(auth, requestedTeamId);
+}
+
+/**
+ * requestedTeamId 的访问检查由 resolveSpendVisibilityClause 完成。
  * @param auth - 请求认证信息
- * @param requestedTeamId - 调用方显式指定的 team
+ * @param requestedTeamId - 当前团队
  */
 export function resolveActiveRequestVisibilityClause(auth: UserAPIKeyAuth | undefined, requestedTeamId?: string): VisibilityClause {
-	if (isSpendAdminView(auth)) {
-		return requestedTeamId === undefined ? visibleToAllClause() : activeRequestTeamVisibilityClause(requestedTeamId);
-	}
-	if (requestedTeamId !== undefined) {
-		return activeRequestTeamVisibilityClause(requestedTeamId);
-	}
-	if (isInternalUserRole(auth) && auth?.user_id) {
-		return activeRequestUserVisibilityClause(auth.user_id);
-	}
-	if (auth?.team_id) {
-		return activeRequestTeamVisibilityClause(auth.team_id);
-	}
-	if (auth?.user_id) {
-		return activeRequestUserVisibilityClause(auth.user_id);
-	}
-	return visibleToNothingClause();
+	return spendScope(auth, requestedTeamId).active;
 }
 
 /**

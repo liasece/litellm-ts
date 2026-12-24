@@ -1,4 +1,4 @@
-import { bigint, doublePrecision, pgTable, text, integer, jsonb, timestamp, index } from "drizzle-orm/pg-core";
+import { boolean, bigint, doublePrecision, pgTable, text, integer, jsonb, timestamp, index } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { CallType, SpendLogStatus } from "../../types/spendEnums";
 
@@ -86,6 +86,10 @@ export const liteLLM_SpendLogs = pgTable(
 		branch_id: text("branch_id"),
 		/** 原始快照的分支可因上下文维护而变化，界面仍按逻辑分支聚合。 */
 		snapshot_branch_id: text("snapshot_branch_id"),
+		/** 写入触发器提取的查询字段，旧流水允许缺失。 */
+		session_client: text("session_client"),
+		session_depth: integer("session_depth"),
+		session_declared: boolean("session_declared"),
 		session_kind: text("session_kind").notNull().default("main"),
 		session_checkpoint: text("session_checkpoint"),
 		mcp_namespaced_tool_name: text("mcp_namespaced_tool_name"),

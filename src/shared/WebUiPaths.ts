@@ -7,6 +7,7 @@ export const pathPages: Readonly<Record<string, string>> = {
 	subscriptions: "subscriptions",
 	"subscriptions/runtime": "subscription-runtime",
 	logs: "logs",
+	sessions: "sessions",
 	models: "models",
 	"models/credentials": "models-credentials",
 	// Health Status 页面已移除，旧书签落在 All Models。
@@ -52,6 +53,7 @@ export const pagePaths: Readonly<Record<string, string>> = {
 	speed: "speed",
 	privacy: "privacy",
 	models: "models",
+	sessions: "sessions",
 	"models-credentials": "models/credentials",
 	"models-retries": "models/retries",
 	"models-aliases": "models/aliases",

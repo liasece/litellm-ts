@@ -71,6 +71,8 @@ import {
 } from "./sessionTimelineImageAssets";
 import { hydrateSpendLogRows } from "./SpendLogBlocks";
 import { spendReportingRepositoryFor } from "../repositories/SpendReportingRepository";
+import { registerSessionDetailRoute } from "./sessionDetailEndpoint";
+import { registerSessionCatalogRoute } from "./sessionCatalogEndpoint";
 import { listVisibleSessionBranches } from "../repositories/SessionBranchRepository";
 import {
 	DEFAULT_SESSION_TIMELINE_WINDOW,
@@ -176,6 +178,8 @@ export function registerSessionTimelineImageEndpoint(router: Router, db: NodePgD
  * @param db - Drizzle 数据库实例
  */
 export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<typeof schema>): void {
+	registerSessionCatalogRoute(router, db);
+	registerSessionDetailRoute(router, db);
 	// ========== /spend/keys ==========
 	// WebUI adminTopKeysCall 通过 /global/spend/keys 调用，期望 total_spend 必为 number 且 api_key 字符串
 

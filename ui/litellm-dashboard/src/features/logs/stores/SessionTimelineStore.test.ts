@@ -234,3 +234,20 @@ describe("消息序列分支", () => {
 		store.dispose();
 	});
 });
+
+it("详情页的分支深链直接约束首屏、订阅与后续切换，不额外抓取旧分支列表", async () => {
+	const api = { fetch: vi.fn().mockResolvedValue(response), lineage: vi.fn().mockResolvedValue([]) };
+	const socket = vi.fn().mockReturnValue(() => {});
+	const store = createSessionTimelineStore({ api, socket, managedLineage: true });
+	const group = { type: "session_id" as const, id: "test" };
+	store.bind(group, "team", true, "b_first");
+	await store.refresh();
+	expect(api.fetch).toHaveBeenCalledTimes(1);
+	expect(api.fetch).toHaveBeenCalledWith(group, "team", expect.objectContaining({ lineageBranchId: "b_first" }));
+	expect(socket).toHaveBeenCalledWith(group, "team", expect.anything(), "b_first");
+	store.bind(group, "team", true, "b_second");
+	await store.refresh();
+	expect(api.fetch).toHaveBeenLastCalledWith(group, "team", expect.objectContaining({ lineageBranchId: "b_second" }));
+	expect(api.lineage).not.toHaveBeenCalled();
+	store.dispose();
+});

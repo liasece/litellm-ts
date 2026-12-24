@@ -46,6 +46,7 @@ export const navigationGroups: readonly NavigationGroup[] = [
 		label: "OBSERVABILITY",
 		items: [
 			{ page: "logs", label: "Logs", icon: "ScrollText" },
+			{ page: "sessions", label: "Sessions", icon: "MessageSquare" },
 			{ page: "speed", label: "Speed", icon: "Zap", roles: [...admins, ...internal] },
 			{ page: "privacy", label: "Privacy", icon: "Shield", roles: admins },
 		],
@@ -77,6 +78,7 @@ export const navigationGroups: readonly NavigationGroup[] = [
  * 不认别名会让老配置把新页面全部隐藏。
  */
 const pageAccessAliases: Readonly<Record<string, string>> = {
+	sessions: "logs",
 	"models-credentials": "models",
 	"models-retries": "models",
 	"models-aliases": "models",

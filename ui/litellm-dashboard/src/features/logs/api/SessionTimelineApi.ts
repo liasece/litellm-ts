@@ -127,7 +127,7 @@ const updateSchema = z.object({
 });
 export const parseSessionTimeline = (value: unknown): SessionTimelineResponse => responseSchema.parse(value);
 export const parseSessionTimelineUpdate = (value: unknown): SessionTimelineUpdate => updateSchema.parse(value);
-const lineageBranchSchema = z.object({
+export const lineageBranchSchema = z.object({
 	branch_id: z.string(),
 	parent_branch_id: z.string().nullable(),
 	base_depth: z.number(),
