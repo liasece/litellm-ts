@@ -497,3 +497,62 @@ describe("Active request journal", () => {
 		expect(capture.updates.at(-1)).toMatchObject({ model: "commandcode/deepseek-v4.1-flash" });
 	});
 });
+
+it("并发在途补写共享历史块的判存和写入，提交前不能发布任何引用", async () => {
+	const capture = createUpdateCapture();
+	let release!: () => void;
+	let started!: () => void;
+	const inserted = new Promise<void>((resolve) => {
+		started = resolve;
+	});
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	capture.db.insert.mockImplementationOnce(() => ({
+		values: jest.fn((_values: unknown) => ({
+			onConflictDoNothing: jest.fn(async () => {
+				started();
+				await gate;
+			}),
+		})),
+	}));
+	const journals = Array.from({ length: 6 }, (_, idx) => createActiveRequestJournal(capture.db as never, "cold-" + idx, "model"));
+	const writes = journals.map(async (journal) => {
+		journal.attachBody({ body: { messages: [{ role: "user", content: "shared cold startup ".repeat(200) }] } });
+		await journal.flush();
+	});
+	await inserted;
+	try {
+		expect(capture.db.select).toHaveBeenCalledTimes(1);
+		expect(capture.db.insert).toHaveBeenCalledTimes(1);
+		expect(capture.updates).toHaveLength(0);
+	} finally {
+		release();
+	}
+	await Promise.all(writes);
+	expect(capture.updates).toHaveLength(6);
+});
+
+it("共享内容块写失败时本轮回退内联，下一轮可重试且不会引用失败的块", async () => {
+	const capture = createUpdateCapture();
+	capture.db.insert.mockImplementationOnce(() => ({
+		values: jest.fn((_values: unknown) => ({
+			onConflictDoNothing: jest.fn(async (): Promise<void> => {
+				throw new Error("fixture transaction failed");
+			}),
+		})),
+	}));
+	const send = async (id: string) => {
+		const journal = createActiveRequestJournal(capture.db as never, id, "model");
+		journal.attachBody({ body: { messages: [{ role: "user", content: "retry shared block ".repeat(200) }] } });
+		await journal.flush();
+	};
+	await Promise.all([send("failure-a"), send("failure-b")]);
+	expect(capture.db.insert).toHaveBeenCalledTimes(1);
+	for (const patch of capture.updates) {
+		expect(collectSqlText(patch["proxy_server_request"])).toContain("retry shared block");
+	}
+	await send("retry");
+	expect(capture.db.insert).toHaveBeenCalledTimes(2);
+	expect(collectSqlText(capture.updates[2]?.["proxy_server_request"])).toContain("_litellm_ref_messages");
+});

@@ -1181,7 +1181,16 @@ export async function selectMissingSpendLogBlocks(
 	if (blocks.length === 0) {
 		return [];
 	}
-	const pending = blocks.filter((block) => !spendLogBlockCache.isKnown(block.blockId));
+	return selectUnknownBlocks(
+		executor,
+		blocks.filter((block) => !spendLogBlockCache.isKnown(block.blockId)),
+	);
+}
+
+async function selectUnknownBlocks(
+	executor: SpendLogBlockExecutor,
+	pending: readonly SpendLogBlockRecord[],
+): Promise<readonly SpendLogBlockRecord[]> {
 	if (pending.length === 0) {
 		return [];
 	}
@@ -1204,6 +1213,53 @@ export async function selectMissingSpendLogBlocks(
 		missing.push(block);
 	}
 	return missing;
+}
+
+// 仅用于自动提交的在途补写。结算、注册和重启回收的事务可能回滚，不能
+// 让别的请求依赖尚未提交的块，也不能在持有预算锁时等待另一个请求。
+const activeBlockWrites = new WeakMap<DrizzleDb, Map<string, Promise<void>>>();
+
+/**
+ * 重启后多个重试经常带着同一批历史。先按块 ID 合并尚未完成的判存和写入；
+ * 各请求自己的新增块可以并行提交，所有引用都确认后才发布在途补丁。
+ * @param db - 非事务的在途日志连接
+ * @param blocks - 服务端编码器生成的去重块
+ */
+export async function ensureActiveRequestBlocks(db: DrizzleDb, blocks: readonly SpendLogBlockRecord[]): Promise<void> {
+	const writes = activeBlockWrites.get(db) ?? new Map<string, Promise<void>>();
+	activeBlockWrites.set(db, writes);
+	const own: SpendLogBlockRecord[] = [];
+	const pending = new Set<Promise<void>>();
+	for (const block of blocks) {
+		if (spendLogBlockCache.isKnown(block.blockId)) {
+			continue;
+		}
+		const inflight = writes.get(block.blockId);
+		if (inflight) {
+			pending.add(inflight);
+		} else {
+			own.push(block);
+		}
+	}
+	if (own.length) {
+		const write = selectUnknownBlocks(db, own)
+			.then(async (missing) => {
+				await writeSpendLogBlocks(db, missing);
+				rememberSpendLogBlocks(missing);
+			})
+			.finally(() => {
+				for (const block of own) {
+					writes.delete(block.blockId);
+				}
+			});
+		for (const block of own) {
+			writes.set(block.blockId, write);
+		}
+		pending.add(write);
+	}
+	if (pending.size) {
+		await Promise.all(pending);
+	}
 }
 
 /**

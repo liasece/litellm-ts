@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describeSessionMessages } from "./sessionContinuity";
+import { CLIENT_RESUME_TEXT } from "./anthropicSnapshot";
 import { describeAnthropicContinuity } from "./anthropicContinuity";
 import { geminiSessionMessages } from "./sessionProtocol";
 import { SessionTimelineOrder } from "./sessionTimelineOrder";
@@ -1391,7 +1392,7 @@ function requestMessagesFrom(value: unknown): ParsedMessage[] {
 	const result = rawMessages
 		? looksLikeResponsesInputItems(rawMessages)
 			? parseResponsesInputItems(rawMessages)
-			: rawMessages.map(parseRequestMessage)
+			: rawMessages.map((item: unknown, inputIndex: number) => ({ ...parseRequestMessage(item), inputIndex: inputIndex }))
 		: [];
 	const geminiSystem = body.systemInstruction ?? body.system_instruction;
 	const systemContent = body.system ?? body.instructions ?? asRecord(geminiSystem)?.parts ?? geminiSystem;
@@ -1400,7 +1401,8 @@ function requestMessagesFrom(value: unknown): ParsedMessage[] {
 	if (systemContent !== undefined && systemContent !== null && !result.some((message) => message.role === "system")) {
 		const systemMessage = parseRequestMessage({ role: "system", content: systemContent });
 		if (hasRenderableMessageContent(systemMessage)) {
-			result.unshift(systemMessage);
+			// 顶层 system 没有占用原始消息序号，不能把后续的增量标记错移一项。
+			result.unshift({ ...systemMessage, inputIndex: -1 });
 		}
 	}
 	if (!rawMessages && body.input !== undefined) {
@@ -2236,13 +2238,19 @@ export class SessionTimelineBuilder {
 			});
 
 			if (remainingParts.length > 0 || (messageParts.length === 0 && message.content.trim())) {
-				const role = index === checkpointIndex ? "system" : message.role;
+				// 仅将已验证续接中的倒数第二条协议占位归为上下文，真实回答照常显示。
+				const resumed =
+					row.session_kind === "resume" &&
+					index === requestMessages.length - 2 &&
+					message.role === "assistant" &&
+					message.content === CLIENT_RESUME_TEXT;
+				const role = index === checkpointIndex || resumed ? "system" : message.role;
 				addedMessage = true;
 				this._items.push({
 					id: `${row.request_id}:request:${index}`,
 					request_id: row.request_id,
 					role: role,
-					label: index === checkpointIndex ? "压缩后上下文" : roleLabel(role),
+					label: index === checkpointIndex ? "压缩后上下文" : resumed ? "客户端恢复上下文" : roleLabel(role),
 					timestamp: startTimestamp,
 					model: row.model,
 					content: contentFromTimelineParts(remainingParts, message.content),

@@ -1093,9 +1093,11 @@ function planSessionTimelinePayloads(
 			seenMessageCount = messageCount;
 			continue;
 		}
-		if (row.session_kind === "prune" && seenMessageCount > 0 && messageCount >= seenMessageCount) {
-			// 旧工具结果只被剪短，重扫边界会将它误当成另一次工具调用。
-			const start = Math.max(seenMessageCount, messageCount - SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST);
+		const resume = row.session_kind === "resume" && messageCount >= 2;
+		if (seenMessageCount > 0 && (resume || (row.session_kind === "prune" && messageCount >= seenMessageCount))) {
+			// 归并时已验证恢复末尾是客户端占位和用户输入。不同上游对 system 的计数可能变化，
+			// 若沿用上一轮下标，漏掉的占位会在下一轮重扫时被误当作助手回答。
+			const start = resume ? messageCount - 2 : Math.max(seenMessageCount, messageCount - SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST);
 			const indices = Array.from({ length: messageCount - start }, (_, index) => start + index);
 			indicesByRequestId.set(row.request_id, indices);
 			deltaFlagsByRequestId.set(

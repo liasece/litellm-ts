@@ -256,6 +256,50 @@ describe("session timeline stream state", () => {
 		expect(result.data.filter((item) => item.role === "user").map((item) => item.content)).toEqual(["new question"]);
 		expect(result.data.find((item) => item.content === checkpoint)).toMatchObject({ role: "system", lineage_branch_id: "b_main" });
 	});
+	it("Messages 首轮中断后上游计数变化，恢复占位只属于第二轮，不能由第三轮重扫成助手回答", async () => {
+		const localDb = {} as NodePgDatabase<typeof schema>;
+		const requests = spendReportingRepositoryFor(localDb);
+		const timeline = sessionTimelineRepositoryFor(localDb);
+		const marker = "No response requested.";
+		const message = (role: string, content: string) => ({ role: role, content: content });
+		const first = message("user", "first");
+		const resumed = [first, message("assistant", marker), message("user", "retry")];
+		const histories: Record<string, typeof resumed> = {
+			aborted: [message("system", "rules"), first],
+			resume: resumed,
+			main: [...resumed, message("assistant", "real answer"), message("user", "follow-up")],
+		};
+		const rows = ["aborted", "resume", "main"].map((id, index) => ({
+			...settledRequest,
+			request_id: id,
+			call_type: "amessages",
+			branch_id: "b_main",
+			status: index === 0 ? "aborted" : "success",
+			session_kind: index === 1 ? "resume" : "main",
+			request_message_count: 1 + index * 2,
+			upstream_message_count: histories[id]!.length,
+			response_payload: index === 0 ? null : message("assistant", index === 1 ? "real answer" : "done"),
+			response_payload_available: true,
+		}));
+		jest.spyOn(requests, "findSessionSnapshotPosition").mockResolvedValue({
+			snapshotStartTime: new Date(settledRequest.startTime),
+			snapshotRequestId: "main",
+		});
+		jest.spyOn(requests, "countSpendLogs").mockResolvedValue(rows.length);
+		jest.spyOn(timeline, "listDescriptorRows").mockResolvedValue(rows);
+		jest.spyOn(timeline, "listAuxiliaryRows").mockResolvedValue([]);
+		jest.spyOn(timeline, "listPayloadRows").mockImplementation(async (_clause, selection) => {
+			const selected: Record<string, number[]> = JSON.parse(selection);
+			return Object.entries(selected).map(([id, indices]) => ({
+				request_id: id,
+				request_payload: { messages: indices.map((i) => histories[id]![i]) },
+			}));
+		});
+		const result = await loadSessionTimeline(localDb, { ...scope, lineageBranchId: "b_main" });
+		expect(result.data.filter((event) => event.content === marker)).toMatchObject([{ role: "system", request_id: "resume" }]);
+		expect(result.data.filter((event) => event.role === "assistant").map((event) => event.content)).toEqual(["real answer", "done"]);
+		expect(result.data.filter((event) => event.role === "user").map((event) => event.content)).toEqual(["first", "retry", "follow-up"]);
+	});
 	it("旧高水位不裁掉压缩后的开头，新的计数用于续接与剪裁，辅助请求不会回表读取大快照", async () => {
 		const localDb = {} as NodePgDatabase<typeof schema>;
 		const requests = spendReportingRepositoryFor(localDb);

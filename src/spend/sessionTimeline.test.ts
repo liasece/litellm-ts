@@ -1465,3 +1465,45 @@ describe("SessionTimelineBranchBuilder", () => {
 		expect(new Set(result.data.map((item) => item.branch_id)).size).toBe(2);
 	});
 });
+
+it("客户端恢复占位独立标记为上下文，普通回答即使同文也不受影响", () => {
+	const b = new SessionTimelineBranchBuilder();
+	const marker = "No response requested.";
+	b.add(
+		makeRow({
+			call_type: "amessages",
+			session_kind: "resume",
+			request_payload: [
+				{ role: "assistant", content: [{ type: "text", text: marker }] },
+				{ role: "user", content: "follow" },
+			],
+			response_payload: { role: "assistant", content: [{ type: "text", text: marker }] },
+		}),
+	);
+	expect(b.build().data.map((v) => [v.role, v.content])).toEqual([
+		["system", marker],
+		["user", "follow"],
+		["assistant", marker],
+	]);
+});
+
+it("顶层 system 不占用请求的增量下标，重发的同文用户消息仍要出现", () => {
+	const builder = new SessionTimelineBuilder();
+	const q = { role: "user", content: "repeat" };
+	builder.add(makeRow({ request_id: "q1", call_type: "amessages", request_payload: { messages: [q] } }));
+	builder.add(
+		makeRow({
+			request_id: "q2",
+			call_type: "amessages",
+			session_kind: "resume",
+			request_payload: { system: "policy", messages: [{ role: "assistant", content: "No response requested." }, q] },
+			request_message_delta_flags: [true, true],
+		}),
+	);
+	expect(
+		builder
+			.build()
+			.data.filter((x) => x.role === "user")
+			.map((x) => x.request_id),
+	).toEqual(["q1", "q2"]);
+});

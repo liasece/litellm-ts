@@ -61,6 +61,7 @@ async function verify(pg) {
     "0030_session_branches",
     "0031_session_prefixes",
     "0033_session_continuity",
+    "0034_session_repair_history",
   ])
     await pg.transaction((tx) =>
       tx.exec(readFileSync("drizzle/" + file + ".sql", "utf8")),
@@ -77,6 +78,8 @@ async function verify(pg) {
     n,
     messages,
     {
+      restart = false,
+      disconnected = false,
       legacy = false,
       owner = "owner",
       status = "success",
@@ -96,9 +99,18 @@ async function verify(pg) {
         at,
         owner,
         status,
-        ...[messages, proxy, answer, { session_group_key: groupKey }].map((v) =>
-          JSON.stringify(v),
-        ),
+        ...[
+          messages,
+          proxy,
+          answer,
+          {
+            session_group_key: groupKey,
+            ...(restart ? { termination_reason: "server_restart" } : {}),
+            ...(disconnected
+              ? { termination_reason: "client_disconnected" }
+              : {}),
+          },
+        ].map((v) => JSON.stringify(v)),
       ],
     );
     const row = {
@@ -290,6 +302,78 @@ async function verify(pg) {
     ).branch_id,
     live.branch_id,
   );
+  const instructions = [text("rules"), text("environment"), text("old")];
+  const changedInstructions = [...instructions.slice(0, 2), text("changed")];
+  const sections = "part A ".repeat(45) + "\n\n" + "part B ".repeat(45);
+  const first = user([
+    { ...text(sections), cache_control: { type: "ephemeral" } },
+  ]);
+  const newTurn = [
+    user(sections),
+    { role: "assistant", content: [text("No response requested.")] },
+    user([text("retry\n\n" + sections)]),
+  ];
+  for (const legacy of [false, true]) {
+    const name = legacy ? "resume-history" : "resume-live";
+    const root = await add(name, 1, [first], {
+      system: instructions,
+      status: "aborted",
+      disconnected: true,
+      legacy,
+    });
+    await add(name, 2, newTurn, { system: changedInstructions, legacy });
+    if (legacy) {
+      const retry = await planMessages(client, db);
+      assert.deepEqual(retry.checks, []);
+      assert.equal(retry.changes.length, 1);
+      await apply(client, retry.changes);
+    }
+    const saved = await detail(name + 2);
+    assert.equal(saved.branch_id, root.branch_id);
+    assert.equal(saved.session_kind, "resume");
+  }
+  const instruction = text(
+    "Your response was cut off. Resume directly from where it stopped. No recap. Do not repeat the request from the start.",
+  );
+  const retried = [...start, user([tool, instruction])];
+  const initial = await add("interrupted", 1, source, {
+    status: "aborted",
+    restart: true,
+  });
+  assert.equal(
+    (await add("interrupted", 2, retried)).branch_id,
+    initial.branch_id,
+  );
+  const original = await add("past", 1, source, {
+    legacy: true,
+    status: "aborted",
+    restart: true,
+  });
+  const previous = await add("past", 2, retried, { legacy: true });
+  await add("past", 3, [...retried, user("new work")], { legacy: true });
+  await pg.query(
+    `insert into "LiteLLM_SessionContinuityRepairs"(request_id,old_branch_id,new_branch_id,old_kind) values('past3','original',$1,'main')`,
+    [previous.branch_id],
+  );
+  const repeated = await planMessages(client, db);
+  assert.deepEqual(repeated.checks, []);
+  assert.deepEqual(
+    repeated.changes.map((c) => c.kind),
+    ["response-retry"],
+  );
+  await apply(client, repeated.changes);
+  const mapping = (
+    await pg.query(
+      `select old_branch_id,new_branch_id,prior_links->0->>'branch' prior from "LiteLLM_SessionContinuityRepairs" where request_id='past3'`,
+    )
+  ).rows[0];
+  assert.deepEqual(mapping, {
+    old_branch_id: "original",
+    new_branch_id: original.branch_id,
+    prior: previous.branch_id,
+  });
+  assert.equal((await detail("past3")).branch_id, original.branch_id);
+  assert.equal((await planMessages(client, db)).changes.length, 0);
 }
 const pg = new PGlite();
 verify(pg)

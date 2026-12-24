@@ -75,6 +75,7 @@ export async function readSessionSnapshot(tx: SpendLogTransaction, requestId: st
 		await tx.execute<SessionInput & Record<string, unknown>>(sql`
  SELECT request_id,status,call_type,api_key,team_id,organization_id,"user",end_user,session_group_key AS "groupKey",messages,
  ${withResponse ? sql`response` : sql`NULL`} AS response,
+ CASE WHEN status='aborted' THEN metadata->>'termination_reason' END AS "abortedBy",
  jsonb_build_object('url',proxy_server_request->>'url','headers',jsonb_build_object('user-agent',proxy_server_request#>>'{headers,user-agent}'),
  'body', CASE WHEN jsonb_typeof(proxy_server_request->'body')='object'
  THEN (proxy_server_request->'body')-'tools'-'_litellm_ref_tools' END) AS proxy_server_request
@@ -85,7 +86,15 @@ export async function readSessionSnapshot(tx: SpendLogTransaction, requestId: st
 	}
 	const snapshot = await hydrateSpendLogRow(tx, row);
 	const path = buildSessionPath(snapshot, row.messages);
-	return path && withResponse && row.status === "success" ? { ...path, response: snapshot.response } : path;
+	if (!path || !withResponse) {
+		return path;
+	}
+	return {
+		...path,
+		response: row.status === "success" ? snapshot.response : undefined,
+		clientDisconnected: row.abortedBy === "client_disconnected",
+		serverRestart: row.abortedBy === "server_restart",
+	};
 }
 
 /**
@@ -120,7 +129,7 @@ async function linkSegment(
 	requestId: string,
 	snapshotId: string,
 	target: string,
-	kind: "prune" | "continuation",
+	kind: "prune" | "continuation" | "resume",
 	checkpoint?: string,
 ) {
 	const result = await tx.execute<{ branch_id: string }>(sql`
@@ -219,10 +228,12 @@ async function inspectNewSegment(tx: SpendLogTransaction, requestId: string, pat
 		const prior = await precedingMain(tx, requestId, path);
 		if (prior) {
 			const old = await readSessionSnapshot(tx, prior.request_id, path.anthropic);
-			if (
-				old &&
-				(path.anthropic ? old.anthropic && classifyAnthropicContinuation(old, path, old.response) : isPrunedExtension(old, path))
-			) {
+			if (old && path.anthropic && old.anthropic) {
+				const proof = classifyAnthropicContinuation(old, path, old.response);
+				if (proof) {
+					return linkSegment(tx, requestId, snapshotId, prior.branch_id, proof === "client-resume" ? "resume" : "prune");
+				}
+			} else if (old && isPrunedExtension(old, path)) {
 				return linkSegment(tx, requestId, snapshotId, prior.branch_id, "prune");
 			}
 		}

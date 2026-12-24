@@ -108,3 +108,73 @@ it("摘要省略或恢复旧思考时工具调用与后续结果必须相同", (
 	after[1] = call("changed");
 	expect(classifyAnthropicContinuation(snapshot(before), { ...snapshot(after), kind: "summary" })).toBeUndefined();
 });
+
+describe("Messages 客户端恢复占位", () => {
+	const policy = [...system, text("earlier policy")];
+	const updated = [...system, text("updated policy")];
+	const marker = assistant([text("No response requested.")]);
+	const follow = user([text("continue")]);
+	const toolAnswer = { ...call("pending"), stop_reason: "tool_use" };
+	it("只在完整继承多组工具往返且上次未输出普通回答时恢复", () => {
+		const previous = snapshot(history(raw), policy);
+		const resumed = snapshot([...previous.messages, marker, follow], updated);
+		expect(classifyAnthropicContinuation(previous, resumed, toolAnswer)).toBe("client-resume");
+		for (const answer of [
+			undefined,
+			assistant([text("prior answer")]),
+			{ ...toolAnswer, content: [text("real answer"), { type: "tool_use", id: "pending" }] },
+		]) {
+			expect(classifyAnthropicContinuation(previous, resumed, answer)).toBeUndefined();
+		}
+		for (const changed of [
+			snapshot([...previous.messages, assistant([text("No response requested. Extra")]), follow], updated),
+			snapshot([...previous.messages, marker, reply("other", "output")], updated),
+			snapshot([...history(token), marker, follow], updated),
+			snapshot([...previous.messages, marker, follow], [system[0]!, text("new"), policy[2]!]),
+			snapshot([...previous.messages, marker, follow, user("unrelated")], updated),
+		])
+			expect(classifyAnthropicContinuation(previous, changed, toolAnswer)).toBeUndefined();
+	});
+	it("中断首问必须有明确断连记录和重复的任务段落", () => {
+		const a = "first section ".repeat(30),
+			b = "second section ".repeat(30);
+		const first = user([text(a + "\n\n" + b)]);
+		const previous = { ...snapshot([first], policy), clientDisconnected: true };
+		const retry = (v: string) => snapshot([first, marker, user([text(v)])], updated);
+		const next = retry("updated\n\n" + a + "\n\n" + b);
+		expect(classifyAnthropicContinuation(previous, next)).toBe("client-resume");
+		const plain = a + "\n\n" + b;
+		const replay = snapshot([user(plain), ...next.messages.slice(1)], updated);
+		const cached = { ...previous, messages: [user([{ ...text(plain), cache_control: { type: "ephemeral" } }])] };
+		expect(classifyAnthropicContinuation(cached, replay)).toBe("client-resume");
+		expect(
+			classifyAnthropicContinuation({ ...previous, messages: [user([{ ...text(plain), citations: ["extra"] }])] }, replay),
+		).toBeUndefined();
+		expect(classifyAnthropicContinuation(previous, snapshot([user(plain + "!"), ...next.messages.slice(1)], updated))).toBeUndefined();
+		expect(classifyAnthropicContinuation({ ...previous, clientDisconnected: false }, next)).toBeUndefined();
+		expect(classifyAnthropicContinuation(previous, retry(a + "\n\n" + a))).toBeUndefined();
+		expect(classifyAnthropicContinuation(previous, retry("unrelated"))).toBeUndefined();
+		expect(classifyAnthropicContinuation({ ...previous, scopeId: "other" }, next)).toBeUndefined();
+	});
+});
+
+it("重启或仅思考的无正文回答只关联原工具结果后的匹配重试，不吞用户补充", () => {
+	const prior = snapshot(history(raw));
+	const retry = (msg: string) => {
+		const msgs = history(raw);
+		const last = msgs.at(-1)!;
+		return snapshot([...msgs.slice(0, -1), user([...(Array.isArray(last.content) ? last.content : []), text(msg)])]);
+	};
+	const cut = "Your response was cut off. Resume directly from where it stopped. No recap. Do not repeat the request from the start.";
+	const blank = "[Your previous response had no visible output. Please continue and provide a user-visible response.]";
+	const empty = { ...assistant([{ type: "thinking", thinking: "partial" }]), stop_reason: "end_turn" };
+	const restart = { ...prior, serverRestart: true };
+	expect(classifyAnthropicContinuation(restart, retry(cut))).toBe("response-retry");
+	expect(classifyAnthropicContinuation(prior, retry(cut))).toBeUndefined();
+	expect(classifyAnthropicContinuation(restart, retry(cut + " Also change the file."))).toBeUndefined();
+	expect(classifyAnthropicContinuation(prior, retry(blank), empty)).toBe("response-retry");
+	expect(classifyAnthropicContinuation(prior, retry(blank), { ...empty, content: [text("real")] })).toBeUndefined();
+	const changed = retry(cut);
+	changed.messages[2] = reply("a", "different");
+	expect(classifyAnthropicContinuation(restart, changed)).toBeUndefined();
+});

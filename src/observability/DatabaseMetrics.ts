@@ -1,8 +1,8 @@
 /**
  * PostgreSQL 连接池与语句耗时观测。
  *
- * 做法：在 Pool 实例上包一层 query/connect，并对每个新建物理连接包 client.query。
- * Drizzle 的每次查询最终都落到这两处，因此不必改动任何 Repository。
+ * Pool.query 获取连接后也会调用 client.query。统一在后者统计语句，Pool.connect 只计取连接耗时，
+ * 这样自动提交和显式事务共用同一口径。
  *
  * 记录内容刻意只包含「语句类型 + 形态指纹 + 耗时」：SQL 明文中带有账务金额、
  * Token 数甚至凭据字段，直接写日志会把敏感数据带进日志系统。形态指纹把字面量与
@@ -10,7 +10,9 @@
  */
 
 import type { Pool, PoolClient } from "pg";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
+import { isPromise } from "node:util/types";
 import { createModuleLogger } from "../core/utils/logger";
 import { currentRequestTrace } from "./RequestTrace";
 import { normalizeSql, recordDbStatement } from "./DbTrace";
@@ -30,10 +32,11 @@ const SLOW_QUERY_THRESHOLD_MS = 800;
 /** 形态指纹最大长度。 */
 const MAX_FINGERPRINT_LENGTH = 160;
 
-/** 已安装抓取回调的连接池，避免重复登记。 */
-const instrumentedPools = new WeakSet<object>();
+/** 同一连接会被多次借出，池和物理连接分别只安装一次。 */
+const instrumentedPools = new WeakSet<Pool>();
+const instrumentedClients = new WeakSet<PoolClient>();
 
-/** 连接池实例数量；用于判断是否重复安装抓取回调。 */
+/** 抓取回调在进程内只需注册一次。 */
 let scrapeHookInstalled = false;
 
 /** 当前观测的连接池；抓取时读取 totalCount/idleCount/waitingCount。 */
@@ -136,32 +139,47 @@ function observeQuery(op: string, durationMs: number, ok: boolean, sql: string):
  * @param invoke - 原始调用
  * @param args - 实参
  * @param onSettled - 结束时回调
+ * @throws {Error} 原调用或回调同步抛出的异常在记录后原样传播
  */
 function instrumentCall(invoke: (...callArgs: unknown[]) => unknown, args: unknown[], onSettled: (ok: boolean) => void): unknown {
 	const lastIndex = args.length - 1;
 	const callback = lastIndex >= 0 ? args[lastIndex] : undefined;
-	if (typeof callback === "function") {
-		const wrapped = (...callbackArgs: unknown[]): void => {
-			onSettled(callbackArgs[0] === null || callbackArgs[0] === undefined);
-			(callback as (...rest: unknown[]) => void)(...callbackArgs);
-		};
-		args[lastIndex] = wrapped;
-		return invoke(...args);
+	let settled = false;
+	const finish = (ok: boolean) => {
+		if (!settled) {
+			settled = true;
+			onSettled(ok);
+		}
+	};
+	let result: unknown;
+	try {
+		if (typeof callback === "function") {
+			// 排队请求可能由另一个请求归还连接时唤醒；pg 的连接回调和语句回调都应归属于原调用方。
+			const wrapped = function (this: unknown, ...callbackArgs: unknown[]) {
+				finish(callbackArgs[0] == null);
+				return (callback as (...rest: unknown[]) => unknown).apply(this, callbackArgs);
+			};
+			args[lastIndex] = AsyncLocalStorage.bind(wrapped);
+			return invoke(...args);
+		}
+		result = invoke(...args);
+	} catch (error) {
+		finish(false);
+		throw error;
 	}
-	const result = invoke(...args);
-	if (result instanceof Promise) {
+	if (isPromise(result)) {
 		return result.then(
 			(value: unknown) => {
-				onSettled(true);
+				finish(true);
 				return value;
 			},
 			(error: unknown) => {
-				onSettled(false);
+				finish(false);
 				throw error;
 			},
 		);
 	}
-	onSettled(true);
+	finish(true);
 	return result;
 }
 
@@ -170,10 +188,10 @@ function instrumentCall(invoke: (...callArgs: unknown[]) => unknown, args: unkno
  * @param client - 池内连接
  */
 function instrumentClient(client: PoolClient): void {
-	if (instrumentedPools.has(client)) {
+	if (instrumentedClients.has(client)) {
 		return;
 	}
-	instrumentedPools.add(client);
+	instrumentedClients.add(client);
 	const target = client as unknown as { query: (...args: unknown[]) => unknown };
 	const original = target.query.bind(client) as (...args: unknown[]) => unknown;
 	target.query = (...args: unknown[]): unknown => {
@@ -225,16 +243,11 @@ function installScrapeHook(): void {
 export function instrumentDatabasePool(pool: Pool): void {
 	installScrapeHook();
 	observedPool = pool;
-	const target = pool as unknown as { query: (...args: unknown[]) => unknown; connect: (...args: unknown[]) => unknown };
-	const originalQuery = target.query.bind(pool) as (...args: unknown[]) => unknown;
-	target.query = (...args: unknown[]): unknown => {
-		const sql = extractSql(args);
-		const op = classifySqlOperation(sql);
-		const startedAt = performance.now();
-		return instrumentCall(originalQuery, args, (ok: boolean) => {
-			observeQuery(op, performance.now() - startedAt, ok, sql);
-		});
-	};
+	if (instrumentedPools.has(pool)) {
+		return;
+	}
+	instrumentedPools.add(pool);
+	const target = pool as unknown as { connect: (...args: unknown[]) => unknown };
 	const originalConnect = target.connect.bind(pool) as (...args: unknown[]) => unknown;
 	target.connect = (...args: unknown[]): unknown => {
 		const startedAt = performance.now();
@@ -243,9 +256,9 @@ export function instrumentDatabasePool(pool: Pool): void {
 		});
 	};
 	if (typeof pool.on === "function") {
-		pool.on("connect", (client: PoolClient) => {
-			instrumentClient(client);
-		});
+		pool.on("connect", instrumentClient);
+		// acquire 也覆盖安装观测前就已创建、现在重新借出的空闲连接。
+		pool.on("acquire", instrumentClient);
 		// 空闲连接报错时 pg 会向池 emit error；没有监听器会直接抛成未捕获异常。
 		pool.on("error", (error: Error) => {
 			logger.error("数据库连接池空闲连接异常", { error: error });

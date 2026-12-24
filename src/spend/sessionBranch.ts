@@ -114,6 +114,10 @@ export interface SessionPath {
 	readonly dsh: boolean;
 	/** Messages 的摘要指令与工具结果可能在同一条 user 消息里。 */
 	readonly anthropic?: boolean;
+	/** 必须来自已结算的断连状态，不能用缺少响应来推测。 */
+	readonly clientDisconnected?: boolean;
+	/** 已结算的重启中断，供核对工具结果后的重试指令。 */
+	readonly serverRestart?: boolean;
 	/** 只在需要校验跨快照续接的读取中提供，不进入缓存。 */
 	readonly response?: unknown;
 	/** 维护任务不推进主会话的消息前缀。 */

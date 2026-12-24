@@ -133,7 +133,7 @@ async function planMessages(client, db = drizzle(client)) {
     `
     SELECT l.request_id,l.branch_id,l.session_group_key,l.session_kind, l.call_type,
       b.scope_id, COALESCE(l.snapshot_branch_id,l.branch_id) physical,
-      l."startTime" AS started, j.request_id IS NOT NULL journaled,
+      l."startTime" AS started, j.request_id IS NOT NULL journaled,j.new_branch_id AS journal_target,
       b.request_count AS expected,
       physical.logical_branch_id AS redirected
     FROM "LiteLLM_SpendLogs" l JOIN "LiteLLM_SessionBranches" b
@@ -262,7 +262,11 @@ async function planMessages(client, db = drizzle(client)) {
             target = previous.branch_id;
             if (!summary) {
               reason = proof;
-              marks.push({ id: r.request_id, kind: "prune", checkpoint: null });
+              marks.push({
+                id: r.request_id,
+                kind: proof === "client-resume" ? "resume" : "prune",
+                checkpoint: null,
+              });
             }
           }
         }
@@ -289,10 +293,17 @@ async function planMessages(client, db = drizzle(client)) {
         checks.push("incomplete branch");
       for (const m of branch) {
         if (
-          m.journaled ||
-          !["main", "internal", "prune", "summary", "continuation"].includes(
-            m.session_kind,
-          )
+          (m.journaled &&
+            (reason !== "response-retry" ||
+              m.journal_target !== r.branch_id)) ||
+          ![
+            "main",
+            "internal",
+            "prune",
+            "summary",
+            "continuation",
+            "resume",
+          ].includes(m.session_kind)
         )
           checks.push("mixed ownership");
         if (m.physical !== m.branch_id) {
@@ -306,6 +317,7 @@ async function planMessages(client, db = drizzle(client)) {
         from: r.branch_id,
         to: target,
         kind: reason,
+        existing: branch.filter((m) => m.journaled).map((m) => m.request_id),
         attached: [...attached].sort(),
         marks,
         ids: branch.map((m) => m.request_id),
@@ -547,7 +559,25 @@ async function apply(client, changes) {
     assert.equal(before.length, ids.length);
     for (const r of batch) {
       const existing = new Set(r.existing ?? []);
-      if (existing.size) {
+      if (existing.size && r.from !== r.to) {
+        // A retry may bridge two already repaired subtrees. Keep the first
+        // backup intact and append the exact state before this reassignment.
+        assert.equal(r.kind, "response-retry");
+        const history = await client.query(
+          `
+          UPDATE "LiteLLM_SessionContinuityRepairs" j SET
+            prior_links=coalesce(j.prior_links,'[]'::jsonb)||jsonb_build_array(jsonb_build_object(
+              'branch',l.branch_id,'kind',l.session_kind,'snapshot',l.snapshot_branch_id,
+              'checkpoint',l.session_checkpoint,'redirect',p.logical_branch_id,'at',now())),
+            new_branch_id=$3
+          FROM "LiteLLM_SpendLogs" l JOIN "LiteLLM_SessionBranches" p
+             ON p.branch_id=coalesce(l.snapshot_branch_id,l.branch_id) AND p.session_key=l.session_group_key
+          WHERE j.request_id=l.request_id AND l.request_id=ANY($1::text[]) AND l.branch_id=$2
+            AND j.new_branch_id=$2 AND l.session_group_key=$4 AND p.scope_id=$5 AND l."endTime">=$6`,
+          [[...existing], r.from, r.to, group, r.scope, since],
+        );
+        assert.equal(history.rowCount, existing.size);
+      } else if (existing.size) {
         assert.equal(r.from, r.to);
         const checked = await client.query(
           `SELECT request_id FROM "LiteLLM_SessionContinuityRepairs"

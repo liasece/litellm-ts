@@ -58,11 +58,9 @@ import {
 import {
 	ACTIVE_REQUEST_BLOCK_BUDGET_BYTES,
 	encodeActiveRequestPayload,
-	rememberSpendLogBlocks,
-	selectMissingSpendLogBlocks,
+	ensureActiveRequestBlocks,
 	shouldDeduplicateSpendLogBlocks,
 	spendLogBlockBytes,
-	writeSpendLogBlocks,
 } from "./SpendLogBlocks";
 import { publishSpendLogChange } from "./spendLogChangeFeed";
 
@@ -89,9 +87,7 @@ async function encodeAndStoreActiveRequestPatch(db: DrizzleDb, patch: Record<str
 			return patch;
 		}
 		if (encoding.blocks.length > 0) {
-			const blocksToInsert = await selectMissingSpendLogBlocks(db, encoding.blocks);
-			await writeSpendLogBlocks(db, blocksToInsert);
-			rememberSpendLogBlocks(blocksToInsert);
+			await ensureActiveRequestBlocks(db, encoding.blocks);
 		}
 		return encodedPatch;
 	} catch (error) {

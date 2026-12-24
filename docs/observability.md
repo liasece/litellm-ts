@@ -125,7 +125,11 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 | `litellm_db_query_duration_seconds` | histogram | `op`           | 语句耗时                             |
 | `litellm_db_pool_wait_seconds`      | histogram | —              | 从池里取连接的等待                   |
 | `litellm_db_pool_connections`       | gauge     | `state`        | `total` / `idle` / `waiting` / `max` |
-| `litellm_db_slow_queries_total`     | counter   | `op`           | 超过 800ms 的语句                    |
+| `litellm_db_slow_queries_total`     | counter   | `op`           | 耗时 ≥ 800ms 的成功语句              |
+
+语句计数、耗时、慢语句告警和请求轨迹都以一次 `client.query` 调用为单位，显式事务的 `BEGIN`、`COMMIT`、`ROLLBACK` 也各计一次。`pool.query` 会在借到连接后调用它。`pool.connect` 的耗时单独计入连接池等待，包含新建连接和排队。取连接失败没有发出语句，不计为语句失败。语句耗时是应用侧往返时间，包含驱动和事件循环开销，不能直接当成数据库执行时间。
+
+对比修复前后的历史指标时，旧版对经 `pool.query` 发出的同一条语句会同时在连接池和物理连接计时，可能产生两条接近的慢语句告警。显式事务不经过该转发路径，历史总数无法直接折半换算。
 
 **按请求的语句序列（排障开关）。** `litellm_db_queries_total` 与 `pre_upstream_db_queries` 只能说明「一个请求在上游之前做了几次往返」，回答不了「分别是什么」。需要逐条归因时，在 `LiteLLM_Config` 的 `general_settings` 里加一个字段（用 `POST /config/update` 写入，深合并不影响其它字段）：
 
@@ -175,7 +179,7 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 | ------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `warn`  | 推理请求首字 > 10s 或总耗时 > 120s；其他请求总耗时 > 2s | `totalMs` `ttfbMs` `preUpstreamMs` `upstreamHeadersMs` `proxyOverheadMs` `streamMs` `dbQueries` `attempts` |
 | `error` | 推理路径 4xx/5xx 且未断开                               | 同上                                                                                                       |
-| `warn`  | 语句 > 800ms                                            | `op` `durationMs` `sql`（形态指纹：字面量与参数替换成 `?`，不泄露内容）                                    |
+| `warn`  | 成功语句 ≥ 800ms                                        | `op` `durationMs` `sql`（形态指纹：字面量与参数替换成 `?`，不泄露内容）                                    |
 | `warn`  | 记账 > 1.5s                                             | `durationMs` `route` `model`                                                                               |
 | `warn`  | 事件循环单次停顿 > 200ms                                | `maxMs` `p99Ms`                                                                                            |
 | `warn`  | 客户端在请求体读完前断开                                | `method` `url` `error`                                                                                     |
