@@ -9,7 +9,51 @@
  * 本模块只有纯逻辑：判定、前缀比较与块 ID 提取，不依赖数据库，可直接单测。
  * 表访问与事务性落地在 `src/repositories/SessionBranchRepository.ts`。
  */
-import { spendLogBlockId } from "./SpendLogBlocks";
+import { createHash } from "node:crypto";
+import { canonicalJson } from "./SpendLogBlocks";
+
+/**
+ * 分支血缘用的消息身份：先做语义归一化，再取内容哈希。
+ *
+ * 不能直接用存储层的块 ID。生产数据显示同一条消息在相邻请求里有两种等价写法：
+ * `content` 可能是字符串或单元素 text 块数组，且块上可能带 `cache_control`（请求级
+ * 缓存标注，不属于消息内容）。按字节比对会把它们当成不同消息，于是线性追加的对话
+ * 每一轮都被判定为分叉。归一化后再哈希，前缀比较才能反映真实的消息序列。
+ *
+ * 存储层块 ID 保持不变：它服务去重与寻址，改动会波及已落库的行。
+ * @param message - 单条消息
+ * @returns 稳定的血缘块 ID
+ */
+export function lineageBlockId(message: unknown): string {
+	const normalized = normalizeMessage(message);
+	return createHash("sha256").update(canonicalJson(normalized), "utf8").digest().subarray(0, 16).toString("base64url");
+}
+
+/**
+ * 递归去掉请求级标注，并把字符串 content 统一成单元素 text 块数组。
+ * @param value
+ */
+function normalizeMessage(value: unknown): unknown {
+	if (Array.isArray(value)) {
+		return value.map((item) => normalizeMessage(item));
+	}
+	if (value === null || typeof value !== "object") {
+		return value;
+	}
+	const source = value as Record<string, unknown>;
+	const normalized: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(source)) {
+		// cache_control 标注的是「这条消息在本次请求里要不要写缓存」，不是内容本身。
+		if (key === "cache_control") {
+			continue;
+		}
+		normalized[key] = normalizeMessage(item);
+	}
+	if (typeof normalized.content === "string") {
+		normalized.content = [{ type: "text", text: normalized.content }];
+	}
+	return normalized;
+}
 
 /** 一个既有分支的归并视图。 */
 export interface SessionBranchCandidate {
@@ -47,7 +91,7 @@ export function toOrderedBlockIds(messages: unknown): string[] | null {
 	if (arr === null) {
 		return null;
 	}
-	return arr.map((message) => spendLogBlockId(message));
+	return arr.map((message) => lineageBlockId(message));
 }
 
 /**

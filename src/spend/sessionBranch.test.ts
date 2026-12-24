@@ -1,4 +1,4 @@
-import { longestCommonPrefix, planSessionBranchMerge, startsWith, toOrderedBlockIds } from "./sessionBranch";
+import { lineageBlockId, longestCommonPrefix, planSessionBranchMerge, startsWith, toOrderedBlockIds } from "./sessionBranch";
 
 /** 造一条消息；内容不同则块 ID 不同。 */
 function message(text: string): Record<string, unknown> {
@@ -117,5 +117,33 @@ describe("planSessionBranchMerge", () => {
 			basePrefix: ["a", "b"],
 			headPrefix: ["a", "b", "y", "c"],
 		});
+	});
+});
+
+describe("lineageBlockId", () => {
+	it("content 是字符串还是单元素 text 块数组，是同一个身份", () => {
+		const asString = { role: "user", content: "hello" };
+		const asBlocks = { role: "user", content: [{ type: "text", text: "hello" }] };
+		expect(lineageBlockId(asString)).toBe(lineageBlockId(asBlocks));
+	});
+
+	it("请求级 cache_control 标注不影响身份", () => {
+		const plain = { role: "user", content: [{ type: "text", text: "hello" }] };
+		const cached = { role: "user", content: [{ type: "text", text: "hello", cache_control: { type: "ephemeral" } }] };
+		expect(lineageBlockId(plain)).toBe(lineageBlockId(cached));
+	});
+
+	it("真正的内文差异仍然区分身份", () => {
+		expect(lineageBlockId({ role: "user", content: "a" })).not.toBe(lineageBlockId({ role: "user", content: "b" }));
+	});
+
+	it("同样的等价写法下，线性追加的消息序列能识别为前缀", () => {
+		const first = [{ role: "user", content: "hello" }];
+		const second = [{ role: "user", content: [{ type: "text", text: "hello", cache_control: { type: "ephemeral" } }] }, message("x")];
+		const previous = toOrderedBlockIds(first);
+		const current = toOrderedBlockIds(second);
+		expect(previous).not.toBeNull();
+		expect(current).not.toBeNull();
+		expect(longestCommonPrefix(current ?? [], previous ?? [])).toEqual(previous);
 	});
 });
