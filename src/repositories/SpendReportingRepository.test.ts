@@ -36,6 +36,16 @@ describe("SpendReportingRepository", () => {
 		expect(query.sql).toContain("IS NULL");
 	});
 
+	it.each([
+		["failure", "= 'failure'"],
+		["aborted", "IN ('failure', 'aborted')"],
+	])("按 %s 筛选时可先走原始状态索引，仍按历史断开语义判定", (statusFilter, predicate) => {
+		const query = dialect.sqlToQuery(repository.uiSpendLogsWhereClause({ statusFilter }) as SQL);
+		expect(query.sql.split("CASE")[0]).toContain(`"status" ${predicate}`);
+		expect(query.sql).toContain("termination_reason");
+		expect(query.params).toContain(statusFilter);
+	});
+
 	it("model_id 单值走等值匹配，多值走 IN 匹配", () => {
 		// Logs 的 Model 列支持多选；单个部署 ID 保持等值（与改造前 SQL 一致），
 		// 多个部署 ID 用 IN，避免把「任一命中」错误地写成 AND。

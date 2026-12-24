@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import type { SessionGroupRef } from "../../../support/LogsModels";
 import type { SessionTimelineEvent } from "../../../support/SessionTimelineModels";
 import { createSessionTimelineStore } from "../../../stores/SessionTimelineStore";
-import { fetchSessionLineageBranches, type SessionLineageBranch } from "../../../api/SessionTimelineApi";
+import { orderLineageBranches } from "../../../logic/SessionTimelineMergeLogic";
 import { formatSessionKey } from "../../../logic/SessionTimelineContentLogic";
 import {
 	keepsTimelineScrollAnchor,
@@ -49,50 +49,10 @@ const branchItems = computed<UiTabItem[]>(() =>
 );
 /** 吸顶摘要的实际高度：跳转时要把目标条目停在它下方，而不是被摘要盖住。 */
 const summaryEl = ref<HTMLElement | null>(null);
-/**
- * 按消息序列归并出的分支（P2）。
- *
- * 与上面的展示分支是两套口径：展示分支按首条 system 提示词区分上下文，这里按完整消息
- * 序列的最长公共前缀区分同一上下文内的分叉。只在本次会话已产生分支数据时才有内容，
- * 历史会话为空，界面保持原样。
- */
-const lineageBranches = ref<SessionLineageBranch[]>([]);
-const lineageBranchId = ref("");
-/**
- * 叠加消息序列分支过滤后要渲染的事件。
- *
- * 只过滤已加载的事件，不改变服务端窗口与分页：选择某条分支时，其他分支的事件暂时隐藏，
- * 清空选择即恢复。历史会话没有分支数据，两者取值相同。
- */
-const displayedEvents = computed(() =>
-	lineageBranchId.value
-		? store.displayed.value.filter((event) => event.lineage_branch_id === lineageBranchId.value)
-		: store.displayed.value,
-);
-/** 分支 ID 太长，界面上只显示前 8 位；完整 ID 留在 title 里便于与分支表核对。 */
+const lineageBranches = computed(() => orderLineageBranches(state.lineage));
+const displayedEvents = store.displayed;
+const scrollBranchId = computed(() => state.lineageBranchId ?? store.activeBranchId.value);
 const shortLineageBranchId = (branchId: string): string => branchId.slice(2, 10);
-/** 子分支前缀分叉标记，根分支直接给短 ID。 */
-const lineageBranchLabel = (branch: SessionLineageBranch): string =>
-	(branch.parent_branch_id === null ? "" : "⑂ ") + shortLineageBranchId(branch.branch_id);
-/** 悬停提示带上完整 ID 与分叉深度。 */
-const lineageBranchTitle = (branch: SessionLineageBranch): string =>
-	branch.parent_branch_id === null ? branch.branch_id : branch.branch_id + " · " + t("Fork depth") + " " + branch.base_depth;
-/**
- * 读取分支列表。
- *
- * 失败时静默清空：分支可视化是叠加信息，读不到不应影响时间线本身。
- */
-async function refreshLineageBranches(): Promise<void> {
-	if (!props.open) return;
-	try {
-		lineageBranches.value = await fetchSessionLineageBranches(props.sessionGroup, props.teamId);
-	} catch {
-		lineageBranches.value = [];
-	}
-	if (!lineageBranches.value.some((branch) => branch.branch_id === lineageBranchId.value)) {
-		lineageBranchId.value = "";
-	}
-}
 const activeUserEventId = ref(""),
 	locatedUserEventId = ref("");
 const anchorPreview = ref<{ id: string; preview: string; timestamp: string; top: number } | null>(null);
@@ -115,18 +75,6 @@ watch(
 	() => store.bind(props.sessionGroup, props.teamId, props.open),
 	{ immediate: true },
 );
-watch(
-	() => store.state.response,
-	() => void refreshLineageBranches(),
-);
-watch(
-	() => props.open,
-	(isOpen) => {
-		lineageBranches.value = [];
-		lineageBranchId.value = "";
-		if (isOpen) void refreshLineageBranches();
-	},
-);
 const root = ref<HTMLElement | null>(null);
 let stopScroll: (() => void) | null = null,
 	scrollBody: HTMLElement | null = null,
@@ -135,7 +83,7 @@ let stopScroll: (() => void) | null = null,
 	/** 排序切换在下一次 DOM 更新后要把读者带到新顺序的开头，不能沿用旧视觉位置。 */
 	orderChanged = false,
 	/** 当前已画到页面上的分支，用来区分「来了新事件」和「读者切换了分支」。 */
-	renderedBranchId = store.activeBranchId.value,
+	renderedBranchId = scrollBranchId.value,
 	branchChanged = false,
 	/** 内容变化前记下的视野内条目（顶部、中部、底部各一个），用来把读者看到的位置固定住。 */
 	scrollAnchor: Array<{ id: string; offset: number }> = [];
@@ -262,9 +210,9 @@ function captureScrollAnchor() {
 	const body = scrollBody;
 	if (!body) return;
 	// 分支切换是读者主动换看另一段上下文，直接回到该分支时间线顶部。
-	if (store.activeBranchId.value !== renderedBranchId) {
+	if (scrollBranchId.value !== renderedBranchId) {
 		branchChanged = true;
-		renderedBranchId = store.activeBranchId.value;
+		renderedBranchId = scrollBranchId.value;
 		return;
 	}
 	const metrics = {
@@ -300,12 +248,12 @@ function restoreScrollAnchor() {
 		body = scrollBody,
 		switchedOrder = orderChanged,
 		// 分支切换不一定经过滚动事件；直接比较已渲染分支，避免保留上一分支的滚动位置。
-		switchedBranch = branchChanged || store.activeBranchId.value !== renderedBranchId;
+		switchedBranch = branchChanged || scrollBranchId.value !== renderedBranchId;
 	scrollAnchor = [];
 	orderChanged = false;
 	branchChanged = false;
 	renderedNewestFirst = state.newestFirst;
-	renderedBranchId = store.activeBranchId.value;
+	renderedBranchId = scrollBranchId.value;
 	if (!body) return;
 	if (switchedOrder || switchedBranch) {
 		// 切换后两端交换，旧 scrollTop 指向的是另一端的旧内容；统一回到新顺序的开头。
@@ -464,11 +412,13 @@ function date(value: string) {
 							? t(
 									"Oldest first: replays from the earliest request page by page; scroll to the bottom to load newer requests. Switching back to newest first restores live updates. View only; it never calls the model again.",
 								)
-							: state.streaming
-								? t(
-										"Replays historical Spend Logs with live updates; in-progress requests fill in as pushes arrive. View only; it never calls the model again.",
-									)
-								: t("Replays historical Spend Logs. View only; it never calls the model again.")
+							: state.lineageBranchId
+								? t("This branch shows settled requests only.")
+								: state.streaming
+									? t(
+											"Replays historical Spend Logs with live updates; in-progress requests fill in as pushes arrive. View only; it never calls the model again.",
+										)
+									: t("Replays historical Spend Logs. View only; it never calls the model again.")
 					}}
 				</div>
 				<UiTabs
@@ -481,25 +431,34 @@ function date(value: string) {
 					@update:model-value="store.setBranch"
 				/>
 				<div
-					v-if="lineageBranches.length > 1"
+					v-if="lineageBranches.length || state.lineageBranchId"
 					class="session-simulation__lineage"
 					data-testid="session-simulation-lineage-branches"
 				>
-					<span class="session-simulation__lineage-title">{{ t("Message-sequence branches") }}</span>
-					<UiTag
-						v-for="branch in lineageBranches"
-						:key="branch.branch_id"
-						color="default"
-						:class="[
-							'session-simulation__lineage-branch',
-							{ 'session-simulation__lineage-branch--active': lineageBranchId === branch.branch_id },
-						]"
-						:title="lineageBranchTitle(branch)"
-						:style="{ marginLeft: (branch.parent_branch_id ? 12 : 0) + 'px' }"
-						@click="lineageBranchId = lineageBranchId === branch.branch_id ? '' : branch.branch_id"
-						>{{ lineageBranchLabel(branch) }} · {{ branch.request_count }}</UiTag
-					>
-					<UiButton v-if="lineageBranchId" size="small" @click="lineageBranchId = ''">{{ t("Show all branches") }}</UiButton>
+					<div class="session-simulation__lineage-title">
+						<span>{{ t("Message-sequence branches") }} · {{ lineageBranches.length }}</span>
+						<UiButton v-if="state.lineageBranchId" size="small" @click="store.setLineageBranch()">{{
+							t("Show all branches")
+						}}</UiButton>
+					</div>
+					<div class="session-simulation__lineage-list" role="group" :aria-label="t('Message-sequence branches')">
+						<button
+							v-for="{ branch, depth } in lineageBranches"
+							:key="branch.branch_id"
+							type="button"
+							class="session-simulation__lineage-branch"
+							:aria-pressed="state.lineageBranchId === branch.branch_id"
+							:title="branch.branch_id"
+							:style="{ paddingInlineStart: 8 + depth * 16 + 'px' }"
+							@click="store.setLineageBranch(state.lineageBranchId === branch.branch_id ? undefined : branch.branch_id)"
+						>
+							<code>{{ depth ? "└ " : "" }}{{ shortLineageBranchId(branch.branch_id) }}</code>
+							<span v-if="branch.parent_branch_id"
+								>← {{ shortLineageBranchId(branch.parent_branch_id) }} · {{ t("Fork depth") }} {{ branch.base_depth }}</span
+							>
+							<strong>{{ branch.request_count }} {{ t("Requests") }}</strong>
+						</button>
+					</div>
 				</div>
 			</div>
 			<nav v-if="userAnchors.length" class="session-timeline-nav" :aria-label="`用户消息快速定位（共 ${userAnchors.length} 条）`">
@@ -535,11 +494,13 @@ function date(value: string) {
 			>
 				<span v-if="state.newestFirst"
 					>{{ t("Long sessions load in windows: showing the most recent") }} {{ state.response.window.returned_requests }}
-					{{ t("requests (session total") }} {{ state.response.window.total_requests }} {{ t(")")
+					{{ state.lineageBranchId ? t("requests (branch total") : t("requests (session total") }}
+					{{ state.response.window.total_requests }} {{ t(")")
 					}}{{ state.earlier.length ? t(", plus the earlier") + " " + state.earlier.length + " " + t("events") : "" }}</span
 				><span v-else
 					>{{ t("Long sessions load in windows: showing the earliest") }} {{ state.response.window.returned_requests }}
-					{{ t("requests (session total") }} {{ state.response.window.total_requests }} {{ t(")")
+					{{ state.lineageBranchId ? t("requests (branch total") : t("requests (session total") }}
+					{{ state.response.window.total_requests }} {{ t(")")
 					}}{{ state.later.length ? t(", plus the newer") + " " + state.later.length + " " + t("events") : "" }}</span
 				><span class="ld-inline"
 					><span v-if="state.earlierError" class="ld-danger">{{ state.earlierError }}</span

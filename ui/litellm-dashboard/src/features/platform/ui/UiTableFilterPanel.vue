@@ -3,6 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField, UiTableFilterMatch } from "./UiTableFilterModels";
 import { defaultFilterMatch } from "./UiTableFilterModels";
+import { createRemoteFilterChoices } from "./UiRemoteFilterChoices";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 
 /** 面板内的一个待提交值；多选字段可以有多项，文本字段最多一项。 */
@@ -28,12 +29,7 @@ const emit = defineEmits<{ commit: [entries: UiTableActiveFilter[]]; cancel: [] 
 const root = ref<HTMLElement>();
 const drafts = reactive<Record<string, FilterDraft>>({});
 const queries = reactive<Record<string, string>>({});
-const choices = reactive<Record<string, UiTableFilterChoice[]>>({});
-const loading = reactive<Record<string, boolean>>({});
-const failed = reactive<Record<string, boolean>>({});
-const timers = new Map<string, ReturnType<typeof setTimeout>>();
-const generations = new Map<string, number>();
-let disposed = false;
+const remotes: Record<string, ReturnType<typeof createRemoteFilterChoices>> = {};
 
 /** 同一字段多选时每个值是一条独立条件；文本字段没有候选列表，因此恒为单值。 */
 function multiple(field: UiTableFilterField): boolean {
@@ -52,13 +48,7 @@ for (const field of props.fields) {
 	};
 	queries[field.key] = "";
 	const control = field.control;
-	const seeded = control.kind === "select" ? [...control.options] : control.kind === "remote" ? [...(control.initialOptions ?? [])] : [];
-	// 已选值即使不在候选里也要保留，否则重新打开面板时看不到自己选过什么。
-	for (const selection of [...drafts[field.key].selections].reverse()) {
-		if (!seeded.some((choice) => choice.value === selection.value))
-			seeded.unshift({ value: selection.value, label: selection.text || selection.value, iconModel: selection.iconModel });
-	}
-	choices[field.key] = seeded;
+	if (control.kind === "remote") remotes[field.key] = createRemoteFilterChoices(control);
 }
 
 const hasFilters = computed(() =>
@@ -90,7 +80,12 @@ function showSearchInput(field: UiTableFilterField): boolean {
 
 /** 本地枚举按输入过滤，远程结果已由调用方过滤。 */
 function visibleChoices(field: UiTableFilterField): readonly UiTableFilterChoice[] {
-	const list = choices[field.key] ?? [];
+	const control = field.control;
+	const list = control.kind === "select" ? [...control.options] : [...(remotes[field.key]?.state.options ?? [])];
+	// 已选项跨搜索保留；服务端分页返回同一个 ID 时使用完整的候选信息。
+	const found = new Set(list.map((choice) => choice.value));
+	const missing = drafts[field.key].selections.filter((selection) => !found.has(selection.value));
+	list.unshift(...missing.map((selection) => ({ value: selection.value, label: selection.text, iconModel: selection.iconModel })));
 	const query = (queries[field.key] ?? "").trim().toLocaleLowerCase();
 	if (!query || field.control.kind === "remote") return list;
 	return list.filter((choice) => choice.label.toLocaleLowerCase().includes(query) || choice.value.toLocaleLowerCase().includes(query));
@@ -126,7 +121,7 @@ function choose(field: UiTableFilterField, choice: UiTableFilterChoice): void {
 		return;
 	}
 	draft.selections = existing >= 0 ? [] : [{ value: choice.value, text: choice.label, iconModel: choice.iconModel }];
-	queries[field.key] = "";
+	resetQuery(field);
 	commit();
 }
 
@@ -156,49 +151,22 @@ function textValue(field: UiTableFilterField): string {
 	return drafts[field.key]?.selections[0]?.value ?? "";
 }
 
+function resetQuery(field: UiTableFilterField) {
+	if (!queries[field.key]) return;
+	queries[field.key] = "";
+	remotes[field.key]?.search("");
+}
 function onQueryInput(field: UiTableFilterField, event: Event): void {
-	queries[field.key] = (event.target as HTMLInputElement).value;
-	const control = field.control;
-	if (control.kind !== "remote") return;
-	// Invalidate the previous request immediately, including the debounce window.
-	generations.set(field.key, (generations.get(field.key) ?? 0) + 1);
-	loading[field.key] = true;
-	failed[field.key] = false;
-	const term = queries[field.key];
-	const previous = timers.get(field.key);
-	if (previous) clearTimeout(previous);
-	timers.set(
-		field.key,
-		setTimeout(() => {
-			timers.delete(field.key);
-			void searchRemote(field, term);
-		}, 250),
-	);
+	const term = (event.target as HTMLInputElement).value;
+	queries[field.key] = term;
+	remotes[field.key]?.search(term);
 }
 
-/** 远程搜索保留上一代结果直到新结果返回，避免列表闪烁。 */
-async function searchRemote(field: UiTableFilterField, term: string): Promise<void> {
-	const control = field.control;
-	if (control.kind !== "remote") return;
-	const generation = (generations.get(field.key) ?? 0) + 1;
-	generations.set(field.key, generation);
-	failed[field.key] = false;
-	loading[field.key] = true;
-	try {
-		const result = await control.search(term);
-		if (disposed || generations.get(field.key) !== generation) return;
-		const merged = [...result];
-		// 已选值可能不匹配当前搜索词；它们仍然有效，必须留在列表里才能取消勾选。
-		for (const selection of [...drafts[field.key].selections].reverse()) {
-			if (!merged.some((choice) => choice.value === selection.value))
-				merged.unshift({ value: selection.value, label: selection.text || selection.value, iconModel: selection.iconModel });
-		}
-		choices[field.key] = merged;
-	} catch {
-		if (!disposed && generations.get(field.key) === generation) failed[field.key] = true;
-	} finally {
-		if (!disposed && generations.get(field.key) === generation) loading[field.key] = false;
-	}
+function loadMore(field: UiTableFilterField, event: Event) {
+	const remote = remotes[field.key];
+	if (!remote?.state.hasMore || remote.state.loading || remote.state.failed) return;
+	const target = event.currentTarget as HTMLElement;
+	if (target.scrollTop + target.clientHeight >= target.scrollHeight - 80) void remote.load();
 }
 
 /** 提交面板内所有字段；空值由调用方解释为清除该字段。 */
@@ -218,6 +186,8 @@ function commit(): void {
 		const draft = drafts[field.key];
 		// 被条件隐藏字段（如非失败状态下的错误码）不应带着旧值提交；发空值把它清掉。
 		if (!fieldVisible(field)) {
+			draft.selections = [];
+			resetQuery(field);
 			entries.push({ key: field.key, label: field.label, value: "", text: "", match: draft.match });
 			continue;
 		}
@@ -244,7 +214,7 @@ function commit(): void {
 function clear(): void {
 	for (const field of props.fields) {
 		drafts[field.key].selections = [];
-		queries[field.key] = "";
+		resetQuery(field);
 	}
 	commit();
 }
@@ -256,14 +226,12 @@ onMounted(() => {
 	});
 	for (const field of props.fields) {
 		const control = field.control;
-		if (control.kind === "remote" && !control.initialOptions?.length) void searchRemote(field, "");
+		if (control.kind === "remote" && !control.initialOptions?.length) void remotes[field.key].load();
 	}
 });
 
 onBeforeUnmount(() => {
-	disposed = true;
-	for (const timer of timers.values()) clearTimeout(timer);
-	timers.clear();
+	for (const remote of Object.values(remotes)) remote.dispose();
 });
 </script>
 
@@ -321,16 +289,17 @@ onBeforeUnmount(() => {
 				<div
 					class="ui-filter-options"
 					role="listbox"
+					@scroll.passive="loadMore(field, $event)"
 					:aria-label="field.label + ' ' + t('options')"
 					:aria-multiselectable="multiple(field) || undefined"
 				>
-					<div v-if="loading[field.key]" class="ui-filter-options__state">{{ t("Searching…") }}</div>
 					<button
 						v-for="choice in visibleChoices(field)"
 						:key="choice.value"
 						type="button"
 						role="option"
 						class="ui-filter-option"
+						:title="choice.label"
 						:class="{ 'is-selected': Boolean(selectionOf(field, choice.value)) }"
 						:aria-selected="Boolean(selectionOf(field, choice.value))"
 						@click="choose(field, choice)"
@@ -357,14 +326,15 @@ onBeforeUnmount(() => {
 					>
 						{{ t("Use “") }}{{ queries[field.key].trim() }}”
 					</button>
-					<div v-if="failed[field.key]" role="alert" class="ui-filter-options__state">
+					<div v-if="remotes[field.key]?.state.loading" class="ui-filter-options__state">{{ t("Searching…") }}</div>
+					<div v-else-if="remotes[field.key]?.state.failed" role="alert" class="ui-filter-options__state">
 						{{ t("Could not load options. Try again.") }}
-						<button type="button" class="ui-link" @click="searchRemote(field, queries[field.key])">{{ t("Retry") }}</button>
+						<button type="button" class="ui-link" @click="remotes[field.key].load()">{{ t("Retry") }}</button>
 					</div>
-					<div
-						v-else-if="!loading[field.key] && !visibleChoices(field).length && !canCreate(field)"
-						class="ui-filter-options__state"
-					>
+					<button v-else-if="remotes[field.key]?.state.hasMore" class="ui-link" type="button" @click="remotes[field.key].load()">
+						{{ t("Load more") }}
+					</button>
+					<div v-else-if="!visibleChoices(field).length && !canCreate(field)" class="ui-filter-options__state">
 						{{ t("No matches") }}
 					</div>
 				</div>

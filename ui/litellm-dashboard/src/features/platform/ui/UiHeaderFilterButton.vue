@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, nextTick, onBeforeUnmount, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import UiTableFilterPanel from "./UiTableFilterPanel.vue";
 import { computeFloatingPanelPosition } from "./UiFloatingPanelLogic";
 import type { UiTableActiveFilter, UiTableFilterField } from "./UiTableFilterModels";
@@ -34,6 +34,15 @@ function measure(): void {
 		{ gap: 6, margin: 8, fill: fill.value },
 	);
 }
+
+// 应用筛选后标签可能换行并推低表头，浮层要跟随新的触发器位置。
+watch(
+	() => props.active,
+	() => {
+		if (open.value) measure();
+	},
+	{ flush: "post" },
+);
 
 async function show(): Promise<void> {
 	target.value = button.value?.closest("dialog") ?? document.body;
@@ -129,7 +138,10 @@ onBeforeUnmount(() => hide());
 			v-if="open"
 			ref="panel"
 			class="ui-filter-popover"
-			:class="{ 'ui-filter-popover--fill': fill }"
+			:class="{
+				'ui-filter-popover--fill': fill,
+				'ui-filter-popover--compact': fill && position.maxHeight !== undefined && position.maxHeight < 200,
+			}"
 			role="dialog"
 			:aria-label="label + ' ' + t('filters')"
 			:style="{

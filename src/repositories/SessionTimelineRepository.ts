@@ -78,6 +78,14 @@ export class SessionTimelineRepository extends BaseRepository {
 	// ────────────────────────── 条件 ──────────────────────────
 
 	/**
+	 * 结算后才有分支归属。必须与原有会话及可见性范围一起限制窗口，不能在分页后筛选。
+	 * @param branchId - 持久化的消息序列分支标识
+	 */
+	lineageBranchClause(branchId: string): SQL {
+		return eq(liteLLM_SpendLogs.branch_id, branchId);
+	}
+
+	/**
 	 * 会话内在途请求的读取条件。
 	 *
 	 * ActiveRequests 没有 session_group_key 列，注册时写入的 `metadata.session_group_key` 是唯一

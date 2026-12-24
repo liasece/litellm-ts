@@ -2,7 +2,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive, shallowRef } from "vue";
 import { logsApi, type LogsApi } from "../api/LogsApi";
 import { openLogsSocket } from "../api/LogsSocketApi";
-import { createEmptyLogFilters, FILTER_KEYS, type LogFilterState } from "../logic/LogsFilterLogic";
+import { createEmptyLogFilters, FILTER_KEYS, normalizeLogFilters, type LogFilterState } from "../logic/LogsFilterLogic";
 import { localDateTime, subtractInterval } from "../logic/LogsDateLogic";
 import { logsQuery } from "../logic/LogsQueryLogic";
 import { planLogStep } from "../logic/LogNavigationLogic";
@@ -271,7 +271,7 @@ export function createLogsListStore(options: LogsListOptions) {
 		return result.data.find((row) => row.request_id === requestId) ?? null;
 	}
 	function applyFilters(value: Partial<LogFilterState>): void {
-		state.filters = { ...state.filters, ...value };
+		state.filters = normalizeLogFilters({ ...state.filters, ...value });
 		state.currentPage = 1;
 		schedule(300);
 	}

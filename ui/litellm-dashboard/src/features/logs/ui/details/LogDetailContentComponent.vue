@@ -165,7 +165,12 @@ async function copyError(): Promise<void> {
 						</div>
 						<div>
 							<span>{{ t("Type") }}</span
-							><LogsTypeBadgeComponent :call-type="log.call_type" :count="log.session_total_count" />
+							><LogsTypeBadgeComponent
+								:call-type="log.call_type"
+								:session-count="log.session_total_count"
+								:branch-id="log.branch_id"
+								:branch-count="log.branch_total_count"
+							/>
 						</div>
 						<div>
 							<span>{{ t("Call Type") }}</span

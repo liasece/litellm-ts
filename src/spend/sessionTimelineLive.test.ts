@@ -1,5 +1,8 @@
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { sessionTimelineRepositoryFor } from "../repositories/SessionTimelineRepository";
+import { spendReportingRepositoryFor } from "../repositories/SpendReportingRepository";
 import type * as schema from "../db/schema";
 import type { SessionTimelineItem, SessionTimelinePart, SessionTimelineSourceRow } from "./sessionTimeline";
 import { publishLiveResponse, registerLiveResponse, resetLiveResponseRegistry } from "./LiveResponseRegistry";
@@ -8,6 +11,7 @@ import {
 	SESSION_TIMELINE_MAX_INLINE_IMAGE_CHARS,
 	compactSessionTimelinePayload,
 	createSessionTimelineStreamState,
+	loadSessionTimeline,
 	selectForwardTimelineWindow,
 	selectTimelineWindow,
 	type SessionTimelineBatch,
@@ -167,6 +171,45 @@ const runningRequest = buildRow({
 });
 
 describe("session timeline stream state", () => {
+	it("指定消息分支后，窗口、计数与正文都受分支和可见性限制，继承的早期消息保留且不混入在途请求", async () => {
+		const localDb = {} as NodePgDatabase<typeof schema>;
+		const requests = spendReportingRepositoryFor(localDb);
+		const timeline = sessionTimelineRepositoryFor(localDb);
+		const origin = { ...settledRequest, branch_id: "b_child", request_message_count: 65, upstream_message_count: null };
+		const snapshot = jest.spyOn(requests, "findSessionSnapshotPosition").mockResolvedValue({
+			snapshotStartTime: new Date(origin.startTime),
+			snapshotRequestId: origin.request_id,
+		});
+		const count = jest.spyOn(requests, "countSpendLogs").mockResolvedValue(1);
+		const scan = jest.spyOn(timeline, "listWindowScanRows").mockResolvedValue([{ ...origin, messages_bytes: 1024 }]);
+		jest.spyOn(timeline, "listDescriptorRows").mockResolvedValue([origin]);
+		jest.spyOn(timeline, "listInternalRowsByParentIds").mockResolvedValue([]);
+		const payload = jest.spyOn(timeline, "listPayloadRows").mockResolvedValue([
+			{
+				request_id: origin.request_id,
+				request_payload: [{ role: "user", content: "shared origin" }],
+			},
+		]);
+		const readActive = jest.fn().mockResolvedValue([runningRequest]);
+		const result = await loadSessionTimeline(
+			localDb,
+			{
+				...scope,
+				lineageBranchId: "b_child",
+				visibilityClause: sql`"team_id" = ${"team-a"}`,
+			},
+			{ readInProgress: readActive },
+			{ limit: 5 },
+		);
+		expect(result.window?.total_requests).toBe(1);
+		expect(result.data[0]).toMatchObject({ lineage_branch_id: "b_child", content: "shared origin" });
+		expect(readActive).not.toHaveBeenCalled();
+		for (const clause of [snapshot.mock.calls[0]![0], count.mock.calls[0]![0], scan.mock.calls[0]![0], payload.mock.calls[0]![0]]) {
+			const query = new PgDialect().sqlToQuery(clause!);
+			expect(query.params).toEqual(expect.arrayContaining(["b_child", "s:session-1", "team-a"]));
+		}
+		expect(JSON.parse(payload.mock.calls[0]![1])[origin.request_id]).toEqual(Array.from({ length: 65 }, (_, i) => i));
+	});
 	it("按投影的 system key 分组旁路请求，事件带 branch_id 且默认分支最长", async () => {
 		const main = buildRow({
 			request_id: "req-main",

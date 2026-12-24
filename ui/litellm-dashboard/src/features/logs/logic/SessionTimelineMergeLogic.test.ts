@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applySessionTimelineUpdate } from "./SessionTimelineMergeLogic";
+import { applySessionTimelineUpdate, orderLineageBranches } from "./SessionTimelineMergeLogic";
 import type { SessionTimelineBranch, SessionTimelineEvent, SessionTimelineResponse } from "../support/SessionTimelineModels";
 
 function event(id: string, branchId: string): SessionTimelineEvent {
@@ -57,4 +57,21 @@ describe("applySessionTimelineUpdate", () => {
 			["b", "side"],
 		]);
 	});
+});
+
+it("跨多根、深层和乱序行，树的节点紧随父分支且不隐藏孤立节点", () => {
+	const branches = [
+		{ branch_id: "c", parent_branch_id: "b" },
+		{ branch_id: "a", parent_branch_id: null },
+		{ branch_id: "x", parent_branch_id: "hidden" },
+		{ branch_id: "b", parent_branch_id: "a" },
+		{ branch_id: "d", parent_branch_id: "a" },
+	];
+	expect(orderLineageBranches(branches).map(({ branch, depth }) => [branch.branch_id, depth])).toEqual([
+		["a", 0],
+		["b", 1],
+		["c", 2],
+		["d", 1],
+		["x", 0],
+	]);
 });

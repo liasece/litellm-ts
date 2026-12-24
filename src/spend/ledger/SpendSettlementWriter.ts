@@ -27,7 +27,8 @@ import { parseReservationScopeKey } from "../../repositories/SpendReservationRep
 import { spendRepositoryFor } from "../../repositories/SpendRepository";
 import { spendSettlementRepositoryFor } from "../../repositories/SpendSettlementRepository";
 import { upstreamKeyAccountRepositoryFor } from "../../repositories/UpstreamKeyAccountRepository";
-import { resolveSessionBranch } from "../../repositories/SessionBranchRepository";
+import { buildSessionPath } from "../sessionBranch";
+import { assignSessionBranch } from "../../repositories/SessionBranchRepository";
 import { CallType, SpendLogStatus } from "../../types/spend";
 import type { SpendLog, SpendLogTrackResult } from "../../types/spend";
 import {
@@ -382,10 +383,6 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		},
 		validateSpendMetadataFields(metadataSettings["spend_logs_metadata_fields"]),
 	);
-	// P1 会话分支归并所需的会话键；无会话键或消息不可用时不分支（branch_id 保持 NULL）。
-	const sessionGroupKeyRaw = logEntry.metadata?.["session_group_key"];
-	const sessionGroupKey = typeof sessionGroupKeyRaw === "string" ? sessionGroupKeyRaw : undefined;
-
 	const insertData: SpendLogInsertValues = {
 		request_id: logEntry.request_id,
 		call_type: logEntry.call_type || CallType.ACompletion,
@@ -445,6 +442,22 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		endpoint: getDailySpendEndpoint(logEntry) ?? "",
 	};
 
+	// 在事务外归一化消息。会话键沿用落库投影，避免裁剪后产生无法查询的分支。
+	const sessionPath = buildSessionPath(
+		{
+			request_id: logEntry.request_id,
+			groupKey: persistedMetadata.session_group_key,
+			call_type: insertData.call_type,
+			api_key: protectedApiKey,
+			team_id: insertData.team_id,
+			organization_id: insertData.organization_id,
+			user: insertData.user,
+			end_user: insertData.end_user,
+			messages: logEntry.messages,
+			proxy_server_request: sanitizedProxyServerRequest,
+		},
+		blockEncoding?.messages,
+	);
 	const reservationStatus = (logEntry.status ?? SpendLogStatus.Success) === SpendLogStatus.Success || spend > 0 ? "settled" : "released";
 	let result: SpendLogTrackResult;
 	try {
@@ -466,14 +479,16 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 			// 块与 SpendLog 行同事务：回滚时不留下无主的块，提交后块立即可被后续请求复用。
 			// 分批写入，避免超长会话把绑定参数数量顶到 PostgreSQL 上限；只写判存确认缺失的块。
 			await writeSpendLogBlocks(tx, blocksToInsert);
-			// 分支归并与流水插入同事务：head 推进与 branch_id 必须原子落库，否则结算回滚会
-			// 留下「已推进却没有对应流水」的幽灵分支。无会话键/消息时返回 null。
-			const branchId = await resolveSessionBranch(tx, sessionGroupKey, logEntry.messages, logEntry.request_id);
-			const inserted = await spendRepositoryFor(db).insertSpendLog(tx, { ...insertData, branch_id: branchId });
+			// 先用流水主键裁决；冲突正常返回也会提交事务，不能在此之前推进分支。
+			const inserted = await spendRepositoryFor(db).insertSpendLog(tx, insertData);
 			if (!inserted) {
 				// 历史 SpendLog 已经代表另一次已提交 attempt；不得用当前 attempt 的 spend
 				// 终结一个来源不明的 reservation。
 				return { status: "duplicate" as const, requestId: logEntry.request_id, spend: spend };
+			}
+
+			if (sessionPath) {
+				await assignSessionBranch(tx, logEntry.request_id, sessionPath);
 			}
 
 			// 终结预留与余额校验合并成一次往返：只有原本仍是 reserved 的行才会被本次更新命中，

@@ -31,7 +31,11 @@ export interface UiTableFilterSelectControl {
 export interface UiTableFilterRemoteControl {
 	kind: "remote";
 	placeholder?: string;
-	search: (term: string) => Promise<readonly UiTableFilterChoice[]>;
+	search: (
+		term: string,
+		page: number,
+		signal: AbortSignal,
+	) => Promise<readonly UiTableFilterChoice[] | { options: readonly UiTableFilterChoice[]; hasMore: boolean }>;
 	initialOptions?: readonly UiTableFilterChoice[];
 	/** 允许同时选中多个值；提交时每个值各占一条筛选条件。 */
 	multiple?: boolean;

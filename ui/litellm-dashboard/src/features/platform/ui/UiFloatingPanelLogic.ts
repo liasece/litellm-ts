@@ -43,9 +43,6 @@ function clamp(value: number, min: number, max: number): number {
 	return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
-/** 向下撑满至少需要这么多高度，否则面板既放不下候选列表也放不下操作区。 */
-const MIN_FILL_HEIGHT = 240;
-
 /**
  * 计算浮层的视口坐标：默认贴住触发器下方，向下放不下时翻到上方，并始终把面板夹在视口内。
  *
@@ -62,13 +59,12 @@ export function computeFloatingPanelPosition(
 	const margin = options.margin ?? 8;
 	const left = clamp(options.align === "end" ? anchor.right - panel.width : anchor.left, margin, viewport.width - panel.width - margin);
 	const below = anchor.bottom + gap;
-	const available = viewport.height - margin - below;
-	if (options.fill && available >= MIN_FILL_HEIGHT) {
-		// 位置只由触发器决定，内容多少不改变面板以哪条边为起点。
-		// 高度取到视口底部为止：列表在面板内滚动，Clear/Apply 始终留在视口内。
-		return { top: below, left, maxHeight: available };
+	if (options.fill) {
+		// 选项异步到达时高度可能相差几十倍，定位只由触发器和视口决定。
+		// 极端贴底时至少保留一行可滚动区域，避免 0 高面板。
+		const top = clamp(below, margin, viewport.height - margin - 48);
+		return { top, left, maxHeight: Math.max(1, viewport.height - margin - top) };
 	}
-	// 下方空间不足时仍按默认规则翻转，否则面板只剩一条边，比抬到上方更难用。
 	const fitsBelow = below + panel.height <= viewport.height - margin;
 	return {
 		top: clamp(fitsBelow ? below : anchor.top - panel.height - gap, margin, viewport.height - panel.height - margin),

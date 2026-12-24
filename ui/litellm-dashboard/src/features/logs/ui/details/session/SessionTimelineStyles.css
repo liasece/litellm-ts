@@ -417,22 +417,44 @@
 	font-size: 11px;
 }
 
-/* 消息序列分支：与按 system 提示词划分的展示 Tab 并排，用更轻的胶囊表示分叉关系。 */
+/* 深层分叉在树内独立滚动，避免把时间线正文挤出固定摘要下方。 */
 .session-simulation__lineage {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	margin-top: 6px;
+	margin-top: 8px;
+	font-size: 12px;
 }
 .session-simulation__lineage-title {
-	font-size: 12px;
-	color: var(--ld-text-secondary);
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	color: #475569;
+	margin-bottom: 4px;
+}
+.session-simulation__lineage-list {
+	max-height: min(20vh, 150px);
+	overflow: auto;
+	overscroll-behavior: contain;
 }
 .session-simulation__lineage-branch {
+	width: 100%;
+	min-width: max-content;
+	display: flex;
+	align-items: center;
+	gap: 12px;
 	cursor: pointer;
-	font-size: 11px;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	font: inherit;
+	color: #475569;
+	padding: 5px 8px;
 }
-.session-simulation__lineage-branch--active {
-	outline: 1px solid var(--ld-primary);
+.session-simulation__lineage-branch strong {
+	margin-inline-start: auto;
+}
+.session-simulation__lineage-branch:hover {
+	background: #f1f5f9;
+}
+.session-simulation__lineage-branch[aria-pressed="true"] {
+	background: #e0f2fe;
+	color: #075985;
 }

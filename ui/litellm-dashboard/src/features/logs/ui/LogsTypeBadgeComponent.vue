@@ -2,13 +2,25 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import { MCP_CALL_TYPES, AGENT_CALL_TYPES } from "../support/LogsConstants";
-const props = defineProps<{ callType?: string | null; count?: number | null }>();
+const props = defineProps<{
+	callType?: string | null;
+	sessionCount?: number | null;
+	branchId?: string | null;
+	branchCount?: number | null;
+}>();
 const type = computed(() =>
 	MCP_CALL_TYPES.includes(props.callType || "") ? "mcp" : AGENT_CALL_TYPES.includes(props.callType || "") ? "agent" : "llm",
 );
+const hasBranch = computed(() => Boolean(props.branchId) && props.branchCount != null);
+const tooltip = computed(() => {
+	const lines: string[] = [];
+	if (hasBranch.value) lines.push(t("Requests in this branch") + " " + props.branchCount + " (" + props.branchId + ")");
+	if (props.sessionCount != null) lines.push(t("Requests in this session") + " " + props.sessionCount);
+	return lines.join("\n") || undefined;
+});
 </script>
 <template>
-	<span class="logs-type-badge" :class="'logs-type-' + type">
+	<span class="logs-type-badge" :title="tooltip" :aria-label="tooltip" :class="'logs-type-' + type">
 		<svg
 			:width="type === 'mcp' ? 10 : 12"
 			:height="type === 'mcp' ? 10 : 12"
@@ -34,7 +46,10 @@ const type = computed(() =>
 				<rect width="16" height="12" x="4" y="8" rx="2" />
 				<path d="M2 14h2M20 14h2M15 13v2M9 13v2" />
 			</template></svg
-		>{{ count && count > 1 ? count : type === "mcp" ? "MCP" : type === "agent" ? t("Agent") : "LLM" }}
+		><template v-if="hasBranch">⑂ {{ branchCount }}</template
+		><template v-else>{{
+			sessionCount && sessionCount > 1 ? sessionCount : type === "mcp" ? "MCP" : type === "agent" ? t("Agent") : "LLM"
+		}}</template>
 	</span>
 </template>
 <style>

@@ -52,6 +52,8 @@ export const logEntrySchema = z
 		completionStartTime: text,
 		request_duration_ms: number,
 		session_total_count: number,
+		branch_id: text,
+		branch_total_count: z.number().int().nonnegative().nullish(),
 		session_total_spend: number,
 		mcp_tool_call_count: number,
 		mcp_tool_call_spend: number,

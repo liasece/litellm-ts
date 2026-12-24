@@ -76,7 +76,13 @@ const costFields = computed(() => [
 </script>
 <template>
 	<span v-if="column === 'startTime'" class="logs-time-cell">{{ localLogTime(log.startTime) }}</span>
-	<LogsTypeBadgeComponent v-else-if="column === 'call_type'" :call-type="log.call_type" :count="log.session_total_count" />
+	<LogsTypeBadgeComponent
+		v-else-if="column === 'call_type'"
+		:call-type="log.call_type"
+		:session-count="log.session_total_count"
+		:branch-id="log.branch_id"
+		:branch-count="log.branch_total_count"
+	/>
 	<span v-else-if="column === 'status'" class="logs-status" :class="'logs-status-' + status">{{ statusView.label }}</span>
 	<template v-else-if="column === 'session_id'">
 		<UiTooltip v-if="group" :content="group.id"

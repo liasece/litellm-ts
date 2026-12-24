@@ -431,6 +431,8 @@
 	"Select user to filter...": "选择用户以筛选...",
 	"Sensitive data was replaced; a placeholder was sent upstream": "发生了敏感数据替换，发往上游的是占位符",
 	"Session": "会话",
+	"Requests in this branch": "当前分支请求数",
+	"Requests in this session": "当前会话请求数",
 	"Session branches": "会话分支",
 	"Session logs request failed": "Session 日志请求失败",
 	"Session simulation": "Session 模拟",
@@ -627,6 +629,7 @@
 	"records": "条记录",
 	"replacement": "次替换",
 	"req": "次请求",
+	"requests (branch total": "个请求（分支共",
 	"requests (session total": "个请求（会话共",
 	"requests in progress": "个请求进行中",
 	"requests; that is why they have no TPS curve. They are listed to explain \"why a model shows up here with no chart\".": "个请求；因此没有 TPS 曲线。列出它们是为了说明「为什么这里有模型却没有图」。",
@@ -717,5 +720,6 @@
 	"Click a column heading to sort. The default order is Token descending. Totals cover the entire selected range.": "点击表头可排序；默认按 Token 降序。数值为整个所选区间的合计。",
 	"Message-sequence branches": "消息序列分支",
 	"Show all branches": "显示全部分支",
+	"This branch shows settled requests only.": "当前分支仅显示已结算的请求。",
 	"Fork depth": "分叉深度"
 }

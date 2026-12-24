@@ -65,6 +65,9 @@ export interface LogEntry {
 	completionStartTime?: string | null;
 	request_duration_ms?: number | null;
 	session_total_count?: number | null;
+	/** 按消息序列归并的分支，历史请求可能尚无归属。 */
+	branch_id?: string | null;
+	branch_total_count?: number | null;
 	session_total_spend?: number | null;
 	mcp_tool_call_count?: number | null;
 	mcp_tool_call_spend?: number | null;

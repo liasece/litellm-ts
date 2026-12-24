@@ -24,6 +24,7 @@ function chipKey(filter: UiTableActiveFilter): string {
 			<ModelName
 				v-if="filter.iconModel"
 				class="ui-active-filters__model"
+				:title="filter.text"
 				:model="filter.iconModel"
 				:name="filter.text"
 				:size="14"
@@ -37,7 +38,7 @@ function chipKey(filter: UiTableActiveFilter): string {
 			<button
 				type="button"
 				class="ui-active-filters__remove"
-				:aria-label="t('Remove') + ' ' + filter.label + ' ' + t('filter')"
+				:aria-label="t('Remove') + ' ' + filter.label + ' ' + t('filter') + ' ' + filter.text"
 				@click="emit('remove', filter.key, filter.value)"
 			>
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">

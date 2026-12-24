@@ -18,7 +18,7 @@
  *   - 主查询显式列投影，排除 messages / response / proxy_server_request 重 JSON 列。
  *   - 列表先按索引取当前页的行键，再按主键回表算重投影：metadata 剥载荷等表达式
  *     不会对整个时间窗逐行执行（见 selectMixedUiPageRowKeys / hydrateUiPageRows）。
- *   - UI 路径 enrichment session_total_count，并在 include_active=true 时附带 active_total；v2 路径不 enrichment。
+ *   - UI 路径补充 session_total_count 及有分支时的 branch_total_count，并在 include_active=true 时附带 active_total；v2 路径不 enrichment。
  *   - DB 异常抛 5xx，不返回空分页伪装成功。
  *
  * `/spend/logs/ui/active` 是账号卡片用的在途快照：只读 `LiteLLM_ActiveRequests`，按开始
@@ -392,88 +392,52 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 		// where 条件（一次构造复用于 count + select）。可见性裁剪恒有返回值，这里再兜底一次
 		// FALSE，避免条件意外变空时读到全表（All Time 只去掉时间谓词，不放宽可见性）。
 		const repository = spendReportingRepositoryFor(db);
-		// in_progress / queued 只存在于在途表：已结算行状态域为 success/failure/cancelled/aborted，
-		// 永远不可能命中这两种状态。若仍带状态 CASE 去扫已结算表，All Time 下每次全表约 850ms
-		// （服务器慢语句日志实测，且被列表轮询反复触发）。这里把已结算侧直接置为 FALSE，
-		// count / 行键 / 明细分页都立即返回空，只查在途表。
-		const completedExcluded = statusFilter === "in_progress" || statusFilter === "queued";
-		const spendLogsWhereClause = completedExcluded
+		const filters = {
+			startDate: startDateObj,
+			endDate: endDateObj,
+			teamId: effectiveTeamId,
+			apiKey: effectiveApiKey,
+			user: effectiveUserId,
+			requestId: requestIdFilter,
+			model: modelFilter,
+			modelId: modelIdFilter,
+			endUser: endUserFilter,
+			sessionId: sessionIdFilter || undefined,
+			statusFilter: statusFilter,
+			minSpend: minSpendFilter ?? undefined,
+			maxSpend: maxSpendFilter ?? undefined,
+			keyAlias: keyAliasFilter,
+			errorCode: errorCodeFilter,
+			errorMessage: errorMessageFilter,
+		};
+		// 只有未限定状态的列表才需要混排。只看在途时直接在一条查询内分页取行，
+		// 避免在取键后发生结算，回表时又把成功或失败的请求补进进行中列表。
+		const activeOnly = statusFilter === "in_progress" || statusFilter === "queued";
+		const spendLogsWhereClause = activeOnly
 			? sql`FALSE`
-			: (and(
-					repository.uiSpendLogsWhereClause({
-						startDate: startDateObj,
-						endDate: endDateObj,
-						teamId: effectiveTeamId,
-						apiKey: effectiveApiKey,
-						user: effectiveUserId,
-						requestId: requestIdFilter,
-						model: modelFilter,
-						modelId: modelIdFilter,
-						endUser: endUserFilter,
-						sessionId: sessionIdFilter || undefined,
-						statusFilter: statusFilter,
-						minSpend: minSpendFilter ?? undefined,
-						maxSpend: maxSpendFilter ?? undefined,
-						keyAlias: keyAliasFilter,
-						errorCode: errorCodeFilter,
-						errorMessage: errorMessageFilter,
-					}),
-					visibilityClause,
-				) ?? sql`FALSE`);
-
-		// count 查询：使用同一 whereClause，避免总数与明细不一致。
-		const completedTotal = completedExcluded ? 0 : await repository.countSpendLogs(spendLogsWhereClause);
-		const activeWhereClause = includeActive
-			? and(
-					repository.activeRequestsWhereClause({
-						startDate: startDateObj,
-						endDate: endDateObj,
-						teamId: effectiveTeamId,
-						apiKey: effectiveApiKey,
-						user: effectiveUserId,
-						requestId: requestIdFilter,
-						model: modelFilter,
-						modelId: modelIdFilter,
-						endUser: endUserFilter,
-						sessionId: sessionIdFilter || undefined,
-						statusFilter: statusFilter,
-						minSpend: minSpendFilter ?? undefined,
-						maxSpend: maxSpendFilter ?? undefined,
-						keyAlias: keyAliasFilter,
-						errorCode: errorCodeFilter,
-						errorMessage: errorMessageFilter,
-					}),
-					resolveActiveRequestVisibilityClause(auth, effectiveTeamId),
-				)
-			: undefined;
+			: (and(repository.uiSpendLogsWhereClause(filters), visibilityClause) ?? sql`FALSE`);
+		const completedTotal = activeOnly ? 0 : await repository.countSpendLogs(spendLogsWhereClause);
+		const activeWhereClause =
+			includeActive && (activeOnly || statusFilter === undefined)
+				? and(repository.activeRequestsWhereClause(filters), resolveActiveRequestVisibilityClause(auth, effectiveTeamId))
+				: undefined;
 		const activeTotal = activeWhereClause === undefined ? 0 : await repository.countActiveRequests(activeWhereClause);
 		const total = completedTotal + activeTotal;
 		const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
 
 		const pageOffset = (page - 1) * pageSize;
 		let data: Record<string, unknown>[];
-		if (activeWhereClause && sortBy === "startTime") {
+		const predicates = { active: activeWhereClause, spend: spendLogsWhereClause };
+		if (activeOnly) {
+			data = activeWhereClause ? await repository.listActiveUiPage(activeWhereClause, sortBy, sortOrder, pageSize, pageOffset) : [];
+		} else if (activeWhereClause && sortBy === "startTime") {
 			// startTime 是 ActiveRequests 与 SpendLogs 共有的真实字段：两表各自按
 			// (startTime, request_id) 取当前页的行键后归并，request_id 作为时间相同时的
 			// 稳定排序键，避免两表在分页边界处产生不确定顺序。重投影在回表时才算。
-			const mixedRows = await repository.hydrateUiPageRows(
+			data = await repository.hydrateUiPageRows(
 				await repository.selectMixedUiPageRowKeys(activeWhereClause, spendLogsWhereClause, sortOrder, pageSize, pageOffset),
+				predicates,
 			);
-			const normalizedRows = mixedRows.map((row) => normalizeUiSpendLogRow(row as Record<string, unknown>));
-			const completedRows = normalizedRows.filter((row) => row.status !== "in_progress").map((row) => withSessionGroup(row));
-			const enrichedCompletedRows = await enrichSessionCounts(db, completedRows, visibilityClause);
-			const enrichedActiveRows = await enrichInProgressSessionCounts(
-				db,
-				normalizedRows.filter((row) => row.status === "in_progress"),
-				visibilityClause,
-			);
-			let completedIndex = 0;
-			let activeIndex = 0;
-			data = normalizedRows.map((row) => {
-				return row.status === "in_progress"
-					? (enrichedActiveRows[activeIndex++] ?? { ...row, session_total_count: 1 })
-					: (enrichedCompletedRows[completedIndex++] ?? { ...row, session_total_count: 1 });
-			});
 		} else {
 			// spend / tokens / endTime / duration 等字段在 ActiveRequests 中没有最终值。
 			// 选择这些排序字段时进行中请求固定置顶，已完成请求再按所选字段排序。
@@ -482,38 +446,29 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 				activeWhereClause && activeOffset < activeTotal
 					? await repository.listActivePageRequestKeys(activeWhereClause, sortOrder, pageSize, activeOffset)
 					: [];
-			const activeRows = await repository.hydrateUiPageRows(activeKeys);
+			const activeRows = await repository.hydrateUiPageRows(activeKeys, predicates);
 			const completedLimit = Math.max(0, pageSize - activeRows.length);
 			const completedOffset = Math.max(0, pageOffset - activeTotal);
 			const completedKeys =
 				completedLimit > 0
 					? await repository.listSpendPageRequestKeys(spendLogsWhereClause, sortBy, sortOrder, completedLimit, completedOffset)
 					: [];
-			const completedRows = await repository.hydrateUiPageRows(completedKeys);
+			const completedRows = await repository.hydrateUiPageRows(completedKeys, predicates);
 
-			const normalizedCompletedRows = completedRows.map((row) =>
-				withSessionGroup(normalizeUiSpendLogRow(row as Record<string, unknown>)),
-			);
-			// UI 路径 enrichment session_total_count；v2 路径不 enrichment。
-			const completedData = isV2 ? normalizedCompletedRows : await enrichSessionCounts(db, normalizedCompletedRows, visibilityClause);
-			const normalizedActiveRows = activeRows.map((row) => normalizeUiSpendLogRow(row as Record<string, unknown>));
-			const activeData = isV2
-				? normalizedActiveRows.map((row) => ({ ...row, session_total_count: 1 }))
-				: await enrichInProgressSessionCounts(db, normalizedActiveRows, visibilityClause);
-			// 在途行与已结算行可能短暂同名（结算提交落在两次查询之间），并集后再收敛一次。
-			data = dedupeSpendLogRows([...activeData, ...completedData]);
+			data = [...activeRows, ...completedRows];
 		}
 
 		// 最后一层保险：任何分支都不把同一个 request_id 的两行交给前端。前端以 request_id
 		// 作为行标识，重复标识会让虚拟表格复用错位、渲染成多条一模一样的行。
+		const grouped = dedupeSpendLogRows(data).map((row) => withSessionGroup(normalizeUiSpendLogRow(row)));
 		const response: UiSpendLogsPage = {
-			data: dedupeSpendLogRows(data),
+			data: isV2 ? grouped : await enrichSessionCounts(db, grouped, visibilityClause, isAdminView && effectiveTeamId === undefined),
 			total: total,
 			page: page,
 			page_size: pageSize,
 			total_pages: totalPages,
 			// 只有请求了在途行的 UI 才有这个字段；v2 与旧调用方拿到的是和以前一样的包络。
-			...(activeWhereClause === undefined ? {} : { active_total: activeTotal }),
+			...(includeActive ? { active_total: activeTotal } : {}),
 		};
 		return response;
 	};
@@ -607,9 +562,14 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 		if ((before && after) || (direction === "forward" && before) || (direction === "backward" && after)) {
 			throw new ApiError(HTTP_STATUS.BAD_REQUEST, "before and after are mutually exclusive");
 		}
+		const lineageBranchId = req.query.lineage_branch_id;
+		if (lineageBranchId !== undefined && (typeof lineageBranchId !== "string" || !lineageBranchId.trim())) {
+			throw new ApiError(HTTP_STATUS.BAD_REQUEST, "invalid lineage_branch_id");
+		}
 		const payload = await loadSessionTimeline(
 			db,
 			{
+				...(lineageBranchId ? { lineageBranchId: lineageBranchId } : {}),
 				groupKey: sessionGroupKey(group),
 				includeAuxiliary: req.query.include_auxiliary === "true",
 				visibilityClause: visibilityClause,
@@ -628,7 +588,7 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 	});
 
 	// ========== /spend/logs/session/branches ==========
-	// 会话分支列表（P2）。会话分组仍由 session_group_key 决定，分支是叠加属性：同分组内
+	// 会话分支列表。会话分组仍由 session_group_key 决定，分支是叠加属性：同分组内
 	// 消息序列出现分叉时才会有多条。可见性以 SpendLogs 为准，只返回调用方可见的分支。
 	registerRoute(router, { method: "get", path: "/spend/logs/session/branches" }, async (req) => {
 		const group = parseSessionGroupQuery(req.query as Record<string, unknown>);
@@ -1168,96 +1128,77 @@ function makeSessionPage(
 }
 
 /**
- * 补全进行中行的会话分组与计数。
- *
- * 进行中的请求还没写 SpendLogs：会话分组来自注册时写入的 `metadata.session_group_key`
- * （与请求结束后一致），会话计数则是已落库的同伴数量再加它自己。
- * @param db - Drizzle 数据库实例
- * @param rows - 列表里的进行中行
- * @param visibilityClause - 可见性过滤
- */
-async function enrichInProgressSessionCounts(
-	db: NodePgDatabase<typeof schema>,
-	rows: Record<string, unknown>[],
-	visibilityClause: SQL,
-): Promise<Record<string, unknown>[]> {
-	if (rows.length === 0) {
-		return rows;
-	}
-	const grouped = rows.map((row) => withSessionGroup(row));
-	const groups = grouped.map(readSessionGroup);
-	const groupKeys = collectSessionGroupKeys(groups);
-	if (groupKeys.length === 0) {
-		return grouped.map((row) => ({ ...row, session_total_count: 1 }));
-	}
-	const countMap = await queryCompletedSessionCounts(db, groupKeys, visibilityClause);
-	return grouped.map((row, index) => {
-		const group = groups[index] ?? null;
-		const completed = group === null ? 0 : (countMap.get(sessionGroupKey(group)) ?? 0);
-		return { ...row, session_total_count: group === null ? 1 : completed + 1 };
-	});
-}
-
-/**
- * 去重后的 Session group key 列表，保持首次出现顺序。
- * @param groups - 行对应的会话分组（可能为空）
- */
-function collectSessionGroupKeys(groups: (SessionGroupRef | null)[]): string[] {
-	return Array.from(new Set(groups.filter((group): group is SessionGroupRef => group !== null).map((group) => sessionGroupKey(group))));
-}
-
-/**
- * 按 Session group key 统计 SpendLogs 里的已完成行数。失败时记 warn 并返回空表。
- * @param db - Drizzle 数据库实例
- * @param groupKeys - 待统计的会话分组 key
- * @param visibilityClause - 可见性过滤
- */
-async function queryCompletedSessionCounts(
-	db: NodePgDatabase<typeof schema>,
-	groupKeys: string[],
-	visibilityClause: SQL,
-): Promise<Map<string, number>> {
-	const countMap = new Map<string, number>();
-	if (groupKeys.length === 0) {
-		return countMap;
-	}
-	try {
-		const sessionCounts = await spendReportingRepositoryFor(db).countSpendLogsBySessionGroup(groupKeys, visibilityClause);
-		for (const row of sessionCounts) {
-			if (typeof row.session_group_key === "string" && row.session_group_key.length > 0) {
-				countMap.set(row.session_group_key, toFiniteNumber(row.total));
-			}
-		}
-	} catch (err) {
-		logger.warn(`/spend/logs/ui session count enrichment failed: ${(err as Error).message}`);
-	}
-	return countMap;
-}
-
-/**
- * UI 路径 enrichment：按持久化 Session group key 批量查询总行数。
- * 普通 session_id 与 Claude Code user ID 使用同一个复合索引，不读取 metadata 全表。
- * 失败时记 warn 日志并退化为 session_total_count=1。
- * @param db
- * @param rows
- * @param visibilityClause
+ * 同页在途与已结算请求共用一批计数。在途行未写入流水，沿用「已结算同伴 + 本行」语义。
+ * 管理员指定团队时也必须走可见性条件，不能把其他团队的计数带进来。
+ * @param db - 日志数据库
+ * @param rows - 已归一化并附带会话分组的页面行
+ * @param visibilityClause - 已鉴权的日志可见性
+ * @param globalView - 无团队限制的全局管理员视图
  */
 async function enrichSessionCounts(
 	db: NodePgDatabase<typeof schema>,
 	rows: Record<string, unknown>[],
 	visibilityClause: SQL,
+	globalView: boolean,
 ): Promise<Record<string, unknown>[]> {
-	const groups = rows.map(readSessionGroup);
-	const groupKeys = collectSessionGroupKeys(groups);
-	if (groupKeys.length === 0) {
-		return rows.map((row) => ({ ...row, session_total_count: 1 }));
+	const repository = spendReportingRepositoryFor(db);
+	const keys = rows.map((row) => {
+		const group = readSessionGroup(row);
+		return group ? sessionGroupKey(group) : null;
+	});
+	const branchIds = [...new Set(rows.flatMap((row) => (typeof row.branch_id === "string" && row.branch_id ? [row.branch_id] : [])))];
+	const pending = new Set(keys.filter((key): key is string => key !== null));
+	const sessions = new Map<string, number>();
+	const branches = new Map<string, number>();
+	if (globalView && pending.size > 0) {
+		try {
+			const summaries = await repository.listGlobalSessionCounts([...pending], branchIds);
+			for (const summary of summaries) {
+				sessions.set(summary.session_group_key, Number(summary.total));
+				pending.delete(summary.session_group_key);
+				if (summary.branch_id && summary.branch_total !== null) {
+					branches.set(summary.branch_id, Number(summary.branch_total));
+				}
+			}
+			// 历史分支没有可信计数。仅对缺失的会话重算，避免大组每次刷新都回扫流水。
+			rows.forEach((row, index) => {
+				const key = keys[index];
+				if (key && typeof row.branch_id === "string" && row.branch_id && !branches.has(row.branch_id)) {
+					pending.add(key);
+				}
+			});
+		} catch {
+			logger.warn("/spend/logs/ui session summary unavailable, counting visible logs");
+		}
 	}
-
-	const countMap = await queryCompletedSessionCounts(db, groupKeys, visibilityClause);
-
+	if (pending.size > 0) {
+		try {
+			const counts = await repository.countSpendLogsBySessionGroup([...pending], visibilityClause, branchIds);
+			for (const key of pending) {
+				sessions.delete(key);
+			}
+			for (const row of counts) {
+				if (!row.session_group_key) {
+					continue;
+				}
+				const count = toFiniteNumber(row.total);
+				sessions.set(row.session_group_key, (sessions.get(row.session_group_key) ?? 0) + count);
+				if (row.branch_id) {
+					branches.set(row.branch_id, count);
+				}
+			}
+		} catch {
+			logger.warn("/spend/logs/ui session count enrichment failed");
+		}
+	}
 	return rows.map((row, index) => {
-		const group = groups[index];
-		const total = group ? (countMap.get(sessionGroupKey(group)) ?? 1) : 1;
-		return { ...row, session_total_count: total };
+		const key = keys[index];
+		const completed = key ? (sessions.get(key) ?? 0) : 0;
+		const branchTotal = typeof row.branch_id === "string" ? branches.get(row.branch_id) : undefined;
+		return {
+			...row,
+			session_total_count: row.status === "in_progress" ? completed + 1 : Math.max(1, completed),
+			...(branchTotal === undefined ? {} : { branch_total_count: branchTotal }),
+		};
 	});
 }

@@ -6,6 +6,7 @@ import {
 	parseSessionTimelineUpdate,
 	sessionTimelineApi,
 	type SessionTimelineApi,
+	type SessionLineageBranch,
 	type TimelineSocketFactory,
 } from "../api/SessionTimelineApi";
 import { applySessionTimelineUpdate, safeSessionError } from "../logic/SessionTimelineMergeLogic";
@@ -28,6 +29,8 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		laterError: null as string | null,
 		newestFirst: true,
 		branchId: null as string | null,
+		lineageBranchId: undefined as string | undefined,
+		lineage: [] as SessionLineageBranch[],
 		earlierHasMore: false,
 		earlierLoaded: false,
 		laterHasMore: false,
@@ -48,6 +51,39 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		earlierController: AbortController | null = null,
 		laterController: AbortController | null = null,
 		inFlight: Promise<void> | null = null;
+	let lineageController: AbortController | null = null;
+	let lineageDirty = false;
+	// 流式正文每秒都可能变化，分支表只在结算时更新。请求未结束时把多次结算合并为一次补读。
+	async function refreshLineage() {
+		if (!enabled || !group || !api.lineage) return;
+		if (lineageController) {
+			lineageDirty = true;
+			return;
+		}
+		const request = new AbortController();
+		lineageController = request;
+		try {
+			const branches = await api.lineage(group, teamId, request.signal);
+			if (!request.signal.aborted) state.lineage = branches;
+		} catch {
+			// 可选导航临时不可用时保留同会话上一次结果，仍可退出当前分支。
+		} finally {
+			if (lineageController === request) {
+				lineageController = null;
+				if (lineageDirty) {
+					lineageDirty = false;
+					void refreshLineage();
+				}
+			}
+		}
+	}
+	function acceptTimeline(response: SessionTimelineResponse) {
+		const previous = state.response;
+		state.response = response;
+		const settled = (timeline: SessionTimelineResponse) =>
+			timeline.summary.request_count - (timeline.summary.in_progress_request_count ?? timeline.active_requests?.length ?? 0);
+		if (!previous || settled(previous) !== settled(response)) void refreshLineage();
+	}
 	const combined = computed(() => {
 		const values = [
 			...state.earlier,
@@ -62,7 +98,8 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		const nestedIds = new Set(values.flatMap((event) => event.internal_calls?.map((call) => call.id) ?? []));
 		return [...byId.values()].filter((event) => !(event.internal_call && nestedIds.has(event.id)));
 	});
-	const branches = computed(() => state.response?.branches ?? []);
+	// 消息序列分支已经限定了服务端范围，不能再用旧的 system Tab 隐藏其中的事件。
+	const branches = computed(() => (state.lineageBranchId ? [] : (state.response?.branches ?? [])));
 	/**
 	 * 当前 Tab。
 	 *
@@ -106,19 +143,19 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		state.error = null;
 		const request = (async () => {
 			try {
-				const response = await api.fetch(
-					selectedGroup,
-					teamId,
-					forward ? { direction: "forward", signal: requestController.signal } : { signal: requestController.signal },
-				);
+				const response = await api.fetch(selectedGroup, teamId, {
+					...(forward ? { direction: "forward" } : {}),
+					lineageBranchId: state.lineageBranchId,
+					signal: requestController.signal,
+				});
 				if (selectedEpoch === epoch && enabled && !requestController.signal.aborted && selectedVersion === version) {
 					if (forward) {
-						state.response = { ...response, active_requests: [] };
+						acceptTimeline({ ...response, active_requests: [] });
 						state.later = [];
 						laterCursor = response.window?.after ?? null;
 						state.laterHasMore = response.window?.has_more ?? false;
 						state.laterLoaded = true;
-					} else state.response = response;
+					} else acceptTimeline(response);
 				}
 			} catch (error) {
 				if (selectedEpoch === epoch && !requestController.signal.aborted)
@@ -147,7 +184,11 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		state.loadingEarlier = true;
 		state.earlierError = null;
 		try {
-			const page = await api.fetch(group, teamId, { before: cursor, signal: requestController.signal });
+			const page = await api.fetch(group, teamId, {
+				before: cursor,
+				lineageBranchId: state.lineageBranchId,
+				signal: requestController.signal,
+			});
 			if (selectedEpoch !== epoch || selectedVersion !== version || requestController.signal.aborted) return;
 			state.earlier = [...page.data, ...state.earlier];
 			earlierCursor = page.window?.before ?? null;
@@ -181,6 +222,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			const page = await api.fetch(group, teamId, {
 				direction: "forward",
 				after: cursor,
+				lineageBranchId: state.lineageBranchId,
 				signal: requestController.signal,
 			});
 			if (selectedEpoch !== epoch || selectedVersion !== version || requestController.signal.aborted) return;
@@ -198,97 +240,87 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 			}
 		}
 	}
-	/**
-	 * 切换排序：清空已加载的分页，从对应的一端重新读取第一页。
-	 *
-	 * 两端的分页方向相反（更早 vs 更新），混用旧页会让加载按钮指向错误的端点。
-	 * @param value - true 为最新优先，false 为最早优先
-	 */
-	/**
-	 * 切换当前分支；只过滤已加载事件，不重新请求。
-	 * @param value - 分支 id
-	 */
+	/** 展示 Tab 仅影响当前事件的呈现。 */
 	function setBranch(value: string) {
 		if (branches.value.some((branch) => branch.id === value)) state.branchId = value;
+	}
+
+	/** 切换分支或翻页方向时，使旧订阅和分页游标一起失效，防止重用同会话的旧帧。 */
+	async function restartWindow(id: string | undefined) {
+		if (!enabled || !group) return;
+		const current = group;
+		const lineage = state.lineage;
+		close();
+		group = current;
+		state.lineage = lineage;
+		state.lineageBranchId = id;
+		enabled = true;
+		connect();
+		await refresh();
 	}
 	async function setNewestFirst(value: boolean) {
 		if (state.newestFirst === value) return;
 		state.newestFirst = value;
-		version++;
-		controller?.abort();
-		earlierController?.abort();
-		laterController?.abort();
-		controller = null;
-		earlierController = null;
-		laterController = null;
-		inFlight = null;
-		earlierCursor = null;
-		laterCursor = null;
-		state.response = undefined;
-		state.branchId = null;
-		state.earlier = [];
-		state.later = [];
-		state.earlierHasMore = false;
-		state.earlierLoaded = false;
-		state.laterHasMore = false;
-		state.laterLoaded = false;
-		state.loadingEarlier = false;
-		state.loadingLater = false;
-		state.earlierError = null;
-		state.laterError = null;
-		state.error = null;
-		state.loading = true;
-		await refresh();
+		await restartWindow(state.lineageBranchId);
+	}
+	async function setLineageBranch(id?: string) {
+		if (state.lineageBranchId === id || (id && !state.lineage.some((branch) => branch.branch_id === id))) return;
+		await restartWindow(id);
 	}
 	function connect() {
-		if (!enabled || !group) return;
+		if (!enabled || !group || !state.newestFirst) return;
 		const selectedEpoch = epoch,
 			selectedGroup = group;
 		try {
-			stopSocket = socketFactory(selectedGroup, teamId, {
-				open: () => {
-					if (selectedEpoch !== epoch || !enabled) return;
-					reconnectAttempt = 0;
-					serverTimedOut = false;
-					state.streaming = true;
+			stopSocket = socketFactory(
+				selectedGroup,
+				teamId,
+				{
+					open: () => {
+						if (selectedEpoch !== epoch || !enabled) return;
+						reconnectAttempt = 0;
+						serverTimedOut = false;
+						state.streaming = true;
+					},
+					frame: (frame) => {
+						if (selectedEpoch !== epoch || !enabled || !state.newestFirst) return;
+						const target = frame.group;
+						if (!target || typeof target !== "object" || Array.isArray(target)) return;
+						const record = target as Record<string, unknown>;
+						if (record.type !== selectedGroup.type || record.id !== selectedGroup.id) return;
+						try {
+							if (frame.type === "snapshot") {
+								acceptTimeline(parseSessionTimeline(frame.data));
+								version++;
+								state.loading = false;
+								state.error = null;
+							} else if (frame.type === "update") {
+								acceptTimeline(applySessionTimelineUpdate(state.response, parseSessionTimelineUpdate(frame.data)));
+								version++;
+								state.loading = false;
+								state.error = null;
+							} else if (frame.type === "timeout") serverTimedOut = true;
+						} catch {
+							/* Keep the last valid timeline when a frame is malformed. */
+						}
+					},
+					close: () => {
+						if (selectedEpoch !== epoch || !enabled) return;
+						state.streaming = false;
+						const stop = stopSocket;
+						stopSocket = null;
+						stop?.();
+						const delay = serverTimedOut ? 250 : Math.min(30000, 1000 * 2 ** reconnectAttempt++);
+						if (serverTimedOut) reconnectAttempt = 0;
+						serverTimedOut = false;
+						retryTimer = setTimeout(() => {
+							retryTimer = null;
+							connect();
+						}, delay);
+					},
 				},
-				frame: (frame) => {
-					if (selectedEpoch !== epoch || !enabled || !state.newestFirst) return;
-					const target = frame.group;
-					if (!target || typeof target !== "object" || Array.isArray(target)) return;
-					const record = target as Record<string, unknown>;
-					if (record.type !== selectedGroup.type || record.id !== selectedGroup.id) return;
-					try {
-						if (frame.type === "snapshot") {
-							state.response = parseSessionTimeline(frame.data);
-							version++;
-							state.loading = false;
-							state.error = null;
-						} else if (frame.type === "update") {
-							state.response = applySessionTimelineUpdate(state.response, parseSessionTimelineUpdate(frame.data));
-							version++;
-							state.loading = false;
-							state.error = null;
-						} else if (frame.type === "timeout") serverTimedOut = true;
-					} catch {
-						/* Keep the last valid timeline when a frame is malformed. */
-					}
-				},
-				close: () => {
-					if (selectedEpoch !== epoch || !enabled) return;
-					state.streaming = false;
-					const stop = stopSocket;
-					stopSocket = null;
-					stop?.();
-					const delay = serverTimedOut ? 250 : Math.min(30000, 1000 * 2 ** reconnectAttempt++);
-					if (serverTimedOut) reconnectAttempt = 0;
-					serverTimedOut = false;
-					retryTimer = setTimeout(() => {
-						retryTimer = null;
-						connect();
-					}, delay);
-				},
-			});
+				state.lineageBranchId,
+			);
 		} catch {
 			state.streaming = false;
 		}
@@ -314,6 +346,9 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		const stop = stopSocket;
 		stopSocket = null;
 		stop?.();
+		lineageController?.abort();
+		lineageController = null;
+		lineageDirty = false;
 		controller?.abort();
 		earlierController?.abort();
 		laterController?.abort();
@@ -333,6 +368,8 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		Object.assign(state, {
 			response: undefined,
 			branchId: null,
+			lineageBranchId: undefined,
+			lineage: [],
 			earlier: [],
 			later: [],
 			loading: false,
@@ -358,6 +395,7 @@ export function createSessionTimelineStore(options: { api?: SessionTimelineApi; 
 		loadEarlier,
 		loadLater,
 		setBranch,
+		setLineageBranch,
 		setNewestFirst,
 		close,
 		dispose: close,

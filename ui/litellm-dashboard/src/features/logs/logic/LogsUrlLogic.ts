@@ -7,7 +7,7 @@ import {
 	LOGS_PAGE_SIZE_OPTIONS,
 	QUICK_SELECT_OPTIONS,
 } from "../support/LogsConstants";
-import { createEmptyLogFilters, FILTER_KEYS, type LogFilterState, type ScalarFilterKey } from "./LogsFilterLogic";
+import { createEmptyLogFilters, FILTER_KEYS, normalizeLogFilters, type LogFilterState, type ScalarFilterKey } from "./LogsFilterLogic";
 
 const FILTER_URL_PARAMS: Record<ScalarFilterKey, string> = {
 	[FILTER_KEYS.TEAM_ID]: "team_id",
@@ -69,7 +69,14 @@ export function readLogsUrlState(search: string, defaults: LogsUrlDefaults): Log
 		filters[filterName] = params.get(FILTER_URL_PARAMS[filterName]) ?? "";
 	}
 	// Model 多选：重复的 model_id 参数逐个收集；空值跳过，避免把空串当成一个部署 ID。
-	filters[FILTER_KEYS.MODEL] = params.getAll(MODEL_URL_PARAM).filter((value) => value !== "");
+	filters[FILTER_KEYS.MODEL] = [
+		...new Set(
+			params
+				.getAll(MODEL_URL_PARAM)
+				.map((value) => value.trim())
+				.filter(Boolean),
+		),
+	];
 
 	// 旧版工具栏的 Request ID 搜索迁移为表头筛选，保证历史链接仍指向同一条请求。
 	const legacySearch = (params.get("logs_search") ?? "").trim();
@@ -120,7 +127,7 @@ export function readLogsUrlState(search: string, defaults: LogsUrlDefaults): Log
 	}
 
 	return {
-		filters,
+		filters: normalizeLogFilters(filters),
 		selectedRequestId: params.get("log") ?? "",
 		currentPage: readPositiveInteger(params.get("logs_page"), 1),
 		pageSize,

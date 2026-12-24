@@ -186,7 +186,7 @@ function makeMockDb(options: MockDbOptions = {}): MockDb {
 		if (proj.length === 1 && proj[0] === "count") {
 			return "count";
 		}
-		if (proj.includes("session_group_key") && groupBy.length > 0) {
+		if (proj.includes("session_group_key") && (groupBy.length > 0 || proj.includes("branch_total"))) {
 			return "sessionCounts";
 		}
 		// 默认回落到 data 队列：覆盖以下生产端点
@@ -971,40 +971,38 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				});
 			});
 
-			it("status_filter=in_progress 跳过已结算表查询，只查在途", async () => {
-				// 已结算行状态域为 success/failure/cancelled/aborted，不可能命中 in_progress；
-				// 若仍带状态 CASE 扫 LiteLLM_SpendLogs，All Time 下每次全表约 850ms。
-				// 这里断言该筛选下不再发出对 LiteLLM_SpendLogs 的 count。
+			it.each(["in_progress", "queued"])("仅看 %s 时直接读取在途行，避免回表时混入已结算请求", async (status) => {
 				const activeRow = {
 					...SAMPLE_UI_ROW,
 					request_id: "req-active",
-					startTime: new Date("2025-02-09T23:59:00Z"),
-					spend: 0,
 					status: "in_progress",
-					metadata: { status: "in_progress" },
+					metadata: { status },
 				};
 				const { db, calls } = makeMockDb({
-					responses: [
-						[{ count: 1 }],
-						[{ request_id: "req-active", startTime: activeRow.startTime }],
-						[],
-						[activeRow],
-						[],
-						[],
-						[],
-						[],
-					],
+					responses: [[{ count: 1 }], [activeRow], [{ session_group_key: "s:session-A", total: 8 }]],
 				});
-				const app = makeAppWithAuth(db, PROXY_ADMIN_AUTH);
-				const res = await request(app).get(
-					"/spend/logs/ui?start_date=2025-02-01 00:00:00&end_date=2025-02-15 23:59:59&include_active=true&status_filter=in_progress",
+				const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get(
+					`/spend/logs/ui?include_active=true&status_filter=${status}&model_id=dep-a&model_id=dep-b`,
 				);
-
 				expect(res.status).toBe(200);
-				const spendCounts = calls.filter((call) => call.hasCount && call.whereSql?.includes("LiteLLM_SpendLogs"));
-				expect(spendCounts).toHaveLength(0);
 				expect(res.body.total).toBe(1);
 				expect(res.body.active_total).toBe(1);
+				expect(res.body.data[0]).toMatchObject({ request_id: "req-active", metadata: { status }, session_total_count: 9 });
+				expect(calls.some((call) => call.whereSql?.includes("LiteLLM_SpendLogs"))).toBe(false);
+				expect(calls[1]?.whereSql).toContain("dep-a");
+				expect(calls[1]?.whereSql).toContain("dep-b");
+				expect(calls[1]?.whereSql).toContain(status);
+			});
+
+			it("筛选已结算状态时保留 active_total=0，不查询在途表", async () => {
+				const { db, calls } = makeMockDb({ data: [SAMPLE_UI_ROW], count: [{ count: 1 }] });
+				const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get(
+					"/spend/logs/ui?include_active=true&status_filter=success",
+				);
+				expect(res.status).toBe(200);
+				expect(res.body.active_total).toBe(0);
+				expect(res.body.data).toHaveLength(1);
+				expect(calls.some((call) => call.whereSql?.includes("LiteLLM_ActiveRequests"))).toBe(false);
 			});
 
 			it("include_active 缺省时响应不带 active_total", async () => {
@@ -1471,6 +1469,89 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				expect(data[0]?.session_total_count).toBe(4);
 			});
 
+			it("全局管理员混排只读一次汇总，不因分支重复累计总数，在途只加自己", async () => {
+				const first = { ...SAMPLE_UI_ROW, branch_id: "b_a" };
+				const second = { ...SAMPLE_UI_ROW, branch_id: "b_b", request_id: "req-b" };
+				const active = { ...SAMPLE_UI_ROW, request_id: "req-active", status: "in_progress" };
+				const { db, calls } = makeMockDb({
+					responses: [
+						[{ count: 2 }],
+						[{ count: 1 }],
+						[active],
+						[first, second],
+						[first, second],
+						[active],
+						[
+							{ session_group_key: "s:session-A", total: 108000, branch_id: "b_a", branch_total: 5 },
+							{ session_group_key: "s:session-A", total: 108000, branch_id: "b_b", branch_total: 23 },
+						],
+					],
+				});
+				const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get("/spend/logs/ui?include_active=true");
+				expect(res.status).toBe(200);
+				expect(res.body.data).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({ branch_id: "b_a", session_total_count: 108000, branch_total_count: 5 }),
+						expect.objectContaining({ branch_id: "b_b", session_total_count: 108000, branch_total_count: 23 }),
+						expect.objectContaining({ request_id: "req-active", session_total_count: 108001 }),
+					]),
+				);
+				expect(calls.filter((call) => call.projection.includes("branch_total"))).toHaveLength(1);
+				expect(calls.filter((call) => call.groupByCols.length > 0)).toHaveLength(0);
+			});
+
+			it.each([
+				["内部用户", INTERNAL_USER_AUTH, "", INTERNAL_USER_AUTH.user_id],
+				["指定团队的管理员", PROXY_ADMIN_AUTH, "?team_id=team-1", "team-1"],
+			] as const)("%s 只累计其可见分支和未分支行", async (_role, auth, query, scope) => {
+				const row = { ...SAMPLE_UI_ROW, branch_id: "b_visible" };
+				const { db, calls } = makeMockDb({
+					responses: [
+						[{ count: 1 }],
+						[{ request_id: row.request_id }],
+						[row],
+						[
+							{ session_group_key: "s:session-A", branch_id: "b_visible", total: "3" },
+							{ session_group_key: "s:session-A", branch_id: null, total: "4" },
+						],
+					],
+				});
+				const res = await request(makeAppWithAuth(db, auth)).get("/spend/logs/ui" + query);
+				expect(res.status).toBe(200);
+				expect(res.body.data[0]).toMatchObject({ session_total_count: 7, branch_total_count: 3 });
+				expect(calls.some((call) => call.projection.includes("branch_total"))).toBe(false);
+				const aggregate = calls.find((call) => call.groupByCols.length > 0);
+				expect(aggregate?.whereSql).toContain(scope);
+				expect(aggregate?.projectionSql).toContain("b_visible");
+			});
+
+			it("全局汇总未覆盖旧分支时只回查缺失的会话", async () => {
+				const old = { ...SAMPLE_UI_ROW, branch_id: "b_old" };
+				const current = { ...SAMPLE_UI_ROW, request_id: "req-current", session_group_key: "s:current" };
+				const { db, calls } = makeMockDb({
+					responses: [
+						[{ count: 2 }],
+						[old, current],
+						[old, current],
+						[
+							{ session_group_key: "s:session-A", total: 9, branch_id: null, branch_total: null },
+							{ session_group_key: "s:current", total: 108000, branch_id: null, branch_total: null },
+						],
+						[
+							{ session_group_key: "s:session-A", branch_id: "b_old", total: "2" },
+							{ session_group_key: "s:session-A", branch_id: null, total: "7" },
+						],
+					],
+				});
+				const res = await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get("/spend/logs/ui");
+				expect(res.status).toBe(200);
+				expect(res.body.data[0]).toMatchObject({ session_total_count: 9, branch_total_count: 2 });
+				expect(res.body.data[1]).toMatchObject({ session_total_count: 108000 });
+				const fallback = calls.find((call) => call.groupByCols.length > 0);
+				expect(fallback?.whereSql).toContain("s:session-A");
+				expect(fallback?.whereSql).not.toContain("s:current");
+			});
+
 			it("合法 Claude Code user ID 使用完整 trim 后 ID 跨顶层 session 聚合", async () => {
 				const claudeRow = {
 					...SAMPLE_UI_ROW,
@@ -1498,9 +1579,9 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 					session_group_id: CLAUDE_CODE_USER_ID,
 					session_total_count: 3,
 				});
-				const groupCall = calls.find((call) => call.projection.includes("session_group_key") && call.groupByCols.length > 0);
+				const groupCall = calls.find((call) => call.projection.includes("session_group_key") && call.projection.includes("total"));
 				expect(groupCall?.whereSql).toContain(CLAUDE_CODE_USER_ID);
-				expect(groupCall?.whereSql).toContain("session_group_key");
+				expect(groupCall?.whereSql).toContain("session_key");
 			});
 
 			it("user_id JSON 内的稳定 session_id 优先于请求级顶层 session_id", async () => {
@@ -1539,7 +1620,7 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 					session_group_id: embeddedSessionId,
 					session_total_count: 105,
 				});
-				const groupCall = calls.find((call) => call.projection.includes("session_group_key") && call.groupByCols.length > 0);
+				const groupCall = calls.find((call) => call.projection.includes("session_group_key") && call.projection.includes("total"));
 				expect(groupCall?.whereSql).toContain(`s:${embeddedSessionId}`);
 			});
 
@@ -1572,7 +1653,7 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 					session_group_id: threadId,
 					session_total_count: 18,
 				});
-				const groupCall = calls.find((call) => call.projection.includes("session_group_key") && call.groupByCols.length > 0);
+				const groupCall = calls.find((call) => call.projection.includes("session_group_key") && call.projection.includes("total"));
 				expect(groupCall?.whereSql).toContain(`s:${threadId}`);
 			});
 
@@ -1744,7 +1825,9 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 
 				expect(res.status).toBe(200);
 				expect(res.body.data[0]?.session_total_count).toBe(visibleCount);
-				const enrichmentCall = calls.find((call) => call.projection.includes("session_group_key") && call.groupByCols.length > 0);
+				const enrichmentCall = calls.find(
+					(call) => call.projection.includes("session_group_key") && call.projection.includes("total"),
+				);
 				expect(enrichmentCall?.whereSql).toContain(userId);
 				expect(enrichmentCall?.whereSql).not.toContain(userId === "internal-user-1" ? "internal-user-2" : "internal-user-1");
 			});
@@ -1761,7 +1844,9 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				);
 
 				expect(res.body.data[0]?.session_total_count).toBe(5);
-				const enrichmentCall = calls.find((call) => call.projection.includes("session_group_key") && call.groupByCols.length > 0);
+				const enrichmentCall = calls.find(
+					(call) => call.projection.includes("session_group_key") && call.projection.includes("total"),
+				);
 				expect(enrichmentCall?.whereSql).not.toContain(PROXY_ADMIN_AUTH.user_id);
 			});
 		});

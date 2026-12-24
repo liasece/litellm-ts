@@ -19,6 +19,7 @@ import { BaseRepository } from "../core/db/BaseRepository";
 import type { DrizzleDb } from "../core/db/Database";
 import { createModuleLogger } from "../core/utils/logger";
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
+import { liteLLM_SessionBranches, liteLLM_Sessions } from "../db/schema/sessionBranch";
 import { liteLLM_SpendLogs } from "../db/schema/spendLogs";
 import { LiteLLM_UpstreamKeyAccount } from "../db/schema/upstreamKeyAccount";
 import { normalizeSessionUuid } from "../spend/sessionIdentity";
@@ -215,8 +216,16 @@ export class SpendReportingRepository extends BaseRepository {
 		if (args.statusFilter !== undefined) {
 			if (args.statusFilter === "success") {
 				conditions.push(sql`(${liteLLM_SpendLogs.status} = 'success' OR ${liteLLM_SpendLogs.status} IS NULL)`);
-			} else {
+			} else if (args.statusFilter === "failure" || args.statusFilter === "aborted") {
+				// 历史客户端断开写成了 failure。先让状态索引排除无关行，再用兼容表达式判定这两类。
+				conditions.push(
+					args.statusFilter === "failure"
+						? sql`${liteLLM_SpendLogs.status} = 'failure'`
+						: sql`${liteLLM_SpendLogs.status} IN ('failure', 'aborted')`,
+				);
 				conditions.push(sql`${spendLogStatusSql(liteLLM_SpendLogs.status, liteLLM_SpendLogs.metadata)} = ${args.statusFilter}`);
+			} else {
+				conditions.push(sql`${liteLLM_SpendLogs.status} = ${args.statusFilter}`);
 			}
 		}
 		if (args.minSpend !== undefined) {
@@ -488,6 +497,27 @@ export class SpendReportingRepository extends BaseRepository {
 	}
 
 	/**
+	 * 仅查在途状态时无需和已结算流水合并，直接在同一快照中取回本页。
+	 * @param where - 含鉴权的筛选条件
+	 * @param sortBy - 只有开始时间有真实值，其余字段按进行中置顶的顺序
+	 * @param direction - 排序方向
+	 * @param limit - 页大小
+	 * @param offset - 当前偏移
+	 */
+	async listActiveUiPage(where: SQL, sortBy: SpendLogSortField, direction: SpendSortDirection, limit: number, offset: number) {
+		return await this._db
+			.select(this._uiActiveRequestSelection())
+			.from(liteLLM_ActiveRequests)
+			.where(where)
+			.orderBy(
+				this._directionOf(liteLLM_ActiveRequests.startTime, sortBy === "startTime" ? direction : "desc"),
+				this._directionOf(liteLLM_ActiveRequests.request_id, direction),
+			)
+			.limit(limit)
+			.offset(offset);
+	}
+
+	/**
 	 * 非 startTime 排序时，进行中请求固定置顶：取出该段的请求 ID。
 	 * @param activeWhereClause - 进行中请求的过滤条件
 	 * @param sortDirection - 接口的排序方向（用于同 startTime 的稳定兜底）
@@ -550,9 +580,13 @@ export class SpendReportingRepository extends BaseRepository {
 	 * 只对每页几十行各计算一次，与时间窗大小、日志总量无关。分页键与回表之间可能正好有
 	 * 请求落库或租约回收，来源表查不到时再用另一张表的同一行兜底，避免页面上少一行。
 	 * @param keys - 已排好序的分页键
+	 * @param predicates - 回表时在途行可能已经切换部署或结算，需重新核对筛选条件与访问范围
 	 * @returns 当前页的行（未规范化）
 	 */
-	async hydrateUiPageRows(keys: readonly UiPageRowKey[]): Promise<Array<Record<string, unknown>>> {
+	async hydrateUiPageRows(
+		keys: readonly UiPageRowKey[],
+		predicates?: { active?: SQL; spend: SQL },
+	): Promise<Array<Record<string, unknown>>> {
 		if (keys.length === 0) {
 			return [];
 		}
@@ -572,7 +606,7 @@ export class SpendReportingRepository extends BaseRepository {
 			const rows = await this._db
 				.select(this._uiActiveRequestSelection())
 				.from(liteLLM_ActiveRequests)
-				.where(inArray(liteLLM_ActiveRequests.request_id, activeIds));
+				.where(and(inArray(liteLLM_ActiveRequests.request_id, activeIds), predicates?.active));
 			for (const row of rows) {
 				bySource.set(`active:${String((row as Record<string, unknown>).request_id)}`, row as Record<string, unknown>);
 			}
@@ -583,17 +617,17 @@ export class SpendReportingRepository extends BaseRepository {
 			const rows = await this._db
 				.select(this._uiSpendLogSelection())
 				.from(liteLLM_SpendLogs)
-				.where(inArray(liteLLM_SpendLogs.request_id, migratedToSpend));
+				.where(and(inArray(liteLLM_SpendLogs.request_id, migratedToSpend), predicates?.spend));
 			for (const row of rows) {
 				bySource.set(`fallback:${String((row as Record<string, unknown>).request_id)}`, row as Record<string, unknown>);
 			}
 		}
 		const migratedToActive = missingRequestIds(keys, bySource, "spend");
-		if (migratedToActive.length > 0) {
+		if (migratedToActive.length > 0 && (!predicates || predicates.active)) {
 			const rows = await this._db
 				.select(this._uiActiveRequestSelection())
 				.from(liteLLM_ActiveRequests)
-				.where(inArray(liteLLM_ActiveRequests.request_id, migratedToActive));
+				.where(and(inArray(liteLLM_ActiveRequests.request_id, migratedToActive), predicates?.active));
 			for (const row of rows) {
 				bySource.set(`fallback:${String((row as Record<string, unknown>).request_id)}`, row as Record<string, unknown>);
 			}
@@ -605,26 +639,52 @@ export class SpendReportingRepository extends BaseRepository {
 	}
 
 	/**
-	 * 已落库日志按会话分组计数（Session 列表的 `session_total_count`）。
+	 * 仅供不限定团队的全局管理员使用。总数含无分支的历史行，分支只取本页需要的项。
+	 * 缺少归属的旧分支不使用旧计数，由调用方按流水补查。
+	 * @param groupKeys - 本页会话键
+	 * @param branchIds - 本页分支
+	 */
+	async listGlobalSessionCounts(groupKeys: readonly string[], branchIds: readonly string[]) {
+		return await this._db
+			.select({
+				session_group_key: liteLLM_Sessions.sessionKey,
+				total: liteLLM_Sessions.requestCount,
+				branch_id: liteLLM_SessionBranches.branchId,
+				branch_total: liteLLM_SessionBranches.requestCount,
+			})
+			.from(liteLLM_Sessions)
+			.leftJoin(
+				liteLLM_SessionBranches,
+				and(
+					eq(liteLLM_Sessions.sessionKey, liteLLM_SessionBranches.sessionKey),
+					inArray(liteLLM_SessionBranches.branchId, [...branchIds]),
+					sql`${liteLLM_SessionBranches.scopeId} IS NOT NULL`,
+				),
+			)
+			.where(inArray(liteLLM_Sessions.sessionKey, [...groupKeys]));
+	}
+
+	/**
+	 * 在同一份可见行里计算会话与分支计数。未出现在本页的分支合并到 NULL 组，
+	 * 避免长会话把所有分支都发回应用。所有组求和仍是完整的会话可见总数。
 	 * @param groupKeys - 规范会话键
 	 * @param visibilityClause - 已鉴权的可见性条件
-	 * @returns 每个会话键的已落库行数
+	 * @param branchIds - 本页需要单独计数的分支
 	 */
-	async countSpendLogsBySessionGroup(
-		groupKeys: readonly string[],
-		visibilityClause: SQL,
-	): Promise<Array<{ readonly session_group_key: string; readonly total: number }>> {
-		return (await this._db
+	async countSpendLogsBySessionGroup(groupKeys: readonly string[], visibilityClause: SQL, branchIds: readonly string[] = []) {
+		const branch = liteLLM_SpendLogs.branch_id;
+		const pageBranch = branchIds.length
+			? sql<string | null>`CASE WHEN ${inArray(branch, [...branchIds])} THEN ${branch} END`
+			: sql<null>`NULL`;
+		return await this._db
 			.select({
 				session_group_key: liteLLM_SpendLogs.session_group_key,
+				branch_id: pageBranch.as("page_branch"),
 				total: sql<number>`COUNT(*)`,
 			})
 			.from(liteLLM_SpendLogs)
 			.where(and(inArray(liteLLM_SpendLogs.session_group_key, [...groupKeys]), visibilityClause))
-			.groupBy(liteLLM_SpendLogs.session_group_key)) as unknown as Array<{
-			readonly session_group_key: string;
-			readonly total: number;
-		}>;
+			.groupBy(liteLLM_SpendLogs.session_group_key, sql`page_branch`);
 	}
 
 	/**
@@ -923,6 +983,7 @@ export class SpendReportingRepository extends BaseRepository {
 			requester_ip_address: liteLLM_SpendLogs.requester_ip_address,
 			session_id: liteLLM_SpendLogs.session_id,
 			session_group_key: liteLLM_SpendLogs.session_group_key,
+			branch_id: liteLLM_SpendLogs.branch_id,
 			status: spendLogStatusSql(liteLLM_SpendLogs.status, liteLLM_SpendLogs.metadata),
 			mcp_namespaced_tool_name: liteLLM_SpendLogs.mcp_namespaced_tool_name,
 			agent_id: liteLLM_SpendLogs.agent_id,

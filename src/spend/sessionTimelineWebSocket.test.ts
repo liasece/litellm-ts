@@ -210,6 +210,24 @@ describe("session timeline stream", () => {
 		}
 	});
 
+	it("绑定到所选分支的订阅不会重置为全会话", async () => {
+		const server = http.createServer();
+		const create = jest.fn(() => createState({ snapshot, updates: [] }));
+		registerSpendSessionTimelineStreamWebSocket(server, createContainer(), { createState: create });
+		const port = await listen(server);
+		const socket = openSocket(port, "session_id=session-1&lineage_branch_id=b_child");
+		try {
+			await waitOpen(socket);
+			expect(create).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ groupKey: "s:session-1", lineageBranchId: "b_child" }),
+			);
+		} finally {
+			await terminate(socket);
+			await close(server);
+		}
+	});
+
 	it("rejects the upgrade when the session group parameters are invalid", async () => {
 		const server = http.createServer();
 		registerSpendSessionTimelineStreamWebSocket(server, createContainer(), {

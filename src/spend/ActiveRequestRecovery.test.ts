@@ -34,17 +34,38 @@ function runWith(execute: jest.Mock) {
 }
 
 describe("active request startup recovery", () => {
-	it("converts all old-process in-progress rows in one transaction", async () => {
-		const execute = jest.fn().mockResolvedValue({
-			rows: [{ request_id: "req-a" }, { request_id: "req-b" }],
+	it("中断流水先提交，随后用保留的输入补分支；归并失败不回滚回收", async () => {
+		const operations: string[] = [];
+		const execute = jest.fn(async (statement: unknown) => {
+			const text = sqlText(statement);
+			if (text.includes("WITH orphaned")) {
+				operations.push("recover");
+				return { rows: [{ request_id: "req-a" }] };
+			}
+			if (text.includes("litellm_assign_branch")) {
+				operations.push("link");
+				throw new Error("simulated failure");
+			}
+			return {
+				rows: [
+					{
+						request_id: "req-a",
+						call_type: "amessages",
+						groupKey: "s:group",
+						api_key: "owner",
+						messages: {},
+						proxy_server_request: { body: { messages: [{ role: "user", content: "test" }] } },
+					},
+				],
+			};
 		});
-		const transaction = jest.fn((callback: (tx: { execute: typeof execute }) => Promise<number>) => callback({ execute: execute }));
-		const abortedAt = new Date("2026-07-27T12:00:00.000Z");
-
-		await expect(abortOrphanedActiveRequests({ transaction: transaction } as never, abortedAt)).resolves.toBe(2);
-
-		expect(transaction).toHaveBeenCalledTimes(1);
-		expect(execute).toHaveBeenCalledTimes(1);
+		const transaction = async (callback: (tx: { execute: typeof execute }) => Promise<unknown>) => {
+			const result = await callback({ execute: execute });
+			operations.push("committed");
+			return result;
+		};
+		await expect(abortOrphanedActiveRequests({ transaction: transaction } as never)).resolves.toBe(1);
+		expect(operations).toEqual(["recover", "committed", "link"]);
 	});
 
 	it("returns zero when the previous process left no active requests", async () => {

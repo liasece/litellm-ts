@@ -157,18 +157,38 @@ export interface TimelineSocketCallbacks {
 	frame(frame: Record<string, unknown>): void;
 	close(): void;
 }
-export type TimelineSocketFactory = (group: SessionGroupRef, teamId: string | undefined, callbacks: TimelineSocketCallbacks) => () => void;
+export type TimelineSocketFactory = (
+	group: SessionGroupRef,
+	teamId: string | undefined,
+	callbacks: TimelineSocketCallbacks,
+	lineageBranchId?: string,
+) => () => void;
 export interface SessionTimelineApi {
+	lineage?: typeof fetchSessionLineageBranches;
 	fetch(
 		group: SessionGroupRef,
 		teamId?: string,
-		options?: { before?: string | null; after?: string | null; direction?: "forward" | "backward"; signal?: AbortSignal },
+		options?: {
+			lineageBranchId?: string;
+			before?: string | null;
+			after?: string | null;
+			direction?: "forward" | "backward";
+			signal?: AbortSignal;
+		},
 	): Promise<SessionTimelineResponse>;
 }
+// 旁路请求也可能是独立的消息序列分支。明确选择时按分支计数口径读取，避免有节点却无事件。
+function selectLineage(params: URLSearchParams, id?: string) {
+	if (!id) return;
+	params.set("lineage_branch_id", id);
+	params.set("include_auxiliary", "true");
+}
 export const sessionTimelineApi: SessionTimelineApi = {
+	lineage: fetchSessionLineageBranches,
 	async fetch(group, teamId, options = {}) {
 		const params = new URLSearchParams({ session_group_type: group.type, session_group_id: group.id });
 		if (teamId) params.set("team_id", teamId);
+		selectLineage(params, options.lineageBranchId);
 		if (options.before) params.set("before", options.before);
 		if (options.after) params.set("after", options.after);
 		if (options.direction) params.set("direction", options.direction);
@@ -195,11 +215,12 @@ export const sessionTimelineApi: SessionTimelineApi = {
 		return parseSessionTimeline(await response.json());
 	},
 };
-export const openSessionTimelineSocket: TimelineSocketFactory = (group, teamId, callbacks) => {
+export const openSessionTimelineSocket: TimelineSocketFactory = (group, teamId, callbacks, lineageBranchId) => {
 	const url = new URL(getApiBaseUrl() + "/spend/logs/session/timeline/stream", window.location.origin);
 	url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 	url.searchParams.set("session_group_type", group.type);
 	url.searchParams.set("session_group_id", group.id);
+	selectLineage(url.searchParams, lineageBranchId);
 	if (teamId) url.searchParams.set("team_id", teamId);
 	const socket = new WebSocket(url, ["litellm-log-stream"]);
 	socket.onopen = callbacks.open;

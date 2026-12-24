@@ -25,11 +25,14 @@ describe("computeFloatingPanelPosition", () => {
 		expect(position.maxHeight).toBe(viewport.height - 8 - (anchor.bottom + 6));
 	});
 
-	it("fill 模式下方空间不足时回退到默认翻转，不渲染成一条", () => {
+	it("fill 模式下方空间不足时仍保持向下，加载更多选项不改变定位", () => {
 		const viewport = { width: 1000, height: 200 };
 		const position = computeFloatingPanelPosition(anchor, { width: 288, height: 120 }, viewport, { fill: true, gap: 6, margin: 8 });
-		// 剩余空间 200-8-106=86 < 240，回退：向下放不下就抬到上方。
-		expect(position.top).toBeLessThan(anchor.top);
+		expect(position.top).toBe(anchor.bottom + 6);
+		expect(position.maxHeight).toBe(86);
+		expect(computeFloatingPanelPosition(anchor, { width: 288, height: 3000 }, viewport, { fill: true, gap: 6, margin: 8 })).toEqual(
+			position,
+		);
 	});
 
 	it("左右位置被夹在视口内", () => {

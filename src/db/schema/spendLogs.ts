@@ -82,7 +82,7 @@ export const liteLLM_SpendLogs = pgTable(
 			() => sql`litellm_session_group_key(metadata, session_id, request_id)`,
 		),
 		status: text("status").$type<SpendLogStatus>(),
-		/** 会话分支 ID（P1）：结算时按消息块前缀归并写入；历史行为 NULL。 */
+		/** 内部分支标识。未保留有效消息快照或尚未归并时为空。 */
 		branch_id: text("branch_id"),
 		mcp_namespaced_tool_name: text("mcp_namespaced_tool_name"),
 		/**
@@ -98,6 +98,7 @@ export const liteLLM_SpendLogs = pgTable(
 		startTimeRequestIdIdx: index("idx_spend_logs_start_time_request_id").on(table.startTime, table.request_id),
 		endUserIdx: index("idx_spend_logs_end_user").on(table.end_user),
 		sessionIdIdx: index("idx_spend_logs_session_id").on(table.session_id),
+		sessionBranchIdx: index("idx_spend_logs_session_branch").on(table.session_group_key, table.branch_id),
 		sessionGroupTimeIdx: index("idx_spend_logs_session_group_time").on(table.session_group_key, table.startTime, table.request_id),
 		// Error Code 过滤是等值匹配，索引能把「窗口内逐行解压 metadata」换成精确查找。
 		// key_alias 过滤保持 Python 的 LIKE '%x%' 语义，btree 用不上，因此不为它建索引。

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSessionTimelineStore } from "./SessionTimelineStore";
-import type { SessionTimelineApi } from "../api/SessionTimelineApi";
+import type { SessionTimelineApi, TimelineSocketCallbacks, SessionLineageBranch } from "../api/SessionTimelineApi";
 import type { SessionTimelineEvent, SessionTimelineResponse } from "../support/SessionTimelineModels";
 
 function event(id: string, branchId: string, timestamp: string): SessionTimelineEvent {
@@ -54,6 +54,98 @@ describe("SessionTimelineStore branches", () => {
 		expect(store.activeBranchId.value).toBe("side");
 		expect(store.displayed.value.map((item) => item.id)).toEqual(["side-1"]);
 		expect(api.fetch).toHaveBeenCalledTimes(1);
+		store.dispose();
+	});
+});
+
+function branch(id: string): SessionLineageBranch {
+	return {
+		branch_id: id,
+		parent_branch_id: null,
+		request_count: 1,
+		base_depth: 0,
+		head_depth: 1,
+		first_request_id: null,
+		last_request_id: null,
+		created_at: "2026-01-01",
+		updated_at: "2026-01-01",
+	};
+}
+
+describe("消息序列分支", () => {
+	it("选中分支后按新范围分页，丢弃旧连接推送，取消选择后回到全会话", async () => {
+		const group = { type: "session_id" as const, id: "group" };
+		const first = { ...response, window: { ...response.window!, has_more: true, before: "next" } };
+		const fetch = vi.fn().mockResolvedValue(first);
+		const frames: TimelineSocketCallbacks[] = [];
+		const subscriptions: (string | undefined)[] = [];
+		const store = createSessionTimelineStore({
+			api: { fetch, lineage: async () => [branch("b_child")] },
+			socket: (_group, _team, callbacks, id) => {
+				frames.push(callbacks);
+				subscriptions.push(id);
+				return () => {};
+			},
+		});
+		store.bind(group, "team");
+		await store.refresh();
+		store.setBranch("side");
+		await store.setLineageBranch("b_child");
+		expect(store.displayed.value.map((item) => item.id)).toEqual(["main-2", "side-1", "main-1"]);
+		frames[0]!.frame({ type: "snapshot", group, data: { ...response, data: [] } });
+		expect(store.displayed.value).toHaveLength(3);
+		await store.loadEarlier();
+		expect(fetch).toHaveBeenLastCalledWith(group, "team", expect.objectContaining({ lineageBranchId: "b_child", before: "next" }));
+		await store.setNewestFirst(false);
+		expect(fetch).toHaveBeenLastCalledWith(
+			group,
+			"team",
+			expect.objectContaining({ lineageBranchId: "b_child", direction: "forward" }),
+		);
+		await store.setLineageBranch();
+		expect(store.activeBranchId.value).toBe("main");
+		expect(subscriptions).toEqual([undefined, "b_child"]);
+		await store.setNewestFirst(true);
+		expect(subscriptions).toEqual([undefined, "b_child", undefined]);
+		store.dispose();
+	});
+
+	it("在途增量不重读分支列表，切换团队后迟到的分支响应无效", async () => {
+		const group = { type: "session_id" as const, id: "group" };
+		let finish!: (branches: SessionLineageBranch[]) => void;
+		const pending = new Promise<SessionLineageBranch[]>((resolve) => {
+			finish = resolve;
+		});
+		const lineage = vi
+			.fn()
+			.mockReturnValueOnce(pending)
+			.mockResolvedValue([branch("b_new")]);
+		const frames: TimelineSocketCallbacks[] = [];
+		const store = createSessionTimelineStore({
+			api: { fetch: async () => response, lineage },
+			socket: (_group, _team, callbacks) => {
+				frames.push(callbacks);
+				return () => {};
+			},
+		});
+		store.bind(group, "a");
+		await store.refresh();
+		const update = {
+			type: "update",
+			group,
+			data: { upsert: [], summary: { ...response.summary, request_count: 4, in_progress_request_count: 1 }, active_requests: [] },
+		};
+		frames[0]!.frame(update);
+		frames[0]!.frame(update);
+		store.bind(group, "b");
+		await store.refresh();
+		finish([branch("b_old")]);
+		await pending;
+		expect(store.state.lineage.map((item) => item.branch_id)).toEqual(["b_new"]);
+		expect(lineage).toHaveBeenCalledTimes(2);
+		frames[1]!.frame(update);
+		frames[1]!.frame({ ...update, data: { ...update.data, summary: { ...response.summary, request_count: 4 } } });
+		expect(lineage).toHaveBeenCalledTimes(3);
 		store.dispose();
 	});
 });

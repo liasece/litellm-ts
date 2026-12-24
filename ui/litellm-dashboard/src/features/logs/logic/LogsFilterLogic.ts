@@ -58,3 +58,26 @@ export function hasBackendLogFilters(filters: LogFilterState): boolean {
 		filters[FILTER_KEYS.MODEL].length
 	);
 }
+
+export const LOG_ERROR_STATUSES: readonly string[] = ["failure", "aborted"];
+
+/** 表头只提交当前列。缺席表示保留，显式空值表示清空，包括取消最后一个模型。 */
+export function logColumnPatch(entries: readonly { key: string; value: string }[]): Partial<LogFilterState> {
+	const patch: Partial<LogFilterState> = {};
+	const models = new Set<string>();
+	let touchesModels = false;
+	for (const { key, value } of entries) {
+		if (key === FILTER_KEYS.MODEL) {
+			touchesModels = true;
+			if (value) models.add(value);
+		} else if (key !== "startTime") patch[key as ScalarFilterKey] = value;
+	}
+	if (touchesModels) patch[FILTER_KEYS.MODEL] = [...models];
+	return patch;
+}
+
+/** 所有入口共用同一个约束，避免工具栏、移除标签或恢复链接后留下不可编辑的条件。 */
+export function normalizeLogFilters(filters: LogFilterState): LogFilterState {
+	if (LOG_ERROR_STATUSES.includes(filters[FILTER_KEYS.STATUS])) return filters;
+	return { ...filters, [FILTER_KEYS.ERROR_CODE]: "", [FILTER_KEYS.ERROR_MESSAGE]: "" };
+}

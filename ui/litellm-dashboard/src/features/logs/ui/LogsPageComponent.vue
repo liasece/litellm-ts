@@ -13,7 +13,7 @@ import UiAlert from "../../platform/ui/UiAlert.vue";
 import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
 import { createLogsListStore } from "../stores/LogsListStore";
 import { createLogsSettingsStore } from "../stores/LogsSettingsStore";
-import { FILTER_KEYS, type LogFilterState, type ScalarFilterKey } from "../logic/LogsFilterLogic";
+import { FILTER_KEYS, LOG_ERROR_STATUSES, logColumnPatch, type ScalarFilterKey } from "../logic/LogsFilterLogic";
 import { navigableSessionGroup } from "../logic/LogsIdentityLogic";
 import { filteredLogPosition } from "../logic/LogNavigationLogic";
 import { endUserChoices, endUserChoicesQuery } from "../logic/LogsFilterChoicesLogic";
@@ -127,9 +127,8 @@ const STATUS_FILTER_OPTIONS: readonly UiTableFilterChoice[] = [
 		value: "aborted",
 	},
 ];
-const filterTexts = ref<Record<string, string>>({});
-/** Model 多选 chip 的展示文本：部署 ID → 候选项标签；URL 恢复时没有标签，回退到 ID。 */
-const modelFilterTexts = ref<Record<string, string>>({});
+// 模型名决定图标，部署 ID 决定查询。只保留当前选择，避免跨搜索长期积累候选。
+const modelSelections = ref(new Map<string, UiTableActiveFilter>());
 
 function statusLabel(value: string): string {
 	return STATUS_FILTER_OPTIONS.find((option) => option.value === value)?.label ?? value;
@@ -146,21 +145,23 @@ function teamChoices(term: string): UiTableFilterChoice[] {
 		return [{ value: team.team_id, label: alias || team.team_id, description: alias ? team.team_id : undefined }];
 	});
 }
-async function modelChoices(term: string): Promise<UiTableFilterChoice[]> {
-	const page = await fetchChoicePage("model", 1, 50, term);
-	return page.options.map((option) => ({
-		value: option.value,
-		label: option.label,
-		// 部署 ID 用于推断供应方图标；候选项与 chip 都靠它显示模型图标。
-		iconModel: option.modelName || option.value,
-	}));
+async function modelChoices(term: string, page: number, signal: AbortSignal) {
+	const result = await fetchChoicePage("model", page, 50, term, signal);
+	return {
+		options: result.options.map((option) => ({
+			value: option.value,
+			label: option.label,
+			iconModel: option.modelName || option.value,
+		})),
+		hasMore: result.page < result.pages,
+	};
 }
-async function keyAliasChoices(term: string): Promise<UiTableFilterChoice[]> {
-	const page = await fetchChoicePage("key-alias", 1, 50, term);
-	return page.options.map((option) => ({ value: option.value, label: option.label }));
+async function keyAliasChoices(term: string, page: number, signal: AbortSignal) {
+	const result = await fetchChoicePage("key-alias", page, 50, term, signal);
+	return { options: result.options, hasMore: result.page < result.pages };
 }
-async function customerChoices(term: string): Promise<UiTableFilterChoice[]> {
-	return endUserChoices(await requestJson(endUserChoicesQuery(term)));
+async function customerChoices(term: string, _page: number, signal: AbortSignal): Promise<UiTableFilterChoice[]> {
+	return endUserChoices(await requestJson(endUserChoicesQuery(term), { signal }));
 }
 const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() => ({
 	status: [
@@ -170,13 +171,13 @@ const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() 
 			label: t("Error Code"),
 			control: { kind: "select", searchable: true, creatable: true, options: ERROR_CODE_OPTIONS },
 			// 错误码/错误信息只对没成功的请求有意义；仅在失败/中断状态下展示。
-			visibleWhen: { key: FILTER_KEYS.STATUS, values: ["failure", "aborted"] },
+			visibleWhen: { key: FILTER_KEYS.STATUS, values: LOG_ERROR_STATUSES },
 		},
 		{
 			key: FILTER_KEYS.ERROR_MESSAGE,
 			label: t("Error Message"),
 			control: { kind: "text", placeholder: t("Filter error message") },
-			visibleWhen: { key: FILTER_KEYS.STATUS, values: ["failure", "aborted"] },
+			visibleWhen: { key: FILTER_KEYS.STATUS, values: LOG_ERROR_STATUSES },
 		},
 	],
 	team_name: [
@@ -239,12 +240,16 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 			key,
 			label,
 			value,
-			text: text || filterTexts.value[key] || value,
+			text: text || value,
 			match,
 		});
 	};
 	add(FILTER_KEYS.STATUS, t("Status"), statusLabel(filters[FILTER_KEYS.STATUS]));
-	add(FILTER_KEYS.ERROR_CODE, t("Error Code"));
+	add(
+		FILTER_KEYS.ERROR_CODE,
+		t("Error Code"),
+		ERROR_CODE_OPTIONS.find((option) => option.value === filters[FILTER_KEYS.ERROR_CODE])?.label,
+	);
 	add(FILTER_KEYS.ERROR_MESSAGE, t("Error Message"), undefined, "fuzzy");
 	add(FILTER_KEYS.TEAM_ID, t("Team ID"), teamLabel(filters[FILTER_KEYS.TEAM_ID]));
 	add(FILTER_KEYS.KEY_HASH, t("Key Hash"), undefined, "fuzzy");
@@ -253,43 +258,33 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	add(FILTER_KEYS.SESSION_ID, t("Session ID"), undefined, "fuzzy");
 	add(FILTER_KEYS.USER_ID, t("User ID"), undefined, "fuzzy");
 	add(FILTER_KEYS.END_USER, t("End User"));
-	// Model 多选：每个部署 ID 一条 chip，可单独移除；图标按 ID 推断供应方。
+	// 从链接恢复时没有候选元数据，优先用同一部署的日志补全图标。
 	for (const model of filters[FILTER_KEYS.MODEL]) {
-		if (!model) continue;
+		const selection = modelSelections.value.get(model);
+		const name = selection?.iconModel || list.page.value.data.find((row) => row.model_id === model)?.model;
 		entries.push({
 			key: FILTER_KEYS.MODEL,
 			label: t("Model"),
 			value: model,
-			text: modelFilterTexts.value[model] || model,
+			text: selection?.text || (name && name !== model ? name + " (" + model + ")" : model),
 			match: "exact",
-			iconModel: model,
+			iconModel: name || model,
 		});
 	}
 	return entries;
 });
 function applyLogFilters(entries: readonly UiTableActiveFilter[]): void {
-	const next: Partial<LogFilterState> = {};
-	const models: string[] = [];
-	for (const entry of entries) {
-		if (entry.key === "startTime") continue;
-		if (entry.key === FILTER_KEYS.MODEL) {
-			if (entry.value) {
-				models.push(entry.value);
-				modelFilterTexts.value[entry.value] = entry.text || entry.value;
-			}
-			continue;
-		}
-		next[entry.key as ScalarFilterKey] = entry.value;
-		if (entry.value) filterTexts.value[entry.key] = entry.text || entry.value;
-		else delete filterTexts.value[entry.key];
+	const patch = logColumnPatch(entries);
+	if (patch[FILTER_KEYS.MODEL]) {
+		modelSelections.value = new Map(
+			entries.filter((entry) => entry.key === FILTER_KEYS.MODEL && entry.value).map((entry) => [entry.value, entry]),
+		);
 	}
-	next[FILTER_KEYS.MODEL] = models;
-	list.applyFilters(next);
+	list.applyFilters(patch);
 }
 function searchRequest(value: string | number | null) {
 	const requestId = String(value ?? "").trim();
 	if (list.state.filters[FILTER_KEYS.REQUEST_ID] === requestId) return;
-	delete filterTexts.value[FILTER_KEYS.REQUEST_ID];
 	list.applyFilters({ [FILTER_KEYS.REQUEST_ID]: requestId });
 }
 function removeLogFilter(key: string, value?: string): void {
@@ -300,25 +295,21 @@ function removeLogFilter(key: string, value?: string): void {
 	if (key === FILTER_KEYS.MODEL) {
 		// 多选字段：只移除被点的那一个值；不带 value 时清空全部。
 		const remaining = value ? list.state.filters[FILTER_KEYS.MODEL].filter((model) => model !== value) : [];
-		if (value) delete modelFilterTexts.value[value];
+		if (value) modelSelections.value.delete(value);
 		list.applyFilters({ [FILTER_KEYS.MODEL]: remaining });
 		return;
 	}
-	delete filterTexts.value[key];
 	const cleared: Partial<Record<ScalarFilterKey, string>> = { [key as ScalarFilterKey]: "" };
 	list.applyFilters(cleared);
 }
 function clearLogFilters(): void {
-	filterTexts.value = {};
-	modelFilterTexts.value = {};
+	modelSelections.value.clear();
 	list.clearFilters();
 	// “Clear all” 也清除时间范围；否则 chip 消失后列表仍被旧时间窗约束。
 	list.selectInterval(ALL_TIME_INTERVAL.value, ALL_TIME_INTERVAL.unit);
 }
 /** 工具栏的 Failures only 只是 Status 筛选的快捷入口，写回同一份筛选状态。 */
 function setStatusFilter(value: string): void {
-	filterTexts.value[FILTER_KEYS.STATUS] = value ? statusLabel(value) : "";
-	if (!value) delete filterTexts.value[FILTER_KEYS.STATUS];
 	list.applyFilters({ [FILTER_KEYS.STATUS]: value });
 }
 function openLog(log: LogEntry, writeUrl = true) {
@@ -412,6 +403,7 @@ onBeforeUnmount(() => {
 watch(
 	() => route.fullPath,
 	() => {
+		modelSelections.value.clear();
 		list.restoreUrl(window.location.search);
 	},
 );

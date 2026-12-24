@@ -249,6 +249,14 @@
       "tag": "0030_session_branches",
       "file": "0030_session_branches.sql",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798101000000,
+      "tag": "0031_session_prefixes",
+      "file": "0031_session_prefixes.sql",
+      "breakpoints": true
     }
   ]
 }

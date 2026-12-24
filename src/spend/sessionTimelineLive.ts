@@ -77,6 +77,8 @@ export const SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST = 40;
 export interface SessionTimelineScope {
 	/** 规范会话分组键（`s:<uuid>` 或 `c:<user>`） */
 	readonly groupKey: string;
+	/** 仅查看指定的已结算消息序列分支。 */
+	readonly lineageBranchId?: string;
 	/** 是否保留 Claude Code 内部服务调用 */
 	readonly includeAuxiliary: boolean;
 	/** SpendLogs 的可见性条件，已包含显式 team 的成员校验 */
@@ -213,7 +215,11 @@ interface SessionTimelinePayloadPlan {
  * @param scope - 读取范围
  */
 function sessionBaseClause(db: NodePgDatabase<typeof schema>, scope: SessionTimelineScope): SQL {
-	return and(spendReportingRepositoryFor(db).sessionGroupClause(scope.groupKey), scope.visibilityClause) as SQL;
+	return and(
+		spendReportingRepositoryFor(db).sessionGroupClause(scope.groupKey),
+		scope.visibilityClause,
+		scope.lineageBranchId ? sessionTimelineRepositoryFor(db).lineageBranchClause(scope.lineageBranchId) : undefined,
+	) as SQL;
 }
 
 /**
@@ -533,6 +539,7 @@ export async function readSessionTimelineBatch(
 		scope.includeAuxiliary,
 		baselineMessageCount,
 		options.direction === "forward" && options.after == null,
+		Boolean(scope.lineageBranchId) && !options.since && (direction === "forward" ? !options.after : !windowHasMore),
 	);
 	const compactArrayPayloadRequestIds = [...payloadPlan.indicesByRequestId.keys()].filter(
 		(requestId) => (payloadPlan.indicesByRequestId.get(requestId)?.length ?? 0) > 0,
@@ -942,12 +949,14 @@ function effectiveTimelineMessageCount(row: {
  * session's opening system message even when the payload is compacted to its tail. Without it,
  * a large session's system prompt (often hundreds of messages before the tail) disappears from
  * the very page that claims to show the conversation from the beginning.
+ * @param includeBranchOrigin - 首次读到分支起点时保留继承的完整上下文，包括尾部窗口之前的分叉点。
  */
 function planSessionTimelinePayloads(
 	rows: readonly SessionTimelineDescriptorRow[],
 	includeAuxiliary: boolean,
 	initialSeenMessageCount: number,
 	includeLeadingSystem = false,
+	includeBranchOrigin = false,
 ): SessionTimelinePayloadPlan {
 	let seenMessageCount = initialSeenMessageCount;
 	const indicesByRequestId = new Map<string, readonly number[]>();
@@ -982,7 +991,10 @@ function planSessionTimelinePayloads(
 				// snapshot only: on long agent sessions the full snapshot reaches
 				// hundreds of megabytes, and dumping it would dominate the response
 				// while the older part is already covered by earlier pages.
-				const rescanStart = Math.max(0, messageCount - SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST);
+				// 分支的首个可见快照可能是唯一包含早期改写和共同前缀的请求。
+				// 仅用户明确选择分支、翻到起点时展开一次，普通会话和中间页仍按预算读尾部。
+				const rescanStart =
+					includeBranchOrigin && row === rows[0] ? 0 : Math.max(0, messageCount - SESSION_TIMELINE_MAX_MESSAGES_PER_REQUEST);
 				indicesByRequestId.set(
 					row.request_id,
 					Array.from({ length: messageCount - rescanStart }, (_unused, index) => rescanStart + index),
@@ -1190,7 +1202,7 @@ class SQLSessionTimelineStreamState implements SessionTimelineStreamState {
 	 * 整段累积历史，既拖慢首屏，又让响应体积成倍增长。
 	 */
 	private get _includesActive(): boolean {
-		return this._window.direction !== "forward" && !this._window.before && !this._window.after;
+		return !this._scope.lineageBranchId && this._window.direction !== "forward" && !this._window.before && !this._window.after;
 	}
 
 	/** 读取完整快照并把它作为下一次增量的基线。 */

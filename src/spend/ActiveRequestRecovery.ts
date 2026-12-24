@@ -17,14 +17,42 @@ import { spendRepositoryFor } from "../repositories/SpendRepository";
 import {
 	type SpendLogBlockRecord,
 	collectReferencedBlockIds,
+	hydrateSpendLogRows,
 	collectSpendLogBlocks,
 	prepareSpendLogProxyForStorage,
 	selectMissingSpendLogBlocks,
 	shouldDeduplicateSpendLogBlocks,
 } from "./SpendLogBlocks";
+import { assignSessionBranch, recoveredSessionInputs } from "../repositories/SessionBranchRepository";
+import { buildSessionPath } from "./sessionBranch";
 import { publishSpendLogChange } from "./spendLogChangeFeed";
 
 const logger = createModuleLogger("Spend:ActiveRequestRecovery");
+
+/**
+ * 在回收流水提交后补归属。失败不影响已提交的中断结算，历史修复也能重放同一份快照。
+ * @param db - 流水库
+ * @param ids - 刚回收的请求标识
+ */
+async function linkRecoveredSessions(db: DrizzleDb, ids: readonly string[]): Promise<void> {
+	if (!ids.length) {
+		return;
+	}
+	try {
+		await db.transaction(async (tx) => {
+			const rows = await recoveredSessionInputs(tx, ids);
+			const snapshots = await hydrateSpendLogRows(tx, rows);
+			for (const row of snapshots) {
+				const path = buildSessionPath(row);
+				if (path) {
+					await assignSessionBranch(tx, row.request_id, path);
+				}
+			}
+		});
+	} catch {
+		logger.warn("中断请求分支待重算", { count: ids.length });
+	}
+}
 
 /** 回收事务句柄，用于在同一个事务里补做内容寻址编码。 */
 type RecoveryTransaction = Parameters<Parameters<NodePgDatabase<typeof schema>["transaction"]>[0]>[0];
@@ -127,12 +155,13 @@ export async function abortOrphanedActiveRequests(db: NodePgDatabase<typeof sche
 	const recovered = await db.transaction(async (tx) => {
 		const requestIds = await spendRepositoryFor(db).abortOrphanedActiveRequests(tx, abortedAt);
 		await encodeRecoveredRequestPayloads(tx, requestIds, ACTIVE_REQUEST_ABORT_REASON_SERVER_RESTART);
-		return requestIds.length;
+		return requestIds;
 	});
-	if (recovered > 0) {
+	if (recovered.length > 0) {
 		publishSpendLogChange();
 	}
-	return recovered;
+	await linkRecoveredSessions(db, recovered);
+	return recovered.length;
 }
 
 /**
@@ -148,10 +177,11 @@ export async function reapExpiredActiveRequests(db: NodePgDatabase<typeof schema
 	const recovered = await db.transaction(async (tx) => {
 		const requestIds = await spendRepositoryFor(db).reapExpiredActiveRequests(tx, now);
 		await encodeRecoveredRequestPayloads(tx, requestIds, ACTIVE_REQUEST_ABORT_REASON_LEASE_EXPIRED);
-		return requestIds.length;
+		return requestIds;
 	});
-	if (recovered > 0) {
+	if (recovered.length > 0) {
 		publishSpendLogChange();
 	}
-	return recovered;
+	await linkRecoveredSessions(db, recovered);
+	return recovered.length;
 }

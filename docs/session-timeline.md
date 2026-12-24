@@ -59,18 +59,19 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 
 ## 消息序列分支（血缘）
 
-上面的 Tab 只按 system 提示词区分上下文。同一上下文内部还可能发生客户端改写历史、重试或平行编辑，两条请求的 system 完全相同，只有 `messages` 序列不同，Tab 无法区分。这类差异由结算时归并出的**消息序列分支**表达，它与 Git 的 blob/commit/branch 同构：
+客户端声明的会话键负责分组，网关生成的分支标识负责区分内部对话。旧的展示 Tab 仍按首条 system 提示词分组。事件里的 `branch_id` 表示 Tab，`lineage_branch_id` 对应流水中的 `branch_id`。
 
-1. 消息按内容寻址（`LiteLLM_SpendLogBlocks`），块 ID 只认内容、不认顺序，顺序由有序块 ID 数组承载。
-2. 一次请求的序列与该会话现有分支的 `head_prefix` 逐位比较。`head` 是序列前缀就推进该分支；有公共前缀但不在延长线上，就以该前缀为分叉点新建子分支；零共享则新建根分支。
-3. 归并与 SpendLogs 行插入在同一事务内，同会话用事务级 advisory lock 串行化；回滚不会留下已推进却没有对应流水的分支。
-4. 分支 ID 由我们生成（`b_<uuid>`），写入 `LiteLLM_SpendLogs.branch_id`。历史行保持 `NULL`，不回溯回填。
+- `LiteLLM_Sessions` 是所有已结算流水的会话总数投影，包含更早的无分支记录。全局管理员可直接使用。指定团队或权限受限的请求始终从可见流水统计。
+- `LiteLLM_SessionBranches` 维护各内部对话的父节点、分叉深度、当前深度和已结算请求数。列表保留 `session_total_count`，另给出 `branch_total_count`。分支摘要的首末请求、时间和数量取自当前可见行。不可见的父节点不下发。
+- `LiteLLM_SessionPrefixes` 记录每个有序前缀的首次归属。消息块身份只由单条消息的内容决定，额外的路径标识才包含顺序。起点包含会话键、组织、团队、密钥归属、用户与最终用户。协议层的缓存标注和等价文本表示经归一化处理，工具参数保持原义，存储用的块标识不变。
 
-事件上的两个字段口径不同，不能混用：`branch_id` 是上面的展示 Tab（system 首行推导），`lineage_branch_id` 是这里的消息序列分支（`SpendLogs.branch_id`）。
+常规写入先准备路径，流水主键确认新增后才在同一事务内归并。按会话锁定总数行，以二分查找命中最长前缀。已知前缀直接归原分支，较短快照不移动分支末端。当前分支的追加只插入新前缀。改写历史时从共享前缀的归属分支分叉，完全无交集才新建根。并列候选的最近更新时间不决定父子关系。父子关系表示消息前缀归属，无法证明客户端实际操作的先后动机。
 
-血缘身份不能直接用存储层块 ID。客户端对同一条消息可能给出等价但不同的序列化：`content` 有时是字符串、有时是单元素 text 块数组，块上还可能带请求级 `cache_control`。按字节比较会让线性追加的对话每一轮都判成分叉，因此分支比较使用归一化后的身份（去掉 `cache_control`、把字符串内容统一成 text 块数组）。存储层块 ID 不变，它服务去重与寻址。
+正常结算使用已投影的会话键。服务重启和租约过期的中断请求，先提交回收流水，再按保留下来的请求快照补归属。未保存有效消息和会话键时不推断分支。仅有增量输入的 Responses 按前置响应标识隔离，不补造从未记录的上下文。
 
-`GET /spend/logs/session/branches` 以 SpendLogs 的可见性为锚点，只返回调用方可见的分支，`request_count` 是可见行计数而不是全局计数；前缀数组只返回深度（`base_depth` / `head_depth`），不下发完整块 ID 列表。
+时间线 HTTP 与 WebSocket 都支持 `lineage_branch_id`。选定分支后在服务端限定分页、统计和增量范围，只包含已结算请求。分支起点加载首条可见快照，避免等长历史改写时遗漏较早的不同消息。界面不再叠加 system Tab。未选分支时沿用原有的整个会话窗口。
+
+相关入口为 `sessionBranch.ts`、`SessionBranchRepository.ts`、迁移 `0031_session_prefixes.sql` 及 `SessionTimelineStore.ts`。数据库集成用例见 `scripts/test-session-prefixes.cjs`。首版数据修正见[运维文档](operations.md#会话分支归属修正)。
 
 ## 内部调用的归属
 

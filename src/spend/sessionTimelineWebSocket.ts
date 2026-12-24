@@ -224,6 +224,10 @@ export function registerSpendSessionTimelineStreamWebSocket(
 		guardUpgradeSocket(socket);
 		void (async () => {
 			const group = parseSessionGroupQuery(Object.fromEntries(url.searchParams));
+			const lineageIds = url.searchParams.getAll("lineage_branch_id");
+			if (lineageIds.length > 1 || (lineageIds.length === 1 && !lineageIds[0]?.trim())) {
+				throw ApiError.badRequest("invalid lineage_branch_id");
+			}
 			const includeAuxiliary = url.searchParams.get("include_auxiliary") === "true";
 			const requestedTeamId = url.searchParams.get("team_id") ?? "";
 			if (openStreams >= MAX_CONCURRENT_STREAMS) {
@@ -239,6 +243,7 @@ export function registerSpendSessionTimelineStreamWebSocket(
 			);
 			const scope: SessionTimelineScope = {
 				groupKey: sessionGroupKey(group),
+				...(lineageIds[0] ? { lineageBranchId: lineageIds[0] } : {}),
 				includeAuxiliary: includeAuxiliary,
 				visibilityClause: visibilityClause,
 				activeVisibilityClause: resolveActiveRequestVisibilityClause(

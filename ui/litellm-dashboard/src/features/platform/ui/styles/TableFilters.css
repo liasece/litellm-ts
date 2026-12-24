@@ -159,6 +159,23 @@
 .ui-filter-popover--fill .ui-filter-options {
 	flex: 1 1 auto;
 	max-height: none;
+	align-content: start;
+	overscroll-behavior: contain;
+}
+
+/* 视口较矮时允许搜索框和清除按钮一起滚动，不能将候选列表压缩到零。 */
+.ui-filter-popover--compact .ui-filter-panel {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding-block: 4px;
+}
+
+.ui-filter-popover--compact .ui-filter-field--options {
+	flex: none;
+}
+
+.ui-filter-popover--compact .ui-filter-options {
+	height: 120px;
 }
 
 /*
@@ -171,7 +188,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
-	width: 288px;
+	width: min(288px, calc(100vw - 16px));
 	max-height: min(80vh, 640px);
 	overflow: hidden;
 	padding: 12px;
