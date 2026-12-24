@@ -10,8 +10,12 @@ const { PGlite } = require("@electric-sql/pglite");
 const { drizzle } = require("drizzle-orm/pglite");
 const {
   listSessionCatalog,
+  sessionCatalogOptions,
 } = require("../src/repositories/SessionCatalogRepository");
-const { parseCatalogFilters } = require("../src/spend/sessionCatalogFilters");
+const {
+  parseCatalogFilters,
+  encodeCatalogCursor,
+} = require("../src/spend/sessionCatalogFilters");
 const { resolveSpendReadScope } = require("../src/spend/spendVisibility");
 const { encodeSessionPosition } = require("../src/spend/sessionPosition");
 const { sql } = require("drizzle-orm");
@@ -31,7 +35,8 @@ const {
 
 async function run(pg) {
   const db = drizzle(pg);
-  await pg.exec(`CREATE TABLE "LiteLLM_SpendLogs"(
+  await pg.exec(`SET TIME ZONE 'UTC';
+  CREATE TABLE "LiteLLM_SpendLogs"(
 	request_id text PRIMARY KEY,session_id text,session_group_key text GENERATED ALWAYS AS ('s:'||session_id) STORED,
 	"startTime" timestamp NOT NULL,"endTime" timestamp NOT NULL,
 	metadata jsonb, messages jsonb, proxy_server_request jsonb DEFAULT '{}',call_type text DEFAULT 'amessages',
@@ -301,9 +306,137 @@ async function run(pg) {
     pageKeys,
     initial.rows.map((r) => r.session_key),
   );
+  // 同一会话中混有别人的历史和在途请求。列表、筛选和候选必须按相同权限裁剪。
+  await pg.exec(`UPDATE "LiteLLM_SpendLogs" SET key_alias='settled' WHERE request_id='first';
+    UPDATE "LiteLLM_SpendLogs" SET key_alias='other', model='other-model' WHERE request_id='secret';
+    UPDATE "LiteLLM_ActiveRequests" SET metadata='{"user_api_key_alias":"live"}',model_group='demo_%' WHERE request_id='active';
+    UPDATE "LiteLLM_ActiveRequests" SET metadata='{"user_api_key_alias":"private"}',model='private-model' WHERE request_id='private';
+    INSERT INTO "LiteLLM_ActiveRequests"(request_id,session_id,"startTime","user",model,metadata,expires_at)
+    VALUES ('expired','demo',now(),'alice','expired-model','{}',now()-interval '5 minutes'),
+    ('orphan',NULL,now(),'alice','unlinked-model','{}',now()+interval '5 minutes');`);
+  await refreshSessionCatalog(db);
+  const options = async (auth = user, team) =>
+    sessionCatalogOptions(db, await resolveSpendReadScope(db, auth, team));
+  assert.deepEqual(await options(), {
+    models: ["demo_%", "test"],
+    aliases: ["live", "old", "settled"],
+    users: ["alice"],
+  });
+  assert.deepEqual(await options(admin, "alice"), {
+    models: ["demo_%", "test"],
+    aliases: ["live", "settled"],
+    users: ["alice"],
+  });
+  assert.deepEqual(await options(admin), {
+    models: ["demo_%", "other-model", "private-model", "test"],
+    aliases: ["live", "old", "other", "private", "settled"],
+    users: ["alice", "bob"],
+  });
+  assert.deepEqual(await options({}), { models: [], aliases: [], users: [] });
+  const multi = await list({
+    client: ["Chat", "Messages"],
+    status: ["idle", "active"],
+    health: ["merge", "split"],
+    user_exact: ["alice", "other"],
+    model_exact: ["demo_%", "unmatched"],
+    key_alias_exact: ["unmatched", "settled"],
+    min_duration: "58.9",
+    max_duration: "59",
+    max_compactions: "0",
+    min_tokens: "25010",
+    max_tokens: "25010",
+  });
+  assert.equal(multi.rows.length, 1);
+  assert.deepEqual(multi.rows[0].aliases, ["live", "settled"]);
+  assert.deepEqual(multi.rows[0].owners, ["alice"]);
+  assert.deepEqual(multi.rows[0].models, ["demo_%", "test"]);
+  const keys = async (query) =>
+    (await list(query)).rows.map((r) => r.session_key).sort();
+  assert.deepEqual(
+    await keys({ user_exact: "bob", key_alias_exact: "live" }),
+    [],
+  );
+  for (const query of [
+    { model_exact: "tes" },
+    { user_exact: "ali" },
+    { key_alias_exact: "sett" },
+  ])
+    assert.deepEqual(await keys(query), []);
+  assert.deepEqual(
+    await keys({
+      model: ["%", "_"],
+      key_alias: ["unknown", "LI"],
+      user: ["unknown", "ALI"],
+    }),
+    ["s:demo"],
+  );
+  assert.deepEqual(await keys({ model: ["%", "_"] }), ["s:demo"]);
+  assert.deepEqual(await keys({ key_alias_exact: "old", key_alias: "LIVE" }), [
+    "s:demo",
+    "s:legacy",
+  ]);
+  assert.deepEqual(await keys({ health: "healthy" }), [
+    "s:compress",
+    "s:legacy",
+    "s:mix",
+  ]);
+  assert.deepEqual(await keys({ health: ["healthy", "split"] }), [
+    "s:compress",
+    "s:demo",
+    "s:legacy",
+    "s:mix",
+  ]);
+  assert.deepEqual(
+    await keys({ health: ["healthy", "any"] }),
+    [...pageKeys].sort(),
+  );
+  assert.deepEqual(await keys({ min_compactions: "1", max_compactions: "1" }), [
+    "s:compress",
+  ]);
+  assert.deepEqual(await keys({ min_duration: "59.1", q: "demo" }), []);
+  assert.deepEqual(await keys({ min_tokens: "25011", q: "demo" }), []);
+  // 非时间排序也要在合并前后应用相同顺序；并列值跨页时不能重行或漏行。
+  for (const sort of [
+    "last_seen",
+    "request_count",
+    "branch_count",
+    "compression_count",
+    "total_tokens",
+    "spend",
+    "duration",
+  ]) {
+    const value = (r) => {
+      if (sort === "last_seen") return new Date(r.last_seen).getTime();
+      if (sort === "duration")
+        return new Date(r.last_seen) - new Date(r.first_seen);
+      return Number(r[sort]);
+    };
+    for (const order of ["asc", "desc"]) {
+      const query = { sort, order, limit: "2" };
+      const expected = [...initial.rows].sort(
+        (a, b) =>
+          (order === "asc" ? 1 : -1) *
+          (value(a) - value(b) || a.session_key.localeCompare(b.session_key)),
+      );
+      const seen = [];
+      let cursor;
+      do {
+        const { rows } = await list({ ...query, cursor });
+        seen.push(...rows.slice(0, 2).map((r) => r.session_key));
+        assert.ok(seen.length <= expected.length);
+        cursor = rows.length > 2 ? encodeCatalogCursor(query, rows[1]) : null;
+      } while (cursor);
+      assert.deepEqual(
+        seen,
+        expected.map((r) => r.session_key),
+        sort + " " + order,
+      );
+    }
+  }
   await pg.exec(
     `UPDATE "LiteLLM_SpendLogs" SET "user"='bob' WHERE request_id='early'`,
   );
+  assert.ok(!(await options()).aliases.includes("old"));
   assert.equal((await list({ q: "legacy" })).rows.length, 0);
   await refreshSessionCatalog(db);
   assert.equal((await list({ q: "legacy" })).rows.length, 0);

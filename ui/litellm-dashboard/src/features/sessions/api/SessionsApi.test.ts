@@ -1,5 +1,5 @@
 import { it, expect, vi, afterEach } from "vitest";
-import { fetchSessions } from "./SessionsApi";
+import { fetchSessions, fetchSessionOptions } from "./SessionsApi";
 afterEach(() => vi.unstubAllGlobals());
 it("仅读取会话列表的汇总投影，保留空标题和游标，丢弃未声明的正文", async () => {
 	const row = {
@@ -20,9 +20,16 @@ it("仅读取会话列表的汇总投影，保留空标题和游标，丢弃未�
 		legacy: false,
 		last_request_id: "last",
 	};
-	const request = vi
-		.fn()
-		.mockResolvedValue(Response.json({ data: [{ ...row, messages: ["ignored"] }], indexing: true, next_cursor: "more" }));
+	const request = vi.fn().mockResolvedValue(
+		Response.json({
+			data: [
+				{ ...row, messages: ["ignored"] },
+				{ ...row, aliases: ["internal", "sk-sample"], owners: ["member", "member"] },
+			],
+			indexing: true,
+			next_cursor: "more",
+		}),
+	);
 	vi.stubGlobal("fetch", request);
 	const { signal } = new AbortController();
 	const result = await fetchSessions("limit=30&client=Codex", signal);
@@ -30,5 +37,28 @@ it("仅读取会话列表的汇总投影，保留空标题和游标，丢弃未�
 		"/spend/logs/sessions?limit=30&client=Codex",
 		expect.objectContaining({ signal, credentials: "include" }),
 	);
-	expect(result).toEqual({ data: [row], indexing: true, next_cursor: "more" });
+	expect(result).toEqual({
+		data: [
+			{ ...row, aliases: [], owners: [] },
+			{ ...row, aliases: ["internal"], owners: ["member"] },
+		],
+		indexing: true,
+		next_cursor: "more",
+	});
+});
+it("候选接口按团队读取，取消信号透传并忽略空值、重复值和疑似凭据", async () => {
+	const request = vi
+		.fn()
+		.mockResolvedValue(Response.json({ models: ["a/b", "a/b", ""], users: ["member"], aliases: [" Foo ", "Foo", "sk-sample"] }));
+	vi.stubGlobal("fetch", request);
+	const { signal } = new AbortController();
+	await expect(fetchSessionOptions("team +1", signal)).resolves.toEqual({
+		models: ["a/b"],
+		users: ["member"],
+		aliases: [" Foo ", "Foo"],
+	});
+	expect(request).toHaveBeenCalledWith(
+		"/spend/logs/sessions/options?team_id=team+%2B1",
+		expect.objectContaining({ signal, credentials: "include" }),
+	);
 });

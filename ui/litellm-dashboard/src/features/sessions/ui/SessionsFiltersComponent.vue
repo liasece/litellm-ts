@@ -1,345 +1,196 @@
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount } from "vue";
-import { t, type Message } from "../../platform/i18n/Locale";
+import { computed } from "vue";
+import { t } from "../../platform/i18n/Locale";
 import UiButton from "../../platform/ui/UiButton.vue";
-import UiInput from "../../platform/ui/UiInput.vue";
-import UiSelect from "../../platform/ui/UiSelect.vue";
+import UiCheckbox from "../../platform/ui/UiCheckbox.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiHeaderFilterButton from "../../platform/ui/UiHeaderFilterButton.vue";
 import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
-import UiActiveFilters from "../../platform/ui/UiActiveFilters.vue";
+import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import { DEFAULT_TIME_RANGE_PRESETS } from "../../platform/ui/useTimeRangeFilter";
 import { formatTimeRangeText } from "../../platform/logic/TimeRangeLogic";
-import type { UiTableActiveFilter } from "../../platform/ui/UiTableFilterModels";
-import { looksLikeSecret, sessionTimeFilters, sessionTimeSelection, validBound } from "../logic/SessionsLocation";
-import { sessionHealthLabel } from "../logic/SessionPresentation";
-import {
-	SESSION_CLIENTS,
-	SESSION_HEALTH,
-	SESSION_RANGES,
-	SESSION_TEXT_FILTERS,
-	type SessionFilters,
-	type SessionRange,
-} from "../support/SessionsModels";
+import { sessionTimeFilters, sessionTimeSelection } from "../logic/SessionsLocation";
+import type { SessionFilters } from "../support/SessionsModels";
+import { quickSessionFilters, toggleSessionShortcut } from "../logic/SessionShortcuts";
+import type { UiTableColumn } from "../../platform/ui/UiTypes";
 
-const props = defineProps<{ filters: SessionFilters }>();
-const emit = defineEmits<{ change: [value: SessionFilters] }>();
-const advanced = ref(false);
-const draft = ref<SessionFilters>({});
-const search = ref("");
-const warning = ref<Message>();
-let pending: ReturnType<typeof setTimeout> | undefined;
-watch(
-	() => props.filters.q,
-	(q) => {
-		search.value = q ?? "";
-		clearTimeout(pending);
-	},
-	{ immediate: true },
-);
-function toggleAdvanced() {
-	advanced.value = !advanced.value;
-	if (advanced.value) draft.value = { ...props.filters };
-	warning.value = undefined;
-}
-onBeforeUnmount(() => clearTimeout(pending));
-const clients = computed(() => [{ value: "", label: t("All clients") }, ...SESSION_CLIENTS.map((value) => ({ value, label: value }))]);
-const health = computed(() => [
-	{ value: "", label: t("All health states") },
-	...SESSION_HEALTH.map((value) => ({ value, label: sessionHealthLabel(value) })),
-]);
-const statuses = computed(() => [
-	{ value: "", label: t("All") },
-	{ value: "active", label: t("Session active") },
-	{ value: "idle", label: t("Idle") },
-]);
+const props = defineProps<{
+	filters: SessionFilters;
+	live: boolean;
+	connected: boolean;
+	loading: boolean;
+	columns: UiTableColumn[];
+	hidden: string[];
+}>();
+const emit = defineEmits<{ change: [value: SessionFilters]; live: [value: boolean]; refresh: []; columns: [keys: string[]] }>();
 const range = computed(() => sessionTimeSelection(props.filters));
-const textLabels: Record<(typeof SESSION_TEXT_FILTERS)[number], Message> = {
-	model: "Model",
-	key_alias: "Key alias",
-	user: "User",
-	team_id: "Team ID",
-};
-const rangeLabels: Record<SessionRange, Message> = { requests: "Requests", branches: "Branches", spend: "Spend (USD)" };
-const chips = computed<UiTableActiveFilter[]>(() => {
-	const entries: UiTableActiveFilter[] = [];
-	function add(key: string, label: string, value: string | undefined) {
-		if (value) entries.push({ key, label, value, text: value, match: "exact" });
-	}
-	for (const key of SESSION_TEXT_FILTERS) add(key, t(textLabels[key]), props.filters[key]);
-	for (const key of SESSION_RANGES) {
-		const min = props.filters[`min_${key}`],
-			max = props.filters[`max_${key}`];
-		if (min || max) add(key, t(rangeLabels[key]), (min ?? "0") + " – " + (max ?? "∞"));
-	}
-	return entries;
-});
-function patch(changes: SessionFilters) {
-	clearTimeout(pending);
-	if (looksLikeSecret(search.value)) {
-		warning.value = "Enter a key alias, never a secret key.";
-		return;
-	}
-	warning.value = undefined;
-	emit("change", { ...props.filters, q: search.value.trim(), ...changes });
+const timeLabel = computed(() => formatTimeRangeText(range.value, DEFAULT_TIME_RANGE_PRESETS));
+const shortcuts = computed(() => quickSessionFilters(props.filters));
+function column(key: string, show: boolean) {
+	emit("columns", show ? props.hidden.filter((v) => v !== key) : [...props.hidden, key]);
 }
-function updateSearch(value: string | number | null) {
-	search.value = String(value ?? "");
-	clearTimeout(pending);
-	pending = setTimeout(() => patch({}), 300);
-}
-function submit() {
-	const changes: SessionFilters = {};
-	for (const key of SESSION_TEXT_FILTERS) {
-		const value = draft.value[key]?.trim();
-		if (value && looksLikeSecret(value)) {
-			warning.value = "Enter a key alias, never a secret key.";
-			return;
-		}
-		changes[key] = value;
-	}
-	for (const key of SESSION_RANGES) {
-		const min = draft.value[`min_${key}`]?.trim(),
-			max = draft.value[`max_${key}`]?.trim();
-		if (
-			(min && !validBound(min, key === "spend")) ||
-			(max && !validBound(max, key === "spend")) ||
-			(min && max && Number(min) > Number(max))
-		) {
-			warning.value = "Enter a valid range.";
-			return;
-		}
-		changes[`min_${key}`] = min;
-		changes[`max_${key}`] = max;
-	}
-	warning.value = undefined;
-	advanced.value = false;
-	patch(changes);
-}
-function remove(key: string) {
-	if (SESSION_RANGES.some((value) => value === key)) patch({ ["min_" + key]: undefined, ["max_" + key]: undefined });
-	else patch({ [key]: undefined });
-}
-function clear() {
-	clearTimeout(pending);
-	search.value = "";
-	draft.value = {};
-	warning.value = undefined;
-	emit("change", {});
-}
-const active = computed(() => Object.values(props.filters).some(Boolean));
 </script>
 <template>
-	<div class="sessions-filters">
-		<div class="sessions-tools">
-			<UiInput
-				class="sessions-search"
-				:model-value="search"
-				clearable
-				:placeholder="t('Search by session ID')"
-				:aria-label="t('Search by session ID')"
-				@update:model-value="updateSearch"
-				@keydown.enter="patch({})"
-				><template #prefix><UiLucideIcon name="Search" :size="15" /></template
-			></UiInput>
-			<div class="sessions-modes" role="group" :aria-label="t('Session activity')">
-				<button
-					v-for="option of statuses"
-					:key="option.value"
-					type="button"
-					:aria-pressed="(filters.status ?? '') === option.value"
-					@click="patch({ status: option.value })"
-				>
-					{{ option.label }}
-				</button>
-			</div>
-			<UiSelect
-				class="sessions-client"
-				:aria-label="t('Client')"
-				:options="clients"
-				:model-value="filters.client ?? ''"
-				@change="(value) => patch({ client: String(value ?? '') })"
-			/>
-			<UiSelect
-				class="sessions-health"
-				:aria-label="t('Health')"
-				:options="health"
-				:model-value="filters.health ?? ''"
-				@change="(value) => patch({ health: String(value ?? '') })"
-			/>
-			<UiHeaderFilterButton :fields="[]" :label="t('Last activity')">
-				<template #trigger
-					><UiLucideIcon name="Calendar" :size="15" />{{ formatTimeRangeText(range, DEFAULT_TIME_RANGE_PRESETS) }}</template
-				>
-				<template #default="{ close }">
-					<UiTimeRangeFilter
-						v-bind="range"
-						:presets="DEFAULT_TIME_RANGE_PRESETS"
-						:title="t('Last activity')"
-						@apply="
-							(value) => {
-								patch(sessionTimeFilters(value));
-								close();
-							}
-						"
-						@dismiss="close"
-					/>
-				</template>
-			</UiHeaderFilterButton>
-			<UiButton :aria-expanded="advanced" :variant="advanced ? 'primary' : 'default'" @click="toggleAdvanced"
-				><template #icon><UiLucideIcon name="Filter" :size="15" /></template>{{ t("More filters")
-				}}{{ chips.length ? " · " + chips.length : "" }}</UiButton
+	<div class="sessions-toolbar">
+		<UiHeaderFilterButton :fields="[]" :label="t('Last activity') + ' ' + timeLabel">
+			<template #trigger
+				><UiLucideIcon name="Calendar" :size="15" /><span class="sessions-date" :title="timeLabel">{{ timeLabel }}</span></template
 			>
-			<UiButton v-if="active" variant="link" size="small" @click="clear">{{ t("Reset") }}</UiButton>
+			<template #default="{ close }"
+				><UiTimeRangeFilter
+					v-bind="range"
+					:presets="DEFAULT_TIME_RANGE_PRESETS"
+					:title="t('Last activity')"
+					@apply="
+						(value) => {
+							emit('change', { ...filters, ...sessionTimeFilters(value) });
+							close();
+						}
+					"
+					@dismiss="close"
+			/></template>
+		</UiHeaderFilterButton>
+		<div class="sessions-shortcuts">
+			<UiButton
+				v-for="shortcut in shortcuts"
+				:key="shortcut.key"
+				:aria-pressed="shortcut.active"
+				:class="{ chosen: shortcut.active }"
+				@click="emit('change', toggleSessionShortcut(filters, shortcut.key))"
+			>
+				<template #icon><UiLucideIcon :name="shortcut.icon" :size="14" /></template>{{ shortcut.label }}
+			</UiButton>
 		</div>
-		<form v-if="advanced" class="sessions-advanced" :aria-label="t('Session filters')" @submit.prevent="submit">
-			<label v-for="key of SESSION_TEXT_FILTERS" :key="key">
-				<span>{{ t(textLabels[key]) }}</span>
-				<UiInput
-					v-model="draft[key]"
-					clearable
-					autocomplete="off"
-					:placeholder="key === 'team_id' ? t('Team ID') : t('Contains text')"
-					:aria-label="t(textLabels[key])"
-				/>
-			</label>
-			<div v-for="key of SESSION_RANGES" :key="key" class="sessions-range">
-				<span>{{ t(rangeLabels[key]) }}</span>
-				<div>
-					<UiInput
-						v-model="draft[`min_${key}`]"
-						:inputmode="key === 'spend' ? 'decimal' : 'numeric'"
-						:placeholder="t('Min')"
-						:aria-label="t(rangeLabels[key]) + ' ' + t('Min')"
-					/><span>–</span>
-					<UiInput
-						v-model="draft[`max_${key}`]"
-						:inputmode="key === 'spend' ? 'decimal' : 'numeric'"
-						:placeholder="t('Max')"
-						:aria-label="t(rangeLabels[key]) + ' ' + t('Max')"
-					/>
-				</div>
-			</div>
-			<div class="sessions-submit">
-				<UiButton @click="draft = {}">{{ t("Clear") }}</UiButton
-				><UiButton type="submit" variant="primary">{{ t("Apply filters") }}</UiButton>
-			</div>
-		</form>
-		<div v-if="warning" class="sessions-warning" role="alert">{{ t(warning) }}</div>
-		<UiActiveFilters v-if="chips.length && !advanced" :filters="chips" @remove="remove" @clear="clear" />
+		<div class="sessions-live">
+			<span>{{ t("Live Tail") }}</span
+			><UiSwitch :model-value="live" :label="t('Live Tail')" @update:model-value="emit('live', $event)" />
+			<i
+				v-if="live"
+				role="img"
+				:class="{ online: connected }"
+				:title="connected ? t('Live tail connected') : t('Live tail reconnecting')"
+				:aria-label="connected ? t('Live tail connected') : t('Live tail reconnecting')"
+			/>
+		</div>
+		<div class="sessions-tools-end">
+			<UiHeaderFilterButton :fields="[]" :label="t('Visible columns')">
+				<template #trigger><UiLucideIcon name="Settings" :size="15" />{{ t("Visible columns") }}</template>
+				<template #default
+					><div class="ss-columns ui-filter-panel">
+						<div class="ss-columns-heading">
+							{{ t("Visible columns")
+							}}<UiButton variant="link" size="small" @click="emit('columns', [])">{{ t("Reset") }}</UiButton>
+						</div>
+						<UiCheckbox
+							v-for="c in columns"
+							:key="c.key"
+							:disabled="c.key === 'session'"
+							:model-value="!hidden.includes(c.key)"
+							@update:model-value="column(c.key, $event)"
+							>{{ c.label }}</UiCheckbox
+						>
+					</div></template
+				></UiHeaderFilterButton
+			>
+			<UiButton variant="primary" :loading="loading" @click="emit('refresh')"
+				><template #icon><UiLucideIcon name="RotateCcw" :size="14" /></template>{{ t("Refresh") }}</UiButton
+			>
+		</div>
 	</div>
 </template>
 <style scoped>
-.sessions-filters {
-	min-width: 0;
-}
-.sessions-tools,
-.sessions-submit,
-.sessions-range > div {
+.sessions-toolbar,
+.sessions-live,
+.sessions-tools-end,
+.sessions-shortcuts {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 }
-.sessions-tools {
+.sessions-toolbar,
+.sessions-shortcuts {
 	flex-wrap: wrap;
 }
-.sessions-search {
-	flex: 1 1 200px;
-	min-width: 140px;
-	max-width: 400px;
+.sessions-toolbar {
+	background: var(--ui-surface, #fff);
+	padding: 10px 12px;
+	border: 1px solid var(--ui-border);
+	border-bottom: 0;
+	border-radius: 8px 8px 0 0;
 }
-.sessions-tools :deep(.sessions-client) {
-	width: 142px;
-}
-.sessions-tools :deep(.sessions-health) {
-	width: 164px;
-}
-.sessions-modes {
-	display: inline-flex;
-	align-items: center;
-	gap: 2px;
-	padding: 2px;
-	background: #e6ebf3;
-	border-radius: 8px;
-	height: 32px;
-}
-.sessions-modes button {
-	background: none;
-	border: 0;
-	border-radius: 6px;
-	padding: 0 12px;
-	color: var(--ui-text-secondary);
-	cursor: pointer;
+.sessions-live {
+	margin-inline: 3px;
 	font-size: 13px;
-	line-height: 28px;
+	font-weight: 500;
 	white-space: nowrap;
 }
-.sessions-modes button[aria-pressed="true"] {
-	background: var(--ui-surface);
+.sessions-live i {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #d97706;
+}
+.sessions-live .online {
+	background: #16a34a;
+	box-shadow: 0 0 0 3px #16a34a1a;
+}
+.sessions-tools-end {
+	margin-left: auto;
+}
+.sessions-date {
+	max-width: 220px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sessions-shortcuts .chosen {
 	color: var(--ui-primary);
-	font-weight: 600;
-	box-shadow: 0 1px 3px #1e407025;
+	background: #eff6ff;
+	border-color: #93b4f5;
 }
-.sessions-advanced {
+.ss-columns {
+	width: 210px;
+	padding: 10px 14px;
 	display: grid;
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-	gap: 12px 16px;
-	padding: 14px 16px 16px;
-	border-radius: var(--ui-panel-radius);
-	background: var(--ui-surface);
-	border: 1px solid var(--ui-border-subtle);
-	margin-top: 10px;
+	gap: 9px;
+	overflow: auto;
+	max-height: min(65vh, 510px);
 }
-.sessions-advanced label,
-.sessions-range {
+.ss-columns-heading {
 	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	font-size: 12px;
-	color: var(--ui-text-secondary);
-	min-width: 0;
+	align-items: center;
+	justify-content: space-between;
+	font-weight: 600;
 }
-.sessions-range > div > * {
-	min-width: 0;
-}
-.sessions-submit {
-	align-self: end;
-	justify-content: end;
-}
-.sessions-warning {
-	color: var(--ui-danger);
-	font-size: 13px;
-	margin-top: 8px;
-}
-.sessions-tools :deep(.ui-button) {
-	gap: 6px;
-	max-width: 100%;
-	font-size: 13px;
-}
-@media (max-width: 1150px) {
-	.sessions-advanced {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 767px) {
+	.sessions-toolbar {
+		gap: 10px;
+		padding: 8px;
+		border: 1px solid var(--ui-border);
+		border-radius: 8px;
 	}
-}
-@media (max-width: 640px) {
-	.sessions-search {
-		flex-basis: 100%;
-		max-width: none;
+	.sessions-shortcuts {
+		order: 3;
+		flex-wrap: nowrap;
+		overflow: auto;
+		padding-bottom: 4px;
+		gap: 5px;
+		width: 100%;
 	}
-	.sessions-advanced {
-		grid-template-columns: minmax(0, 1fr);
+	.sessions-shortcuts :deep(.ui-button) {
+		font-size: 12px;
+		padding: 0 8px;
+		flex: none;
 	}
-	.sessions-tools :deep(.sessions-client),
-	.sessions-tools :deep(.sessions-health) {
-		flex: 1 1 130px;
-		min-width: 0;
+	.sessions-date {
+		max-width: 155px;
 	}
-	.sessions-modes {
-		flex: 1 1 100%;
+	.sessions-tools-end {
+		gap: 5px;
 	}
-	.sessions-modes button {
-		flex: 1;
-		padding-inline: 8px;
+	.sessions-tools-end :deep(.ui-button) {
+		padding: 0 8px;
+		flex: none;
 	}
 }
 </style>

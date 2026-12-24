@@ -1,4 +1,4 @@
-import { sql, and, type SQL } from "drizzle-orm";
+import { sql, and, or, type SQL } from "drizzle-orm";
 import type { DrizzleDb } from "../core/db/Database";
 import type { parseCatalogFilters } from "../spend/sessionCatalogFilters";
 import type { resolveSpendReadScope } from "../spend/spendVisibility";
@@ -6,12 +6,25 @@ import { activeSessionKey } from "./SessionFactsRepository";
 
 type CatalogFilter = ReturnType<typeof parseCatalogFilters>;
 type Scope = Awaited<ReturnType<typeof resolveSpendReadScope>>;
-type CatalogRow = Record<string, unknown> & { session_key: string; last_seen: Date | string; preview: string | null };
+type CatalogRow = Record<string, unknown> & { session_key: string; last_seen: Date | string; preview: string | null; sort_value?: string };
+type Options = { models: string[]; aliases: string[]; users: string[] };
+
+const duration = sql`greatest(extract(epoch from last_seen-first_seen),0)`;
+
+function column(f: CatalogFilter) {
+	return f.sort === "duration" ? duration : sql.identifier(f.sort);
+}
 
 function filterClause(f: CatalogFilter) {
 	const filters: SQL[] = [];
 	if (f.cursor) {
-		filters.push(sql`(last_seen,session_key)<(${f.cursor.startTime.toISOString()}::timestamp,${f.cursor.requestId})`);
+		const value =
+			f.sort === "last_seen"
+				? sql`${f.cursor.value}::timestamp`
+				: f.sort === "spend"
+					? sql`${f.cursor.value}::float8`
+					: sql`${f.cursor.value}::numeric`;
+		filters.push(sql`(${column(f)},session_key) ${f.order === "asc" ? sql`>` : sql`<`} (${value},${f.cursor.key})`);
 	}
 	if (f.start) {
 		filters.push(sql`last_seen>=${f.start.toISOString()}::timestamp`);
@@ -22,37 +35,76 @@ function filterClause(f: CatalogFilter) {
 	if (f.q) {
 		filters.push(sql`strpos(lower(session_key),lower(${f.q}))>0`);
 	}
-	if (f.client) {
-		filters.push(sql`${f.client}=ANY(clients)`);
+	if (f.client.length) {
+		filters.push(sql`clients && ${sql.param(f.client)}::text[]`);
 	}
-	if (f.health) {
-		filters.push(sql`cardinality(health)>0`);
-		if (f.health !== "any") {
-			filters.push(sql`${f.health}=ANY(health)`);
+	if (f.health.length) {
+		const matches = f.health.includes("any")
+			? sql`cardinality(health)>0`
+			: sql`cardinality(health)>0 AND health && ${sql.param(f.health)}::text[]`;
+		filters.push(f.health.includes("healthy") ? sql`(cardinality(health)=0 OR (${matches}))` : matches);
+	}
+	for (const [field, terms, choices] of [
+		[sql`models`, f.model, f.modelExact],
+		[sql`owners`, f.user, f.userExact],
+		[sql`aliases`, f.alias, f.aliasExact],
+	] as const) {
+		const match = or(
+			choices.length ? sql`${field} && ${sql.param(choices)}::text[]` : undefined,
+			terms.length
+				? sql`EXISTS (SELECT 1 FROM unnest(${field}) value
+				WHERE value ILIKE ANY(${sql.param(terms.map((term) => "%" + term.replace(/[\\%_]/g, "\\$&") + "%"))}::text[]))`
+				: undefined,
+		);
+		if (match) {
+			filters.push(match);
 		}
 	}
-	if (f.model) {
-		filters.push(sql`strpos(lower(array_to_string(models,chr(31))),lower(${f.model}))>0`);
-	}
-	if (f.user) {
-		filters.push(sql`strpos(lower(array_to_string(owners,chr(31))),lower(${f.user}))>0`);
-	}
-	if (f.alias) {
-		filters.push(sql`strpos(lower(array_to_string(aliases,chr(31))),lower(${f.alias}))>0`);
-	}
-	for (const [column, bounds] of [
+	for (const [field, bounds] of [
 		[sql`request_count`, f.requests],
 		[sql`branch_count`, f.branches],
+		[sql`compression_count`, f.compactions],
+		[sql`total_tokens`, f.tokens],
+		[duration, f.duration],
 		[sql`spend`, f.spend],
 	] as const) {
 		if (bounds.min !== undefined) {
-			filters.push(sql`${column}>=${bounds.min}::numeric`);
+			filters.push(sql`${field}>=${bounds.min}::numeric`);
 		}
 		if (bounds.max !== undefined) {
-			filters.push(sql`${column}<=${bounds.max}::numeric`);
+			filters.push(sql`${field}<=${bounds.max}::numeric`);
 		}
 	}
 	return and(...filters) ?? sql`true`;
+}
+
+function activeRows(scope: Scope) {
+	return sql`SELECT ${activeSessionKey()} session_key,request_id,"startTime" started,"user" owner_user,
+      coalesce(nullif(model_group,''),model) model,metadata->>'user_api_key_alias' AS key_alias,
+      litellm_session_client(call_type,proxy_server_request->>'url',metadata->>'session_group_key',
+        left(proxy_server_request#>>'{headers,user-agent}',256)) client
+    FROM "LiteLLM_ActiveRequests"
+    WHERE status='in_progress' AND expires_at>now() AT TIME ZONE 'UTC' AND ${scope.active}`;
+}
+
+/**
+ * 只读授权投影和有效的在途行。先对高频重复的维度组合去重，再分别展开，避免三个数组相乘。
+ * 迁组或删除可令旧候选立即越权，不能跨请求复用过期结果。
+ * @param db - 日志数据库
+ * @param scope - 已校验的读取权限
+ */
+export async function sessionCatalogOptions(db: DrizzleDb, scope: Scope) {
+	const result = await db.execute<Options>(sql`
+ WITH dimensions AS MATERIALIZED (
+   SELECT models, aliases, owners FROM "LiteLLM_SessionCatalog" WHERE audience=${scope.audience}
+   UNION
+   SELECT ARRAY[model], ARRAY[key_alias], ARRAY[owner_user] FROM (${activeRows(scope)}) live
+   WHERE left(session_key,2) IN ('s:','c:')
+ )
+ SELECT ARRAY(SELECT DISTINCT v FROM dimensions,unnest(models) v WHERE v<>'' ORDER BY v) AS models,
+   ARRAY(SELECT DISTINCT v FROM dimensions,unnest(aliases) v WHERE v<>'' ORDER BY v) AS aliases,
+   ARRAY(SELECT DISTINCT v FROM dimensions,unnest(owners) v WHERE v<>'' ORDER BY v) AS users`);
+	return result.rows[0] ?? { models: [], aliases: [], users: [] };
 }
 
 // 先定页再取首问。只对本页每行的第一条可见流水查看前几个位置；工具结果、图片、
@@ -83,6 +135,9 @@ function firstQuestion(visibility: SQL) {
  */
 export async function listSessionCatalog(db: DrizzleDb, scope: Scope, f: CatalogFilter) {
 	const filter = filterClause(f);
+	const direction = f.order === "asc" ? sql`ASC` : sql`DESC`;
+	const order = sql`${column(f)} ${direction},session_key ${direction}`;
+	const status = f.status.length === 1 ? f.status[0] : undefined;
 	const max = f.limit + 1;
 	const result = await db.execute<CatalogRow>(sql`
  WITH running AS MATERIALIZED (
@@ -91,20 +146,15 @@ export async function listSessionCatalog(db: DrizzleDb, scope: Scope, f: Catalog
      array_agg(DISTINCT client) clients,array_remove(array_agg(DISTINCT nullif(model,'')),NULL) models,
      array_remove(array_agg(DISTINCT nullif(owner_user,'')),NULL) owners,
      array_remove(array_agg(DISTINCT nullif(key_alias,'')),NULL) aliases
-   FROM (SELECT ${activeSessionKey()} session_key,request_id,"startTime" started,"user" owner_user,
-      coalesce(nullif(model_group,''),model) model,metadata->>'user_api_key_alias' AS key_alias,
-      litellm_session_client(call_type,proxy_server_request->>'url',metadata->>'session_group_key',
-        left(proxy_server_request#>>'{headers,user-agent}',256)) client
-    FROM "LiteLLM_ActiveRequests"
-    WHERE status='in_progress' AND expires_at>now() AT TIME ZONE 'UTC' AND ${scope.active}) live
+   FROM (${activeRows(scope)}) live
    WHERE left(session_key,2) IN ('s:','c:') GROUP BY session_key
  ), historic AS (
  SELECT session_key,first_seen,last_seen,first_request_id,last_request_id,request_count,branch_count,
-   compression_count,total_tokens,spend,clients,models,health,legacy,0::bigint active_count
+   compression_count,total_tokens,spend,clients,models,owners,aliases,health,legacy,0::bigint active_count
  FROM "LiteLLM_SessionCatalog"
- WHERE audience=${scope.audience} AND ${f.status === "active" ? sql`false` : sql`true`}
+ WHERE audience=${scope.audience} AND ${status === "active" ? sql`false` : sql`true`}
  AND session_key<>ALL(ARRAY(SELECT session_key FROM running)) AND ${filter}
- ORDER BY last_seen DESC,session_key DESC LIMIT ${max}
+ ORDER BY ${order} LIMIT ${max}
  ), combined AS (
  SELECT a.session_key,least(a.first_seen,c.first_seen) first_seen,greatest(a.last_seen,c.last_seen) last_seen,c.first_request_id,
  CASE WHEN c.last_seen>a.last_seen THEN c.last_request_id ELSE a.last_request_id END last_request_id,
@@ -112,18 +162,20 @@ export async function listSessionCatalog(db: DrizzleDb, scope: Scope, f: Catalog
  coalesce(c.compression_count,0) compression_count,coalesce(c.total_tokens,0) total_tokens,coalesce(c.spend,0) spend,
  ARRAY(SELECT DISTINCT v FROM unnest(c.clients||a.clients) v ORDER BY v) clients,
  ARRAY(SELECT DISTINCT v FROM unnest(c.models||a.models) v ORDER BY v) models,
- coalesce(c.health,'{}') health,coalesce(c.legacy,false) legacy,a.active_count,c.owners||a.owners owners,c.aliases||a.aliases aliases
+ ARRAY(SELECT DISTINCT v FROM unnest(c.owners||a.owners) v ORDER BY v) owners,
+ ARRAY(SELECT DISTINCT v FROM unnest(c.aliases||a.aliases) v ORDER BY v) aliases,
+ coalesce(c.health,'{}') health,coalesce(c.legacy,false) legacy,a.active_count
  FROM running a LEFT JOIN "LiteLLM_SessionCatalog" c ON c.session_key=a.session_key AND c.audience=${scope.audience}
  ), candidates AS (
  SELECT * FROM historic UNION ALL
  SELECT session_key,first_seen,last_seen,first_request_id,last_request_id,request_count,branch_count,
- compression_count,total_tokens,spend,clients,models,health,legacy,active_count
- FROM combined WHERE ${f.status === "idle" ? sql`false` : sql`true`} AND ${filter}
+ compression_count,total_tokens,spend,clients,models,owners,aliases,health,legacy,active_count
+ FROM combined WHERE ${status === "idle" ? sql`false` : sql`true`} AND ${filter}
  ), page AS MATERIALIZED (
- SELECT * FROM candidates ORDER BY last_seen DESC,session_key DESC LIMIT ${max}
+ SELECT * FROM candidates ORDER BY ${order} LIMIT ${max}
  )
- SELECT page.*,question.preview FROM page LEFT JOIN LATERAL (${firstQuestion(scope.settled)}) question ON true
- ORDER BY page.last_seen DESC,page.session_key DESC`);
+ SELECT page.*,${column(f)}::text AS sort_value,question.preview FROM page LEFT JOIN LATERAL (${firstQuestion(scope.settled)}) question ON true
+ ORDER BY ${order}`);
 	const pending = await db.execute<{ pending: boolean }>(
 		sql`SELECT EXISTS(SELECT 1 FROM "LiteLLM_SessionRefresh" WHERE NOT live) pending`,
 	);

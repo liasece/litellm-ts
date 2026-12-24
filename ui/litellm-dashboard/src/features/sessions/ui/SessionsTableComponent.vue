@@ -1,274 +1,305 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { locale, t } from "../../platform/i18n/Locale";
 import UiTable from "../../platform/ui/UiTable.vue";
+import UiButton from "../../platform/ui/UiButton.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
-import type { UiTableColumn, UiTableRow } from "../../platform/ui/UiTypes";
+import UiPopover from "../../platform/ui/UiPopover.vue";
+import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
+import { DEFAULT_TIME_RANGE_PRESETS } from "../../platform/ui/useTimeRangeFilter";
+import type { UiTableActiveFilter } from "../../platform/ui/UiTableFilterModels";
+import type { UiTableColumn, UiTableRow, UiTableSort } from "../../platform/ui/UiTypes";
 import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
 import { localLogTime } from "../../logs/logic/LogsPresentationLogic";
+import { computeLogsColumnWidths } from "../../logs/logic/LogsTableLayoutLogic";
+import CopyId from "../../logs/ui/details/LogDetailsCopyComponent.vue";
+import Metric from "../../logs/ui/LogsMetricComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { shortSessionId, sessionTitle, sessionHealthLabel, elapsedSessionTime } from "../logic/SessionPresentation";
-import type { SessionRow } from "../support/SessionsModels";
-import type { SessionGroupRef } from "../../logs/support/LogsModels";
+import type { SessionRow, SessionDetailTab, SessionsLocation, SessionFilters } from "../support/SessionsModels";
+import { sessionActiveFilters, removeSessionFilter, SESSION_RANGE_COLUMNS } from "../logic/SessionFilters";
+import { sessionTimeFilters, sessionTimeSelection } from "../logic/SessionsLocation";
+import SessionRange from "./SessionRangeComponent.vue";
 
-const props = defineProps<{ rows: SessionRow[]; loading: boolean; selected?: SessionGroupRef }>();
-const emit = defineEmits<{ select: [row: SessionRow] }>();
+const props = defineProps<{ rows: SessionRow[]; loading: boolean; columns: UiTableColumn[]; location: SessionsLocation }>();
+const emit = defineEmits<{
+	select: [row: SessionRow, tab?: SessionDetailTab];
+	sort: [value: UiTableSort];
+	filter: [filters: SessionFilters];
+	apply: [entries: readonly UiTableActiveFilter[]];
+}>();
 const money = useMoneyFormatter();
-const rowKey = (row: UiTableRow) => String(row.session_group_type) + ":" + String(row.session_group_id);
-const selectedKeys = computed(() => (props.selected ? [props.selected.type + ":" + props.selected.id] : []));
-const columns = computed<UiTableColumn[]>(() => {
-	const zh = locale.value === "zh-CN";
-	return [
-		{ key: "session", label: t("Session"), minWidth: 238, sticky: "left" },
-		{ key: "clients", label: t("Client"), minWidth: 99 },
-		{ key: "models", label: t("Model"), minWidth: 154 },
-		{ key: "request_count", label: t("Requests"), align: "right", minWidth: zh ? 58 : 79 },
-		{ key: "branch_count", label: t("Branches"), align: "right", minWidth: zh ? 58 : 79 },
-		{ key: "compression_count", label: t("Compactions"), align: "right", minWidth: zh ? 58 : 102 },
-		{ key: "total_tokens", label: t("Tokens"), align: "right", minWidth: 91 },
-		{ key: "spend", label: t("Spend"), align: "right", minWidth: 95 },
-		{ key: "duration", label: t("Duration"), align: "right", minWidth: 83 },
-		{ key: "last_seen", label: t("Last activity") + " ↓", minWidth: zh ? 101 : 114 },
-		{ key: "status", label: t("Status"), minWidth: zh ? 95 : 128 },
-	];
+const host = ref<HTMLElement>();
+const available = ref(0);
+let observer: ResizeObserver | undefined;
+function measure() {
+	available.value = host.value?.querySelector(".ui-table-scroll")?.clientWidth ?? 0;
+}
+onMounted(() => {
+	measure();
+	if (host.value && typeof ResizeObserver !== "undefined") {
+		observer = new ResizeObserver(measure);
+		observer.observe(host.value.querySelector(".ui-table-scroll") ?? host.value);
+	}
 });
-const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 4 });
+onBeforeUnmount(() => observer?.disconnect());
+// 和请求日志共享列宽分配。剩余空间交给会话标题、模型和归属，数字列宽度保持稳定。
+const compact = computed(() => available.value > 0 && available.value < 1670);
+const narrowWidths: Record<string, number> = { session: 244, status: 126, clients: 108, models: 150, identity: 135 };
+function columnWidth(column: UiTableColumn) {
+	if (compact.value && narrowWidths[column.key])
+		return narrowWidths[column.key] + (locale.value !== "zh-CN" && column.key === "status" ? 48 : 0);
+	return Number(column.width);
+}
+const layout = computed(() =>
+	computeLogsColumnWidths(
+		props.columns.map((c) => ({
+			id: c.key,
+			label: c.label,
+			minWidth: columnWidth(c),
+			fixedWidth: ["session", "models", "identity"].includes(c.key) ? undefined : columnWidth(c),
+		})),
+		available.value,
+	),
+);
+const filters = computed(() => props.location.filters);
+const active = computed(() => sessionActiveFilters(filters.value));
+const time = computed(() => sessionTimeSelection(filters.value));
+const numberHeaders = computed(() => props.columns.filter((c) => SESSION_RANGE_COLUMNS[c.key]));
+const customSlots = computed(() =>
+	props.columns
+		.filter((c) => c.filterable)
+		.flatMap((c) => ["filter-", "mobile-filter-"].map((prefix) => ({ slot: prefix + c.key, column: c }))),
+);
+function dismiss(slot: unknown) {
+	(slot as { close: () => void }).close();
+}
+function range(patch: SessionFilters, slot: unknown) {
+	emit("filter", { ...filters.value, ...patch });
+	dismiss(slot);
+}
+const rowKey = (row: UiTableRow) => String(row.session_group_type) + ":" + String(row.session_group_id);
+const selectedKeys = computed(() => {
+	const group = props.location.detail?.group;
+	return group ? [group.type + ":" + group.id] : [];
+});
 const item = (row: UiTableRow) => row as SessionRow;
-function formatCount(value: number) {
-	return value.toLocaleString(locale.value);
+const count = (n: number) => n.toLocaleString(locale.value);
+const health = (row: SessionRow) => row.health.map(sessionHealthLabel).join(" · ");
+const clientIcon = (name: string) =>
+	name === "Codex" ? "Terminal" : name === "DSH" ? "Bot" : name === "Claude Code" ? "Code" : "MessageSquare";
+// 多模型会话优先展示命中的候选，避免选了某个模型却只看到另一个模型名。
+function matching(values: string[], chosen?: string[]) {
+	return values.find((v) => chosen?.includes(v)) ?? values[0];
 }
-function tokens(value: number) {
-	return value >= 100000 ? compact.format(value) : formatCount(value);
-}
-function clientIcon(name: string) {
-	return name === "Codex" ? "Terminal" : name === "DSH" ? "Bot" : name === "Claude Code" ? "Code" : "MessageSquare";
+const client = (r: SessionRow) => matching(r.clients, filters.value.client);
+const model = (r: SessionRow) => matching(r.models, filters.value.model_exact);
+const alias = (r: SessionRow) => matching(r.aliases, filters.value.key_alias_exact);
+const owner = (r: SessionRow) => matching(r.owners, filters.value.user_exact);
+const showOwner = (r: SessionRow) => !r.aliases.length || (!filters.value.key_alias_exact?.length && !!filters.value.user_exact?.length);
+const identity = (r: SessionRow) => (showOwner(r) ? owner(r) : alias(r));
+const identityHint = (r: SessionRow) =>
+	[r.aliases.length ? t("Key alias") + " · " + r.aliases.join(", ") : "", r.owners.length ? t("User") + " · " + r.owners.join(", ") : ""]
+		.filter(Boolean)
+		.join("\n");
+function directFilter(key: "model_exact" | "client" | "key_alias_exact" | "user_exact", value: string) {
+	const values = filters.value[key] ?? [];
+	if (values.includes(value)) emit("filter", removeSessionFilter(filters.value, key, value));
+	else
+		emit(
+			"apply",
+			[...values, value].map((v) => ({ key, value: v, text: v, label: key, match: "exact" })),
+		);
 }
 </script>
-
 <template>
-	<UiTable
-		class="sessions-table"
-		:columns="columns"
-		:rows="rows"
-		:row-key="rowKey"
-		:selected-keys="selectedKeys"
-		row-clickable
-		fixed-layout
-		mobile-cards
-		compact
-		:loading="loading"
-		:empty-text="t('No sessions found')"
-		@row-click="(row) => emit('select', item(row))"
-	>
-		<template #cell-session="{ row }">
-			<div class="sessions-identity">
-				<button type="button" class="sessions-link" @click.stop="emit('select', item(row))">{{ sessionTitle(item(row)) }}</button>
-				<div class="sessions-meta">
-					<code v-if="item(row).title" :title="item(row).session_group_id">{{ shortSessionId(item(row).session_group_id) }}</code>
-					<span v-else>{{ t("No title") }}</span>
-					<span v-if="item(row).legacy" class="sessions-legacy">{{ t("Legacy") }}</span>
-				</div>
-			</div>
-		</template>
-		<template #cell-clients="{ row }">
-			<span v-if="item(row).clients.length" class="sessions-stack" :title="item(row).clients.join(' · ')"
-				><UiLucideIcon :name="clientIcon(item(row).clients[0])" :size="13" /><span class="sessions-truncate">{{
-					item(row).clients[0]
-				}}</span
-				><small v-if="item(row).clients.length > 1">+{{ item(row).clients.length - 1 }}</small></span
-			><span v-else class="sessions-muted">—</span>
-		</template>
-		<template #cell-models="{ row }">
-			<span v-if="item(row).models.length" class="sessions-stack" :title="item(row).models.join(' · ')"
-				><ModelName :model="item(row).models[0]" :size="15" truncate /><small v-if="item(row).models.length > 1"
-					>+{{ item(row).models.length - 1 }}</small
-				></span
-			><span v-else class="sessions-muted">—</span>
-		</template>
-		<template #cell-request_count="{ row }"
-			><span class="sessions-value">{{ formatCount(item(row).request_count) }}</span></template
+	<div ref="host" class="ss-host" :class="{ 'ss-compact': compact }">
+		<UiTable
+			class="sessions-table"
+			:columns="columns"
+			:rows="rows"
+			:row-key="rowKey"
+			:selected-keys="selectedKeys"
+			row-clickable
+			fixed-layout
+			mobile-cards
+			compact
+			manual-sort
+			:loading="loading"
+			:sort-by="location.sort ?? 'last_seen'"
+			:sort-order="location.order ?? 'desc'"
+			:column-widths="layout.widths"
+			:min-width="layout.totalWidth"
+			:active-filters="active"
+			@row-click="(row) => emit('select', item(row))"
+			@sort="emit('sort', $event)"
+			@filter-change="emit('apply', $event)"
+			@remove-filter="(k, v) => emit('filter', removeSessionFilter(filters, k, v))"
+			@clear-filters="emit('filter', {})"
 		>
-		<template #cell-branch_count="{ row }"
-			><span :class="{ 'sessions-muted': !item(row).branch_count, 'sessions-multiple': item(row).branch_count > 1 }">{{
-				formatCount(item(row).branch_count)
-			}}</span></template
-		>
-		<template #cell-compression_count="{ row }"
-			><span :class="{ 'sessions-muted': !item(row).compression_count }">{{
-				formatCount(item(row).compression_count)
-			}}</span></template
-		>
-		<template #cell-total_tokens="{ row }"
-			><span :title="formatCount(item(row).total_tokens)">{{ tokens(item(row).total_tokens) }}</span></template
-		>
-		<template #cell-spend="{ row }"
-			><span class="sessions-value">{{ money(item(row).spend, "significant") }}</span></template
-		>
-		<template #cell-duration="{ row }">{{ elapsedSessionTime(item(row)) }}</template>
-		<template #cell-last_seen="{ row }">
-			<time class="sessions-time" :datetime="item(row).last_seen" :title="localLogTime(item(row).last_seen, true)"
-				>{{ localLogTime(item(row).last_seen).slice(-8) }}<span>{{ localLogTime(item(row).last_seen).slice(0, -9) }}</span></time
+			<template v-for="entry in customSlots" :key="entry.slot" #[entry.slot]="slotProps">
+				<UiTimeRangeFilter
+					v-if="entry.column.key === 'last_seen'"
+					v-bind="time"
+					:presets="DEFAULT_TIME_RANGE_PRESETS"
+					:title="t('Last activity')"
+					@apply="(v) => range(sessionTimeFilters(v), slotProps)"
+					@dismiss="dismiss(slotProps)"
+				/>
+				<SessionRange
+					v-else
+					:filters="filters"
+					:column="entry.column.key"
+					:label="entry.column.label"
+					@apply="(v) => range(v, slotProps)"
+				/>
+			</template>
+			<template v-for="column in numberHeaders" :key="column.key" #[`header-${column.key}`]
+				><span class="ss-number-label">{{ column.label }}</span></template
 			>
-		</template>
-		<template #cell-status="{ row }">
-			<div class="sessions-status">
-				<span :class="{ 'is-active': item(row).active_count > 0 }"
-					><i />{{ item(row).active_count ? t("Session active") : t("Idle")
-					}}<template v-if="item(row).active_count"> · {{ item(row).active_count }}</template></span
+			<template #empty
+				><div class="ss-empty">
+					<UiLucideIcon name="Filter" :size="20" />{{ t("No sessions found")
+					}}<UiButton v-if="active.length" size="small" @click="emit('filter', {})">{{ t("Clear filters") }}</UiButton>
+				</div></template
+			>
+			<template #cell-session="{ row }">
+				<div class="ss-title">
+					<button
+						type="button"
+						class="sessions-link"
+						:class="{ 'ss-id': !item(row).title }"
+						:title="item(row).title || item(row).session_group_id"
+						@click.stop="emit('select', item(row))"
+					>
+						{{ sessionTitle(item(row)) }}
+					</button>
+					<span v-if="item(row).legacy" class="ss-legacy" :title="t('Legacy')" :aria-label="t('Legacy')"
+						><UiLucideIcon name="CalendarClock" :size="13"
+					/></span>
+					<span class="ss-copy" :title="item(row).session_group_id"
+						><code v-if="item(row).title">{{ shortSessionId(item(row).session_group_id).slice(0, 8) }}</code
+						><CopyId :text="item(row).session_group_id" :label="t('Copy session ID')"
+					/></span>
+				</div>
+			</template>
+			<template #cell-last_seen="{ row }"
+				><time
+					class="logs-mono ss-time"
+					:datetime="item(row).last_seen"
+					:title="localLogTime(item(row).first_seen, true) + ' – ' + localLogTime(item(row).last_seen, true)"
+					>{{ localLogTime(item(row).last_seen) }}</time
+				></template
+			>
+			<template #cell-status="{ row }">
+				<div class="ss-status">
+					<span class="ss-state" :class="{ 'ss-online': item(row).active_count }"
+						><i />{{ item(row).active_count ? t("Session active") : t("Idle")
+						}}<template v-if="item(row).active_count > 1"> ×{{ item(row).active_count }}</template></span
+					>
+					<UiPopover v-if="item(row).health.length" :content="health(item(row))"
+						><button
+							class="ss-warning"
+							type="button"
+							:aria-label="health(item(row))"
+							@click.stop="emit('select', item(row), 'requests')"
+						>
+							<UiLucideIcon name="AlertTriangle" :size="13" />{{
+								compact || item(row).health.length > 1 || item(row).active_count > 1
+									? item(row).health.length
+									: sessionHealthLabel(item(row).health[0])
+							}}
+						</button></UiPopover
+					>
+				</div>
+			</template>
+			<template #cell-clients="{ row }">
+				<button
+					v-if="item(row).clients.length"
+					class="ss-choice"
+					type="button"
+					:title="item(row).clients.join(' · ')"
+					@click.stop="directFilter('client', client(item(row)))"
 				>
-				<span v-if="item(row).health.length" class="sessions-warning" :title="item(row).health.map(sessionHealthLabel).join(' · ')"
-					><UiLucideIcon name="AlertTriangle" :size="12" />{{ sessionHealthLabel(item(row).health[0])
-					}}<template v-if="item(row).health.length > 1"> +{{ item(row).health.length - 1 }}</template></span
+					<UiLucideIcon :name="clientIcon(client(item(row)))" :size="14" /><span>{{ client(item(row)) }}</span
+					><small v-if="item(row).clients.length > 1">+{{ item(row).clients.length - 1 }}</small></button
+				><span v-else class="ss-muted">—</span>
+			</template>
+			<template #cell-models="{ row }">
+				<UiPopover v-if="item(row).models.length" :content="item(row).models.join(' · ')"
+					><button type="button" class="ss-choice" @click.stop="directFilter('model_exact', model(item(row)))">
+						<ModelName :model="model(item(row))" :size="15" truncate /><small v-if="item(row).models.length > 1"
+							>+{{ item(row).models.length - 1 }}</small
+						>
+					</button></UiPopover
+				><span v-else class="ss-muted">—</span>
+			</template>
+			<template #cell-identity="{ row }">
+				<UiPopover v-if="identity(item(row))" :content="identityHint(item(row))"
+					><button
+						class="ss-choice"
+						type="button"
+						@click.stop="directFilter(showOwner(item(row)) ? 'user_exact' : 'key_alias_exact', identity(item(row)))"
+					>
+						<span>{{ identity(item(row)) }}</span
+						><small v-if="!showOwner(item(row)) && item(row).aliases.length > 1">+{{ item(row).aliases.length - 1 }}</small>
+					</button></UiPopover
+				><span v-else class="ss-muted">—</span>
+			</template>
+			<template #cell-request_count="{ row }"
+				><button type="button" class="ss-number" :title="t('Requests')" @click.stop="emit('select', item(row), 'requests')">
+					<Metric
+						color="blue"
+						:value="item(row).request_count"
+						:max-value="100"
+						:display="count(item(row).request_count)"
+					/></button
+			></template>
+			<template #cell-branch_count="{ row }"
+				><button
+					v-if="item(row).branch_count"
+					type="button"
+					class="ss-number logs-mono"
+					:class="{ 'ss-multiple': item(row).branch_count > 1 }"
+					:title="t('Branch tree')"
+					@click.stop="emit('select', item(row), 'branches')"
 				>
-			</div>
-		</template>
-	</UiTable>
+					<UiLucideIcon v-if="item(row).branch_count > 1" name="GitBranch" :size="13" />{{
+						count(item(row).branch_count)
+					}}</button
+				><span v-else class="ss-muted" :title="item(row).legacy ? t('Legacy') : t('Branches')">—</span></template
+			>
+			<template #cell-compression_count="{ row }"
+				><button
+					v-if="item(row).compression_count"
+					type="button"
+					class="ss-number logs-mono"
+					:title="t('Compactions')"
+					@click.stop="emit('select', item(row), 'usage')"
+				>
+					{{ count(item(row).compression_count) }}</button
+				><span v-else class="ss-muted">—</span></template
+			>
+			<template #cell-total_tokens="{ row }"
+				><button class="ss-number logs-mono" type="button" :title="t('Usage')" @click.stop="emit('select', item(row), 'usage')">
+					{{ count(item(row).total_tokens) }}
+				</button></template
+			>
+			<template #cell-spend="{ row }"
+				><button
+					class="ss-number logs-mono"
+					type="button"
+					:class="{ 'ss-muted': !item(row).spend }"
+					:title="t('Spend (USD)') + ' · ' + item(row).spend"
+					@click.stop="emit('select', item(row), 'usage')"
+				>
+					{{ money(item(row).spend, "significant") }}
+				</button></template
+			>
+			<template #cell-duration="{ row }"
+				><span class="logs-mono">{{ elapsedSessionTime(item(row)) }}</span></template
+			>
+		</UiTable>
+	</div>
 </template>
-<style scoped>
-.sessions-table :deep(.ui-table th),
-.sessions-table :deep(.ui-table td) {
-	padding-inline: 8px;
-}
-.sessions-table :deep(.ui-table td) {
-	height: 54px;
-}
-.sessions-table :deep(.ui-table th:first-child),
-.sessions-table :deep(.ui-table td:first-child) {
-	padding-left: 14px;
-}
-.sessions-link,
-.sessions-truncate {
-	display: block;
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-	min-width: 0;
-	max-width: 100%;
-}
-.sessions-link {
-	border: 0;
-	background: none;
-	color: var(--ui-text);
-	font: inherit;
-	font-weight: 600;
-	text-align: left;
-	padding: 0;
-	cursor: pointer;
-}
-.sessions-table :deep(tr:hover) .sessions-link,
-.sessions-link:focus-visible {
-	color: var(--ui-primary);
-}
-.sessions-meta,
-.sessions-stack,
-.sessions-status span {
-	display: flex;
-	align-items: center;
-	gap: 5px;
-	min-width: 0;
-}
-.sessions-meta,
-.sessions-time span,
-.sessions-status span {
-	font-size: 11.5px;
-	line-height: 17px;
-	color: var(--ui-text-muted);
-}
-.sessions-meta code {
-	font-family: var(--ui-font-mono);
-	font-size: 11px;
-}
-.sessions-legacy,
-.sessions-stack small {
-	border-radius: 4px;
-	padding: 0 4px;
-	background: var(--ui-surface-muted);
-	color: var(--ui-text-muted);
-	font-size: 11px;
-	flex: none;
-}
-.sessions-muted {
-	color: var(--ui-text-disabled);
-}
-.sessions-stack {
-	font-size: 12px;
-}
-.sessions-stack > svg {
-	color: var(--ui-text-muted);
-}
-.sessions-stack :deep(.model-name) {
-	min-width: 0;
-}
-.sessions-time {
-	display: flex;
-	flex-direction: column;
-	font-size: 12.5px;
-}
-.sessions-status span i {
-	display: inline-block;
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: #a4b1c6;
-}
-.sessions-status span.is-active {
-	color: #047857;
-	font-weight: 600;
-}
-.sessions-status span.is-active i {
-	background: #10a37f;
-	box-shadow: 0 0 0 3px #10a37f1b;
-}
-.sessions-status span.sessions-warning {
-	color: #a65405;
-	gap: 3px;
-	font-size: 11.5px;
-}
-.sessions-value {
-	font-weight: 550;
-	color: var(--ui-text);
-}
-.sessions-multiple {
-	font-weight: 600;
-	color: var(--ui-primary);
-}
-@media (max-width: 640px) {
-	.sessions-table :deep(.ui-table--cards .ui-table__row) {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		padding: 9px;
-		gap: 8px 10px;
-	}
-	.sessions-table :deep(.ui-table--cards .ui-table__row td) {
-		display: flex;
-		flex-direction: column;
-		height: auto;
-		min-width: 0;
-		padding: 0;
-		gap: 0;
-		overflow: hidden;
-	}
-	.sessions-table :deep(.ui-table--cards .ui-table__row td:first-child) {
-		grid-column: span 2;
-	}
-	.sessions-table :deep(.ui-table--cards .ui-table__row td:nth-child(10)) {
-		grid-column: 3;
-		grid-row: 2;
-	}
-	.sessions-table :deep(.ui-table--cards .ui-table__row td:last-child) {
-		grid-column: 3;
-		grid-row: 1;
-	}
-	.sessions-table :deep(.ui-table--cards .ui-table__row td:first-child)::before,
-	.sessions-table :deep(.ui-table--cards .ui-table__row td:last-child)::before {
-		display: none;
-	}
-	.sessions-identity,
-	.sessions-stack {
-		width: 100%;
-	}
-	.sessions-time {
-		font-size: 12px;
-	}
-}
-</style>
+<style scoped src="./SessionsTableStyles.css"></style>

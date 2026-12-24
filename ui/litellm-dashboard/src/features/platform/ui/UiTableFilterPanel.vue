@@ -197,7 +197,8 @@ function commit(): void {
 			continue;
 		}
 		for (const selection of selections) {
-			const value = selection.value.trim();
+			// 选择项来自服务端，空白也可能是精确标识的一部分。手输内容仍在录入时去除空白。
+			const value = field.control.kind === "select" ? selection.value : selection.value.trim();
 			entries.push({
 				key: field.key,
 				label: field.label,

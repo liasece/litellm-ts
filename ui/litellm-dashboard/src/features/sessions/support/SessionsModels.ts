@@ -8,6 +8,8 @@ export type SessionRow = {
 	title: string | null;
 	clients: string[];
 	models: string[];
+	aliases: string[];
+	owners: string[];
 	request_count: number;
 	branch_count: number;
 	compression_count: number;
@@ -27,13 +29,39 @@ export interface SessionsPage {
 }
 
 export const SESSION_CLIENTS = ["DSH", "Codex", "Claude Code", "Messages", "Responses", "Chat", "Gemini", "Other"] as const;
-export const SESSION_HEALTH = ["any", "split", "merge", "unlinked", "compression", "consumption"] as const;
+export const SESSION_HEALTH = ["any", "healthy", "split", "merge", "unlinked", "compression", "consumption"] as const;
 export const SESSION_SIZES = [15, 30, 50, 100] as const;
-export const SESSION_TEXT_FILTERS = ["model", "key_alias", "user", "team_id"] as const;
-export const SESSION_RANGES = ["requests", "branches", "spend"] as const;
+export const SESSION_RANGES = ["requests", "branches", "compactions", "tokens", "spend", "duration"] as const;
+export const SESSION_SORTS = [
+	"last_seen",
+	"request_count",
+	"branch_count",
+	"compression_count",
+	"total_tokens",
+	"spend",
+	"duration",
+] as const;
+export type SessionSort = (typeof SESSION_SORTS)[number];
 export type SessionRange = (typeof SESSION_RANGES)[number];
-export type SessionExtraKey = (typeof SESSION_TEXT_FILTERS)[number] | `min_${SessionRange}` | `max_${SessionRange}`;
-export type SessionFilters = Partial<Record<SessionExtraKey | "q" | "status" | "health" | "client" | "start_date" | "end_date", string>>;
+export const SESSION_MULTI_KEYS = [
+	"client",
+	"status",
+	"health",
+	"model",
+	"model_exact",
+	"key_alias",
+	"key_alias_exact",
+	"user",
+	"user_exact",
+] as const;
+export type SessionMultiKey = (typeof SESSION_MULTI_KEYS)[number];
+type SessionSingleKey = "q" | "team_id" | "start_date" | "end_date" | `min_${SessionRange}` | `max_${SessionRange}`;
+export type SessionFilters = Partial<Record<SessionMultiKey, string[]> & Record<SessionSingleKey, string>>;
+export interface SessionOptions {
+	models: string[];
+	aliases: string[];
+	users: string[];
+}
 export interface SessionDetail {
 	group: SessionGroupRef;
 	branchId?: string;
@@ -43,5 +71,7 @@ export interface SessionsLocation {
 	filters: SessionFilters;
 	limit: number;
 	cursor?: string;
+	sort?: SessionSort;
+	order?: "asc" | "desc";
 	detail?: SessionDetail;
 }

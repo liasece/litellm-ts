@@ -6,13 +6,26 @@ import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
-import UiSwitch from "../../platform/ui/UiSwitch.vue";
+import UiInput from "../../platform/ui/UiInput.vue";
+import type { UiTableSort } from "../../platform/ui/UiTypes";
+import type { UiTableActiveFilter } from "../../platform/ui/UiTableFilterModels";
+import { applySessionFilters, sessionFilterError } from "../logic/SessionFilters";
+import { sessionColumns } from "../logic/SessionColumns";
+import { createSessionOptionsStore } from "../stores/SessionOptionsStore";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import { currentUiBase, requestLogHref } from "../../logs/logic/LogNavigationLogic";
 import { dashboardHref } from "../../application/logic/NavigationLogic";
 import { createSessionsListStore } from "../stores/SessionsListStore";
 import { readSessionsLocation, sessionsQuery, sessionsUrl } from "../logic/SessionsLocation";
-import { SESSION_SIZES, type SessionDetail, type SessionFilters, type SessionRow, type SessionsLocation } from "../support/SessionsModels";
+import {
+	SESSION_SIZES,
+	SESSION_SORTS,
+	type SessionDetailTab,
+	type SessionDetail,
+	type SessionFilters,
+	type SessionRow,
+	type SessionsLocation,
+} from "../support/SessionsModels";
 import SessionsFilters from "./SessionsFiltersComponent.vue";
 import SessionsTable from "./SessionsTableComponent.vue";
 
@@ -23,6 +36,75 @@ const store = createSessionsListStore();
 const { state } = store;
 const read = () => readSessionsLocation(new URL(route.fullPath, window.location.origin).searchParams);
 const location = shallowRef(read());
+const options = createSessionOptionsStore();
+watch(
+	() => location.value.filters.team_id,
+	(team) => void options.load(team),
+	{ immediate: true },
+);
+const columns = computed(() => sessionColumns(options.state.options));
+const storageKey = "litellm.sessions.hidden-columns";
+function savedColumns(): string[] {
+	try {
+		const raw: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+		return Array.isArray(raw)
+			? raw.filter((v): v is string => typeof v === "string" && v !== "session" && columns.value.some((c) => c.key === v))
+			: [];
+	} catch {
+		return [];
+	}
+}
+const hidden = shallowRef(savedColumns());
+const visible = computed(() => columns.value.filter((c) => !hidden.value.includes(c.key)));
+function saveColumns(keys: string[]) {
+	hidden.value = keys;
+	try {
+		localStorage.setItem(storageKey, JSON.stringify(keys));
+	} catch {
+		/* 隐私模式下保留本次视图。 */
+	}
+}
+const warning = shallowRef("");
+const search = shallowRef("");
+let pending: ReturnType<typeof setTimeout> | undefined;
+watch(
+	() => location.value.filters.q,
+	(q) => {
+		clearTimeout(pending);
+		pending = undefined;
+		search.value = q ?? "";
+	},
+	{ immediate: true },
+);
+function queryEntry(): UiTableActiveFilter {
+	return { key: "q", label: t("Session ID"), value: search.value.trim(), text: search.value, match: "fuzzy" };
+}
+function find() {
+	clearTimeout(pending);
+	pending = undefined;
+	apply([queryEntry()]);
+}
+function searchChanged(v: string | number | null) {
+	search.value = String(v ?? "");
+	clearTimeout(pending);
+	pending = setTimeout(find, 350);
+}
+function apply(entries: readonly UiTableActiveFilter[]) {
+	const error = sessionFilterError(entries);
+	if (error) {
+		warning.value = error;
+		return;
+	}
+	filter(applySessionFilters(location.value.filters, entries));
+}
+function sort({ key, order }: UiTableSort) {
+	const sort = SESSION_SORTS.find((k) => k === key);
+	navigate({ ...location.value, cursor: undefined, sort: order ? sort : undefined, order: order ?? undefined }, []);
+}
+function reload() {
+	void options.load(location.value.filters.team_id);
+	void store.refresh();
+}
 const detail = computed(() => location.value.detail);
 const currentRow = computed(() =>
 	state.page?.data.find((row) => row.session_group_type === detail.value?.group.type && row.session_group_id === detail.value.group.id),
@@ -48,10 +130,24 @@ function navigate(next: SessionsLocation, cursors = trail.value, open = false) {
 	else void router.replace(target);
 }
 function filter(filters: SessionFilters) {
-	navigate({ filters, limit: location.value.limit }, []);
+	// 在搜索框防抖期间提交其他筛选也要带上当前输入。清空全部及显式删除 ID 则以新条件为准。
+	if (pending && Object.keys(filters).length && location.value.filters.q === filters.q) {
+		const entries = [queryEntry()];
+		const error = sessionFilterError(entries);
+		if (error) {
+			warning.value = error;
+			return;
+		}
+		filters = applySessionFilters(filters, entries);
+	}
+	clearTimeout(pending);
+	pending = undefined;
+	warning.value = "";
+	search.value = filters.q ?? "";
+	navigate({ ...location.value, filters, cursor: undefined }, []);
 }
 function resize(size: number) {
-	navigate({ filters: location.value.filters, limit: size }, []);
+	navigate({ ...location.value, limit: size, cursor: undefined }, []);
 }
 function next() {
 	const cursor = state.page?.next_cursor;
@@ -60,12 +156,8 @@ function next() {
 function previous() {
 	navigate({ ...location.value, cursor: trail.value.at(-1) || undefined }, trail.value.slice(0, -1));
 }
-function select(row: SessionRow) {
-	navigate(
-		{ ...location.value, detail: { group: { type: row.session_group_type, id: row.session_group_id }, tab: "conversation" } },
-		trail.value,
-		true,
-	);
+function select(row: SessionRow, tab: SessionDetailTab = "conversation") {
+	navigate({ ...location.value, detail: { group: { type: row.session_group_type, id: row.session_group_id }, tab } }, trail.value, true);
 }
 function editDetail(patch: Partial<SessionDetail>) {
 	if (detail.value) navigate({ ...location.value, detail: { ...detail.value, ...patch } });
@@ -90,24 +182,35 @@ watch(
 	{ immediate: true },
 );
 onMounted(store.start);
-onBeforeUnmount(store.dispose);
+onBeforeUnmount(() => {
+	clearTimeout(pending);
+	options.dispose();
+	store.dispose();
+});
 </script>
 <template>
 	<section class="ui-page-stack ui-page-stack--compact sessions-page">
 		<UiPageHeader :title="t('Sessions')">
 			<template #actions>
 				<span v-if="updated" class="sessions-updated">{{ t("Updated at {time}", { time: updated }) }}</span>
-				<span class="sessions-live"
-					><UiSwitch size="small" :model-value="state.live" :label="t('Live updates')" @update:model-value="store.toggleLive" />{{
-						state.live && !state.connected ? t("Reconnecting") : t("Live updates")
-					}}</span
-				>
-				<UiButton :loading="state.loading" @click="store.refresh"
-					><template #icon><UiLucideIcon name="RotateCcw" :size="15" /></template>{{ t("Refresh") }}</UiButton
-				>
+				<UiInput
+					class="sessions-search"
+					:model-value="search"
+					:placeholder="t('Search by session ID')"
+					:aria-label="t('Search by session ID')"
+					clearable
+					@update:model-value="searchChanged"
+					@keydown.enter="find"
+					><template #prefix><UiLucideIcon name="Search" :size="15" /></template
+				></UiInput>
 			</template>
 		</UiPageHeader>
-		<SessionsFilters :filters="location.filters" @change="filter" />
+		<UiAlert v-if="warning" type="warning" :title="warning" />
+		<UiAlert v-if="options.state.failed" type="warning" :title="t('Could not load filter options')"
+			><template #action
+				><UiButton size="small" @click="options.load(location.filters.team_id)">{{ t("Retry") }}</UiButton></template
+			></UiAlert
+		>
 		<UiAlert
 			v-if="state.failed"
 			type="error"
@@ -118,13 +221,30 @@ onBeforeUnmount(store.dispose);
 			>
 		</UiAlert>
 		<UiAlert v-if="state.page?.indexing" type="info">{{ t("Loading session history. Only indexed sessions are shown.") }}</UiAlert>
-		<SessionsTable
-			v-if="state.page || !state.failed"
-			:rows="state.page?.data ?? []"
-			:loading="!state.page && state.loading"
-			:selected="detail?.group"
-			@select="select"
-		/>
+		<div class="sessions-grid">
+			<SessionsFilters
+				:filters="location.filters"
+				:columns="columns"
+				:hidden="hidden"
+				:live="state.live"
+				:connected="state.connected"
+				:loading="state.loading"
+				@change="filter"
+				@columns="saveColumns"
+				@refresh="reload"
+				@live="store.toggleLive"
+			/>
+			<SessionsTable
+				:columns="visible"
+				:location="location"
+				@apply="apply"
+				@filter="filter"
+				@sort="sort"
+				:rows="state.page?.data ?? []"
+				:loading="!state.page && state.loading"
+				@select="select"
+			/>
+		</div>
 		<nav v-if="state.page || location.cursor" class="sessions-pagination" :aria-label="t('Pagination')">
 			<span role="status">{{ t("{count} sessions on this page", { count: state.page?.data.length ?? 0 }) }}</span>
 			<div v-if="location.cursor || state.page?.next_cursor" class="sessions-pages">
@@ -173,7 +293,6 @@ onBeforeUnmount(store.dispose);
 .sessions-page :deep(.ui-page-header) {
 	align-items: center;
 }
-.sessions-live,
 .sessions-pagination,
 .sessions-pagination label,
 .sessions-pages {
@@ -181,16 +300,19 @@ onBeforeUnmount(store.dispose);
 	align-items: center;
 	gap: 8px;
 }
-.sessions-live,
 .sessions-pagination,
 .sessions-updated {
 	font-size: 12px;
 	color: var(--ui-text-muted);
 }
-.sessions-live {
-	font-weight: 500;
-	color: var(--ui-text-secondary);
-	margin-inline: 4px;
+.sessions-grid {
+	min-width: 0;
+}
+.sessions-search {
+	width: clamp(170px, 21vw, 340px);
+}
+.sessions-page :deep(.ui-page-header__actions) {
+	align-items: center;
 }
 .sessions-pagination {
 	justify-content: flex-end;
@@ -204,6 +326,20 @@ onBeforeUnmount(store.dispose);
 	white-space: nowrap;
 }
 @media (max-width: 640px) {
+	.sessions-page :deep(.ui-page-header) {
+		flex-direction: row;
+		flex-wrap: nowrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	.sessions-page :deep(.ui-page-header__actions) {
+		max-width: 68%;
+		margin: 0;
+	}
+	.sessions-page .sessions-search {
+		width: 100%;
+	}
 	.sessions-page :deep(.ui-page-header__actions) {
 		justify-content: space-between;
 	}

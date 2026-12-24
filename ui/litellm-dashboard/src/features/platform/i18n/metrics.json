@@ -809,5 +809,17 @@
 	"Root branch": "根分支",
 	"Origin unavailable": "分支来源未知",
 	"First request": "首个请求",
-	"No settled usage yet.": "暂无已结算用量。"
+	"No settled usage yet.": "暂无已结算用量。",
+	"Duration (seconds)": "时长（秒）",
+	"Key / user": "密钥 / 用户",
+	"With issues": "有异常",
+	"With compactions": "已压缩",
+	"Long sessions (≥20)": "长会话 ≥20 次",
+	"Multiple branches": "多分支",
+	"Active only": "仅看活跃",
+	"Visible columns": "显示列",
+	"Copy session ID": "复制会话 ID",
+	"Could not load filter options": "筛选候选加载失败",
+	"Select at most 100 values per filter.": "每个筛选字段最多选择 100 项。",
+	"Filter values cannot exceed 512 characters.": "筛选值不能超过 512 个字符。"
 }
