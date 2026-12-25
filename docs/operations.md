@@ -35,7 +35,7 @@
 | Node.js 工具链             | `package.json#engines` + 主机实际 `node`/`npm` 版本；不在文档里固化绝对路径                                  |
 | 生产配置与环境变量         | 部署脚本与容器运行参数（`config.yaml` 路径由 `CONFIG_PATH` 决定）；只读路径与用途，不打开 `.env`、不输出凭据 |
 
-源码与构建副本的分工：本机 `~/src/jtllab/litellm-ts` 是唯一源码，JL3 上的副本只由 `~/bin/jl3-sync <本地仓库路径>` 单向进入（删除跟随本地；`.git`、`node_modules`、`dist`、`ui/out`、`*.tsbuildinfo` 与 `.jl3-sync-ignore` 列出的目录留在远端）。同步是发布的前置条件，但同步本身不等于部署授权。过渡期的 Samba 映射 `/Users/jansen/jl3/src` 只读保留，不再作为工作目录，也不要从它发起同步。
+源码与构建副本的分工：本机 `~/src/liasece/litellm-ts` 是唯一源码，JL3 上的副本只由 `~/bin/jl3-sync <本地仓库路径>` 单向进入（删除跟随本地；`.git`、`node_modules`、`dist`、`ui/out`、`*.tsbuildinfo` 与 `.jl3-sync-ignore` 列出的目录留在远端）。同步是发布的前置条件，但同步本身不等于部署授权。过渡期的 Samba 映射 `/Users/jansen/jl3/src` 只读保留，不再作为工作目录，也不要从它发起同步。
 
 ## 外部依赖与服务商
 

@@ -3,9 +3,9 @@
 set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-root="$HOME/src/jtllab/litellm-ts"
+root="$HOME/src/liasece/litellm-ts"
 host=root@js3.liasece.com
-remote=/root/var/src/jtllab/litellm-ts
+remote=/root/var/src/liasece/litellm-ts
 [[ "$(pwd -P)" == "$root" && "$(git rev-parse --show-toplevel)" == "$root" ]] ||
     fail "请在本机唯一源码目录 $root 执行，不能用临时副本发布。"
 
@@ -28,7 +28,7 @@ expected="${2:-}"
 [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || fail "缺少有效的门禁前指纹。"
 [[ "$(fingerprint)" == "$expected" ]] || fail "本机发布输入已变化，请先核对差异并复验。"
 if [[ "$1" == sync ]]; then
-    [[ "${JL3_HOST:-$host}" == "$host" && "${JL3_SRC_ROOT:-/root/var/src}/jtllab/litellm-ts" == "$remote" ]] ||
+    [[ "${JL3_HOST:-$host}" == "$host" && "${JL3_SRC_ROOT:-/root/var/src}/liasece/litellm-ts" == "$remote" ]] ||
         fail "同步目标与已确认的 JL3 副本不符。"
     "$HOME/bin/jl3-sync" "$root"
 fi

@@ -24,12 +24,12 @@
 | 项目         | 已知入口                                                    | 当前事实源                           |
 | ------------ | ----------------------------------------------------------- | ------------------------------------ |
 | 远程主机     | `root@js3.liasece.com`（内网）                              | SSH 配置与同步脚本                   |
-| 远程副本     | `/root/var/src/jtllab/litellm-ts`                           | 远端 `pwd` 与 `git status`           |
+| 远程副本     | `/root/var/src/liasece/litellm-ts`                           | 远端 `pwd` 与 `git status`           |
 | 验证容器     | `cc-server-dc`                                              | `docker inspect` 及其仓库挂载        |
 | 生产容器     | `litellm-prod`                                              | `docker inspect`、部署脚本与服务配置 |
 | 标准部署入口 | `/root/var/tools/service/ai-out-service/restart-litellm.sh` | 主机当前服务配置与脚本               |
 
-- 本机 `~/src/jtllab/litellm-ts` 是唯一源码；远端副本只由 `~/bin/jl3-sync` 单向进入，不使用 `scp`、反向 `rsync` 或第二份源码副本。
+- 本机 `~/src/liasece/litellm-ts` 是唯一源码；远端副本只由 `~/bin/jl3-sync` 单向进入，不使用 `scp`、反向 `rsync` 或第二份源码副本。
 - Git、类型检查与单元测试在本机执行；`cc-server-dc` 只用于需要在 Linux 侧完成的验证，标准部署脚本在 SSH 宿主机运行。
 - 脚本、容器或路径与表格不一致时，以只读现场证据为准。不能唯一确认时停止，不同时尝试多个入口。
 
@@ -190,7 +190,7 @@ ps -o pid,ppid,pgid,sid,state,command -p <已确认的 PID 列表>
 
 ## 本机与镜像的平台错配
 
-本机 `~/src/jtllab/litellm-ts` 与 JL3 副本各自安装依赖：本机按与构建镜像一致的 Node 主版本安装，JL3 继续使用 Linux 侧 `node_modules`，两侧不共用同一份依赖目录，也不再经由 Samba 工作。
+本机 `~/src/liasece/litellm-ts` 与 JL3 副本各自安装依赖：本机按与构建镜像一致的 Node 主版本安装，JL3 继续使用 Linux 侧 `node_modules`，两侧不共用同一份依赖目录，也不再经由 Samba 工作。
 
 本机 Vitest、Rollup 或可执行入口报原生依赖平台错配，或本机小文件 I/O 明显变慢时，先核对本机 Node 主版本与构建镜像是否一致；不一致就在本机切换版本重装依赖，不安装另一平台的依赖作为补丁，也不删除锁文件。需要 Linux 侧行为的验证（镜像构建、容器内运行、生产探针）仍在 JL3 上执行。
 
@@ -220,7 +220,7 @@ ps -o pid,ppid,pgid,sid,state,command -p <已确认的 PID 列表>
 仅在已授权的部署中按以下顺序执行。保留门禁前的 `expected` 值跨步骤使用，不要在同步或验收时重新取值替换它。
 
 ```bash
-cd "$HOME/src/jtllab/litellm-ts" || exit 1
+cd "$HOME/src/liasece/litellm-ts" || exit 1
 guard=.agents/skills/deploy-litellm-ts/scripts/worktree.sh
 git status --short --untracked-files=all
 expected=$(bash "$guard" snapshot) || exit 1
@@ -230,7 +230,7 @@ git diff --check && git diff --cached --check && make ci-full &&
 bash "$guard" sync "$expected" || exit 1
 ```
 
-`sync` 固定调用 `~/bin/jl3-sync "$HOME/src/jtllab/litellm-ts"`。脚本按相对路径和内容计算两侧摘要，
+`sync` 固定调用 `~/bin/jl3-sync "$HOME/src/liasece/litellm-ts"`。脚本按相对路径和内容计算两侧摘要，
 覆盖前后端源码、公共资源、依赖清单、迁移、构建脚本和部署技能。更新构建入口时同步维护输入范围。
 两侧的提交号、文件数量和时间戳都不能代替此检查。若指纹变化，定位到具体差异，保留并发修改，
 按变化范围重新验证并同步；不靠恢复旧文件消除差异。

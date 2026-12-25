@@ -56,7 +56,7 @@ description: 定期巡检 LiteLLM TS 线上请求的错误与 fallback：从上�
 ### 1. 读台账，确定窗口
 
 ```bash
-cd ~/src/jtllab/litellm-ts
+cd ~/src/liasece/litellm-ts
 ledger=.tmp/request-health/ledger.json
 if [ -f "$ledger" ]; then
   since=$(jq -r '.watermark // empty' "$ledger")

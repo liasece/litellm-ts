@@ -35,7 +35,7 @@ ai-bench 用「当前会话的模型」作为受测模型，并让子智能体�
 ## 启动
 
 ```sh
-cd /Users/jansen/src/jtllab/litellm-ts
+cd /Users/jansen/src/liasece/litellm-ts
 LITELLM_BASE_URL='http://<gateway>:4000' \
   .agents/skills/manage-free-models/scripts/benchmark-free-model.sh \
   'opencode-go/beam-contributor' 1048576 \
