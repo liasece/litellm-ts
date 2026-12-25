@@ -199,15 +199,12 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 
 ## 排查顺序
 
-按这个顺序看，通常三步之内能定位：
-
-1. **`llm.ttfb_ms.p95` 高，但 `upstream_headers_ms.p95` 低** → 问题在本地：
-   - 看 `pre_upstream_ms`；若它占了首字的大部分，再看 `pre_upstream_db_queries`（多少往返）与 `db.query_duration`（每次多慢）；
-   - 若 `pre_upstream` 不高但 `event_loop_delay` 的 p99/`max` 很高 → 事件循环被占住，配合 `process_memory_bytes` 与 `gc_duration` 判断是内存压力还是同步工作。
-2. **`upstream_headers_ms` 高** → 上游连接或排队慢，按 `provider` 标签分组看是哪一个上游；结合 `attempts_total{outcome="error"}` 判断是否在重试。
-3. **首字正常但 `request_duration` 高** → 看 `stream_duration`（生成慢）与 `spend_write`（响应后的尾巴）。
-4. **`db.pool.waiting` 长期 > 0** → 连接池打满。`db.pool.max` 是生效上限；如果它比预期小，检查运行时配置是否在池创建之后才加载。
-5. **错误率升高** → `http.by_status` 看状态码分布，`llm.by_model` 的 `errors` 看是哪些模型/上游。
+1. **首内容慢**。先看 `llm.first_content_ms` 和样本数，再用 `/metrics/slow` 对照同一请求的 `pre_upstream_ms`、`upstream_headers_ms`、`ttfb_ms` 和 `first_content_ms`。响应头返回之后上游仍可能等待生成。若首块早而首内容晚，核对协议开始事件、思考输出、工具执行与回退前的暂存。
+2. **发送上游前就慢**。先区分上传解析、鉴权和费用预留，再看语句次数、累计耗时、最长单次与连接等待。事件循环停顿需要按日志时间对齐，不能用启动以来的最大值解释任一请求。
+3. **等待响应头久**。按 `provider` 看连接与排队，结合 `attempts_total{outcome="error"}` 判断是否在重试。
+4. **首内容正常但总耗时长**。检查后续流传输、生成量和重试。响应后的结算另看 `spend_write`。
+5. **`db.pool.waiting` 持续大于零**。对照 `db.pool.max`、`db.wait_ms` 和慢语句时间，再判断是并发过高、数据库变慢还是连接未释放。
+6. **错误率升高**。用 `http.by_status` 看状态码分布，`llm.by_model` 按模型和流式标记分别统计错误，`llm.by_provider` 按上游统计尝试结果。
 
 ## 已知边界
 
@@ -217,7 +214,7 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 - **CLIProxy 透传**：直接 pipe 上游字节，没有「上游尝试」记录，因此这类请求的 `provider` 标签是 `unknown`、也没有 `upstream_headers` 指标；首字、总耗时、流时长、数据库与进程指标仍然完整。
 - **首字口径**：`llm.ttfb_ms` 取「上游开始输出」的时刻，而不是客户端的第一个字节。原因见线上实测——`/responses` 会在
   调用上游前先给客户端写 4KB 填充帧与本地合成事件（约 150ms 到达），而上游真正开始产出在 3s 左右；若按第一个字节算首字，
-  会把 3s 的模型等待读成 150ms。想区分两者就看 `llm.first_byte_ms` 与 `llm.ttfb_ms` 的差。
+  会把 3s 的模型等待读成 150ms。对照同一慢请求的 `first_byte_ms` 与 `ttfb_ms`。缺少上游首块标记时，后者会回退到下游首个非前言写出或传输首字节。
 - **Dashboard 的 TTFT** 是从请求到达代理（WebSocket 按每轮请求起算）到代理首次向客户端写出内容的时间：
   `completionStartTime - startTime`。它与 `llm.ttfb_ms` 的区别在终点：上游已开始输出，不代表客户端已收到内容。
   正文、思考和公开工具调用都可以是首个输出；心跳、协议开始事件、空增量、用量和仅在网关内部执行的工具不算。
