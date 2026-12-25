@@ -64,6 +64,19 @@ describe("privacy settings endpoints", () => {
 		expect(body.defaults.enabled).toBe(true);
 	});
 
+	it("自定义词条接受 200 个带类型词条，拒绝第 201 个纯文本词条", async () => {
+		const app = makeApp(makeDb({}));
+		const words = Array.from({ length: 200 }, (_, i) => "demo" + i);
+		await request(app)
+			.put("/privacy/settings")
+			.send({ custom_words: words.map((value) => ({ value, kind: "DEMO" })) })
+			.expect(200);
+		await request(app)
+			.put("/privacy/settings")
+			.send({ custom_words: [...words, "extra"] })
+			.expect(400);
+	});
+
 	it("写入只改 privacy_masking，其它键保持", async () => {
 		const mockDb = makeDb({ store_model_in_db: true, privacy_masking: { enabled: true } });
 		const response = await request(makeApp(mockDb))

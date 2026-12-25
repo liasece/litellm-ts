@@ -75,6 +75,12 @@ const actionFilterOptions: readonly UiTableFilterChoice[] = [
 		},
 	},
 	{
+		value: "block",
+		get label() {
+			return t("Block request");
+		},
+	},
+	{
 		value: "warn",
 		get label() {
 			return t("Logged only");
@@ -285,25 +291,32 @@ onBeforeUnmount(store.dispose);
 				<span class="privacy-token" :title="t('This placeholder represents redacted data.')">{{ samplePlaceholder }}</span>
 				{{
 					t(
-						"and restores the original values in client responses. Dashed highlights in logs, conversations and JSON mark placeholders. This page stores counts, an eight-character fingerprint, length and the first three characters. It provides no access to the original values.",
+						"and restores the original values in client responses. Dashed highlights in logs, conversations and JSON mark placeholders. This page stores counts, an eight-character fingerprint, length and up to three leading characters. It provides no access to the original values.",
 					)
 				}}
 			</template>
 			<template #actions>
 				<div class="privacy-header__controls">
-					<UiButton size="small" :aria-label="t('Open redaction settings')" @click="settingsOpen = true">
+					<UiButton
+						:disabled="!state.settings"
+						size="small"
+						:aria-label="t('Open redaction settings')"
+						@click="settingsOpen = true"
+					>
 						<template #icon><UiIcon name="SettingOutlined" :size="14" /></template> {{ t("Settings") }}
 					</UiButton>
-					<label class="privacy-switch">
+					<label v-if="state.settings" class="privacy-switch">
 						<UiSwitch
-							:model-value="state.settings?.enabled ?? true"
+							:model-value="state.settings.enabled"
 							:loading="state.saving"
-							:disabled="state.settings === null"
 							:label="t('Redaction protection')"
 							@update:model-value="store.setEnabled"
 						/>
 						<span>{{ state.settings?.enabled === false ? t("Redaction is off") : t("Redaction is on") }}</span>
 					</label>
+					<span v-else class="privacy-switch"
+						>{{ t("Redaction protection") }} · {{ state.loading ? t("Loading...") : t("Unknown") }}</span
+					>
 					<UiSelect
 						:model-value="state.rangeDays"
 						:options="PRIVACY_RANGE_OPTIONS"
@@ -329,13 +342,14 @@ onBeforeUnmount(store.dispose);
 				)
 			}}
 		</UiAlert>
-		<UiAlert v-if="state.error" type="error" :title="t('Could not load redaction data')">{{
-			state.error.message || t("Please try again later")
-		}}</UiAlert>
+		<UiAlert v-if="state.error" type="error" :title="t('Could not load redaction data')"
+			>{{ state.error.message || t("Please try again later") }}
+			<UiButton size="small" :disabled="state.loading" @click="store.load">{{ t("Retry") }}</UiButton></UiAlert
+		>
 
-		<div class="privacy-kpis">
+		<div v-if="state.overview" class="privacy-kpis">
 			<UiCard class="privacy-kpi">
-				<div class="privacy-kpi__label">{{ t("Redacted") }}</div>
+				<div class="privacy-kpi__label">{{ t("Sensitive matches") }}</div>
 				<div class="privacy-kpi__value">{{ privacyCount(summary.occurrences) }}</div>
 				<div class="privacy-kpi__hint">{{ t("sensitive matches in this range") }}</div>
 			</UiCard>
@@ -562,7 +576,8 @@ onBeforeUnmount(store.dispose);
 							</p>
 						</div>
 						<span class="privacy-features__summary">
-							{{ privacyDisabledFeatureCount(state.settings?.kinds ?? {}) }} {{ t("rules without replacement")
+							{{ privacyDisabledFeatureCount(state.settings?.kinds ?? {}, state.settings?.action ?? "mask") }}
+							{{ t("rules without replacement")
 							}}<template v-if="privacyBlockedFeatureCount(state.settings?.kinds ?? {}) > 0"
 								>，{{ privacyBlockedFeatureCount(state.settings?.kinds ?? {}) }} {{ t("rules block requests") }}</template
 							>
@@ -579,7 +594,9 @@ onBeforeUnmount(store.dispose);
 								<span class="privacy-feature-row__desc">{{ feature.description }}</span>
 							</div>
 							<UiSelect
-								:model-value="state.settings ? privacyKindAction(state.settings.kinds, feature.kind) : 'mask'"
+								:model-value="
+									state.settings ? privacyKindAction(state.settings.kinds, feature.kind, state.settings.action) : 'mask'
+								"
 								:options="PRIVACY_KIND_ACTIONS"
 								:disabled="state.settings === null || state.saving"
 								size="small"
@@ -610,7 +627,7 @@ onBeforeUnmount(store.dispose);
 							<p>
 								{{
 									t(
-										"Unspecified types use the default action. Allowlisted values are never replaced. Statistics contain only the type, fingerprint, length and first three characters.",
+										"Unspecified types use the default action. Allowlisted values are never replaced. Statistics contain only the type, fingerprint, length and up to three leading characters.",
 									)
 								}}
 							</p>
@@ -790,7 +807,7 @@ onBeforeUnmount(store.dispose);
 				</section>
 			</div>
 			<template #footer
-				><UiButton @click="settingsOpen = false">{{ t("Off") }}</UiButton></template
+				><UiButton @click="settingsOpen = false">{{ t("Close") }}</UiButton></template
 			>
 		</UiDialog>
 	</div>

@@ -137,7 +137,7 @@ URL 内嵌密码优先于邮箱规则。
 - `LiteLLM_PrivacyRedactionEvents`：请求级一行，`request_id` 与 SpendLog 共用，可从日志详情跳转；
   记录客户端、提供方、模型、类型分布、处数、值数、处置、耗时、未还原数量。
 - `LiteLLM_PrivacyRedactionValues`：值级一行，只存 `kind`、`value_hash`（8 位 base32）、`value_length`、
-  `hint`（前 3 个字符）、出现次数；不存原文，也无法从哈希反推。
+  `hint`（前 3 个字符，长度不超过 3 时留空，旧行读取时也隐藏）、出现次数；不存原文，也无法从哈希反推。
 
 接口：`GET /privacy/overview`、`GET /privacy/requests`、`GET /privacy/values`、
 `GET/PUT /privacy/settings`，全部要求 management 鉴权（读允许只读管理员，写只允许 proxy admin）。

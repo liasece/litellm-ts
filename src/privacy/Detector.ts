@@ -213,7 +213,7 @@ function isAllowlisted(value: string, allowlist: ReadonlySet<string>): boolean {
  * @param options - 扫描选项
  */
 export function scanText(text: string, options: ScanOptions): ScanHit[] {
-	if (text.length < 4) {
+	if (text.length < 2) {
 		return [];
 	}
 	const allowlist = new Set(options.allowlist);

@@ -54,7 +54,7 @@ interface RegisteredValue {
 	/** 敏感类型 */
 	readonly kind: PrivacyKindName;
 	/** 对应占位符 */
-	readonly token: string;
+	token?: string;
 	/** 出现次数 */
 	occurrences: number;
 }
@@ -139,11 +139,11 @@ export class PrivacyContext {
 	 * @param text - 原始文本
 	 */
 	maskText(text: string): string {
-		if (text.length < 4) {
+		if (text.length < 2) {
 			return text;
 		}
 		let current = text;
-		if (this._values.size > 0 && current.length <= MAX_SCAN_LENGTH) {
+		if (this._tokens.size > 0 && current.length <= MAX_SCAN_LENGTH) {
 			current = this._propagateKnownValues(current);
 		}
 		if (current.length > MAX_SCAN_LENGTH) {
@@ -168,7 +168,7 @@ export class PrivacyContext {
 	 * @param text - JSON 文本
 	 */
 	maskJsonText(text: string): string {
-		if (text.length < 4) {
+		if (text.length < 2) {
 			return text;
 		}
 		try {
@@ -239,7 +239,7 @@ export class PrivacyContext {
 			distinctValues: this._values.size,
 			kinds: kinds,
 			unresolved: this._unresolved,
-			action: this._blockedKinds.size > 0 ? "block" : this._settings.action === "warn" || !this._replaced ? "warn" : "mask",
+			action: this._blockedKinds.size > 0 ? "block" : this._replaced ? "mask" : "warn",
 			durationMs: Date.now() - this._startedAt,
 		};
 	}
@@ -254,7 +254,7 @@ export class PrivacyContext {
 				kind: entry.kind,
 				hash: placeholderCodec.hash(entry.kind, value),
 				length: value.length,
-				hint: value.slice(0, 3),
+				hint: value.length <= 3 ? "" : value.slice(0, 3),
 				occurrences: entry.occurrences,
 			});
 		}
@@ -293,7 +293,7 @@ export class PrivacyContext {
 		const regex = new RegExp(pattern.source, "g");
 		return text.replace(regex, (matched: string) => {
 			const entry = this._values.get(matched);
-			if (entry === undefined) {
+			if (entry?.token === undefined) {
 				return matched;
 			}
 			entry.occurrences++;
@@ -312,8 +312,8 @@ export class PrivacyContext {
 			return this._knownPattern;
 		}
 		const candidates: string[] = [];
-		for (const value of this._values.keys()) {
-			if (value.length >= MIN_PROPAGATE_LENGTH) {
+		for (const [value, entry] of this._values) {
+			if (entry.token !== undefined && value.length >= MIN_PROPAGATE_LENGTH) {
 				candidates.push(value);
 			}
 		}
@@ -372,20 +372,13 @@ export class PrivacyContext {
 	 * @param value - 原始值
 	 */
 	private _register(kind: PrivacyKindName, value: string): string {
-		const existing = this._values.get(value);
-		if (existing !== undefined) {
-			existing.occurrences++;
-			this._occurrences++;
-			this._kindCounts.set(kind, (this._kindCounts.get(kind) ?? 0) + 1);
-			return existing.token;
+		const entry = this._countHit(kind, value);
+		if (entry.token === undefined) {
+			entry.token = this._tokenFor(kind, value);
+			this._tokens.set(entry.token, value);
+			this._valueVersion++;
 		}
-		const token = this._tokenFor(kind, value);
-		this._values.set(value, { kind: kind, token: token, occurrences: 1 });
-		this._tokens.set(token, value);
-		this._valueVersion++;
-		this._occurrences++;
-		this._kindCounts.set(kind, (this._kindCounts.get(kind) ?? 0) + 1);
-		return token;
+		return entry.token;
 	}
 
 	/**
@@ -404,22 +397,19 @@ export class PrivacyContext {
 	}
 
 	/**
-	 * 只计数不替换（warn 模式）。
+	 * 仅统计的值不进入传播和还原映射，重复出现时仍按检测规则处置。
 	 * @param kind - 敏感类型
 	 * @param value - 原始值
 	 */
-	private _countHit(kind: PrivacyKindName, value: string): void {
-		const existing = this._values.get(value);
-		if (existing !== undefined) {
-			existing.occurrences++;
-		} else {
-			const token = placeholderCodec.token(kind, value);
-			this._values.set(value, { kind: kind, token: token, occurrences: 1 });
-			this._tokens.set(token, value);
-			this._valueVersion++;
+	private _countHit(kind: PrivacyKindName, value: string): RegisteredValue {
+		const entry: RegisteredValue = this._values.get(value) ?? { kind: kind, occurrences: 0 };
+		if (!entry.occurrences) {
+			this._values.set(value, entry);
 		}
+		entry.occurrences++;
 		this._occurrences++;
 		this._kindCounts.set(kind, (this._kindCounts.get(kind) ?? 0) + 1);
+		return entry;
 	}
 }
 

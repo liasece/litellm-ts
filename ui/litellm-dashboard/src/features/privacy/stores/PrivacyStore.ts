@@ -16,7 +16,6 @@ import {
 	privacyRulesWithout,
 	privacyScopeWithAdded,
 	privacyScopeWithout,
-	privacyWordValues,
 	privacyWordsWithAdded,
 	privacyWordsWithout,
 } from "../logic/PrivacyLogic";
@@ -159,7 +158,8 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 		controller?.abort();
 		const request = new AbortController();
 		controller = request;
-		state.loading = state.overview === null;
+		state.loadingMore = false;
+		state.loading = true;
 		state.error = null;
 		try {
 			// 概览、配置和首个列表页互不依赖，同时发出请求，避免慢概览把列表串行拖住。
@@ -167,10 +167,12 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 				if (!disposed && current === generation) state.overview = overview;
 				return overview;
 			});
-			const settingsPromise = api.settings(request.signal).then((settings) => {
-				if (!disposed && current === generation) state.settings = settings;
-				return settings;
-			});
+			const settingsPromise =
+				state.settings ??
+				api.settings(request.signal).then((settings) => {
+					if (!disposed && current === generation) state.settings = settings;
+					return settings;
+				});
 			await Promise.all([overviewPromise, settingsPromise, fetchActivePage(0, current, request.signal)]);
 			if (disposed || current !== generation) return;
 			state.loading = false;
@@ -186,15 +188,18 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 	 * 追加下一页。
 	 */
 	async function loadMore(): Promise<void> {
-		if (state.loading || state.loadingMore || exhausted()) return;
+		if (disposed || state.loading || state.loadingMore || exhausted()) return;
 		const current = generation;
 		state.loadingMore = true;
+		const request = new AbortController();
+		controller = request;
 		try {
-			await fetchActivePage(activeRows(), current);
+			await fetchActivePage(activeRows(), current, request.signal);
 		} catch (error: unknown) {
 			if (disposed || current !== generation) return;
 			fail(error);
 		} finally {
+			if (controller === request) controller = null;
 			if (!disposed && current === generation) state.loadingMore = false;
 		}
 	}
@@ -216,10 +221,12 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 	 * 筛选或排序变化后，从第一页重新加载当前页签。
 	 */
 	async function reloadList(): Promise<void> {
+		if (!state.overview || !state.settings) return load();
 		const current = ++generation;
 		controller?.abort();
 		const request = new AbortController();
 		controller = request;
+		state.loadingMore = false;
 		state.loading = true;
 		state.error = null;
 		try {
@@ -297,6 +304,7 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 	function setRange(days: number): void {
 		if (state.rangeDays === days) return;
 		state.rangeDays = days;
+		state.overview = null;
 		state.requests = [];
 		state.values = [];
 		state.requestsExhausted = false;
@@ -312,8 +320,16 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 		if (state.tab === key) return;
 		state.tab = key;
 		const empty = key === "requests" ? state.requests.length === 0 : state.values.length === 0;
-		if (!empty) return;
-		if (state.overview === null) void load();
+		if (!empty) {
+			generation++;
+			controller?.abort();
+			controller = null;
+			state.loading = false;
+			state.loadingMore = false;
+			state.error = null;
+			return;
+		}
+		if (state.overview === null || state.settings === null) void load();
 		else void reloadList();
 	}
 
@@ -357,8 +373,8 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 	 * @param action - 替换 / 仅统计 / 关闭
 	 */
 	async function setKindAction(kind: string, action: string): Promise<void> {
-		if (state.settings === null || privacyKindAction(state.settings.kinds, kind) === action) return;
-		await savePatch({ kinds: privacyKindsWithAction(state.settings.kinds, kind, action) });
+		if (state.settings === null || privacyKindAction(state.settings.kinds, kind, state.settings.action) === action) return;
+		await savePatch({ kinds: privacyKindsWithAction(state.settings.kinds, kind, action, state.settings.action) });
 	}
 
 	/**
@@ -405,7 +421,7 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 	 */
 	async function addCustomWord(value: string): Promise<void> {
 		if (state.settings === null) return;
-		const current = privacyWordValues(state.settings.customWords);
+		const current = state.settings.customWords;
 		const next = privacyWordsWithAdded(current, value, PRIVACY_WORD_LENGTHS.custom);
 		if (next === current) return;
 		await savePatch({ custom_words: next });
@@ -417,7 +433,7 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 	 */
 	async function removeCustomWord(value: string): Promise<void> {
 		if (state.settings === null) return;
-		const current = privacyWordValues(state.settings.customWords);
+		const current = state.settings.customWords;
 		const next = privacyWordsWithout(current, value);
 		if (next === current) return;
 		await savePatch({ custom_words: next });

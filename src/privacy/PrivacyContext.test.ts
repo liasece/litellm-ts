@@ -78,6 +78,22 @@ describe("PrivacyContext", () => {
 		expect(stats.action).toBe("warn");
 	});
 
+	it("同一仅统计值重复出现时保持原文，不参与响应还原", () => {
+		const context = makeContext({ action: "warn" });
+		const value = "demo@synthetic.internal";
+		expect(context.maskText(value)).toBe(value);
+		expect(context.maskText(value)).toBe(value);
+		expect(context.tokenMap.size).toBe(0);
+		expect(context.snapshotStats()).toMatchObject({ occurrences: 2, distinctValues: 1, action: "warn" });
+	});
+
+	it("全局仅统计时，显式替换仍处理独立短词且不保存原文提示", () => {
+		const context = makeContext({ action: "warn", custom_words: [{ value: "样本", kind: "DEMO" }], kinds: { DEMO: "mask" } });
+		expect(context.maskText("样本")).toContain("{{DEMO_");
+		expect(context.snapshotStats().action).toBe("mask");
+		expect(context.valueStats()[0]?.hint).toBe("");
+	});
+
 	it("可以按类型关闭", () => {
 		const context = makeContext({ kinds: { EMAIL: "off" } });
 		const output = context.maskText("mail jansen@liasece.com key sk-proj-abcdefghijklmnopqrstuvwxyz");

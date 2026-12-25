@@ -149,6 +149,9 @@ function parseCustomWords(value: unknown): CustomWord[] {
 	if (!Array.isArray(value)) {
 		throw ApiError.badRequest("custom_words must be an array");
 	}
+	if (value.length > 200) {
+		throw ApiError.badRequest("custom_words supports at most 200 entries");
+	}
 	const words: CustomWord[] = [];
 	for (const item of value) {
 		if (typeof item === "string") {
@@ -169,9 +172,6 @@ function parseCustomWords(value: unknown): CustomWord[] {
 		const rawKind = typeof item["kind"] === "string" ? item["kind"].trim().toUpperCase() : "";
 		const kind = PRIVACY_KIND_NAME_PATTERN.test(rawKind) ? rawKind : undefined;
 		words.push(kind === undefined ? { value: trimmed } : { value: trimmed, kind: kind });
-		if (words.length >= 200) {
-			throw ApiError.badRequest("custom_words supports at most 200 entries");
-		}
 	}
 	return words;
 }

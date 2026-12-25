@@ -164,7 +164,7 @@ export function privacyKindsSummary(kinds: Readonly<Record<string, number>>): st
  * @param row - 值行
  */
 export function privacyValueHint(row: PrivacyValueRow): string {
-	const hint = row.hint.length > 0 ? row.hint + "…" : "…";
+	const hint = row.length > 3 && row.hint.length > 0 ? row.hint + "…" : "…";
 	return hint + "（" + formatNumberWithCommas(row.length) + " " + t("characters)");
 }
 
@@ -192,7 +192,14 @@ export function privacyRequestTableRow(row: PrivacyRequestRow): Record<string, u
 		kinds: privacyKindsSummary(row.kinds),
 		occurrences: privacyCount(row.occurrences),
 		values: privacyCount(row.distinctValues),
-		action: row.action === "warn" ? t("Logged only") : t("Redacted"),
+		action:
+			row.action === "block"
+				? t("Block request")
+				: row.action === "warn"
+					? t("Logged only")
+					: row.action === "mask"
+						? t("Redacted")
+						: t("Unknown"),
 	};
 }
 
@@ -377,12 +384,12 @@ export const PRIVACY_FEATURE_GROUPS: readonly PrivacyFeatureGroup[] = [
 ];
 
 /**
- * 读取某个类型的处置，缺省为「替换」。
+ * 读取某个类型的处置，未覆盖时继承全局处置。
  * @param kinds - 配置里的按类型处置
  * @param kind - 类型标识
  */
-export function privacyKindAction(kinds: Readonly<Record<string, string>>, kind: string): string {
-	return kinds[kind] ?? "mask";
+export function privacyKindAction(kinds: Readonly<Record<string, string>>, kind: string, defaultAction: string): string {
+	return kinds[kind] ?? defaultAction;
 }
 
 /**
@@ -391,14 +398,19 @@ export function privacyKindAction(kinds: Readonly<Record<string, string>>, kind:
  * @param kind - 类型标识
  * @param action - 目标处置
  */
-export function privacyKindsWithAction(kinds: Readonly<Record<string, string>>, kind: string, action: string): Record<string, string> {
+export function privacyKindsWithAction(
+	kinds: Readonly<Record<string, string>>,
+	kind: string,
+	action: string,
+	defaultAction: string,
+): Record<string, string> {
 	const next: Record<string, string> = {};
 	for (const [key, value] of Object.entries(kinds)) {
 		if (key !== kind) {
 			next[key] = value;
 		}
 	}
-	if (action !== "mask") {
+	if (action !== defaultAction) {
 		next[kind] = action;
 	}
 	return next;
@@ -408,8 +420,12 @@ export function privacyKindsWithAction(kinds: Readonly<Record<string, string>>, 
  * 已关闭或仅统计的特性数量，用于面板摘要。
  * @param kinds - 配置里的按类型处置
  */
-export function privacyDisabledFeatureCount(kinds: Readonly<Record<string, string>>): number {
-	return Object.values(kinds).filter((action) => action === "off" || action === "warn").length;
+export function privacyDisabledFeatureCount(kinds: Readonly<Record<string, string>>, defaultAction: string): number {
+	const names = new Set([
+		...Object.keys(kinds),
+		...PRIVACY_FEATURE_GROUPS.flatMap((group) => group.features.map((feature) => feature.kind)),
+	]);
+	return [...names].filter((kind) => ["warn", "off"].includes(privacyKindAction(kinds, kind, defaultAction))).length;
 }
 
 /**
@@ -491,13 +507,17 @@ export function privacyWordValues(words: ReadonlyArray<string | { readonly value
  * @param value - 待追加的词条
  * @param minLength - 最短长度
  */
-export function privacyWordsWithAdded(words: readonly string[], value: string, minLength: number): readonly string[] {
+export function privacyWordsWithAdded<T extends string | { readonly value: string }>(
+	words: readonly T[],
+	value: string,
+	minLength: number,
+): readonly (T | string)[] {
 	const trimmed = value.trim();
 	if (trimmed.length < minLength || trimmed.length > PRIVACY_WORD_LENGTHS.max || words.length >= PRIVACY_WORD_LIMIT) {
 		return words;
 	}
 	const lower = trimmed.toLowerCase();
-	if (words.some((word) => word.toLowerCase() === lower)) {
+	if (privacyWordValues(words).some((word) => word.toLowerCase() === lower)) {
 		return words;
 	}
 	return [...words, trimmed];
@@ -508,9 +528,9 @@ export function privacyWordsWithAdded(words: readonly string[], value: string, m
  * @param words - 当前词条
  * @param value - 待移除的词条
  */
-export function privacyWordsWithout(words: readonly string[], value: string): readonly string[] {
+export function privacyWordsWithout<T extends string | { readonly value: string }>(words: readonly T[], value: string): readonly T[] {
 	const lower = value.trim().toLowerCase();
-	const next = words.filter((word) => word.toLowerCase() !== lower);
+	const next = words.filter((word) => (typeof word === "string" ? word : word.value).trim().toLowerCase() !== lower);
 	return next.length === words.length ? words : next;
 }
 

@@ -247,6 +247,15 @@
 	gap: 6px;
 }
 
+.privacy-words__list > .ui-tag {
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	margin: 0;
+}
+.privacy-words__list .ui-tag__close {
+	flex: none;
+}
 .privacy-words__empty {
 	margin: 0;
 	font-size: 12px;
@@ -254,6 +263,7 @@
 }
 
 .privacy-words__add--rule {
+	flex-wrap: wrap;
 	max-width: 880px;
 }
 
@@ -439,6 +449,15 @@
 	.privacy-filter-panel .ui-filter-panel__apply {
 		height: 40px;
 		font-size: 14px;
+	}
+	.privacy-words__add--rule .ui-input-wrapper:first-child,
+	.privacy-words__add--rule .ui-input-wrapper:nth-of-type(2) {
+		flex: 1 1 100%;
+		min-width: 0;
+		width: 100%;
+	}
+	.privacy-words__add--rule .ui-select {
+		flex: 1 1 auto;
 	}
 	.privacy-settings-dialog .privacy-features__summary {
 		max-width: 100%;

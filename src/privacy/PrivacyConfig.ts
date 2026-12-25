@@ -120,6 +120,9 @@ function parseCustomWords(value: unknown): CustomWord[] {
 	}
 	const words: CustomWord[] = [];
 	for (const item of value) {
+		if (words.length >= 200) {
+			break;
+		}
 		if (typeof item === "string") {
 			const trimmed = item.trim();
 			if (trimmed.length >= 2 && trimmed.length <= 256) {
@@ -138,9 +141,6 @@ function parseCustomWords(value: unknown): CustomWord[] {
 		const rawKind = typeof record["kind"] === "string" ? record["kind"].trim().toUpperCase() : "";
 		const kind = PRIVACY_KIND_NAME_PATTERN.test(rawKind) ? rawKind : undefined;
 		words.push(kind === undefined ? { value: rawValue } : { value: rawValue, kind: kind });
-		if (words.length >= 200) {
-			break;
-		}
 	}
 	return words;
 }

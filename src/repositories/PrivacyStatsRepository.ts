@@ -486,7 +486,7 @@ export class PrivacyStatsRepository {
 			kind: toText(row.kind),
 			hash: toText(row.hash),
 			length: toNumber(row.length),
-			hint: toText(row.hint),
+			hint: toNumber(row.length) <= 3 ? "" : toText(row.hint),
 			occurrences: toNumber(row.occurrences),
 			requests: toNumber(row.requests),
 			clients: toText(row.clients)

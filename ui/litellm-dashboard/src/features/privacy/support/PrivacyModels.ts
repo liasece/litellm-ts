@@ -162,10 +162,10 @@ export interface PrivacySettingsPatch {
 	readonly enabled?: boolean;
 	/** 处置动作 */
 	readonly action?: "mask" | "warn";
-	/** 按类型处置；整体覆盖，未列出的类型回到缺省「替换」 */
+	/** 按类型处置；整体覆盖，未列出的类型继承全局处置 */
 	readonly kinds?: Readonly<Record<string, string>>;
 	/** 自定义词条；整体覆盖 */
-	readonly custom_words?: readonly string[];
+	readonly custom_words?: PrivacySettings["customWords"];
 	/** 永不脱敏白名单；整体覆盖 */
 	readonly never_mask?: readonly string[];
 	/** 是否精确匹配网关自身配置的凭据 */
