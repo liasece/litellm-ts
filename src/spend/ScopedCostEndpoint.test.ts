@@ -28,7 +28,7 @@ interface CapturedQuery {
 }
 
 /**
- * 只实现端点实际用到的 select().from().where()[:.limit()] 链。
+ * 在查询边界捕获过滤条件和分页，验证会话汇总与明细都受调用方密钥约束。
  * `where()` 返回 thenable，既支持直接 await（汇总），也支持 `.limit(1)`（单条）。
  */
 function makeDb(rows: unknown[] = []) {
@@ -36,10 +36,16 @@ function makeDb(rows: unknown[] = []) {
 	const select = jest.fn((projection: Record<string, unknown>) => {
 		const projectionKeys = Object.keys(projection);
 		const from = jest.fn(() => ({
+			crossJoinLateral() {
+				return this;
+			},
 			where: (predicate: SQL) => {
 				const entry: CapturedQuery = { projection: projectionKeys, predicate: predicate, limit: null };
 				captured.push(entry);
 				const limited = {
+					orderBy() {
+						return this;
+					},
 					limit: async (limit: number) => {
 						(entry as { limit: number | null }).limit = limit;
 						return rows;
@@ -186,6 +192,38 @@ describe("GET /spend/cost/request", () => {
 		).toBe(400);
 		expect(select).not.toHaveBeenCalled();
 	});
+});
+
+it("会话账单汇总与明细均限定在调用方和同一时间段，明细保留工具调用归属并限制条数", async () => {
+	const { app, captured } = fixture([
+		{
+			request_id: "child",
+			internal_call_type: "builtin_capability",
+			builtin_capability: "web",
+			builtin_capability_stage: "search",
+			parent_request_id: "parent",
+			tool_call_id: "tool",
+			metadata: { hidden: true },
+		},
+	]);
+	const response = await request(app).get("/spend/cost/session").query({ session_id: "example", limit: 7 });
+	expect(response.status).toBe(200);
+	expect(captured).toHaveLength(2);
+	const [summary, details] = captured.map(paramsOf);
+	expect(details).toEqual(summary);
+	expect(details).toEqual(expect.arrayContaining([COMPANY_AUTH.token, "s:example"]));
+	expect(captured[1]?.limit).toBe(7);
+	expect(response.body.request_rows).toEqual([
+		expect.objectContaining({
+			request_id: "child",
+			internal_call: true,
+			builtin_capability: "web",
+			builtin_capability_stage: "search",
+			parent_request_id: "parent",
+			tool_call_id: "tool",
+		}),
+	]);
+	expect(response.body.request_rows[0]).not.toHaveProperty("metadata");
 });
 
 describe("GET /spend/cost/summary", () => {

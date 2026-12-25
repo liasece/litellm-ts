@@ -156,6 +156,12 @@ function providerNotEmptyClause(): SQL {
 	return sql`${liteLLM_SpendLogs.custom_llm_provider} IS NOT NULL AND ${liteLLM_SpendLogs.custom_llm_provider} != ''`;
 }
 
+// 大会话逐字段读取会反复解压同一份 metadata。一次投影五个白名单字段，
+// 非对象交给 jsonb_to_record(NULL)，仍返回一行空字段，不能丢掉账单行。
+const COST_CALL_FIELDS = sql`jsonb_to_record(
+ CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object' THEN ${liteLLM_SpendLogs.metadata} END
+) AS cost_call(internal_call_type text, builtin_capability text, builtin_capability_stage text, parent_request_id text, tool_call_id text)`;
+
 /** `/spend/cost/request` 的列投影：刻意不含 api_key、metadata、messages 与上游请求正文。 */
 const COST_REQUEST_SELECTION = {
 	request_id: liteLLM_SpendLogs.request_id,
@@ -178,26 +184,11 @@ const COST_REQUEST_SELECTION = {
 	key_alias: liteLLM_SpendLogs.key_alias,
 	unit_prices: liteLLM_SpendLogs.unit_prices,
 	peak_tier: liteLLM_SpendLogs.peak_tier,
-	internal_call_type: sql<string | null>`
-		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
-			THEN ${liteLLM_SpendLogs.metadata}->>'internal_call_type' ELSE NULL END
-	`,
-	builtin_capability: sql<string | null>`
-		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
-			THEN ${liteLLM_SpendLogs.metadata}->>'builtin_capability' ELSE NULL END
-	`,
-	builtin_capability_stage: sql<string | null>`
-		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
-			THEN ${liteLLM_SpendLogs.metadata}->>'builtin_capability_stage' ELSE NULL END
-	`,
-	parent_request_id: sql<string | null>`
-		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
-			THEN ${liteLLM_SpendLogs.metadata}->>'parent_request_id' ELSE NULL END
-	`,
-	tool_call_id: sql<string | null>`
-		CASE WHEN jsonb_typeof(${liteLLM_SpendLogs.metadata}) = 'object'
-			THEN ${liteLLM_SpendLogs.metadata}->>'tool_call_id' ELSE NULL END
-	`,
+	internal_call_type: sql<string | null>`cost_call.internal_call_type`,
+	builtin_capability: sql<string | null>`cost_call.builtin_capability`,
+	builtin_capability_stage: sql<string | null>`cost_call.builtin_capability_stage`,
+	parent_request_id: sql<string | null>`cost_call.parent_request_id`,
+	tool_call_id: sql<string | null>`cost_call.tool_call_id`,
 } as const;
 
 /**
@@ -569,6 +560,7 @@ export class SpendAggregationRepository extends BaseRepository {
 		const rows = await this._db
 			.select(COST_REQUEST_SELECTION)
 			.from(liteLLM_SpendLogs)
+			.crossJoinLateral(COST_CALL_FIELDS)
 			.where(and(eq(liteLLM_SpendLogs.request_id, requestId), eq(liteLLM_SpendLogs.api_key, apiKey)))
 			.limit(1);
 		return rows.at(0) as unknown as Record<string, unknown> | undefined;
@@ -723,6 +715,7 @@ export class SpendAggregationRepository extends BaseRepository {
 		return (await this._db
 			.select(COST_REQUEST_SELECTION)
 			.from(liteLLM_SpendLogs)
+			.crossJoinLateral(COST_CALL_FIELDS)
 			.where(
 				and(
 					eq(liteLLM_SpendLogs.api_key, apiKey),

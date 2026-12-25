@@ -85,6 +85,14 @@ describe("DbTrace", () => {
 		expect(normalizeSql("select * from t where a = 'x' and b = 7 and c = $2")).toBe("select * from t where a = ? and b = ? and c = ?");
 	});
 
+	it("表名不从参数或注释提取，不输出无法可靠脱敏的引用", () => {
+		expect(statementTable("SELECT 'from hidden' FROM actual")).toBe("actual");
+		for (const query of ["select /* from hidden */ 1", "select $tag$from hidden$tag$", "select 1 -- from hidden"]) {
+			expect(normalizeSql(query)).not.toContain("hidden");
+			expect(statementTable(query)).not.toContain("hidden");
+		}
+	});
+
 	it("表名优先取 from，取不到时用 update/into", () => {
 		expect(statementTable('update "LiteLLM_UserTable" set spend = spend + ? where user_id = ?')).toBe("LiteLLM_UserTable");
 		expect(statementTable('insert into "LiteLLM_SpendLogs" values (?)')).toBe("LiteLLM_SpendLogs");

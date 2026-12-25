@@ -28,6 +28,7 @@ export type TraceMark =
 	| "upstream_first_chunk"
 	| "first_client_byte"
 	| "first_payload_byte"
+	| "first_content_frame"
 	| "response_end"
 	| "spend_written";
 
@@ -88,6 +89,12 @@ export interface RequestTraceState {
 	errorKind?: string;
 	/** 该请求在响应结束前累计的数据库往返次数（含鉴权、运行时配置、在途登记） */
 	dbQueries: number;
+	/** 客户端往返和取连接分别累加，并行语句允许重叠。 */
+	dbQueryMs: number;
+	/** 最长一次语句往返，单位毫秒。 */
+	dbMaxQueryMs: number;
+	/** 取连接累计等待，含建连，单位毫秒。 */
+	dbPoolWaitMs: number;
 	/** 其中失败的次数 */
 	dbErrors: number;
 	/** 是否为该请求记录语句序列（调试开关，见 DbTrace） */
@@ -129,6 +136,9 @@ export function createRequestTrace(method: string, route: string): RequestTraceS
 		bytesOut: 0,
 		chunksOut: 0,
 		dbQueries: 0,
+		dbQueryMs: 0,
+		dbMaxQueryMs: 0,
+		dbPoolWaitMs: 0,
 		dbErrors: 0,
 		dbTrace: claimDbTraceBudget(),
 		dbStatements: [],
@@ -366,7 +376,9 @@ export interface RequestTimingBreakdown {
 	readonly firstByteMs?: number;
 	/** 首字耗时（TTFB）：请求到达 → 上游开始输出（非流式则为响应体读完） */
 	readonly ttfbMs?: number;
-	/** 从上游首个内容到客户端首字节之间的转换开销 */
+	/** 业务层确认的首个内容帧，沿用账单标记。 */
+	readonly firstContentMs?: number;
+	/** 从上游首块到下游首次非前言写出，包含等待答案的时间。 */
 	readonly proxyOverheadMs?: number;
 	/** 首字节到响应结束的流式传输时长 */
 	readonly streamMs?: number;
@@ -402,10 +414,11 @@ export function computeTimingBreakdown(trace: RequestTraceState, endAt?: number)
 		bodyParseMs: diff1(trace.marks.body_parsed, trace.startedAt),
 		authMs: diff1(trace.marks.auth_done, trace.marks.body_parsed ?? trace.startedAt),
 		reservationMs: diff1(trace.marks.reservation_done, trace.marks.reservation_start),
-		preUpstreamMs: diff1(firstAttempt?.startedAt, trace.startedAt),
+		preUpstreamMs: diff1(trace.marks.upstream_start, trace.startedAt),
 		upstreamHeadersMs: diff1(firstAttempt?.headersAt, firstAttempt?.startedAt),
 		upstreamPayloadMs: diff1(lastAttempt?.firstPayloadAt, lastAttempt?.headersAt),
 		firstByteMs: diff1(trace.marks.first_client_byte, trace.startedAt),
+		firstContentMs: trace.stream ? diff1(trace.marks.first_content_frame, trace.startedAt) : undefined,
 		ttfbMs: diff1(modelStartAt, trace.startedAt),
 		// 只有客户端确实晚于上游时才谈代理开销；前言早于上游时差值为负，没有意义。
 		proxyOverheadMs:

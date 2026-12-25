@@ -151,9 +151,9 @@ Authorization: Bearer $LITELLM_COMPANY_KEY
 
 ### `GET /spend/cost/session`
 
-按会话读取已结算请求行，供 cc-server 还原一次执行里的模型调用。参数为 `session_id`、可选的 `start_time` / `end_time`（必须成对，窗口最长 366 天）与 `limit`；返回 `summary` 字段以及 `request_rows`。
+按会话读取已结算请求行，供 cc-server 还原一次执行里的模型调用。参数为 `session_id`、可选的 `start_time` / `end_time`（必须成对，窗口最长 366 天）与 `limit`；返回顶层汇总字段以及 `request_rows`。汇总覆盖整个查询窗口，`limit` 只限制明细，按开始时间、请求标识升序返回。
 
-`request_rows` 每行与单请求响应同形，并额外带 `internal_call`、`internal_call_type`、`builtin_capability`、`builtin_capability_stage`、`parent_request_id`、`tool_call_id`。这样消费方可以知道某条费用行是主请求还是某次 web/vision/生图旁路调用，并把旁路费用归到 `parent_request_id` 对应的对话；`requests` 与合计仍包含全部行，不会因为分类而少算费用。时间线里工具结果与内部调用的展示归属见 [Session 时间线](session-timeline.md)。
+`request_rows` 每行与单请求响应同形，两处都带 `internal_call`、`internal_call_type`、`builtin_capability`、`builtin_capability_stage`、`parent_request_id`、`tool_call_id`。仓储用 `jsonb_to_record` 一次提取五个归属字段，保留缺失或非对象元数据的账单行，避免逐字段反复解压。消费方可以知道某条费用行是主请求还是某次 web/vision/生图旁路调用，并把旁路费用归到 `parent_request_id` 对应的对话；`requests` 与合计仍包含全部行，不会因为分类而少算费用。时间线里工具结果与内部调用的展示归属见 [Session 时间线](session-timeline.md)。
 
 ## 费用响应头
 

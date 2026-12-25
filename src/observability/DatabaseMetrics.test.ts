@@ -77,7 +77,7 @@ describe("PostgreSQL 连接池与语句观测", () => {
 				});
 			});
 		});
-		expect(trace.dbQueries).toBe(2);
+		expect(trace).toMatchObject({ dbQueries: 2, dbQueryMs: 910, dbMaxQueryMs: 900, dbPoolWaitMs: 1000 });
 		expect(trace.dbStatements.map(({ op, ms }) => [op, ms])).toEqual([
 			["SELECT", 10],
 			["INSERT", 900],
@@ -87,6 +87,17 @@ describe("PostgreSQL 连接池与语句观测", () => {
 		expect(samples(dbQueryDuration, "INSERT") - inserts).toBe(1);
 		expect(dbSlowQueriesTotal.value({ op: "INSERT" }) - slow).toBe(1);
 		expect(mockWarn).toHaveBeenCalledTimes(1);
+		expect(mockWarn).toHaveBeenCalledWith("慢语句", expect.objectContaining({ traceId: trace.id, table: "sample", durationMs: 900 }));
+	});
+
+	it("响应结束后继承上下文的后台慢写不能归入原请求", async () => {
+		const trace = createRequestTrace("POST", "/test");
+		trace.marks.response_end = now;
+		await runWithRequestTrace(trace, () => pool.query("INSERT INTO sample VALUES ('hidden')"));
+		expect(trace).toMatchObject({ dbQueries: 0, dbQueryMs: 0, dbPoolWaitMs: 0 });
+		expect(mockWarn).toHaveBeenCalledTimes(1);
+		expect(JSON.stringify(mockWarn.mock.calls)).not.toContain(trace.id);
+		expect(JSON.stringify(mockWarn.mock.calls)).not.toContain("hidden");
 	});
 
 	it("事务内每条语句均计时，异步失败与同步异常原样传播", async () => {
@@ -126,7 +137,7 @@ describe("PostgreSQL 连接池与语句观测", () => {
 		runWithRequestTrace(first, () => client.release());
 		expect(await pending).toBe(failure);
 		expect(first.dbQueries).toBe(0);
-		expect(second).toMatchObject({ dbQueries: 1, dbErrors: 1 });
+		expect(second).toMatchObject({ dbQueries: 1, dbErrors: 1, dbPoolWaitMs: 1200, dbQueryMs: 10 });
 	});
 
 	it("连接获取失败不会产生没有实际执行的失败语句", async () => {

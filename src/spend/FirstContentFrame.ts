@@ -10,6 +10,7 @@
  * 影响实时展示，不向请求路径抛错（Journal 内部吞掉错误），计费与最终日志仍由 trackSpendLog 负责。
  */
 import type { Request } from "express";
+import { markTrace } from "../observability/RequestTrace";
 
 declare global {
 	namespace Express {
@@ -32,6 +33,7 @@ export function markFirstContentFrame(req: Request, at: Date = new Date()): Date
 		return recorded;
 	}
 	req.litellmFirstContentFrameAt = at;
+	markTrace("first_content_frame");
 	req.activeRequestJournal?.markCompletionStart(at);
 	return at;
 }

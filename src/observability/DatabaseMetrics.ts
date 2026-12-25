@@ -4,7 +4,7 @@
  * Pool.query 获取连接后也会调用 client.query。统一在后者统计语句，Pool.connect 只计取连接耗时，
  * 这样自动提交和显式事务共用同一口径。
  *
- * 记录内容刻意只包含「语句类型 + 形态指纹 + 耗时」：SQL 明文中带有账务金额、
+ * 慢语句通过请求轨迹关联：SQL 明文中带有账务金额、
  * Token 数甚至凭据字段，直接写日志会把敏感数据带进日志系统。形态指纹把字面量与
  * 参数替换成 `?`，既能区分是哪类语句慢，又不泄内容。
  */
@@ -15,7 +15,7 @@ import { performance } from "node:perf_hooks";
 import { isPromise } from "node:util/types";
 import { createModuleLogger } from "../core/utils/logger";
 import { currentRequestTrace } from "./RequestTrace";
-import { normalizeSql, recordDbStatement } from "./DbTrace";
+import { normalizeSql, recordDbStatement, statementTable } from "./DbTrace";
 import { dbPoolConnections, dbPoolWait, dbQueriesTotal, dbQueryDuration, dbSlowQueriesTotal, metricsRegistry } from "./MetricCatalog";
 
 const logger = createModuleLogger("Observability:Database");
@@ -27,7 +27,7 @@ const logger = createModuleLogger("Observability:Database");
  * 在 91 万行的 LiteLLM_SpendLogs 上常态 300ms 左右，200ms 阈值等于给每次翻页各记一条 warn。
  * 直方图与 p95/p99 仍按全部语句统计，调阈值只影响日志噪音。
  */
-const SLOW_QUERY_THRESHOLD_MS = 800;
+export const SLOW_QUERY_THRESHOLD_MS = 800;
 
 /** 形态指纹最大长度。 */
 const MAX_FINGERPRINT_LENGTH = 160;
@@ -117,8 +117,10 @@ function observeQuery(op: string, durationMs: number, ok: boolean, sql: string):
 	dbQueriesTotal.inc({ op: op, outcome: ok ? "ok" : "error" });
 	// 请求内累计：回答「这个请求在调用上游之前花了几次往返」这类问题。
 	const trace = currentRequestTrace();
-	if (trace !== undefined) {
+	if (trace !== undefined && trace.marks.response_end === undefined) {
 		trace.dbQueries += 1;
+		trace.dbQueryMs += durationMs;
+		trace.dbMaxQueryMs = Math.max(trace.dbMaxQueryMs, durationMs);
 		if (!ok) {
 			trace.dbErrors += 1;
 		}
@@ -131,7 +133,14 @@ function observeQuery(op: string, durationMs: number, ok: boolean, sql: string):
 		return;
 	}
 	dbSlowQueriesTotal.inc({ op: op });
-	logger.warn("慢语句", { op: op, durationMs: Math.round(durationMs), sql: sqlFingerprint(sql) });
+	// 结算队列可能继承已结束请求的异步上下文，不能把后续批量写入归给该请求。
+	logger.warn("慢语句", {
+		traceId: trace?.marks.response_end === undefined ? trace?.id : undefined,
+		op: op,
+		durationMs: Math.round(durationMs),
+		table: statementTable(sql),
+		sql: sqlFingerprint(sql),
+	});
 }
 
 /**
@@ -252,7 +261,12 @@ export function instrumentDatabasePool(pool: Pool): void {
 	target.connect = (...args: unknown[]): unknown => {
 		const startedAt = performance.now();
 		return instrumentCall(originalConnect, args, () => {
-			dbPoolWait.observe((performance.now() - startedAt) / 1000);
+			const waitMs = performance.now() - startedAt;
+			dbPoolWait.observe(waitMs / 1000);
+			const trace = currentRequestTrace();
+			if (trace !== undefined && trace.marks.response_end === undefined) {
+				trace.dbPoolWaitMs += waitMs;
+			}
 		});
 	};
 	if (typeof pool.on === "function") {

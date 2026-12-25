@@ -16,6 +16,7 @@ import {
 	httpRequestsTotal,
 	httpResponseBytes,
 	llmFirstByte,
+	llmFirstContent,
 	llmPreUpstream,
 	llmPreUpstreamDbQueries,
 	llmProxyOverhead,
@@ -26,8 +27,9 @@ import {
 	llmUpstreamAttempts,
 	llmUpstreamHeaders,
 } from "./MetricCatalog";
+import { SLOW_QUERY_THRESHOLD_MS } from "./DatabaseMetrics";
 import { classifyRoute } from "./RouteClassifier";
-import { annotateRequestTrace, computeTimingBreakdown, createRequestTrace, runWithRequestTrace } from "./RequestTrace";
+import { annotateRequestTrace, computeTimingBreakdown, createRequestTrace, round1, runWithRequestTrace } from "./RequestTrace";
 import type { RequestTimingBreakdown, RequestTraceState } from "./RequestTrace";
 import { recordSlowRequest } from "./SlowRequestLog";
 
@@ -323,6 +325,9 @@ function recordLlmMetrics(trace: RequestTraceState, breakdown: RequestTimingBrea
 	if (breakdown.firstByteMs !== undefined) {
 		llmFirstByte.observe(breakdown.firstByteMs / 1000, { model: model, stream: streamLabel });
 	}
+	if (breakdown.firstContentMs !== undefined) {
+		llmFirstContent.observe(breakdown.firstContentMs / 1000, { model: model });
+	}
 	if (breakdown.ttfbMs !== undefined) {
 		llmTtfb.observe(breakdown.ttfbMs / 1000, { model: model, stream: streamLabel });
 	}
@@ -404,7 +409,7 @@ function reportIfNoteworthy(
 ): void {
 	const isLlm = trace.attempts.length > 0 || isInferenceRoute(trace.route);
 	const slow = isLlm
-		? (breakdown.ttfbMs ?? 0) > SLOW_LLM_TTFB_MS || breakdown.totalMs > SLOW_LLM_TOTAL_MS
+		? Math.max(breakdown.firstContentMs ?? 0, breakdown.ttfbMs ?? 0) > SLOW_LLM_TTFB_MS || breakdown.totalMs > SLOW_LLM_TOTAL_MS
 		: breakdown.totalMs > SLOW_REQUEST_MS;
 	const failed = statusCode >= 500 && !aborted;
 	const fields = {
@@ -420,6 +425,10 @@ function reportIfNoteworthy(
 		frames: trace.chunksOut,
 		attempts: trace.attempts.length,
 		dbQueries: trace.dbQueries,
+		dbQueryMs: round1(trace.dbQueryMs),
+		dbMaxQueryMs: round1(trace.dbMaxQueryMs),
+		dbPoolWaitMs: round1(trace.dbPoolWaitMs),
+		firstContentMs: breakdown.firstContentMs,
 		totalMs: breakdown.totalMs,
 		ttfbMs: breakdown.ttfbMs,
 		preUpstreamMs: breakdown.preUpstreamMs,
@@ -431,7 +440,8 @@ function reportIfNoteworthy(
 		streamMs: breakdown.streamMs,
 	};
 	recordDbStatementSequence(trace, req.method, statusCode);
-	if (slow || failed) {
+	// 慢语句阈值比慢请求低，保留关联轨迹但不重复写告警。
+	if (slow || failed || trace.dbMaxQueryMs >= SLOW_QUERY_THRESHOLD_MS) {
 		recordSlowRequest({
 			at: new Date().toISOString(),
 			trace_id: trace.id,
@@ -454,6 +464,10 @@ function reportIfNoteworthy(
 			stream_ms: breakdown.streamMs,
 			bytes_out: trace.bytesOut,
 			db_queries: trace.dbQueries,
+			db_query_ms: fields.dbQueryMs,
+			db_max_query_ms: fields.dbMaxQueryMs,
+			db_pool_wait_ms: fields.dbPoolWaitMs,
+			first_content_ms: fields.firstContentMs,
 		});
 	}
 	if (slow) {

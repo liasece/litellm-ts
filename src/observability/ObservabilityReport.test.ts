@@ -1,10 +1,43 @@
-import { httpRequestDuration, httpRequestsTotal, llmRequestDuration, llmRequestsTotal, llmTtfb, llmTokensTotal } from "./MetricCatalog";
+import { performance } from "node:perf_hooks";
+import {
+	dbSlowQueriesTotal,
+	dbQueryDuration,
+	httpRequestDuration,
+	httpRequestsTotal,
+	llmRequestDuration,
+	llmRequestsTotal,
+	llmTtfb,
+	llmTokensTotal,
+} from "./MetricCatalog";
 import { buildObservabilitySummary } from "./ObservabilityReport";
 import { recordSlowRequest, resetSlowRequests } from "./SlowRequestLog";
 
 describe("buildObservabilitySummary", () => {
 	beforeEach(() => {
 		resetSlowRequests();
+	});
+
+	it("慢语句按操作归组并汇总，短窗口排除旧样本", () => {
+		const clock = jest.spyOn(performance, "now").mockReturnValue(100_000);
+		try {
+			dbSlowQueriesTotal.inc({ op: "SELECT" }, 1, 60_000);
+			dbSlowQueriesTotal.inc({ op: "INSERT" }, 1);
+			dbSlowQueriesTotal.inc({ op: "SELECT" }, 2);
+			dbQueryDuration.observe(1, { op: "SELECT" });
+			dbQueryDuration.observe(2, { op: "SELECT" });
+			dbQueryDuration.observe(1, { op: "INSERT" });
+			const db = buildObservabilitySummary(15).db;
+			expect(db.slow_queries).toBe(3);
+			expect(db.by_op).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ op: "SELECT", slow_queries: 2 }),
+					expect.objectContaining({ op: "INSERT", slow_queries: 1 }),
+				]),
+			);
+			expect(buildObservabilitySummary(60).db.slow_queries).toBe(4);
+		} finally {
+			clock.mockRestore();
+		}
 	});
 
 	it("按路由的窗口分位数落在真实桶区间，不随最高桶漂移", () => {
@@ -50,6 +83,16 @@ describe("buildObservabilitySummary", () => {
 		expect(summary.db.pool.total).toBe(0);
 	});
 
+	it("同一模型的非流式错误不会在流式分组中重复统计", () => {
+		for (const stream of ["true", "false"]) {
+			llmRequestDuration.observe(1, { model: "mixed", stream: stream });
+			llmRequestsTotal.inc({ model: "mixed", provider: "example.org", stream: stream, status: stream === "true" ? "ok" : "error" });
+		}
+		const rows = buildObservabilitySummary().llm.by_model.filter((row) => row.model === "mixed");
+		expect(rows.find((row) => row.stream)?.errors).toBe(0);
+		expect(rows.find((row) => !row.stream)?.errors).toBe(1);
+	});
+
 	it("慢请求明细按最新在前输出，并限制返回条数", () => {
 		for (let index = 0; index < 3; index += 1) {
 			recordSlowRequest({
@@ -63,6 +106,9 @@ describe("buildObservabilitySummary", () => {
 				total_ms: 130_000 + index,
 				bytes_out: 1024,
 				db_queries: 6,
+				db_query_ms: 6,
+				db_max_query_ms: 1,
+				db_pool_wait_ms: 0,
 			});
 		}
 		const summary = buildObservabilitySummary();

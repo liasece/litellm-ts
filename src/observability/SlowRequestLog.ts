@@ -42,7 +42,7 @@ export interface SlowRequestRecord {
 	readonly reservation_ms?: number;
 	/** 上游等待响应头耗时（毫秒） */
 	readonly upstream_headers_ms?: number;
-	/** 代理转换开销（毫秒） */
+	/** 上游首块到下游写出间隔（毫秒） */
 	readonly proxy_overhead_ms?: number;
 	/** 流式传输时长（毫秒） */
 	readonly stream_ms?: number;
@@ -50,6 +50,14 @@ export interface SlowRequestRecord {
 	readonly bytes_out: number;
 	/** 响应结束前累计的数据库往返次数 */
 	readonly db_queries: number;
+	/** 语句累计耗时，单位毫秒。 */
+	readonly db_query_ms: number;
+	/** 最长一次语句往返，单位毫秒。 */
+	readonly db_max_query_ms: number;
+	/** 取连接累计等待，含建连，单位毫秒。 */
+	readonly db_pool_wait_ms: number;
+	/** 与账单共用的首个内容帧标记。 */
+	readonly first_content_ms?: number;
 }
 
 /** 环形缓冲容量：足够覆盖一次事故窗口，又不至于让内存报表失控。 */

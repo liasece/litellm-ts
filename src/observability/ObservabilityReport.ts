@@ -32,6 +32,7 @@ import {
 	llmStreamDuration,
 	llmTokensTotal,
 	llmFirstByte,
+	llmFirstContent,
 	llmTtfb,
 	llmUpstreamAttempts,
 	llmUpstreamHeaders,
@@ -180,6 +181,9 @@ function groupHistogram(
 }> {
 	const groups = new Map<string, { labels: MetricLabels; snapshots: HistogramWindowSnapshot[] }>();
 	for (const snapshot of histogram.windowSnapshot(windowMs)) {
+		if (snapshot.count === 0) {
+			continue;
+		}
 		const key = groupKeys.map((name) => snapshot.labels[name] ?? "").join("\u0001");
 		const existing = groups.get(key);
 		if (existing === undefined) {
@@ -332,7 +336,10 @@ function summarizeLlm(windowMs: number) {
 			p50_ms: row.p50_ms,
 			p95_ms: row.p95_ms,
 			p99_ms: row.p99_ms,
-			errors: llmRequestsTotal.sumWhereInWindow(windowMs, (labels) => labels["model"] === model && labels["status"] === "error"),
+			errors: llmRequestsTotal.sumWhereInWindow(
+				windowMs,
+				(labels) => labels["model"] === model && labels["stream"] === row.labels["stream"] && labels["status"] === "error",
+			),
 		};
 	});
 	return {
@@ -342,6 +349,7 @@ function summarizeLlm(windowMs: number) {
 		aborted: aborted,
 		error_rate: ratio(errors, requests),
 		first_byte_ms: describeHistogram(llmFirstByte, windowMs),
+		first_content_ms: describeHistogram(llmFirstContent, windowMs),
 		ttfb_ms: describeHistogram(llmTtfb, windowMs),
 		duration_ms: describeHistogram(llmRequestDuration, windowMs),
 		pre_upstream_ms: describeHistogram(llmPreUpstream, windowMs),
@@ -371,6 +379,7 @@ function summarizeDatabase(windowMs: number) {
 	const byOp = groupHistogram(dbQueryDuration, ["op"], windowMs).map((row) => ({
 		op: row.labels["op"] ?? "OTHER",
 		queries: row.count,
+		slow_queries: dbSlowQueriesTotal.windowValue({ op: row.labels["op"] ?? "OTHER" }, windowMs),
 		p50_ms: row.p50_ms,
 		p95_ms: row.p95_ms,
 		p99_ms: row.p99_ms,
@@ -382,7 +391,7 @@ function summarizeDatabase(windowMs: number) {
 		qps: Math.round((queries / (windowMs / 1000)) * 100) / 100,
 		duration_ms: describeHistogram(dbQueryDuration, windowMs),
 		wait_ms: describeHistogram(dbPoolWait, windowMs),
-		slow_queries: dbSlowQueriesTotal.windowValue(undefined, windowMs),
+		slow_queries: dbSlowQueriesTotal.sumWhereInWindow(windowMs),
 		pool: {
 			total: gaugeValue(dbPoolConnections, "state", "total"),
 			idle: gaugeValue(dbPoolConnections, "state", "idle"),

@@ -11,7 +11,7 @@
 2. **上游慢**：等响应头久，或者首个内容块久（生成阶段）；
 3. **自身阻塞**：单事件循环被 JSON 序列化、同步日志、GC 暂停或记账事务尾巴占住。
 
-因此观测按「阶段」切分，而不是只报一个端到端耗时。所有指标都带请求级轨迹 ID，日志行可以与指标、慢请求明细互相对应。
+观测按阶段切分。聚合指标只使用低基数标签。请求日志和慢请求明细通过轨迹 ID 关联。
 
 ## 采集开关
 
@@ -39,8 +39,9 @@ curl -s -H "x-litellm-api-key: $LITELLM_MASTER_KEY" "http://127.0.0.1:4000/metri
 
 `/metrics/summary` 的窗口统计来自内存里的两层环形分片（5 秒 × 60 片覆盖最近 5 分钟，60 秒 × 60 片覆盖最近 1 小时），
 不查库，因此可以在事故现场高频调用；`window` ≤ 300 读细粒度层，> 300 读粗粒度层，两层同时写入但一次查询只读一层。
-`/metrics/slow` 与慢请求日志共用同一个判定（首字 > 10s、总耗时 > 120s、其他请求 > 2s，或失败），
-阈值以下的请求只进入分位统计，不进明细。
+`/metrics/slow` 保留最近 40 条，概览的 `top_slow` 取其中最新 10 条，两者都按记录时间排列，不受聚合窗口过滤。
+推理请求上游首块或流式首个内容帧超过 10 秒、总耗时超过 120 秒、其他请求超过 2 秒时记录慢请求。
+未断开的 5xx 请求和单条数据库往返达到 800 毫秒的请求也进明细。仅因数据库耗时入选时不重复写慢请求告警。
 
 ## 请求时间轴
 
@@ -55,7 +56,7 @@ curl -s -H "x-litellm-api-key: $LITELLM_MASTER_KEY" "http://127.0.0.1:4000/metri
 | 5     | 部署选定             | 同上                                                                       | 路由决策本身不查库                                                                                                                |
 | 6     | 记账预留             | `reservation_ms`（慢请求明细）                                             | 费用估算 + 预算锁 + 在途登记事务                                                                                                  |
 | 7-8   | 上游响应头           | `litellm_llm_upstream_headers_seconds`                                     | 按上游主机分组，能区分是哪个上游慢                                                                                                |
-| 9     | 首字（模型开始产出） | `litellm_llm_ttfb_seconds`                                                 | 上游吐回第一块内容的时刻。客户端看到的第一个字节可能只是本地合成的前言或 4KB 填充帧，由 `litellm_llm_first_byte_seconds` 单独记录 |
+| 9 | 上游首块与首内容 | `litellm_llm_ttfb_seconds`、`litellm_llm_first_content_seconds` | 前者可能只是协议开始事件，后者由流式业务标记。传输首字节另看 `litellm_llm_first_byte_seconds`。 |
 | 10    | 上游流结束           | 无                                                                         | 当前未单独打点                                                                                                                    |
 | 11-12 | 响应结束             | `litellm_llm_stream_duration_seconds`                                      | 首字到响应结束                                                                                                                    |
 | 13    | 记账提交             | `litellm_spend_write_seconds`                                              | 流式请求发生在响应之后                                                                                                            |
@@ -64,7 +65,8 @@ curl -s -H "x-litellm-api-key: $LITELLM_MASTER_KEY" "http://127.0.0.1:4000/metri
 派生量：
 
 - `pre_upstream = 上游请求发出时刻 - 请求到达`：本地开销总和，是「首字慢但不是上游慢」的直接证据；
-- `proxy_overhead = 首字 - 上游首个内容块`：代理自身转换与写出的开销；
+- `first_content_ms` 从请求到达计到流式业务首次调用 `markFirstContentFrame`，与账单共用标记。未打点、非流式、仅心跳等请求不贡献样本。它反映网关侧的写出时刻，客户端网络时间另计。
+- `proxy_overhead_ms` 从上游首块计到下游首次非前言写出。Messages 的首块可能只是协议开始事件，为支持失败回退，网关可能还在等待上游生成可提交的答案。这个间隔包含等待，不能直接当成处理器耗时。逐条对照同一轨迹，避免相减不同分布的分位数。
 - `llm_pre_upstream_db_queries`：发出首个上游请求之前**完成**的语句条数，直接对应鉴权 + 运行时配置 + 在途登记的扇出规模。统计点在首个上游请求开始的那一刻取值，因此在上游请求之后才落库的语句（例如延后执行的进行中登记）不计入；整条请求的语句总数看慢日志里的 `db_queries`。
 
 `pre_upstream` 只说明「本地总开销」，`/metrics/slow` 与慢请求日志把它拆成 `body_parse_ms`、
@@ -98,6 +100,7 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 | `litellm_llm_requests_total`             | counter   | `model` `provider` `stream` `status` | `status` 为 `ok` / `error`（含 4xx/5xx）/ `aborted`（客户端断开）                                                                                                                                                                                                                              |
 | `litellm_llm_request_duration_seconds`   | histogram | `model` `stream`                     | 推理请求端到端                                                                                                                                                                                                                                                                                 |
 | `litellm_llm_first_byte_seconds`         | histogram | `model` `stream`                     | 客户端收到第一个字节（可能只是心跳/填充帧）                                                                                                                                                                                                                                                    |
+| `litellm_llm_first_content_seconds` | histogram | `model` | 流式请求到达至业务首个内容帧标记 |
 | `litellm_llm_ttfb_seconds`               | histogram | `model` `stream`                     | 首字：请求到达 → 上游开始输出                                                                                                                                                                                                                                                                  |
 | `litellm_llm_pre_upstream_seconds`       | histogram | `model`                              | 上游请求发出前的本地耗时                                                                                                                                                                                                                                                                       |
 | `litellm_llm_pre_upstream_db_queries`    | histogram | —                                    | 首个上游请求之前完成的语句条数                                                                                                                                                                                                                                                                 |
@@ -128,6 +131,10 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 | `litellm_db_slow_queries_total`     | counter   | `op`           | 耗时 ≥ 800ms 的成功语句              |
 
 语句计数、耗时、慢语句告警和请求轨迹都以一次 `client.query` 调用为单位，显式事务的 `BEGIN`、`COMMIT`、`ROLLBACK` 也各计一次。`pool.query` 会在借到连接后调用它。`pool.connect` 的耗时单独计入连接池等待，包含新建连接和排队。取连接失败没有发出语句，不计为语句失败。语句耗时是应用侧往返时间，包含驱动和事件循环开销，不能直接当成数据库执行时间。
+
+`/metrics/summary?window=3600` 的 `db.slow_queries` 汇总窗口内所有操作的慢语句，`db.by_op[].slow_queries` 按操作拆分。发布前旧版概览误读无标签计数，可能显示为零。复盘旧数据需按时间筛选「慢语句」日志或计算两次抓取累计计数的增量，跨重启分开统计。
+
+慢语句日志用 `traceId` 关联 `/metrics/slow` 的 `trace_id`。后台或已结束的请求上下文不附轨迹。明细中 `db_query_ms` 是响应结束前已完成语句耗时之和，`db_max_query_ms` 是其中最大值，`db_pool_wait_ms` 单列取连接累计耗时。并发时累计值可能超过请求总耗时。先对照最长单次与累计值，再看连接等待和事件循环延迟。SQL 形态与表名只进日志，遇到注释、美元引用、转义等无法可靠脱敏的内容时留空。
 
 对比修复前后的历史指标时，旧版对经 `pool.query` 发出的同一条语句会同时在连接池和物理连接计时，可能产生两条接近的慢语句告警。显式事务不经过该转发路径，历史总数无法直接折半换算。
 
@@ -173,13 +180,13 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 
 ## 日志
 
-结构化字段都带 `traceId`，可与 `/metrics/slow` 的记录对应。只在需要时打，不刷成功请求：
+请求级日志通过 `traceId` 与 `/metrics/slow` 记录对应。
 
 | 级别    | 触发条件                                                | 关键字段                                                                                                   |
 | ------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `warn`  | 推理请求首字 > 10s 或总耗时 > 120s；其他请求总耗时 > 2s | `totalMs` `ttfbMs` `preUpstreamMs` `upstreamHeadersMs` `proxyOverheadMs` `streamMs` `dbQueries` `attempts` |
-| `error` | 推理路径 4xx/5xx 且未断开                               | 同上                                                                                                       |
-| `warn`  | 成功语句 ≥ 800ms                                        | `op` `durationMs` `sql`（形态指纹：字面量与参数替换成 `?`，不泄露内容）                                    |
+| `warn`  | 推理请求首块或流式首内容 > 10s 或总耗时 > 120s；其他请求总耗时 > 2s | `totalMs` `firstContentMs` `ttfbMs` `preUpstreamMs` `upstreamHeadersMs` `proxyOverheadMs` `streamMs` `dbQueries` `dbQueryMs` `dbMaxQueryMs` `dbPoolWaitMs` `attempts` |
+| `error` | 推理路径 5xx 且未断开且未触发慢请求                               | 同上                                                                                                       |
+| `warn`  | 成功语句 ≥ 800ms                                        | `op` `durationMs` `table` `sql`（形态指纹：字面量与参数替换成 `?`，不泄露内容）                                    |
 | `warn`  | 记账 > 1.5s                                             | `durationMs` `route` `model`                                                                               |
 | `warn`  | 事件循环单次停顿 > 200ms                                | `maxMs` `p99Ms`                                                                                            |
 | `warn`  | 客户端在请求体读完前断开                                | `method` `url` `error`                                                                                     |

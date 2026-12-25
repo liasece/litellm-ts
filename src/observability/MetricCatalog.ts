@@ -13,26 +13,26 @@ import type { MetricLabels } from "./Metrics";
 /** 进程内全局指标注册表。 */
 export const metricsRegistry = new MetricRegistry();
 
-/** 按路由统计的请求耗时桶（秒）：覆盖缓存命中的毫秒级到报表页的数十秒。 */
-const HTTP_DURATION_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60] as const;
+/** 按路由统计的请求耗时桶（秒）：覆盖缓存命中的毫秒级到长流式响应。 */
+const HTTP_DURATION_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300] as const;
 
 /** 推理请求端到端耗时桶（秒）：LLM 响应以秒计，最长留到 5 分钟。 */
 const LLM_DURATION_BUCKETS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 21, 34, 55, 90, 150, 300] as const;
 
 /** 首字耗时桶（秒）。 */
-const TTFB_BUCKETS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 21, 34, 55] as const;
+const TTFB_BUCKETS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 21, 34, 55, 90, 150, 300] as const;
 
 /** 上游等待响应头耗时桶（秒）：包含建连、排队与上游首包。 */
 const UPSTREAM_HEADERS_BUCKETS = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 21, 34] as const;
 
-/** 代理自身转换开销桶（秒）：正常应在毫秒级。 */
-const PROXY_OVERHEAD_BUCKETS = [0.001, 0.0025, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5] as const;
+/** 上游首块到下游写出（秒），含等待可提交答案的时间。 */
+const PROXY_OVERHEAD_BUCKETS = [0.001, 0.0025, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300] as const;
 
 /** 流式传输时长桶（秒）：首字节之后到最后一个字节。 */
 const STREAM_BUCKETS = [0.1, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800] as const;
 
 /** 数据库语句耗时桶（秒）。 */
-const DB_DURATION_BUCKETS = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5] as const;
+const DB_DURATION_BUCKETS = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.8, 1, 2.5, 5, 10, 20, 30, 60] as const;
 
 /** 连接池取连接等待桶（秒）。 */
 const POOL_WAIT_BUCKETS = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5] as const;
@@ -77,7 +77,12 @@ export const llmFirstByte = metricsRegistry.register(
 	new Histogram("litellm_llm_first_byte_seconds", "客户端收到第一个字节的耗时（含心跳与填充帧）", ["model", "stream"], TTFB_BUCKETS),
 );
 
-/** 推理请求首字节耗时（客户端视角 TTFB）。 */
+/** 与账单共用内容帧标记；未标记的请求不能用心跳或首个上游包代替。 */
+export const llmFirstContent = metricsRegistry.register(
+	new Histogram("litellm_llm_first_content_seconds", "流式请求到达至首个内容帧标记", ["model"], TTFB_BUCKETS),
+);
+
+/** 上游首块耗时，缺失时回退到下游首次写出。 */
 export const llmTtfb = metricsRegistry.register(
 	new Histogram("litellm_llm_ttfb_seconds", "推理请求首字节耗时", ["model", "stream"], TTFB_BUCKETS),
 );
@@ -102,9 +107,9 @@ export const llmUpstreamHeaders = metricsRegistry.register(
 	new Histogram("litellm_llm_upstream_headers_seconds", "上游等待响应头耗时", ["provider"], UPSTREAM_HEADERS_BUCKETS),
 );
 
-/** 代理自身转换开销：上游已产出首个内容到客户端收到首字节。 */
+/** 上游首块到首次非前言写出，可能包含后续上游生成等待。 */
 export const llmProxyOverhead = metricsRegistry.register(
-	new Histogram("litellm_llm_proxy_overhead_seconds", "代理转换与写出开销", ["model"], PROXY_OVERHEAD_BUCKETS),
+	new Histogram("litellm_llm_proxy_overhead_seconds", "上游首块至下游首次非前言写出", ["model"], PROXY_OVERHEAD_BUCKETS),
 );
 
 /** 流式传输时长：客户端首字节到响应结束。 */

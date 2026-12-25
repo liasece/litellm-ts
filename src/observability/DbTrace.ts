@@ -71,12 +71,19 @@ let claimedRequests = 0;
  * @param maxLength - 结果最大长度
  */
 export function normalizeSql(sql: string, maxLength: number = MAX_STATEMENT_LENGTH): string {
+	// 注释、美元引用与转义字符串需要完整的 PostgreSQL 词法分析。无法安全识别时省略形态。
+	if (/--|\/\*|\$(?!\d)|\\/.test(sql)) {
+		return "";
+	}
 	const collapsed = sql
 		.replace(/'(?:[^']|'')*'/g, "?")
 		.replace(/\$\d+/g, "?")
 		.replace(/\b\d+(?:\.\d+)?\b/g, "?")
 		.replace(/\s+/g, " ")
 		.trim();
+	if (collapsed.includes("'")) {
+		return "";
+	}
 	return collapsed.length <= maxLength ? collapsed : `${collapsed.slice(0, maxLength)}\u2026`;
 }
 
@@ -85,7 +92,7 @@ export function normalizeSql(sql: string, maxLength: number = MAX_STATEMENT_LENG
  * @param sql - 原始 SQL
  */
 export function statementTable(sql: string): string {
-	const match = /(?:from|into|update|join|delete\s+from)\s+"?([A-Za-z_][\w$]*)"?/i.exec(sql);
+	const match = /\b(?:from|into|update|join|delete\s+from)\s+"?([A-Za-z_][\w$]*)"?/i.exec(normalizeSql(sql, Number.POSITIVE_INFINITY));
 	return match?.[1] ?? "";
 }
 

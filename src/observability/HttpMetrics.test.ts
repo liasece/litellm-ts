@@ -1,3 +1,5 @@
+import { markFirstContentFrame } from "../spend/FirstContentFrame";
+import { buildObservabilitySummary } from "./ObservabilityReport";
 import { performance } from "node:perf_hooks";
 import express from "express";
 import http from "node:http";
@@ -92,6 +94,15 @@ async function startServer(): Promise<Server> {
 		res.write('event: content_block_delta\ndata: {"delta":{"text":"hi"}}\n\n');
 		res.end();
 		void req.body;
+	});
+	app.post("/v1/messages/slow", (req, res) => {
+		beginUpstreamAttempt(UPSTREAM_URL);
+		elapsedMs += 50;
+		noteUpstreamFirstChunk();
+		elapsedMs += 12_000;
+		res.write("data: answer\n\n");
+		markFirstContentFrame(req);
+		res.end();
 	});
 	app.get("/boom", (_req, res) => {
 		res.status(500).json({ error: "upstream failed" });
@@ -203,6 +214,22 @@ describe("httpMetricsMiddleware", () => {
 		expect(ttfbMs).toBeGreaterThanOrEqual(60);
 		expect(ttfbMs).toBeLessThan(110);
 		expect(overheadMs).toBeGreaterThanOrEqual(50);
+	});
+
+	it("上游首块很快但实际内容等待超过十秒时记录慢请求，长尾不截断在五秒", async () => {
+		await request(port, "POST", "/v1/messages/slow", { model: "delayed", stream: true });
+		await waitFor(() => httpInFlight.value() === 0);
+		const summary = buildObservabilitySummary();
+		expect(summary.llm.first_content_ms.mean_ms).toBe(12050);
+		expect(summary.llm.proxy_overhead_ms.p95_ms).toBeGreaterThan(10000);
+		expect(summary.top_slow[0]).toMatchObject({
+			ttfb_ms: 50,
+			first_content_ms: 12050,
+			proxy_overhead_ms: 12000,
+			db_query_ms: 0,
+			db_pool_wait_ms: 0,
+			db_max_query_ms: 0,
+		});
 	});
 
 	it("前言判定覆盖心跳、ping 与空写，不影响普通数据帧", () => {
