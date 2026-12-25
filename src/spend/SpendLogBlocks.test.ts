@@ -1,3 +1,4 @@
+import { redactSpendLogProxySecrets } from "./SpendLogBlocks";
 import {
 	SPEND_LOG_INPUT_REF_KEY,
 	SPEND_LOG_MESSAGE_REF_KEY,
@@ -52,6 +53,19 @@ describe("canonicalJson", () => {
 		expect(canonicalJson(null)).toBe("null");
 		expect(canonicalJson(undefined)).toBe("null");
 	});
+});
+
+it("读旧日志时隐藏重复和编码的查询凭据及扩展认证头，不改原对象", () => {
+	const raw = {
+		url: "/generate?key=sample&%6Bey=sample&alt=sse",
+		headers: { "X-Litellm-Key": "sample" },
+		upstream_request: { url: "https://example.invalid/run?api_key=sample" },
+	};
+	const safe = redactSpendLogProxySecrets(raw);
+	expect(JSON.stringify(safe)).not.toContain("sample");
+	expect(JSON.stringify(safe)).toContain("alt=sse");
+	expect(raw.url).toContain("sample");
+	expect(redactSpendLogProxySecrets(safe)).toBe(safe);
 });
 
 describe("spendLogBlockId", () => {

@@ -7,6 +7,7 @@
  * 也只有这一处定义。
  */
 
+import { redactLogUrl } from "../../core/http/LogUrl";
 import { geminiSessionMessages, sessionProtocol } from "../sessionProtocol";
 import { randomUUID } from "node:crypto";
 import type { Request } from "express";
@@ -92,7 +93,7 @@ export async function buildProxyServerRequest(ctx: SpendLogBuildContext): Promis
 	const shouldStoreUpstreamLogs = await shouldStoreUpstreamLogsInSpendLogs();
 	const requestBody = ctx.proxyServerRequestBody === undefined ? ctx.req.body : ctx.proxyServerRequestBody;
 	const requestShape: Record<string, unknown> = {
-		url: ctx.proxyServerRequestUrl ?? ctx.req.originalUrl ?? ctx.req.url,
+		url: redactLogUrl(ctx.proxyServerRequestUrl ?? ctx.req.originalUrl ?? ctx.req.url),
 		method: ctx.req.method,
 		headers: sanitizeSpendLogHeaders(ctx.req.headers as Record<string, unknown>),
 		body: shouldStoreBody ? stripSpendLogInternalBodyFields(sanitizeSpendLogPayload(requestBody)) : {},
@@ -114,6 +115,7 @@ export async function buildProxyServerRequest(ctx: SpendLogBuildContext): Promis
 	if (shouldStoreUpstreamLogs && upstreamLogContext) {
 		const upstreamRequest = sanitizeSpendLogPayload({
 			...upstreamLogContext.request,
+			url: redactLogUrl(upstreamLogContext.request.url),
 			headers: sanitizeSpendLogHeaders(upstreamLogContext.request.headers),
 		});
 		requestShape["upstream_request"] = stripSpendLogInternalBodyFields(upstreamRequest);

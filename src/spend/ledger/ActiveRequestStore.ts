@@ -8,6 +8,7 @@
  * 日志器名沿用 `SpendTracker`：线上按模块名检索的既有查询与告警要继续命中这些日志。
  */
 
+import { redactLogUrl } from "../../core/http/LogUrl";
 import type { Request } from "express";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { ApiError } from "../../core/api/ApiError";
@@ -87,7 +88,7 @@ function buildActiveRequestProxyServerRequest(input: ActiveRequestInput): Record
  */
 function buildActiveRequestBaseRequest(input: ActiveRequestInput): Record<string, unknown> {
 	return {
-		url: input.req.originalUrl ?? input.req.url,
+		url: redactLogUrl(input.req.originalUrl ?? input.req.url),
 		method: input.req.method,
 		headers: sanitizeSpendLogHeaders(input.req.headers as Record<string, unknown>),
 		arrival_time: (input.startTime ?? new Date()).toISOString(),

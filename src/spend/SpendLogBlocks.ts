@@ -32,6 +32,7 @@
  * 正文留在行里会让每次补写都退化成「解压-重建-重压缩」几十 MB 的整列写入。
  */
 
+import { redactLogUrl } from "../core/http/LogUrl";
 import { createHash } from "node:crypto";
 import type { DrizzleDb } from "../core/db/Database";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
@@ -76,6 +77,13 @@ const SPEND_LOG_SENSITIVE_HEADER_NAMES: ReadonlySet<string> = new Set([
 	"api-key",
 	"x-api-key",
 	"x-goog-api-key",
+	"x-litellm-key",
+	"anthropic-authorization",
+	"azure-authorization",
+	"google-ai-studio-authorization",
+	"litellm_user_api_key",
+	"azure-apim-subscription-key",
+	"sec-websocket-protocol",
 	"x-litellm-api-key",
 	"cookie",
 	"set-cookie",
@@ -709,7 +717,7 @@ export function redactSpendLogHeaders(headers: unknown): unknown {
 	}
 	let redacted: Record<string, unknown> | null = null;
 	for (const name of Object.keys(headers)) {
-		if (!SPEND_LOG_SENSITIVE_HEADER_NAMES.has(name.toLowerCase())) {
+		if (headers[name] === SPEND_LOG_REDACTED_HEADER_VALUE || !SPEND_LOG_SENSITIVE_HEADER_NAMES.has(name.toLowerCase())) {
 			continue;
 		}
 		redacted ??= { ...headers };
@@ -731,20 +739,26 @@ export function redactSpendLogProxySecrets(proxyServerRequest: unknown): unknown
 		result ??= { ...proxyServerRequest };
 		return result;
 	};
-	if ("headers" in proxyServerRequest) {
-		const redactedHeaders = redactSpendLogHeaders(proxyServerRequest["headers"]);
-		if (redactedHeaders !== proxyServerRequest["headers"]) {
-			ensureResult()["headers"] = redactedHeaders;
+	const redactContainer = (container: Record<string, unknown>): Record<string, unknown> => {
+		const headers = redactSpendLogHeaders(container["headers"]);
+		const url = typeof container["url"] === "string" ? redactLogUrl(container["url"]) : container["url"];
+		if (headers === container["headers"] && url === container["url"]) {
+			return container;
 		}
+		return { ...container, ...("headers" in container ? { headers: headers } : {}), ...("url" in container ? { url: url } : {}) };
+	};
+	const root = redactContainer(proxyServerRequest);
+	if (root !== proxyServerRequest) {
+		result = root;
 	}
 	for (const key of ["upstream_request", "upstream_response"] as const) {
 		const container = proxyServerRequest[key];
-		if (!isRecord(container) || !("headers" in container)) {
+		if (!isRecord(container)) {
 			continue;
 		}
-		const redactedHeaders = redactSpendLogHeaders(container["headers"]);
-		if (redactedHeaders !== container["headers"]) {
-			ensureResult()[key] = { ...container, headers: redactedHeaders };
+		const redacted = redactContainer(container);
+		if (redacted !== container) {
+			ensureResult()[key] = redacted;
 		}
 	}
 	return result ?? proxyServerRequest;

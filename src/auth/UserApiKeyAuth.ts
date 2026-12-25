@@ -7,6 +7,7 @@
  * 协议源码：https://github.com/BerriAI/litellm/blob/main/litellm/proxy/auth/user_api_key_auth.py
  */
 
+import { redactLogUrl } from "../core/http/LogUrl";
 import * as crypto from "node:crypto";
 import type { Request, RequestHandler, Response } from "express";
 import { ApiError } from "../core/api/ApiError";
@@ -644,7 +645,7 @@ export function createApiKeyAuth(
 					error: error instanceof Error ? error.message : String(error),
 					stack: error instanceof Error ? error.stack : undefined,
 					method: req.method,
-					url: req.originalUrl,
+					url: redactLogUrl(req.originalUrl),
 				});
 			}
 			next(error instanceof ApiError ? error : ApiError.unavailable("认证账务数据暂不可用"));

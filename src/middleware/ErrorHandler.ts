@@ -9,6 +9,7 @@
  * - 其他错误 → 500 + 日志记录
  */
 
+import { redactLogUrl } from "../core/http/LogUrl";
 import type { Request, Response, NextFunction } from "express";
 import { ApiError, HTTP_STATUS } from "../core/api/ApiError";
 import { mapToApiError } from "../core/api/ErrorResponseMapper";
@@ -66,13 +67,13 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
 	if (isClientAbort) {
 		logger.warn("客户端在请求体传输中断开", {
 			method: req.method,
-			url: req.originalUrl,
+			url: redactLogUrl(req.originalUrl),
 			error: err.message,
 		});
 	} else if (isJsonParseError) {
 		logger.warn("请求体 JSON 解析失败", {
 			method: req.method,
-			url: req.originalUrl,
+			url: redactLogUrl(req.originalUrl),
 			error: err.message,
 		});
 	} else if (err instanceof ApiError) {
@@ -85,7 +86,7 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
 		if (!isClientError || res.headersSent) {
 			logger.warn("API 错误", {
 				method: req.method,
-				url: req.originalUrl,
+				url: redactLogUrl(req.originalUrl),
 				statusCode: err.statusCode,
 				message: err.message,
 			});
@@ -93,7 +94,7 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
 	} else {
 		logger.error("未处理的请求错误", {
 			method: req.method,
-			url: req.originalUrl,
+			url: redactLogUrl(req.originalUrl),
 			error: err.message,
 			stack: err.stack,
 		});

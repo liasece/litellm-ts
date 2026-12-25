@@ -10,6 +10,7 @@
  * 能用同一个 id 找到访问行、错误行和慢请求明细。
  */
 
+import { redactLogUrl } from "../core/http/LogUrl";
 import type { Request, Response, NextFunction } from "express";
 import { createModuleLogger } from "../core/utils/logger";
 import { currentRequestTrace } from "../observability/RequestTrace";
@@ -55,7 +56,7 @@ export function accessLogFilter(req: Request, res: Response, next: NextFunction)
 		const fields = {
 			requestId: requestIdOf(req, res),
 			method: req.method,
-			url: req.originalUrl,
+			url: redactLogUrl(req.originalUrl),
 			status: statusCode,
 			durationMs: duration,
 		};
