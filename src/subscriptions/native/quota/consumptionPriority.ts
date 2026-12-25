@@ -7,16 +7,24 @@
  * 同档内仍按平滑加权轮询分摊并发，会话亲和不受影响。
  *
  * 评分口径（确定性计算，不预测流量）：
- * - 每个有剩余比例数据的窗口算两个量：
- *   - `headroom`：所有窗口里最大的剩余比例，代表账号还能吃下多少流量；
- *   - `stake`：所有窗口里「剩余比例 × 重置紧迫度」的最大值，代表临近重置时
- *     最可能被作废的额度——现在不消耗，重置时就浪费。
- * - 重置紧迫度：距重置越近越高，24 小时内线性衰减（已重置为 1，无重置时间
- *   记 0）。24 小时覆盖最常见的小时/天级窗口；月级窗口按 0 处理只影响加成，
- *   不影响宽裕度本身。
- * - `score = round(100 × clamp01(headroom × (1 + 0.5 × stake)))`：
- *   满额度且即将重置得 100；只宽裕不临近重置按 headroom 得 0..100；
- *   快用空的账号即使临近重置也只有几分，不会把新会话引过去。
+ * - 分数由**瓶颈窗口**（有剩余比例数据里最小的一块）决定：账号还能吃下多少
+ *   流量，取决于它最紧的那块窗口，而不是最宽裕的那块。与额度闸门同口径——
+ *   闸门按「任一窗口用尽」拦截，评分按「最紧窗口」排序。
+ * - 重置紧迫度只取瓶颈窗口自己的：距重置越近越高，24 小时内线性衰减（已重置
+ *   为 1，无重置时间记 0）。其他窗口临近重置不替瓶颈加分——瓶颈没恢复之前，
+ *   别的窗口再宽裕也改变不了这个账号的整体可用性。
+ * - `score = round(100 × clamp01(瓶颈剩余 × (1 + 0.5 × 瓶颈紧迫度)))`：
+ *   各窗口都满额且瓶颈即将重置得 100；瓶颈宽裕但不临近重置按瓶颈剩余额得
+ *   0..100；瓶颈快用空的账号即使临近重置也只有几分，不会把新会话引过去。
+ * - 多块窗口并列最紧时，紧迫度取其中最高的一块。
+ *
+ * 曾用「最宽裕窗口（MAX）+ 全窗口最大 stake」的口径，2026-12-25 生产上对
+ * CommandCode 失效：五小时窗口人人接近满额且都在一小时内重置，MAX 让每个账号
+ * 都饱和在 100，真正拉开差距的月度窗口（18%..98%）完全不可见。改为瓶颈口径后
+ * 分数反映「最紧窗口还剩多少」，账号间重新可分。
+ *
+ * 没有任何窗口剩余数据的账号没有分数，按中档（中性）参与调度：不知道
+ * 不等于差，也不值得优先。
  * - 没有任何窗口剩余数据的账号没有分数，按中档（中性）参与调度：不知道
  *   不等于差，也不值得优先。
  *
@@ -31,7 +39,7 @@ import type { SubscriptionQuotaSnapshot, SubscriptionSource } from "../types";
 /** 重置紧迫度的线性衰减窗口（小时）：距重置 24 小时内 urgency 从 1 衰减到 0。 */
 export const RESET_URGENCY_HOURS = 24;
 
-/** 临近重置对分数的加成系数：stake 满值（1）时 headroom 放大 1.5 倍。 */
+/** 临近重置对分数的加成系数：瓶颈紧迫度满值（1）时瓶颈剩余放大 1.5 倍。 */
 export const RESET_URGENCY_WEIGHT = 0.5;
 
 /** 分档阈值：分数 ≥ 高、≥ 中、其余低；没有分数的账号按中档（中性）。 */
@@ -96,7 +104,9 @@ function windowUrgency(resetTime: string | undefined, now: number): number {
 /**
  * 从一个额度窗口集合计算账号消耗优先级分数。
  *
- * 没有带剩余比例数据的窗口时返回 null（不知道，按中性分档参与调度）。
+ * 分数由瓶颈窗口（剩余比例最小的一块）决定，加成只看瓶颈窗口自己的重置紧迫度；
+ * 并列最紧时紧迫度取最高的一块。没有带剩余比例数据的窗口时返回 null（不知道，
+ * 按中性分档参与调度）。
  * @param windows - 额度窗口（剩余比例与重置时间）
  * @param now - 当前时间（毫秒时间戳）
  * @returns 0..100 的整数分数；无数据时 null
@@ -105,28 +115,27 @@ export function consumptionPriorityScore(
 	windows: readonly { readonly remainingFraction?: number; readonly resetTime?: string }[],
 	now = Date.now(),
 ): number | null {
-	let headroom = 0;
-	let stake = 0;
-	let hasData = false;
+	let bottleneckRemaining: number | undefined;
+	let bottleneckUrgency = 0;
 	for (const window of windows) {
 		const remaining = window.remainingFraction;
 		if (typeof remaining !== "number" || !Number.isFinite(remaining)) {
 			continue;
 		}
-		hasData = true;
 		const clamped = Math.max(0, Math.min(1, remaining));
-		if (clamped > headroom) {
-			headroom = clamped;
-		}
-		const weighted = clamped * windowUrgency(window.resetTime, now);
-		if (weighted > stake) {
-			stake = weighted;
+		const urgency = windowUrgency(window.resetTime, now);
+		if (bottleneckRemaining === undefined || clamped < bottleneckRemaining) {
+			bottleneckRemaining = clamped;
+			bottleneckUrgency = urgency;
+		} else if (clamped === bottleneckRemaining && urgency > bottleneckUrgency) {
+			// 并列最紧：紧迫度取最高的一块，其余口径不变。
+			bottleneckUrgency = urgency;
 		}
 	}
-	if (!hasData) {
+	if (bottleneckRemaining === undefined) {
 		return null;
 	}
-	const score = Math.round(100 * Math.min(1, headroom * (1 + RESET_URGENCY_WEIGHT * stake)));
+	const score = Math.round(100 * Math.min(1, bottleneckRemaining * (1 + RESET_URGENCY_WEIGHT * bottleneckUrgency)));
 	return Math.max(0, Math.min(100, score));
 }
 

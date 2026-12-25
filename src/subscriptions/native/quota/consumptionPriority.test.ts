@@ -2,7 +2,8 @@
  * 消耗优先级评分与注册表的单元测试。
  *
  * 验证三件事：
- * 1. 评分口径——剩余额度越多、窗口越临近重置、越宽裕的账号分数越高；
+ * 1. 评分口径——分数由瓶颈窗口（最紧的一块）决定：瓶颈剩余额度越多、瓶颈越临近
+ *    重置分数越高；宽裕窗口不替瓶颈抬分，并列最紧时紧迫度取最高的一块；
  * 2. 没有额度窗口数据时返回 null（不知道，不按 0 处理）；
  * 3. 注册表只被成功快照刷新，拉取失败（error）不动已有分数。
  */
@@ -59,11 +60,37 @@ describe("consumptionPriorityScore", () => {
 		expect(score!).toBeLessThan(30);
 	});
 
-	it("多窗口取最宽裕的窗口，临近重置的加成看所有窗口里最大的", () => {
+	it("多窗口以最紧的窗口为瓶颈，宽裕窗口临近重置也不抬分", () => {
+		// 0.9 的窗口临近重置，但 0.4 的窗口更紧：分数由 0.4 决定，与只看 0.4 相同。
 		const score = consumptionPriorityScore([win(0.9, hoursFromNow(2)), win(0.4, hoursFromNow(100))], NOW);
-		// headroom 取 0.9，stake 取 0.9 × 临近重置的加成；高于只看 weekly 的分数。
-		const weeklyOnly = consumptionPriorityScore([win(0.4, hoursFromNow(100))], NOW);
-		expect(score).toBeGreaterThan(weeklyOnly!);
+		const bottleneckOnly = consumptionPriorityScore([win(0.4, hoursFromNow(100))], NOW);
+		expect(score).toBe(bottleneckOnly);
+		expect(score).toBe(40);
+	});
+
+	it("瓶颈自身临近重置时获得加成", () => {
+		const far = consumptionPriorityScore([win(0.4, hoursFromNow(100))], NOW);
+		const near = consumptionPriorityScore([win(0.4, hoursFromNow(1)), win(0.9, hoursFromNow(100))], NOW);
+		expect(near).toBeGreaterThan(far!);
+		// 0.4 × (1 + 0.5 × (1 - 1/24)) ≈ 59。
+		expect(near).toBe(59);
+	});
+
+	it("并列最紧时紧迫度取最高的一块", () => {
+		const tied = consumptionPriorityScore([win(0.4, hoursFromNow(100)), win(0.4, hoursFromNow(1))], NOW);
+		const nearOnly = consumptionPriorityScore([win(0.4, hoursFromNow(1))], NOW);
+		expect(tied).toBe(nearOnly);
+	});
+
+	it("回归：宽裕且临近重置的窗口不能掩盖紧窗口的低分（CommandCode 饱和问题）", () => {
+		// 2026-12-25 生产形态：五小时窗口近满且一小时内重置、周窗口宽裕、月度窗口只剩
+		// 18% 且一个月后才重置。旧口径（MAX + 全窗口 stake）把它饱和到 100，账号间失去
+		// 区分度；瓶颈口径下分数由月度窗口决定。
+		const score = consumptionPriorityScore(
+			[win(0.96, hoursFromNow(0.9)), win(0.89, hoursFromNow(48)), win(0.18, hoursFromNow(168))],
+			NOW,
+		);
+		expect(score).toBe(18);
 	});
 
 	it("没有任何窗口剩余数据时返回 null，而不是 0", () => {

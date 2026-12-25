@@ -247,8 +247,9 @@ export interface CliProxyAccountSummary {
 	 */
 	readonly health: CliProxyAccountHealth;
 	/**
-	 * 消耗优先级分数（0..100）：由额度快照派生，剩余额度越多、窗口越临近重置、越宽裕
-	 * 的账号分数越高；新会话选号优先落在分数更高的账号上。没有额度窗口数据时为 null。
+	 * 消耗优先级分数（0..100）：由额度快照派生，由瓶颈窗口（最紧的一块额度窗口）决定——
+	 * 瓶颈剩余额度越多、瓶颈越临近重置分数越高；新会话选号优先落在分数更高的账号上。
+	 * 没有额度窗口数据时为 null。
 	 * 见 `subscriptions/native/quota/consumptionPriority`。
 	 */
 	readonly consumption_priority: number | null;
