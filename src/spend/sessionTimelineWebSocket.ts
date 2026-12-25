@@ -185,6 +185,9 @@ async function streamSessionTimeline(
 
 	try {
 		const snapshot = await state.snapshot();
+		if (stopped) {
+			return;
+		}
 		sendFrame(socket, { type: "snapshot", group: group, data: snapshot });
 	} catch (error) {
 		fail("读取会话时间线失败", `会话时间线快照读取失败: ${(error as Error).message}`);
@@ -214,7 +217,6 @@ export function registerSpendSessionTimelineStreamWebSocket(
 		perMessageDeflate: false,
 		handleProtocols: (protocols) => (protocols.has(LOG_STREAM_SUBPROTOCOL) ? LOG_STREAM_SUBPROTOCOL : false),
 	});
-	let openStreams = 0;
 
 	server.on("upgrade", (incoming, socket, head) => {
 		const url = new URL(incoming.url ?? "/", "http://127.0.0.1");
@@ -230,9 +232,6 @@ export function registerSpendSessionTimelineStreamWebSocket(
 			}
 			const includeAuxiliary = url.searchParams.get("include_auxiliary") === "true";
 			const requestedTeamId = url.searchParams.get("team_id") ?? "";
-			if (openStreams >= MAX_CONCURRENT_STREAMS) {
-				throw ApiError.unavailable("会话时间线流并发连接已达上限");
-			}
 			const req = expressRequest(incoming, url.pathname, url.searchParams);
 			await runMiddleware(container.authMiddleware, req);
 			await runMiddleware(container.authorizationGuard.middleware("spend"), req);
@@ -251,15 +250,14 @@ export function registerSpendSessionTimelineStreamWebSocket(
 					requestedTeamId.length > 0 ? requestedTeamId : undefined,
 				),
 			};
+			if (webSocketServer.clients.size >= MAX_CONCURRENT_STREAMS) {
+				throw ApiError.unavailable("会话时间线流并发连接已达上限");
+			}
 			webSocketServer.handleUpgrade(incoming, socket, head, (downstream) => {
-				openStreams += 1;
-				void streamSessionTimeline(downstream, group, scope, container.db.db, deps)
-					.catch((error: unknown) => {
-						logger.warn(`会话时间线流异常结束: ${(error as Error).message}`);
-					})
-					.finally(() => {
-						openStreams -= 1;
-					});
+				void streamSessionTimeline(downstream, group, scope, container.db.db, deps).catch((error: unknown) => {
+					logger.warn(`会话时间线流异常结束: ${(error as Error).message}`);
+					downstream.terminate();
+				});
 			});
 		})().catch((error: unknown) => {
 			writeUpgradeError(socket, error, "会话时间线连接失败");

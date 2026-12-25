@@ -88,14 +88,9 @@ export function registerLiveResponse(requestId: string, snapshot: () => unknown 
 	const now = Date.now();
 	prune(now);
 	records.delete(requestId);
-	const listeners = new Set<LiveSnapshotListener>();
-	const pending = pendingListeners.get(requestId);
-	if (pending !== undefined) {
-		for (const listener of pending) {
-			listeners.add(listener);
-		}
-		pendingListeners.delete(requestId);
-	}
+	// 暂存订阅的取消句柄在登记后仍要能删除原集合里的监听器。
+	const listeners = pendingListeners.get(requestId) ?? new Set<LiveSnapshotListener>();
+	pendingListeners.delete(requestId);
 	records.set(requestId, {
 		requestId: requestId,
 		registeredAt: now,
@@ -173,23 +168,16 @@ export function publishLiveResponse(requestId: string, snapshot: unknown | null)
  */
 export function subscribeLiveResponse(requestId: string, listener: LiveSnapshotListener): () => void {
 	const record = records.get(requestId);
-	if (record === undefined) {
-		let pending = pendingListeners.get(requestId);
-		if (pending === undefined) {
-			pending = new Set<LiveSnapshotListener>();
-			pendingListeners.set(requestId, pending);
-		}
-		pending.add(listener);
-		return () => {
-			pendingListeners.get(requestId)?.delete(listener);
-			if (pendingListeners.get(requestId)?.size === 0) {
-				pendingListeners.delete(requestId);
-			}
-		};
+	const listeners = record?.listeners ?? pendingListeners.get(requestId) ?? new Set<LiveSnapshotListener>();
+	if (!record) {
+		pendingListeners.set(requestId, listeners);
 	}
-	record.listeners.add(listener);
+	listeners.add(listener);
 	return () => {
-		records.get(requestId)?.listeners.delete(listener);
+		listeners.delete(listener);
+		if (!listeners.size && pendingListeners.get(requestId) === listeners) {
+			pendingListeners.delete(requestId);
+		}
 	};
 }
 

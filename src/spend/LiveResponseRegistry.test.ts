@@ -81,7 +81,7 @@ describe("LiveResponseRegistry", () => {
 	it("没有登记的请求：发布是空操作，订阅先暂存、登记后自动接到推送", () => {
 		const listener = jest.fn();
 		expect(() => publishLiveResponse("req-late", { response: {} })).not.toThrow();
-		subscribeLiveResponse("req-late", listener);
+		const unsubscribe = subscribeLiveResponse("req-late", listener);
 		expect(pendingLiveResponseCount()).toBe(1);
 
 		// 执行流稍后才登记（真实时序：上游响应返回才开始流式）。
@@ -90,6 +90,9 @@ describe("LiveResponseRegistry", () => {
 		expect(pendingLiveResponseCount()).toBe(0);
 		publishLiveResponse("req-late", { response: { text: "ab" } });
 		expect(listener).toHaveBeenCalledWith({ response: { text: "ab" } });
+		unsubscribe();
+		publishLiveResponse("req-late", { response: { text: "abc" } });
+		expect(listener).toHaveBeenCalledTimes(1);
 		expect(readLiveResponseSnapshot("missing")).toBeNull();
 	});
 

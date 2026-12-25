@@ -253,6 +253,9 @@ async function streamSpendLogDetail(socket: WebSocket, requestId: string, db: Dr
 	let detail: Record<string, unknown> | null;
 	try {
 		detail = await loadActiveDetail(db, requestId);
+		if (stopped) {
+			return;
+		}
 	} catch (error) {
 		logger.warn(`日志流首帧读取失败: ${(error as Error).message}`);
 		sendFrame(socket, { type: "error", request_id: requestId, message: "读取日志进展失败" });
@@ -268,6 +271,9 @@ async function streamSpendLogDetail(socket: WebSocket, requestId: string, db: Dr
 	// 之后的内容变更只从内存推送；数据库只用来判断这条请求是否已经结束。
 	unsubscribe = subscribeLive(requestId, (snapshot) => push(snapshot as Record<string, unknown> | null));
 	await poll();
+	if (stopped) {
+		return;
+	}
 	timer = setInterval(() => void poll(), pollIntervalMs);
 	timer.unref?.();
 }
@@ -287,7 +293,6 @@ export function registerSpendLogStreamWebSocket(server: HttpServer, container: S
 		perMessageDeflate: false,
 		handleProtocols: (protocols) => (protocols.has(LOG_STREAM_SUBPROTOCOL) ? LOG_STREAM_SUBPROTOCOL : false),
 	});
-	let openStreams = 0;
 
 	server.on("upgrade", (incoming, socket, head) => {
 		const url = new URL(incoming.url ?? "/", "http://127.0.0.1");
@@ -300,9 +305,6 @@ export function registerSpendLogStreamWebSocket(server: HttpServer, container: S
 			if (!REQUEST_ID_PATTERN.test(requestId)) {
 				throw ApiError.badRequest("request_id 参数无效");
 			}
-			if (openStreams >= MAX_CONCURRENT_STREAMS) {
-				throw ApiError.unavailable("日志流并发连接已达上限");
-			}
 			const req = expressRequest(incoming, url.pathname, url.searchParams);
 			await runMiddleware(container.authMiddleware, req);
 			await runMiddleware(container.authorizationGuard.middleware("spend"), req);
@@ -312,15 +314,14 @@ export function registerSpendLogStreamWebSocket(server: HttpServer, container: S
 			if (!visible.has(requestId)) {
 				throw ApiError.notFound("Spend log not found");
 			}
+			if (webSocketServer.clients.size >= MAX_CONCURRENT_STREAMS) {
+				throw ApiError.unavailable("日志流并发连接已达上限");
+			}
 			webSocketServer.handleUpgrade(incoming, socket, head, (downstream) => {
-				openStreams += 1;
-				void streamSpendLogDetail(downstream, requestId, container.db.db, deps)
-					.catch((error: unknown) => {
-						logger.warn(`日志流异常结束: ${(error as Error).message}`);
-					})
-					.finally(() => {
-						openStreams -= 1;
-					});
+				void streamSpendLogDetail(downstream, requestId, container.db.db, deps).catch((error: unknown) => {
+					logger.warn(`日志流异常结束: ${(error as Error).message}`);
+					downstream.terminate();
+				});
 			});
 		})().catch((error: unknown) => {
 			writeUpgradeError(socket, error, "日志流连接失败");
