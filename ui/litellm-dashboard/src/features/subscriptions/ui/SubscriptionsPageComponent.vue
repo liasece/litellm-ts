@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferredScrollBehavior } from "@/features/platform/logic/Viewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -158,7 +159,7 @@ function revealTargetProvider() {
 	if (state.loading || !slug) return;
 	void nextTick(() =>
 		document.getElementById(sectionId(slug))?.scrollIntoView({
-			behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+			behavior: preferredScrollBehavior(),
 			block: "start",
 		}),
 	);

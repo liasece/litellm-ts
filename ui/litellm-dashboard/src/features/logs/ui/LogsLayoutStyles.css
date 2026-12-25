@@ -49,6 +49,17 @@
 		gap: 4px;
 	}
 }
+@media (max-width: 374px) {
+	.logs-heading {
+		flex-wrap: wrap;
+	}
+	.logs-heading > .logs-lookup {
+		flex-basis: 100%;
+	}
+	.logs-heading > .ui-button {
+		margin-inline-start: auto;
+	}
+}
 .logs-in-progress {
 	display: inline-flex;
 	flex: none;

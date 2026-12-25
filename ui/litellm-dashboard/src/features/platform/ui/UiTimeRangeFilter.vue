@@ -545,7 +545,7 @@ onBeforeUnmount(() => {
 	gap: 12px;
 	width: min(468px, calc(100vw - 16px));
 	max-height: min(78vh, 720px);
-	max-height: min(calc(100dvh - 16px), 720px);
+	max-height: min(calc(var(--ui-viewport-height) - 16px), 720px);
 	overflow-y: auto;
 	padding: 14px;
 	border: 1px solid #e5e7eb;

@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, onBeforeUnmount, onMounted, ref, useAttrs, watch, type StyleValue } from "vue";
 import UiIcon from "./UiIcon.vue";
 import passwordPaths from "./UiTremorPasswordIconDefinitions.json";
-import type { UiAppearance, UiControlSize } from "./UiTypes";
+import type { UiAppearance, UiControlSize } from "../support/UiTypes";
 
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(

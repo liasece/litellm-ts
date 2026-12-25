@@ -3,7 +3,7 @@ import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import { computed } from "vue";
 import { t } from "@/features/platform/i18n/Locale";
 import { dashboardHref } from "../../application/logic/NavigationLogic";
-import { getServerRootPath } from "../../platform/api/HttpApiClient";
+import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import PriceDisplaySettings from "./PriceDisplaySettingsComponent.vue";
 import "./AdminSettingsStyles.css";

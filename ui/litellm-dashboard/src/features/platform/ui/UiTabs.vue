@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, type FunctionalComponent } from "vue";
-import type { UiAppearance, UiTabItem } from "./UiTypes";
+import type { UiAppearance, UiTabItem } from "../support/UiTypes";
 
 const props = withDefaults(
 	defineProps<{ modelValue?: string; items: readonly UiTabItem[]; appearance?: UiAppearance; grouped?: boolean; label?: string }>(),

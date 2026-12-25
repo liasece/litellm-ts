@@ -1,15 +1,18 @@
 <script setup lang="ts">
+import { useViewportLayout } from "@/features/platform/logic/Viewport";
+import { notificationStore } from "../../notifications/data/NotificationQueue";
+import { messageStore } from "../../notifications/data/MessageQueue";
 import { locale, t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, onUnmounted, provide, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { authenticationStoreKey, createAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { buildLoginUrlWithReturn, consumeReturnUrl, normalizeUrlForCompare, storeReturnUrl } from "../../identity/logic/ReturnUrlLogic";
-import { createPriceDisplayStore, priceDisplayStoreKey } from "../../platform/stores/PriceDisplayStore";
-import { getServerRootPath } from "../../platform/api/HttpApiClient";
+import { createPriceDisplayStore, priceDisplayStoreKey } from "../../formatting/stores/PriceDisplayStore";
+import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
 import { applicationStoreKey, createApplicationStore } from "../stores/ApplicationStore";
 import { dashboardPageFromUrl, pageTitle } from "../logic/NavigationLogic";
 import { currentPageKey } from "../logic/PageContext";
-import { isRegisteredPage, pageComponent } from "../data/PageRegistry";
+import { isRegisteredPage, pageComponent } from "../ui/PageRegistry";
 import ApplicationBrandLogo from "./ApplicationBrandLogo.vue";
 import ApplicationShell from "./ApplicationShell.vue";
 import NotificationLayerComponent from "../../notifications/ui/NotificationLayerComponent.vue";
@@ -17,6 +20,7 @@ import MessageLayerComponent from "../../notifications/ui/MessageLayerComponent.
 import { applyThemeFavicon } from "../logic/ThemeFaviconLogic";
 import "./ApplicationShellStyles.css";
 
+useViewportLayout();
 const auth = createAuthenticationStore();
 const application = createApplicationStore();
 const prices = createPriceDisplayStore();
@@ -49,13 +53,18 @@ const standalone = computed(() => ["login", "chat"].includes(page.value));
 const publicPage = computed(() => ["login"].includes(page.value));
 const view = computed(() => (!auth.state.loading && (publicPage.value || auth.isAuthorized.value) ? pageComponent(page.value) : null));
 watch(
-	() => auth.state.session?.user_id ?? null,
-	(userId) => {
+	() => auth.state.scopeRevision,
+	() => {
+		const userId = auth.state.session?.user_id;
+		messageStore.clear();
+		notificationStore.clear();
 		application.clear();
+
 		if (userId) {
 			void application.initialize();
 			void prices.initialize();
 		}
+		if (!auth.state.loading) void application.loadTheme();
 	},
 );
 watch([() => auth.state.loading, () => auth.isAuthorized.value, publicPage], ([loading, authorized, isPublic]) => {
@@ -80,7 +89,9 @@ onMounted(() => {
 	void auth
 		.initialize()
 		.catch(() => undefined)
-		.then(() => application.loadTheme());
+		.then(() => {
+			if (application.state.themeStatus === "idle") return application.loadTheme();
+		});
 });
 onUnmounted(() => {
 	auth.dispose();
@@ -90,12 +101,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-	<div v-if="auth.state.loading" class="application-loading-screen" role="status">
+	<div v-if="auth.state.loading" class="ui-screen application-loading-screen" role="status">
 		<div class="application-loading-title"><ApplicationBrandLogo class="application-loading-logo" /></div>
 		<span>{{ t("Loading...") }}</span>
 	</div>
-	<component :is="view" v-else-if="standalone && view" />
-	<ApplicationShell v-else-if="view" :page="page" :ui-base="uiBase" :show-debug-banner="!legacyRoot"
+	<component :is="view" v-else-if="standalone && view" :key="publicPage ? page : auth.state.scopeRevision" />
+	<ApplicationShell v-else-if="view" :key="auth.state.scopeRevision" :page="page" :ui-base="uiBase" :show-debug-banner="!legacyRoot"
 		><component :is="view"
 	/></ApplicationShell>
 	<NotificationLayerComponent />
@@ -105,7 +116,7 @@ onUnmounted(() => {
 <style>
 .application-loading-screen {
 	display: flex;
-	height: 100dvh;
+
 	align-items: center;
 	justify-content: center;
 	flex-direction: column;

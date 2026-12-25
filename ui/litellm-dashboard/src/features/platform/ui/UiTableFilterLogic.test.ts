@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { UiTableActiveFilter } from "./UiTableFilterModels";
+import type { UiTableActiveFilter } from "../support/UiTableFilterModels";
 import { filterRowsByFields, matchesTableFilter } from "./UiTableFilterLogic";
 
 interface Row {

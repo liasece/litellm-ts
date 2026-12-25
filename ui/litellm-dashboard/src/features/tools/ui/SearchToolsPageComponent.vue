@@ -19,23 +19,22 @@ import SearchToolFormDialogComponent from "./SearchToolFormDialogComponent.vue";
 import SearchToolsCardsComponent from "./SearchToolsCardsComponent.vue";
 import SearchToolDetailsComponent from "./SearchToolDetailsComponent.vue";
 import ProviderLogo from "../../providers/ui/ProviderLogoComponent.vue";
-import { createResourceStore } from "../../platform/stores/ResourceStore";
+import { createSearchToolsDirectory } from "../data/SearchToolsDirectory";
 import { filterRowsByFields } from "../../platform/ui/UiTableFilterLogic";
 import { sortTableRows } from "../../platform/ui/UiTableLogic";
-import type { UiTableSort } from "../../platform/ui/UiTypes";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
+import type { UiTableSort } from "../../platform/support/UiTypes";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { isAdminRole } from "../../identity/logic/UserRoleLogic";
-import { searchToolsApi } from "../api/SearchToolsApi";
-import type { SearchTool, SearchProvider } from "../support/SearchToolModels";
+
+import type { SearchTool } from "../support/SearchToolModels";
 import "../../access-control/styles/AccessStyles.css";
 import "../styles/ToolsStyles.css";
 import "../styles/SearchToolsStyles.css";
 const auth = useAuthenticationStore(),
 	admin = computed(() => isAdminRole(auth.userRole.value)),
-	store = createResourceStore(searchToolsApi.list),
-	{ state, rows } = store,
-	providers = ref<SearchProvider[]>([]),
+	store = createSearchToolsDirectory(),
+	{ state, rows, providers } = store,
 	selected = ref<SearchTool | null>(null),
 	editing = ref<SearchTool | null>(null),
 	formOpen = ref(false),
@@ -206,19 +205,9 @@ const deleteInfo = computed(() =>
 async function remove() {
 	const id = deleting.value?.search_tool_id;
 	if (!id) return;
-	if (await store.run(() => searchToolsApi.delete(id), t("Deleted search tool successfully"))) deleting.value = null;
+	if ((await store.remove(id)) && deleting.value?.search_tool_id === id) deleting.value = null;
 }
-onMounted(() => {
-	void store.refresh();
-	void searchToolsApi
-		.providers()
-		.then((value) => {
-			providers.value = value;
-		})
-		.catch((error) => {
-			state.error = error instanceof Error ? error.message : t("Failed to fetch search providers");
-		});
-});
+onMounted(store.initialize);
 onBeforeUnmount(store.dispose);
 </script>
 <template>

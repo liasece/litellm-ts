@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useSlots } from "vue";
 import UiSpinner from "./UiSpinner.vue";
-import type { UiAppearance, UiControlSize } from "./UiTypes";
+import type { UiAppearance, UiControlSize } from "../support/UiTypes";
 
 withDefaults(
 	defineProps<{

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { provide } from "vue";
-import { createPriceDisplayStore, priceDisplayStoreKey } from "../../src/features/platform/stores/PriceDisplayStore";
+import { createPriceDisplayStore, priceDisplayStoreKey } from "../../src/features/formatting/stores/PriceDisplayStore";
 import UsageUpstreamQuotaComponent from "../../src/features/usage/ui/UsageUpstreamQuotaComponent.vue";
 provide(priceDisplayStoreKey, createPriceDisplayStore());
 </script>

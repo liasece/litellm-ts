@@ -2,7 +2,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import UiButton from "../../../platform/ui/UiButton.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
-import { useMoneyFormatter } from "../../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../../formatting/stores/PriceDisplayStore";
 withDefaults(defineProps<{ type: "input" | "output"; tokens?: number; cost?: number; turnCount?: number; collapsed: boolean }>(), {
 	tokens: undefined,
 	cost: undefined,

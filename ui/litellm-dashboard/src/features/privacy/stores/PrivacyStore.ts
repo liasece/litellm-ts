@@ -1,10 +1,10 @@
 /** 脱敏页状态：区间切换、页签切换、分页与开关保存。 */
 import { reactive } from "vue";
-import { HttpApiError } from "../../platform/api/HttpApiClient";
+import { HttpApiError } from "../../platform/support/HttpApiErrorSupport";
 import notificationManager from "../../notifications/logic/NotificationManager";
-import type { UiTableActiveFilter } from "../../platform/ui/UiTableFilterModels";
-import type { UiTableSort } from "../../platform/ui/UiTypes";
-import { privacyApi } from "../api/PrivacyApi";
+import type { UiTableActiveFilter } from "../../platform/support/UiTableFilterModels";
+import type { UiTableSort } from "../../platform/support/UiTypes";
+import { privacyApi } from "../data/PrivacyData";
 import {
 	PRIVACY_PAGE_SIZE,
 	PRIVACY_WORD_LENGTHS,

@@ -324,10 +324,8 @@
 		padding: 0;
 		overflow: visible;
 		white-space: normal;
-	}
-	.ui-table__state td {
 		display: block;
-		padding: 0;
+		height: auto;
 		border: 0;
 	}
 	.ui-table--cards td,

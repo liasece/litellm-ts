@@ -1,5 +1,5 @@
 import { reactive } from "vue";
-import { modelsApi, type ModelsApi } from "../api/ModelsApi";
+import { modelsApi, type ModelsApi } from "../data/ModelsData";
 import { extractMeaningfulHealthError, normalizeHealthErrorPayload } from "../logic/ModelHealthErrorLogic";
 import { modelRecord, modelString, type ModelHealthStatus, type ModelHealthResponse } from "../support/ModelModels";
 export const defaultModelHealth = (): ModelHealthStatus => ({ status: "none", lastCheck: "None", lastSuccess: "None", loading: false });
@@ -8,18 +8,25 @@ export function createModelHealthStore(api: ModelsApi = modelsApi) {
 	let ids = new Set<string>(),
 		generation = 0,
 		disposed = false;
+	const busy = new Set<string>();
+	let revision = 0;
 	function initialize(known: readonly string[]) {
+		state.allLoading = false;
+		busy.clear();
 		ids = new Set(known.filter(Boolean));
-		state.statuses = Object.fromEntries([...ids].map((id) => [id, state.statuses[id] ?? defaultModelHealth()]));
+		state.statuses = Object.fromEntries(
+			[...ids].map((id) => [id, state.statuses[id]?.loading ? defaultModelHealth() : (state.statuses[id] ?? defaultModelHealth())]),
+		);
 		generation++;
 	}
 	async function hydrate() {
+		const revisionAtStart = revision;
 		const current = generation;
 		try {
 			const latest = await api.fetchLatestHealth();
 			if (disposed || current !== generation) return;
 			for (const [id, value] of Object.entries(modelRecord(latest.latest_health_checks))) {
-				if (!ids.has(id)) continue;
+				if (!ids.has(id) || busy.has(id) || state.allLoading || revisionAtStart !== revision) continue;
 				const check = modelRecord(value),
 					checked = modelString(check.checked_at);
 				const status = check.status === "healthy" || check.status === "unhealthy" ? check.status : "unknown";
@@ -63,7 +70,9 @@ export function createModelHealthStore(api: ModelsApi = modelsApi) {
 		}
 	}
 	async function one(id: string) {
-		if (!ids.has(id)) return;
+		if (disposed || state.allLoading || busy.has(id) || !ids.has(id)) return;
+		busy.add(id);
+		revision++;
 		const current = generation;
 		state.error = "";
 		state.statuses[id] = { ...(state.statuses[id] ?? defaultModelHealth()), loading: true, status: "checking" };
@@ -84,10 +93,16 @@ export function createModelHealthStore(api: ModelsApi = modelsApi) {
 				fullError,
 			};
 			state.error = error instanceof Error ? error.message : fullError;
+		} finally {
+			if (current === generation) {
+				busy.delete(id);
+				revision++;
+			}
 		}
 	}
 	async function all() {
-		if (!ids.size) return false;
+		if (disposed || busy.size || state.allLoading || !ids.size) return false;
+		revision++;
 		const current = generation,
 			targets = new Set(ids);
 		state.error = "";
@@ -105,11 +120,17 @@ export function createModelHealthStore(api: ModelsApi = modelsApi) {
 			}
 			return false;
 		} finally {
-			if (!disposed && current === generation) state.allLoading = false;
+			if (!disposed && current === generation) {
+				state.allLoading = false;
+				revision++;
+			}
 		}
 	}
 	function dispose() {
 		disposed = true;
+		state.allLoading = false;
+		state.statuses = {};
+		busy.clear();
 		generation++;
 	}
 	return {

@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { readViewport, useOpenViewport } from "@/features/platform/logic/Viewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import UiTableFilterPanel from "./UiTableFilterPanel.vue";
 import { computeFloatingPanelPosition } from "./UiFloatingPanelLogic";
-import type { UiTableActiveFilter, UiTableFilterField } from "./UiTableFilterModels";
+import type { UiTableActiveFilter, UiTableFilterField } from "../support/UiTableFilterModels";
 
 const props = withDefaults(
 	defineProps<{ buttonText?: string; label: string; fields: readonly UiTableFilterField[]; active?: readonly UiTableActiveFilter[] }>(),
@@ -24,14 +25,15 @@ const activeCount = computed(() => props.active.filter((filter) => filter.value)
  */
 const fill = computed(() => props.fields.some((field) => field.control.kind !== "text" && field.control.multiple === true));
 
+useOpenViewport(open, measure);
 function measure(): void {
 	const trigger = button.value;
 	if (!trigger) return;
 	position.value = computeFloatingPanelPosition(
 		trigger.getBoundingClientRect(),
 		{ width: panel.value?.offsetWidth ?? 288, height: panel.value?.offsetHeight ?? 280 },
-		{ width: window.innerWidth, height: window.innerHeight },
-		{ gap: 6, margin: 8, fill: fill.value },
+		readViewport(),
+		{ gap: 6, margin: 8, fill: fill.value, minHeight: 200 },
 	);
 }
 
@@ -56,7 +58,7 @@ async function show(): Promise<void> {
 	window.requestAnimationFrame(measure);
 	document.addEventListener("pointerdown", outside, true);
 	document.addEventListener("keydown", escape, true);
-	window.addEventListener("resize", measure);
+
 	document.addEventListener("scroll", scrolled, true);
 }
 
@@ -65,7 +67,7 @@ function hide(refocus = false): void {
 	open.value = false;
 	document.removeEventListener("pointerdown", outside, true);
 	document.removeEventListener("keydown", escape, true);
-	window.removeEventListener("resize", measure);
+
 	document.removeEventListener("scroll", scrolled, true);
 	if (refocus) button.value?.focus();
 }

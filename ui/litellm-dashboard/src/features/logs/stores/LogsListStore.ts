@@ -1,7 +1,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive, shallowRef } from "vue";
-import { logsApi, type LogsApi } from "../api/LogsApi";
-import { openLogsSocket } from "../api/LogsSocketApi";
+import { logsApi, type LogsApi } from "../data/LogsData";
+import { openLogsSocket } from "../data/LogsSocketData";
 import { createEmptyLogFilters, FILTER_KEYS, normalizeLogFilters, type LogFilterState } from "../logic/LogsFilterLogic";
 import { localDateTime, subtractInterval } from "../logic/LogsDateLogic";
 import { logsQuery } from "../logic/LogsQueryLogic";
@@ -165,7 +165,7 @@ export function createLogsListStore(options: LogsListOptions) {
 	function connect(): void {
 		if (disposed || !started || !liveActive.value || closeSocket) return;
 		try {
-			closeSocket = (options.socket ?? openLogsSocket)("/spend/logs/ui/live", {
+			closeSocket = (options.socket ?? openLogsSocket)({
 				open: () => {
 					state.connected = true;
 					reconnectAttempt = 0;
@@ -403,6 +403,7 @@ export function createLogsListStore(options: LogsListOptions) {
 	}
 	function dispose(): void {
 		disposed = true;
+		state.loading = state.fetching = false;
 		started = false;
 		generation++;
 		request?.abort();

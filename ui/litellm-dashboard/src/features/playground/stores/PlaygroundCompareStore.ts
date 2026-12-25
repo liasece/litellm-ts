@@ -1,14 +1,27 @@
+import { createPlaygroundSessionData } from "../data/PlaygroundSessionData";
+import type { WebUiSessionInfo } from "../../identity/support/IdentityModels";
 import { t } from "@/features/platform/i18n/Locale";
-import { shallowReactive } from "vue";
-import type { ComparisonInstance, ComparisonSettings } from "../support/PlaygroundCompareModels";
+import { shallowReactive, watch } from "vue";
+import type { ComparisonSettings } from "../support/PlaygroundCompareModels";
 import type { PlaygroundAuth, PlaygroundCallbacks, PlaygroundRequest } from "../support/PlaygroundModels";
-import { createPlaygroundCatalogStore } from "./PlaygroundCatalogStore";
-import { createPlaygroundHistoryStore } from "./PlaygroundHistoryStore";
-import { sendInference } from "../api/PlaygroundInferenceApi";
-import { browserSessionStorage, fileDataUrl, readText } from "../logic/PlaygroundStorageLogic";
+import { createPlaygroundCatalogData } from "../data/PlaygroundOptionsData";
+import { createPlaygroundHistoryStore, type PlaygroundHistoryStore } from "./PlaygroundHistoryStore";
+import { sendInference } from "../data/PlaygroundInferenceData";
+import { fileDataUrl, readText } from "../logic/PlaygroundStorageLogic";
 import { notify } from "../logic/PlaygroundValueLogic";
-export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false) {
-	const catalog = createPlaygroundCatalogStore(),
+export interface ComparisonInstance extends ComparisonSettings {
+	id: string;
+	model: string;
+	history: PlaygroundHistoryStore;
+	loading: boolean;
+	applyAcrossModels: boolean;
+	traceId?: string;
+}
+export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false, session: WebUiSessionInfo | null = null) {
+	const data = createPlaygroundSessionData(session, dispose);
+	let disposed = false;
+	let preparation = 0;
+	const catalog = createPlaygroundCatalogData(),
 		state = shallowReactive({
 			comparisons: [] as ComparisonInstance[],
 			source: disabledPersonalKeyCreation ? "custom" : "session",
@@ -18,8 +31,19 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 			preview: "",
 		}),
 		controllers = new Map<string, AbortController>(),
-		base = readText(browserSessionStorage(), "customProxyBaseUrl");
+		base = readText(data.tab, "customProxyBaseUrl");
 	let generation = 0;
+	const stopWatching = watch(
+		[() => state.source, () => state.apiKey],
+		() => {
+			generation++;
+			preparation++;
+			controllers.forEach((controller) => controller.abort());
+			controllers.clear();
+			state.comparisons = state.comparisons.map((item) => ({ ...item, loading: false, traceId: undefined }));
+		},
+		{ flush: "sync" },
+	);
 	function create(id: string = crypto.randomUUID()): ComparisonInstance {
 		const index = state.comparisons.length;
 		return {
@@ -39,6 +63,12 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 		state.comparisons = [...state.comparisons];
 	}
 	function update(id: string, patch: Partial<ComparisonInstance>, shared: (keyof ComparisonSettings)[] = []) {
+		if (patch.model !== undefined) {
+			preparation++;
+			controllers.get(id)?.abort();
+			controllers.delete(id);
+			patch = { ...patch, loading: false, traceId: undefined };
+		}
 		state.comparisons = state.comparisons.map((item) => {
 			if (item.id === id) return { ...item, ...patch };
 			if (shared.length) {
@@ -88,6 +118,7 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 		state.comparisons = state.comparisons.filter((item) => item.id !== id);
 	}
 	function file(value: File | null) {
+		preparation++;
 		if (state.preview) URL.revokeObjectURL(state.preview);
 		state.file = value;
 		state.preview = value ? URL.createObjectURL(value) : "";
@@ -104,13 +135,18 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 	const auth = (): PlaygroundAuth =>
 		state.source === "session" ? { kind: "session" } : { kind: "virtual-key", apiKey: state.apiKey.trim() };
 	async function load() {
+		const before = state.comparisons;
 		await catalog.load();
+		if (disposed) return;
 		state.comparisons = state.comparisons.map((item, index) => ({
 			...item,
-			model: item.model || catalog.state.models[index % Math.max(catalog.state.models.length, 1)]?.model_group || "",
+			model: !before.includes(item)
+				? item.model
+				: item.model || catalog.state.models[index % Math.max(catalog.state.models.length, 1)]?.model_group || "",
 		}));
 	}
 	async function send() {
+		if (disposed) return;
 		const input = state.input.trim(),
 			attachment = state.file;
 		if (!input && !attachment) return;
@@ -123,8 +159,17 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 			return;
 		}
 		const current = generation,
-			source = attachment ? await fileDataUrl(attachment) : undefined;
-		if (current !== generation) return;
+			attempt = ++preparation;
+		let source: string | undefined;
+		if (attachment) {
+			try {
+				source = await fileDataUrl(attachment);
+			} catch (error) {
+				if (attempt === preparation) notify("error", error instanceof Error ? error.message : String(error));
+				return;
+			}
+			if (current !== generation || attempt !== preparation) return;
+		}
 		const apiMessage = {
 				role: "user",
 				content: source
@@ -136,7 +181,7 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 			},
 			display =
 				input + (attachment ? " " + (attachment.name.toLowerCase().endsWith(".pdf") ? "[PDF attached]" : "[Image attached]") : "");
-		state.input = "";
+		if (state.input.trim() === input) state.input = "";
 		file(null);
 		const work = state.comparisons.map(async (original) => {
 			controllers.get(original.id)?.abort();
@@ -204,6 +249,10 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 		touch();
 	}
 	function dispose() {
+		if (disposed) return;
+		disposed = true;
+		data.dispose();
+		stopWatching();
 		clear();
 		state.comparisons.forEach((item) => item.history.dispose());
 		catalog.dispose();

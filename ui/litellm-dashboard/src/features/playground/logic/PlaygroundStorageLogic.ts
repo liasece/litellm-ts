@@ -4,13 +4,6 @@ export interface PlaygroundStorage {
 	setItem(key: string, value: string): void;
 	removeItem(key: string): void;
 }
-export function browserSessionStorage(): PlaygroundStorage | undefined {
-	try {
-		return typeof window === "undefined" ? undefined : window.sessionStorage;
-	} catch {
-		return undefined;
-	}
-}
 export function readStored<T>(storage: PlaygroundStorage | undefined, key: string, schema: z.ZodType<T>, fallback: T): T {
 	try {
 		const value = storage?.getItem(key);

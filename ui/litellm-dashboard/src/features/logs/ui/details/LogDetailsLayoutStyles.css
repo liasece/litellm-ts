@@ -370,9 +370,6 @@
 		flex: 1 1 auto;
 		min-height: 0;
 	}
-	.ld-main__scroll {
-		padding-bottom: calc(16px + env(safe-area-inset-bottom));
-	}
 	/* 详情字段在手机上单列排布，避免值被挤成两行单词断字。 */
 	.ld-descriptions {
 		grid-template-columns: minmax(0, 1fr);

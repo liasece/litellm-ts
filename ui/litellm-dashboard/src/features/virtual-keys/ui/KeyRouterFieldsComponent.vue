@@ -2,7 +2,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import "./styles/KeyRouterForms.css";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { requestJson } from "../../platform/api/HttpApiClient";
+import { routerSettingsData } from "../../router-settings/data/RouterSettingsData";
 import UiDragHandle from "../../platform/ui/UiDragHandle.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiEntryRemove from "../../platform/ui/UiEntryRemove.vue";
@@ -50,7 +50,7 @@ onMounted(async () => {
 		...existing,
 	};
 	try {
-		const payload = recordValue(await requestJson("/router/settings", { signal: controller.signal }));
+		const payload = recordValue(await routerSettingsData.metadata(controller.signal));
 		if (controller.signal.aborted) return;
 		const fields = Array.isArray(payload.fields) ? payload.fields.map(recordValue) : [];
 		metadata.value = Object.fromEntries(fields.map((field) => [selectedString(field.field_name), field]));

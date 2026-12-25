@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
-import type { UiTabItem } from "../../platform/ui/UiTypes";
+import type { UiTabItem } from "../../platform/support/UiTypes";
 const props = defineProps<{ modelValue: string; items: readonly UiTabItem[] }>();
 const emit = defineEmits<{ "update:modelValue": [key: string] }>();
 const root = ref<HTMLElement>(),

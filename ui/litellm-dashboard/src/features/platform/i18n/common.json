@@ -1,4 +1,5 @@
 {
+	"Unexpected response from the gateway. Please retry.": "网关返回的数据格式异常，请重试。",
 	"Choose a model to start.": "请选择模型，开始调试。",
 	"Scroll columns": "横向浏览表格列",
 	"Previous columns": "查看左侧列",

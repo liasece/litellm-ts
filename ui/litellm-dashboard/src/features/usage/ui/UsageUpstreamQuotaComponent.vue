@@ -14,7 +14,7 @@ import UsageQuotaWindows from "./UsageQuotaWindowsComponent.vue";
 import { createUpstreamQuotaStore } from "../stores/UpstreamQuotaStore";
 import { groupQuotaAccountRows, quotaAccountRows, type QuotaAccountRow } from "../logic/UsageQuotaRowsLogic";
 import { subscriptionRenewalLabel } from "../../cliproxy/logic/AccountSubscriptionLogic";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 const props = defineProps<{ enabled: boolean }>(),
 	store = createUpstreamQuotaStore(),
 	{ state } = store,

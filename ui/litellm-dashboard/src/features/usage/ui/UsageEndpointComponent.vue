@@ -8,7 +8,7 @@ import UsageLegend from "./charts/UsageLegendComponent.vue";
 import UsageTokensCell from "./UsageTokensCellComponent.vue";
 import UsageActivityTrends from "./UsageActivityTrendsComponent.vue";
 import UsageChartLoader from "./UsageChartLoaderComponent.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { addMetrics, emptyMetrics } from "../logic/UsageSummaryLogic";
 import type { DailyActivityResponse, SpendMetrics, UsageDetailResponse } from "../support/UsageModels";
 import type { ActivitySeries } from "../logic/UsageSeriesLogic";

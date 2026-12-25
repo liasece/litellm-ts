@@ -1,6 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
-import { fetchModelGroupChoices } from "../api/ModelSelectionApi";
+import { fetchModelGroupChoices } from "../data/ModelSelectionData";
 import type { ModelGroupChoice } from "../support/ModelSelectionModels";
 export function createModelSelectionStore(
 	value: string | undefined,

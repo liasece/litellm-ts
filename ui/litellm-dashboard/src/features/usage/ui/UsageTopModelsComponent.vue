@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { useCompactViewport } from "@/features/platform/logic/CompactViewport";
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, ref } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UsageChart from "./charts/UsageChartComponent.vue";
 import UsageChartLoader from "./UsageChartLoaderComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
 import { cacheHitRate } from "../logic/UsageChartLogic";
 import type { ModelRanking } from "../support/UsageModels";
@@ -45,21 +46,9 @@ const mode = computed({
 			metric: props.dimension === "tokens" ? "Tokens" : t("Spend"),
 		}),
 	),
-	narrow = ref(false),
+	narrow = useCompactViewport(),
 	displayRows = computed(() => rows.value.slice(0, narrow.value ? NARROW_MODEL_LIMIT : DESKTOP_MODEL_LIMIT)),
 	chartRows = computed(() => displayRows.value.map((row) => ({ ...row, label: modelLabel(row.key) })));
-let media: MediaQueryList | undefined;
-function syncNarrow(event?: MediaQueryListEvent) {
-	narrow.value = event ? event.matches : Boolean(media?.matches);
-}
-onMounted(() => {
-	if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-		media = window.matchMedia("(max-width: 767px)");
-		syncNarrow();
-		media.addEventListener("change", syncNarrow);
-	}
-});
-onBeforeUnmount(() => media?.removeEventListener("change", syncNarrow));
 function modelRow(row: Record<string, unknown>): ModelRanking {
 	return row as unknown as ModelRanking;
 }

@@ -29,8 +29,8 @@ import { familyOfModel, groupByModelFamily, type ModelFamilyGroup } from "../../
 import { countHealthBuckets, matchesHealthFilter, type ModelHealthFilter } from "../logic/ModelListFilterLogic";
 import { MAX_COMPARE_DEPLOYMENTS, toggleCompareSelection } from "../logic/ModelCompareLogic";
 import { modelString, modelStrings, type ModelCatalog, type DisplayProxyModel } from "../support/ModelModels";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
-import type { UiTableColumn, UiTableRow, UiTableSort } from "../../platform/ui/UiTypes";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
+import type { UiTableColumn, UiTableRow, UiTableSort } from "../../platform/support/UiTypes";
 import type { ModelsStore } from "../stores/ModelsStore";
 import type { ModelHealthStore } from "../stores/ModelHealthStore";
 const props = defineProps<{
@@ -376,7 +376,7 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 			value: props.store.state.group,
 			text: props.store.state.group === "wildcard" ? t("Wildcard Models (*)") : props.store.state.group,
 			match: "exact",
-			...(props.store.state.group === "wildcard" ? {} : { iconModel: props.store.state.group }),
+			...(props.store.state.group === "wildcard" ? {} : { iconKey: props.store.state.group }),
 		});
 	if (props.store.state.accessGroup)
 		entries.push({

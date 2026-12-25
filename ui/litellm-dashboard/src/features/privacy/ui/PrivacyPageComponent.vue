@@ -18,8 +18,8 @@ import UiTag from "../../platform/ui/UiTag.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import ProviderLogo from "../../providers/ui/ProviderLogoComponent.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
-import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
-import type { UiTableColumn, UiTableSort } from "../../platform/ui/UiTypes";
+import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
+import type { UiTableColumn, UiTableSort } from "../../platform/support/UiTypes";
 import { privacyKindLabel } from "../../content/logic/PrivacyPlaceholderLogic";
 import {
 	PRIVACY_ACTION_OPTIONS,

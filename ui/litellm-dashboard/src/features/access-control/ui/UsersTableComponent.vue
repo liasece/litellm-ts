@@ -10,14 +10,15 @@ import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
 import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
 import type { TimeRangeSelection } from "../../platform/logic/TimeRangeLogic";
 import AccessHeroIconComponent from "./AccessHeroIconComponent.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
-import type { UiTableColumn, UiTableSort } from "../../platform/ui/UiTypes";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
+import type { UiTableColumn, UiTableSort } from "../../platform/support/UiTypes";
 import type { AccessCatalog, AccessTeam, AccessUser } from "../support/AccessModels";
 import { isTableRowInteractiveTarget } from "../../platform/logic/TableRowClick";
 const props = withDefaults(
 	defineProps<{
 		rows: AccessUser[];
+		canManage: boolean;
 		loading: boolean;
 		catalog: AccessCatalog;
 		sortBy: string;
@@ -149,16 +150,18 @@ const updatedTime = useTimeRangeFilter<AccessUser>({
 	getValue: (user) => user.updated_at,
 });
 const tableColumns = computed<readonly UiTableColumn[]>(() =>
-	columns.map((column) => ({
-		key: column.key,
-		label: column.label,
-		width: column.width,
-		sortable: column.sortable,
-		initialSortOrder: column.key === "spend" ? "desc" : "asc",
-		sticky: column.sticky,
-		filters: props.filterFields[column.key],
-		filterable: column.key === "created_at" || column.key === "updated_at",
-	})),
+	columns
+		.filter((column) => props.canManage || column.key !== "actions")
+		.map((column) => ({
+			key: column.key,
+			label: column.label,
+			width: column.width,
+			sortable: column.sortable,
+			initialSortOrder: column.key === "spend" ? "desc" : "asc",
+			sticky: column.sticky,
+			filters: props.filterFields[column.key],
+			filterable: column.key === "created_at" || column.key === "updated_at",
+		})),
 );
 const tableRows = computed(() => (props.serverFiltered ? props.rows : updatedTime.filterRows(createdTime.filterRows(props.rows))));
 const allFilters = computed(() =>
@@ -356,7 +359,7 @@ function clearFilters(): void {
 					<td :data-label="t('Updated At')" class="access-users-cell">
 						{{ user.updated_at ? new Date(user.updated_at).toLocaleDateString() : "-" }}
 					</td>
-					<td :data-label="t('Actions')" class="access-users-actions ui-table__cell--sticky-right">
+					<td v-if="canManage" :data-label="t('Actions')" class="access-users-actions ui-table__cell--sticky-right">
 						<div class="access-tags">
 							<button
 								type="button"

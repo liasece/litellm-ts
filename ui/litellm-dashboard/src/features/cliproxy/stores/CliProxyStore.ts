@@ -1,13 +1,12 @@
 import { reactive } from "vue";
-import { logsApi } from "../../logs/api/LogsApi";
+import { logsApi } from "../../logs/data/LogsData";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import type { LogEntry } from "../../logs/support/LogsModels";
-import { cliProxyApi } from "../api/CliProxyApi";
+import { subscriptionData } from "../data/CliProxyData";
 import { subscriptionAccountUpdatePayload } from "../logic/AccountEditLogic";
 import { subscriptionStateNeedsAccountRefresh } from "../logic/AccountSubscriptionLogic";
 import type {
 	Account,
-	AccountQuota,
 	AccountQuotaState,
 	CommandCodeAccount,
 	CliProxyLogEntry,
@@ -43,23 +42,36 @@ export function createCliProxyStore() {
 		oauthInput: "",
 		quotaStates: {} as Record<string, AccountQuotaState>,
 	});
+	const lifetime = new AbortController();
+	const data = subscriptionData(lifetime.signal);
 	let disposed = false;
+	let editVersion = 0;
+	let oauthVersion = 0;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let logsFetchInFlight: number | null = null;
 	let quotaLoadedOnce = false;
-	let logsRequestGeneration = 0;
+	let logsRequestGeneration = 0,
+		loadVersion = 0,
+		accountsVersion = 0,
+		managedVersion = 0,
+		statusVersion = 0;
 	const notify = (type: "error" | "success", message: string) => {
 		if (disposed) return;
 		notificationManager[type](message);
 	};
-	const fail = (error: unknown) => notify("error", error instanceof Error ? error.message : String(error));
+	const fail = (error: unknown) =>
+		error instanceof Error && error.name === "AbortError"
+			? undefined
+			: notify("error", error instanceof Error ? error.message : String(error));
 	const refreshStatus = async () => {
-		const value = await cliProxyApi<RuntimeStatus>("/subscriptions/status");
-		if (!disposed) state.status = value;
+		const current = ++statusVersion;
+		const value = await data.status();
+		if (!disposed && statusVersion === current) state.status = value;
 	};
 	const refreshAccounts = async () => {
-		const value = await cliProxyApi<{ data: Account[] }>("/subscriptions/accounts?include_trashed=true");
-		if (!disposed) {
+		const current = ++accountsVersion;
+		const value = await data.accounts();
+		if (!disposed && accountsVersion === current) {
 			state.accounts = value.data;
 			if (state.accounts.length && !quotaLoadedOnce) {
 				quotaLoadedOnce = true;
@@ -68,8 +80,9 @@ export function createCliProxyStore() {
 		}
 	};
 	const refreshCommandCodeAccounts = async () => {
-		const value = await cliProxyApi<{ data: CommandCodeAccount[] }>("/subscriptions/commandcode/accounts");
-		if (!disposed) state.commandCodeAccounts = value.data;
+		const current = ++managedVersion;
+		const value = await data.managed();
+		if (!disposed && managedVersion === current) state.commandCodeAccounts = value.data;
 	};
 	/**
 	 * 刷新在途请求快照。
@@ -79,7 +92,7 @@ export function createCliProxyStore() {
 	 */
 	const refreshActiveRequests = async () => {
 		try {
-			const rows = await logsApi.active();
+			const rows = await logsApi.active(lifetime.signal);
 			if (!disposed) state.activeRequests = rows;
 		} catch {
 			/* 下一轮轮询重试，页面其他部分不受影响。 */
@@ -91,9 +104,7 @@ export function createCliProxyStore() {
 		const generation = ++logsRequestGeneration;
 		logsFetchInFlight = request;
 		try {
-			const value = await cliProxyApi<{ entries: CliProxyLogEntry[]; cursor: number }>(
-				"/subscriptions/logs?after=" + state.logCursor,
-			);
+			const value = await data.logs(state.logCursor);
 			if (!disposed && generation === logsRequestGeneration) {
 				state.logCursor = value.cursor;
 				if (value.entries.length) state.logs = [...state.logs, ...value.entries].slice(-2000);
@@ -106,7 +117,7 @@ export function createCliProxyStore() {
 		state.busy = "logs refresh";
 		const generation = ++logsRequestGeneration;
 		try {
-			const value = await cliProxyApi<{ entries: CliProxyLogEntry[]; cursor: number }>("/subscriptions/logs");
+			const value = await data.logs();
 			if (!disposed && generation === logsRequestGeneration) {
 				state.logs = value.entries;
 				state.logCursor = value.cursor;
@@ -118,13 +129,15 @@ export function createCliProxyStore() {
 		}
 	};
 	const loadQuota = async (account: Account) => {
+		if (disposed || state.quotaStates[account.auth_index]?.status === "loading") return;
 		const previous = state.quotaStates[account.auth_index]?.data;
 		const previousSubscriptionState = state.accounts.find(
 			(candidate) => candidate.auth_index === account.auth_index,
 		)?.subscription_state;
 		state.quotaStates[account.auth_index] = { status: "loading", data: previous };
 		try {
-			const value = await cliProxyApi<AccountQuota>("/subscriptions/accounts/" + encodeURIComponent(account.auth_index) + "/quota");
+			const value = await data.quota(account.auth_index);
+			if (disposed) return;
 			const email = value.email?.trim();
 			if (email) {
 				const target = state.accounts.find((candidate) => candidate.auth_index === account.auth_index);
@@ -133,7 +146,8 @@ export function createCliProxyStore() {
 			if (!disposed) state.quotaStates[account.auth_index] = { status: "success", data: value };
 			// 供应商确认取消/未订阅时后端会同步禁用，续订恢复时又会清除自动禁用；两种
 			// 方向都要立即重取账号列表，让状态列和启用开关与卡片上的结论一致。
-			if (subscriptionStateNeedsAccountRefresh(value.subscription_state, previousSubscriptionState)) void refreshAccounts();
+			if (subscriptionStateNeedsAccountRefresh(value.subscription_state, previousSubscriptionState))
+				void refreshAccounts().catch(fail);
 		} catch (error) {
 			if (!disposed)
 				state.quotaStates[account.auth_index] = {
@@ -147,20 +161,23 @@ export function createCliProxyStore() {
 		await Promise.all(state.accounts.filter((account) => !account.trashed).map(loadQuota));
 	};
 	const load = async () => {
+		if (disposed) return;
+		const latest = ++loadVersion,
+			accountsRead = ++accountsVersion,
+			managedRead = ++managedVersion,
+			statusRead = ++statusVersion;
+		const generation = ++logsRequestGeneration;
 		state.loading = true;
 		try {
-			const [status, accounts, managed, logs] = await Promise.all([
-				cliProxyApi<RuntimeStatus>("/subscriptions/status"),
-				cliProxyApi<{ data: Account[] }>("/subscriptions/accounts?include_trashed=true"),
-				cliProxyApi<{ data: CommandCodeAccount[] }>("/subscriptions/commandcode/accounts"),
-				cliProxyApi<{ entries: CliProxyLogEntry[]; cursor: number }>("/subscriptions/logs"),
-			]);
-			if (disposed) return;
-			state.status = status;
-			state.accounts = accounts.data;
-			state.commandCodeAccounts = managed.data;
-			state.logs = logs.entries;
-			state.logCursor = logs.cursor;
+			const [status, accounts, managed, logs] = await Promise.all([data.status(), data.accounts(), data.managed(), data.logs()]);
+			if (disposed || latest !== loadVersion) return;
+			if (statusRead === statusVersion) state.status = status;
+			if (accountsRead === accountsVersion) state.accounts = accounts.data;
+			if (managedRead === managedVersion) state.commandCodeAccounts = managed.data;
+			if (generation === logsRequestGeneration) {
+				state.logs = logs.entries;
+				state.logCursor = logs.cursor;
+			}
 			void refreshActiveRequests();
 			if (state.accounts.length && !quotaLoadedOnce) {
 				quotaLoadedOnce = true;
@@ -169,16 +186,15 @@ export function createCliProxyStore() {
 		} catch (error) {
 			fail(error);
 		} finally {
-			if (!disposed) state.loading = false;
+			if (!disposed && latest === loadVersion) state.loading = false;
 		}
 	};
 	const startOAuth = async (provider: string) => {
 		state.busy = "oauth-" + provider;
 		try {
-			state.oauthSession = await cliProxyApi<OAuthSession>("/subscriptions/oauth", {
-				method: "POST",
-				body: JSON.stringify({ provider }),
-			});
+			const version = ++oauthVersion;
+			const next = await data.start(provider);
+			if (!disposed && version === oauthVersion) state.oauthSession = next;
 		} catch (error) {
 			fail(error);
 		} finally {
@@ -188,11 +204,9 @@ export function createCliProxyStore() {
 	const sendOAuthInput = async () => {
 		if (!state.oauthSession) return;
 		try {
-			await cliProxyApi("/subscriptions/oauth/" + state.oauthSession.id + "/input", {
-				method: "POST",
-				body: JSON.stringify({ input: state.oauthInput }),
-			});
-			state.oauthInput = "";
+			const { oauthSession, oauthInput } = state;
+			await data.submit(oauthSession.id, oauthInput);
+			if (!disposed && state.oauthSession?.id === oauthSession.id && state.oauthInput === oauthInput) state.oauthInput = "";
 		} catch (error) {
 			fail(error);
 		}
@@ -200,12 +214,13 @@ export function createCliProxyStore() {
 	const addCommandCodeAccount = async () => {
 		state.busy = "add commandcode account";
 		try {
-			await cliProxyApi("/subscriptions/commandcode/accounts", {
-				method: "POST",
-				body: JSON.stringify({ api_key: state.commandCodeKey, label: state.commandCodeLabel }),
-			});
-			state.commandCodeKey = "";
-			state.commandCodeLabel = "";
+			const { commandCodeKey, commandCodeLabel } = state;
+			await data.add(commandCodeKey, commandCodeLabel);
+			if (disposed) return;
+			if (state.commandCodeKey === commandCodeKey && state.commandCodeLabel === commandCodeLabel) {
+				state.commandCodeKey = "";
+				state.commandCodeLabel = "";
+			}
 			await Promise.all([refreshAccounts(), refreshCommandCodeAccounts()]);
 			notify("success", "CommandCode account added");
 		} catch (error) {
@@ -215,6 +230,7 @@ export function createCliProxyStore() {
 		}
 	};
 	const openAccountEdit = (account: Account) => {
+		editVersion++;
 		state.editingAccount = account;
 		state.editingAccountName = account.display_name ?? "";
 		state.editingAccountEmail = account.email ?? "";
@@ -224,6 +240,7 @@ export function createCliProxyStore() {
 		state.editingAccountEnabled = !account.disabled;
 	};
 	const closeAccountEdit = () => {
+		editVersion++;
 		state.editingAccount = null;
 		state.editingAccountApiKey = "";
 	};
@@ -246,12 +263,19 @@ export function createCliProxyStore() {
 		}
 		state.busy = "edit subscription account";
 		try {
-			await cliProxyApi("/subscriptions/accounts/" + encodeURIComponent(state.editingAccount.auth_index), {
-				method: "PATCH",
-				body: JSON.stringify(payload),
-			});
-			state.editingAccount = null;
-			state.editingAccountApiKey = "";
+			const version = editVersion;
+			const draft = () => [
+				state.editingAccountName,
+				state.editingAccountEmail,
+				state.editingAccountApiKey,
+				state.editingAccountWeight,
+				state.editingAccountPriority,
+				state.editingAccountEnabled,
+			];
+			const before = draft();
+			await data.edit(state.editingAccount.auth_index, payload);
+			if (disposed) return;
+			if (version === editVersion && draft().every((value, index) => value === before[index])) closeAccountEdit();
 			await Promise.all([refreshAccounts(), refreshCommandCodeAccounts()]);
 			notify("success", "Subscription account updated");
 		} catch (error) {
@@ -262,10 +286,7 @@ export function createCliProxyStore() {
 	};
 	const updateAccount = async (account: Account, changes: Record<string, unknown>) => {
 		try {
-			await cliProxyApi("/subscriptions/accounts/" + encodeURIComponent(account.auth_index), {
-				method: "PATCH",
-				body: JSON.stringify(changes),
-			});
+			await data.edit(account.auth_index, changes);
 			await refreshAccounts();
 		} catch (error) {
 			fail(error);
@@ -277,9 +298,7 @@ export function createCliProxyStore() {
 			// 托管 CommandCode 账号与其它来源走同一条两步删除：先回收（保留配置来源，
 			// 可恢复），再从回收站彻底删除（purge 才会移除配置里的条目）。
 			const trashed = account.trashed === true;
-			await cliProxyApi("/subscriptions/accounts/" + encodeURIComponent(account.auth_index) + (trashed ? "/restore" : ""), {
-				method: trashed ? "POST" : "DELETE",
-			});
+			await (trashed ? data.restore(account.auth_index) : data.remove(account.auth_index));
 			notify("success", "Account " + accountName(account) + (trashed ? " restored" : " moved to trash"));
 			await refreshAccounts();
 		} catch (error) {
@@ -290,7 +309,7 @@ export function createCliProxyStore() {
 	const purgeAccount = async (account: Account) => {
 		const managed = state.commandCodeAccounts.some((item) => item.key === account.key);
 		try {
-			await cliProxyApi("/subscriptions/accounts/" + encodeURIComponent(account.auth_index) + "/purge", { method: "DELETE" });
+			await data.purge(account.auth_index);
 			notify("success", "Account " + accountName(account) + " permanently deleted");
 			await Promise.all([refreshAccounts(), managed ? refreshCommandCodeAccounts() : Promise.resolve()]);
 		} catch (error) {
@@ -298,14 +317,16 @@ export function createCliProxyStore() {
 		}
 	};
 	const poll = async () => {
+		if (disposed || state.loading || state.busy === "logs refresh") return;
 		void refreshStatus().catch(() => undefined);
 		void refreshLogs().catch(() => undefined);
 		void refreshActiveRequests();
+		const version = oauthVersion;
 		const session = state.oauthSession;
 		if (session?.state === "running") {
 			try {
-				const value = await cliProxyApi<OAuthSession>("/subscriptions/oauth/" + session.id);
-				if (disposed || state.oauthSession?.id !== session.id) return;
+				const value = await data.oauth(session.id);
+				if (disposed || version !== oauthVersion || state.oauthSession?.id !== session.id) return;
 				state.oauthSession = value;
 				if (value.state !== "running") await refreshAccounts();
 			} catch {
@@ -314,13 +335,25 @@ export function createCliProxyStore() {
 		}
 	};
 	const start = () => {
-		disposed = false;
+		if (disposed || timer !== undefined) return;
 		void load();
 		timer = setInterval(() => void poll(), 2000);
 	};
 	const dispose = () => {
 		disposed = true;
-		if (timer) clearInterval(timer);
+		lifetime.abort();
+		state.loading = false;
+		state.busy = null;
+		state.quotaStates = {};
+		state.oauthSession = null;
+		state.oauthInput = "";
+		state.activeRequests = [];
+		state.accounts = [];
+		state.commandCodeAccounts = [];
+		state.logs = [];
+		state.commandCodeKey = "";
+		closeAccountEdit();
+		if (timer !== undefined) clearInterval(timer);
 	};
 	return {
 		state,

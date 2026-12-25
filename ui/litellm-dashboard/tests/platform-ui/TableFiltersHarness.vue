@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import UiTable from "../../src/features/platform/ui/UiTable.vue";
 import { filterRowsByFields } from "../../src/features/platform/ui/UiTableFilterLogic";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../src/features/platform/ui/UiTableFilterModels";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../src/features/platform/support/UiTableFilterModels";
 
 const nameFilter: readonly UiTableFilterField[] = [{ key: "name", label: "Model", control: { kind: "text", placeholder: "Filter model" } }];
 const providerFilter: readonly UiTableFilterField[] = [

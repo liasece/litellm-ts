@@ -7,7 +7,7 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
-import { virtualKeysApi } from "../api/VirtualKeysApi";
+import { virtualKeysApi } from "../data/VirtualKeysData";
 import { selectedString, type VirtualKey } from "../support/VirtualKeyModels";
 import KeyField from "./KeyFieldComponent.vue";
 import "./styles/KeyRegenerateStyles.css";

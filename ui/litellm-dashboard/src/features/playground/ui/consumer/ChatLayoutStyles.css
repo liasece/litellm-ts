@@ -1,7 +1,4 @@
 .chat-page {
-	display: flex;
-	height: 100vh;
-	width: 100vw;
 	background: #fff;
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 	overflow: hidden;
@@ -194,10 +191,13 @@
 }
 .chat-blank {
 	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	justify-content: center;
+	justify-content: safe center;
 	padding: 0 24px 80px;
 }
 .chat-blank > h1 {
@@ -402,10 +402,6 @@
  * from the header, so the chat owns the full viewport width.
  */
 @media (max-width: 767px) {
-	.chat-page {
-		width: 100%;
-		height: 100dvh;
-	}
 	.chat-sidebar {
 		position: fixed;
 		top: 0;

@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UsageSeriesCard from "./UsageSeriesCardComponent.vue";
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
-import { dailyActivityApi } from "../api/DailyActivityApi";
+import { dailyActivityApi } from "../data/DailyActivityData";
 import {
 	crossActivitySeries,
 	crossDimensionKind,

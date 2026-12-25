@@ -6,7 +6,7 @@ import { costView } from "../../logic/LogDetailsMetricsLogic";
 import { formatFreshness } from "../../../models/support/UpstreamModelInfoModels";
 import { priceBackfill, priceSnapshot, priceSnapshotRows, upstreamPriceFields } from "../../support/LogsPriceModels";
 import { tokenCostBreakdown } from "../../logic/LogsPresentationLogic";
-import { useMoneyFormatter } from "../../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../../formatting/stores/PriceDisplayStore";
 import LogsPriceTierBadge from "../LogsPriceTierBadgeComponent.vue";
 const props = defineProps<{ log: LogEntry }>();
 const money = useMoneyFormatter();

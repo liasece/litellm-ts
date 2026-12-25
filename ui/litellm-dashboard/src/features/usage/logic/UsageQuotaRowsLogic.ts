@@ -1,9 +1,9 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { accountIdentity } from "../../cliproxy/logic/AccountIdentityLogic";
 import { effectiveSubscriptionState } from "../../cliproxy/logic/AccountSubscriptionLogic";
-import { isRemainingExhausted } from "../../platform/logic/QuotaDisplayLogic";
+import { isRemainingExhausted } from "../../formatting/logic/QuotaDisplayLogic";
 import { getProviderBrand } from "../../providers/logic/ProviderBrands";
-import type { AccountQuota, BuiltInQuotaAccount, QuotaWindow, UpstreamAccount } from "../api/UpstreamQuotaApi";
+import type { AccountQuota, BuiltInQuotaAccount, QuotaWindow, UpstreamAccount } from "../data/UpstreamQuotaData";
 
 /** 表格里的余额已经格式化：单位、remaining 后缀和金额精度都在这里定，模板只负责摆放。 */
 export interface QuotaBalanceRow {

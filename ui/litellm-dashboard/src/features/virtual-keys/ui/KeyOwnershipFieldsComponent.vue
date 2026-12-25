@@ -6,7 +6,7 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import { searchKeyOwners } from "../data/KeyCatalogData";
 import { selectedString, type KeyCatalog, type KeyDraft } from "../support/VirtualKeyModels";
-import type { UiSelectOption } from "../../platform/ui/UiTypes";
+import type { UiSelectOption } from "../../platform/support/UiTypes";
 import KeyField from "./KeyFieldComponent.vue";
 const draft = defineModel<KeyDraft>({ required: true });
 const props = defineProps<{
@@ -38,10 +38,9 @@ function searchUsers(value: string) {
 	if (timer) clearTimeout(timer);
 	request?.abort();
 	const current = ++generation;
-	if (!value) {
-		userOptions.value = [];
-		return;
-	}
+	searching.value = false;
+	userOptions.value = [];
+	if (!value.trim()) return;
 	timer = setTimeout(async () => {
 		request = new AbortController();
 		searching.value = true;

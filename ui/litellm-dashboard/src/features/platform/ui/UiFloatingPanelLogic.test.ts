@@ -35,6 +35,23 @@ describe("computeFloatingPanelPosition", () => {
 		);
 	});
 
+	it("键盘弹出后跟随被平移的可见区域，候选列表不能伸到键盘下方", () => {
+		const viewport = { left: 40, top: 180, width: 320, height: 250 };
+		const placed = computeFloatingPanelPosition(anchor, { width: 288, height: 400 }, viewport, { fill: true });
+		expect(placed.top).toBeGreaterThanOrEqual(viewport.top);
+		expect(placed.left).toBeGreaterThanOrEqual(viewport.left);
+		expect(placed.top + (placed.maxHeight ?? 0)).toBeLessThanOrEqual(viewport.top + viewport.height);
+		expect(placed.maxHeight).toBeGreaterThan(0);
+	});
+	it("表头已被键盘遮住时仍展示输入框和至少一行候选", () => {
+		const viewport = { width: 320, height: 330 };
+		const placed = computeFloatingPanelPosition({ ...anchor, top: 360, bottom: 392 }, { width: 288, height: 480 }, viewport, {
+			fill: true,
+			minHeight: 200,
+		});
+		expect(placed.maxHeight).toBeGreaterThanOrEqual(200);
+		expect(placed.top + (placed.maxHeight ?? 0)).toBeLessThanOrEqual(viewport.height);
+	});
 	it("左右位置被夹在视口内", () => {
 		const wide = { left: 900, top: 80, right: 920, bottom: 100 };
 		const position = computeFloatingPanelPosition(wide, { width: 288, height: 100 }, { width: 1000, height: 800 });

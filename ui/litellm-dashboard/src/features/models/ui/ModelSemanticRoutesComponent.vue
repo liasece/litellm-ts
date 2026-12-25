@@ -10,7 +10,7 @@ import UiEmptyState from "../../platform/ui/UiEmptyState.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
-import { nextUiIdentity } from "../../platform/ui/UiIdentity";
+import { nextUiIdentity } from "../../platform/support/UiIdentity";
 import { modelOptions, type ModelCatalog } from "../support/ModelModels";
 import type { SemanticRoute } from "../logic/AutoRouterLogic";
 const emptyDescription = 'No routes configured. Click "Add Route" to get started.';

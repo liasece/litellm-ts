@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferredScrollBehavior } from "@/features/platform/logic/Viewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createPlaygroundChatStore } from "../../stores/PlaygroundChatStore";
@@ -15,6 +16,7 @@ import "./PlaygroundChatStyles.css";
 import "./PlaygroundMessageStyles.css";
 import "./PlaygroundComposerStyles.css";
 import "./PlaygroundConfigurationStyles.css";
+withDefaults(defineProps<{ active?: boolean }>(), { active: true });
 const configuration = ref<InstanceType<typeof PlaygroundConfigurationComponent>>();
 const auth = useAuthenticationStore(),
 	disabled = computed(
@@ -23,6 +25,7 @@ const auth = useAuthenticationStore(),
 			!["Admin", "Admin Viewer"].includes(auth.userRole.value),
 	);
 const store = createPlaygroundChatStore({
+		session: auth.state.session,
 		disabledPersonalKeyCreation: disabled.value,
 		authenticated: () => auth.isAuthorized.value,
 	}),
@@ -33,7 +36,7 @@ watch(
 	async () => {
 		await nextTick();
 		end.value?.scrollIntoView({
-			behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+			behavior: preferredScrollBehavior(),
 			block: "end",
 		});
 	},
@@ -50,6 +53,7 @@ defineExpose({ store });
 				<section class="pg-chat__main">
 					<PlaygroundRealtimeComponent
 						v-if="store.settings.state.endpoint === 'realtime'"
+						:active="active"
 						:auth="store.settings.auth()"
 						:model="store.settings.state.selectedModel"
 						:base-url="store.settings.state.customBaseUrl"

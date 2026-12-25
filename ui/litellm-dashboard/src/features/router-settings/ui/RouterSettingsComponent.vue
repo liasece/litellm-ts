@@ -6,7 +6,7 @@ import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import RoutingForm from "./RoutingFormComponent.vue";
 import RouterGeneral from "./RouterGeneralComponent.vue";
-import { routerSettingsApi } from "../api/RouterSettingsApi";
+import { routerSettingsData } from "../data/RouterSettingsData";
 import { routerRecord, routerString, routerSettingsOnly, type RouterValues } from "../support/RouterSettingsModels";
 import { routerPayload, routingInputErrors } from "../logic/RouterPayloadLogic";
 import notification from "../../notifications/logic/NotificationManager";
@@ -38,7 +38,7 @@ async function load() {
 	loading.value = true;
 	failed.value = false;
 	try {
-		const [config, metadata] = await Promise.all([routerSettingsApi.load(), routerSettingsApi.metadata()]);
+		const [config, metadata] = await Promise.all([routerSettingsData.load(), routerSettingsData.metadata()]);
 		values.value = routerSettingsOnly(config);
 		fields.value = Array.isArray(metadata.fields) ? metadata.fields.map(routerRecord) : [];
 		descriptions.value = routerRecord(metadata.routing_strategy_descriptions);
@@ -59,7 +59,7 @@ async function save() {
 	saving.value = true;
 	try {
 		const payload = routerPayload(values.value, inputs.value, strategy.value, filtering.value);
-		await routerSettingsApi.update(payload);
+		await routerSettingsData.update(payload);
 		values.value = { ...values.value, ...payload.router_settings };
 		savedStrategy.value = strategy.value;
 		savedFiltering.value = filtering.value;

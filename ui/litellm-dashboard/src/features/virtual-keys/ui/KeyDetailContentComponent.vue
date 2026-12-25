@@ -6,7 +6,7 @@ import { useAuthenticationStore } from "../../identity/stores/AuthenticationStor
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
-import { virtualKeysApi } from "../api/VirtualKeysApi";
+import { virtualKeysApi } from "../data/VirtualKeysData";
 import { canModifyVirtualKey } from "../logic/KeyPermissionLogic";
 import type { KeyCatalog, VirtualKey } from "../support/VirtualKeyModels";
 import KeyDetailHeader from "./KeyDetailHeaderComponent.vue";

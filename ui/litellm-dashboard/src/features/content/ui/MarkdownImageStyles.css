@@ -54,9 +54,9 @@
 	position: fixed;
 	inset: 0;
 	width: 100vw;
-	height: 100dvh;
+	height: var(--ui-viewport-height);
 	max-width: 100vw;
-	max-height: 100dvh;
+	max-height: var(--ui-viewport-height);
 	padding: 0;
 	margin: 0;
 	border: 0;

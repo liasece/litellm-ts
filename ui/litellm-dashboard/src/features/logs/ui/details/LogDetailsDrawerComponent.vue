@@ -5,11 +5,11 @@ import { copyText } from "../../../content/logic/ClipboardLogic";
 import type { LogEntry, SessionGroupRef } from "../../support/LogsModels";
 import type { SessionTimelineEvent } from "../../support/SessionTimelineModels";
 import { createLogDetailsStore } from "../../stores/LogDetailsStore";
-import { loadCompleteSessionLogs } from "../../logic/SessionLogsLogic";
+import { loadCompleteSessionLogs } from "../../data/SessionLogsData";
 import { eventDisplayName, guardrailEntries, isAgent, isMcp, sessionStats } from "../../logic/LogDetailsDisplayLogic";
 import { sessionGroupRef } from "../../logic/LogsIdentityLogic";
 import { safeSessionError } from "../../logic/SessionTimelineMergeLogic";
-import { useMoneyFormatter } from "../../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../../formatting/stores/PriceDisplayStore";
 import UiDrawer from "../../../platform/ui/UiDrawer.vue";
 import UiButton from "../../../platform/ui/UiButton.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
@@ -377,7 +377,7 @@ onBeforeUnmount(() => {
 						><UiButton size="small" :loading="details.state.refreshing" @click="refresh">{{ t("Retry") }}</UiButton></template
 					></UiAlert
 				>
-				<div class="ld-main__scroll">
+				<div class="ld-main__scroll ui-safe-scroll-end">
 					<LogDetailContentComponent
 						:log="details.enriched.value"
 						:in-progress="details.inProgress.value"

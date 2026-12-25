@@ -88,7 +88,7 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
 </script>
 
 <template>
-	<div class="application-shell" :class="{ 'application-shell--collapsed': collapsed }" data-testid="dashboard-shell">
+	<div class="application-shell ui-screen" :class="{ 'application-shell--collapsed': collapsed }" data-testid="dashboard-shell">
 		<button type="button" class="application-skip" @click="navigated">{{ t("Skip to content") }}</button>
 		<ApplicationNavbar
 			:title="pageTitle(page)"
@@ -99,7 +99,7 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
 			@toggle-mobile="toggleMobile"
 		/>
 		<div v-if="showDebugBanner" class="application-debug-banner"><ApplicationDebugWarningBanner /></div>
-		<div class="application-workspace" data-testid="dashboard-workspace">
+		<div class="application-workspace ui-workspace" data-testid="dashboard-workspace">
 			<button
 				v-if="mobileOpen"
 				type="button"
@@ -129,7 +129,7 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
 				tabindex="-1"
 				:inert="mobileOpen || undefined"
 				:aria-label="pageTitle(page)"
-				class="application-main"
+				class="application-main ui-page-scroll"
 				data-testid="dashboard-main-scroll"
 			>
 				<slot />

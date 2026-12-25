@@ -7,7 +7,7 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { keyDate } from "../render/KeyTablePresentation";
 import type { KeyCatalog, VirtualKey } from "../support/VirtualKeyModels";
 import KeyUserCell from "./KeyUserCellComponent.vue";

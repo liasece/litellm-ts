@@ -24,6 +24,7 @@ const tabs = [
 	<section class="pg-page">
 		<UiTabs v-model="tab" :items="tabs" appearance="tremor" /><PlaygroundChatComponent
 			v-show="tab === 'chat'"
+			:active="tab === 'chat'"
 		/><PlaygroundCompareComponent v-show="tab === 'compare'" />
 	</section>
 </template>

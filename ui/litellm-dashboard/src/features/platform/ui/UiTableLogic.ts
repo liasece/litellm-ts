@@ -1,4 +1,4 @@
-import type { UiTableColumn, UiTableRow, UiTableSort } from "./UiTypes";
+import type { UiTableColumn, UiTableRow, UiTableSort } from "../support/UiTypes";
 
 export function readTableValue(row: UiTableRow, column: UiTableColumn): unknown {
 	const path = column.dataIndex ?? column.key;

@@ -15,7 +15,7 @@ import ModelAliasTransferDialog from "./ModelAliasTransferDialogComponent.vue";
 import { groupByModelFamily } from "../../providers/logic/ModelFamilyGrouping";
 import ModelFamilyLabel from "../../providers/ui/ModelFamilyLabelComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import { modelRecord, type ModelCatalog } from "../support/ModelModels";
 import { objectAlias, resolveAliasPath } from "../logic/AliasResolutionLogic";
 import { aliasTargetDisplay } from "../logic/AliasTargetDisplayLogic";

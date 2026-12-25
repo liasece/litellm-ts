@@ -4,7 +4,7 @@ import { computed, ref } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
-import { usePriceDisplayStore } from "../../platform/stores/PriceDisplayStore";
+import { usePriceDisplayStore } from "../../formatting/stores/PriceDisplayStore";
 import ProviderLogo from "../../providers/ui/ProviderLogoComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";

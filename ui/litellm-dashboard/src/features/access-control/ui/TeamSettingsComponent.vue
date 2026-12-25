@@ -11,7 +11,7 @@ import TeamAdvancedFieldsComponent from "./TeamAdvancedFieldsComponent.vue";
 import PermissionSummaryComponent from "./PermissionSummaryComponent.vue";
 import LoggingSummaryComponent from "./LoggingSummaryComponent.vue";
 import { teamDraft, objectValue, stringList, parseMetadata } from "../logic/ResourceDraftLogic";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import type { AccessCatalog, AccessRecord, AccessTeam } from "../support/AccessModels";
 const props = defineProps<{
 	team: AccessTeam;
@@ -25,13 +25,10 @@ const emit = defineEmits<{ edit: []; cancel: []; submit: [draft: AccessRecord] }
 const money = useMoneyFormatter(),
 	draft = ref(teamDraft(props.team)),
 	errors = ref<Record<string, string>>({});
-watch(
-	() => [props.team, props.editing],
-	() => {
-		draft.value = teamDraft(props.team);
-		errors.value = {};
-	},
-);
+watch([() => props.team.team_id, () => props.editing], () => {
+	draft.value = teamDraft(props.team);
+	errors.value = {};
+});
 function submit() {
 	errors.value = {};
 	if (!draft.value.team_alias) errors.value.team_alias = t("Please input a team name");

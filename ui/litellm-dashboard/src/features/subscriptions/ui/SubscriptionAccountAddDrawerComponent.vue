@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { z } from "zod";
-import { requestJson } from "../../platform/api/HttpApiClient";
+import { loadSubscriptionKeys, saveSubscriptionKey } from "../data/SubscriptionKeysData";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDrawer from "../../platform/ui/UiDrawer.vue";
@@ -32,7 +31,6 @@ const oauthOptions = computed(() => subscriptionOAuthLoginProviders(props.provid
 const drawerLabel = computed(() => (props.provider ? t("Add account") + " · " + props.provider.label : t("Add account")));
 const canAddCommandCode = computed(() => state.commandCodeKey.trim().length > 0 && state.busy === null);
 
-const keyList = z.object({ data: z.array(z.object({ id: z.string(), label: z.string() })) });
 const savedKeys = ref<{ id: string; label: string }[]>([]);
 const selectedSavedKey = ref("");
 const keyName = ref("");
@@ -91,7 +89,7 @@ async function loadSavedKeys(slug: string) {
 	keyRequest = current;
 	keyLoading.value = true;
 	try {
-		const result = await requestJson("/subscriptions/" + slug + "/keys", { signal: current.signal }, (value) => keyList.parse(value));
+		const result = await loadSubscriptionKeys(slug, current.signal);
 		if (!current.signal.aborted) savedKeys.value = result.data;
 	} catch (error) {
 		if (!current.signal.aborted) keyError.value = error instanceof Error ? error.message : t("Could not load accounts");
@@ -109,18 +107,12 @@ async function saveSavedKey() {
 	keySaving.value = true;
 	keyError.value = "";
 	try {
-		const result = await requestJson(
-			"/subscriptions/" + slug + "/keys" + (selectedSavedKey.value ? "/" + encodeURIComponent(selectedSavedKey.value) : ""),
-			{
-				method: selectedSavedKey.value ? "PATCH" : "POST",
-				signal: current.signal,
-				body: JSON.stringify({ label: keyName.value.trim(), api_key: keySecret.value.trim() || undefined }),
-			},
-			(value) => keyList.parse(value),
-		);
+		const submitted = { id: selectedSavedKey.value, label: keyName.value, secret: keySecret.value };
+		const result = await saveSubscriptionKey(slug, submitted.id, submitted.label.trim(), submitted.secret.trim(), current.signal);
 		if (!current.signal.aborted) {
 			savedKeys.value = result.data;
-			selectSavedKey("");
+			if (submitted.id === selectedSavedKey.value && submitted.label === keyName.value && submitted.secret === keySecret.value)
+				selectSavedKey("");
 			void props.store.refreshAccounts();
 		}
 	} catch (error) {

@@ -2,8 +2,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { provideKeyFormIdentity } from "../support/KeyFormIdentity";
 import { computed, reactive, ref, watch } from "vue";
-import { z } from "zod";
-import { requestJson } from "../../platform/api/HttpApiClient";
+import { createOwner } from "../data/KeyCatalogData";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
@@ -46,10 +45,7 @@ async function submit() {
 			...(draft.user_role !== "proxy_admin" ? { models: ["no-default-models"] } : {}),
 		};
 		if (draft.metadata.trim()) payload.metadata = JSON.parse(draft.metadata);
-		const result = await requestJson("/user/new", { method: "POST", body: JSON.stringify(payload) }, (value) =>
-			z.record(z.string(), z.unknown()).parse(value),
-		);
-		const id = selectedString(recordValue(result.data).user_id ?? result.user_id);
+		const id = await createOwner(payload);
 		if (!id) throw new Error(t("User creation returned no user ID"));
 		emit("created", id, draft.user_email);
 		open.value = false;

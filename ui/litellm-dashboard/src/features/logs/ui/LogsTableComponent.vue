@@ -2,12 +2,12 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { LogEntry, LogsOptionalColumnId, LogsSortField, SessionGroupRef } from "../support/LogsModels";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
 import { useCompactViewport } from "../../platform/logic/CompactViewport";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
-import type { UiTableColumn, UiTableSort } from "../../platform/ui/UiTypes";
+import type { UiTableColumn, UiTableSort } from "../../platform/support/UiTypes";
 import { computeLogsColumnWidths } from "../logic/LogsTableLayoutLogic";
 import { logsColumns, type LogsColumn } from "../support/LogsColumnModels";
 import LogsTableRowComponent from "./LogsTableRowComponent.vue";

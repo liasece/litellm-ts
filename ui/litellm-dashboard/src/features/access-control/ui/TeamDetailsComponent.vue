@@ -32,6 +32,7 @@ const store = createTeamDetailStore(props.teamId, () => emit("changed")),
 	{ state, data } = store,
 	tab = ref(props.edit ? "settings" : "overview"),
 	copied = ref(false);
+state.editing = Boolean(props.edit);
 const editable = computed(() =>
 	Boolean(data.value && canEditTeam(data.value.team_info, props.role, props.userId, props.catalog.organizations)),
 );
@@ -44,19 +45,27 @@ const mayDeleteMember = computed(
 function add() {
 	state.memberOpen = true;
 }
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+let disposed = false;
 async function copy() {
 	try {
 		await copyText(props.teamId);
 	} catch {
 		return;
 	}
+	if (disposed) return;
+	clearTimeout(copiedTimer);
 	copied.value = true;
-	setTimeout(() => {
+	copiedTimer = setTimeout(() => {
 		copied.value = false;
 	}, 2000);
 }
 onMounted(() => void store.refresh());
-onBeforeUnmount(store.dispose);
+onBeforeUnmount(() => {
+	disposed = true;
+	clearTimeout(copiedTimer);
+	store.dispose();
+});
 </script>
 <template>
 	<UiDrawer open class="access-team-drawer" :title="data?.team_info.team_alias || t('Team')" @close="emit('close')"
@@ -67,7 +76,14 @@ onBeforeUnmount(store.dispose);
 					<div v-if="data" class="access-drawer-resource-subtitle">{{ data.team_info.team_id }}</div>
 				</div>
 				<div v-if="editable" class="access-drawer-resource-actions">
-					<UiButton variant="primary" @click="state.editing = true">{{ t("Edit") }}</UiButton>
+					<UiButton
+						variant="primary"
+						@click="
+							tab = 'settings';
+							state.editing = true;
+						"
+						>{{ t("Edit") }}</UiButton
+					>
 				</div>
 			</div></template
 		><AccessNoticeComponent :error="state.error" :message="state.message" />

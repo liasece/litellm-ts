@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { UiAppearance } from "./UiTypes";
+import type { UiAppearance } from "../support/UiTypes";
 withDefaults(defineProps<{ title?: string; appearance?: UiAppearance; padding?: string | number; size?: "small" | "default" }>(), {
 	appearance: "tremor",
 	title: undefined,

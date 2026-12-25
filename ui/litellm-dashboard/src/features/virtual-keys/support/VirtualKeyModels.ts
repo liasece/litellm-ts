@@ -1,4 +1,4 @@
-import type { UiSelectOption } from "../../platform/ui/UiTypes";
+import type { UiSelectOption } from "../../platform/support/UiTypes";
 
 export interface VirtualKey extends Record<string, unknown> {
 	token: string;

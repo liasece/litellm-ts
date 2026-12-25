@@ -4,7 +4,7 @@ import { computed, nextTick, ref } from "vue";
 import type { PlaygroundChatStore } from "../../stores/PlaygroundChatStore";
 import type { EndpointType } from "../../support/PlaygroundModels";
 import { endpointOptions, voiceOptions, modelOptions } from "../../data/PlaygroundEndpointData";
-import type { UiValue } from "../../../platform/ui/UiTypes";
+import type { UiValue } from "../../../platform/support/UiTypes";
 import UiSelect from "../../../platform/ui/UiSelect.vue";
 import UiInput from "../../../platform/ui/UiInput.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";

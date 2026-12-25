@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { HttpApiError } from "../../platform/api/HttpApiClient";
-import { sessionDetailPath, type SessionDetailData } from "../api/SessionDetailApi";
+import { HttpApiError } from "../../platform/support/HttpApiErrorSupport";
+import { sessionDetailPath, type SessionDetailData } from "../data/SessionDetailData";
 import { createSessionDetailStore } from "./SessionDetailStore";
 
 function page(requests: string[], next_cursor: string | null = null): SessionDetailData {

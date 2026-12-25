@@ -17,7 +17,7 @@ import UiTable from "../../src/features/platform/ui/UiTable.vue";
 import UiTabs from "../../src/features/platform/ui/UiTabs.vue";
 import SortableHarness from "./SortableHarness.vue";
 import UiTooltip from "../../src/features/platform/ui/UiTooltip.vue";
-import type { UiTableRow, UiValue } from "../../src/features/platform/ui/UiTypes";
+import type { UiTableRow, UiValue } from "../../src/features/platform/support/UiTypes";
 
 const tooltipTitle = ref<string | number | null>("Mutable help");
 const password = ref<string | number | null>("synthetic fixture");

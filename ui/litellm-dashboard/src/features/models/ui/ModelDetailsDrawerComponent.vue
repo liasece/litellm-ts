@@ -17,7 +17,7 @@ import ModelOverview from "./ModelOverviewComponent.vue";
 import ModelAutoRouterEditDialog from "./ModelAutoRouterEditDialogComponent.vue";
 import ModelField from "./ModelFormFieldComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import { normalizeModelDetails, modelDisplayName, deploymentIconProps } from "../logic/ModelDataLogic";
 import { createModelEditDraft } from "../logic/ModelEditLogic";
 import { type ModelCatalog, type DisplayProxyModel, type ModelCredential, type ProxyModel } from "../support/ModelModels";
@@ -46,13 +46,19 @@ const canEdit = computed(
 );
 const usingCredential = computed(() => !!model.value?.litellm_params.litellm_credential_name);
 async function load() {
-	const current = ++generation;
+	const current = ++generation,
+		id = props.modelId;
+	model.value = null;
+	credentialName.value = "";
+	credentialError.value = "";
+	pending.value = deleteOpen.value = reuseOpen.value = autoOpen.value = false;
 	loading.value = true;
 	raw.value = null;
 	try {
 		const result = await modelsApi.listModels({ page: 1, size: 50, modelId: props.modelId });
+		if (disposed || current !== generation) return;
 		let source: ProxyModel | undefined = result.data[0];
-		if (!source) source = await modelsApi.fetchModelInfo(props.modelId);
+		if (!source) source = await modelsApi.fetchModelInfo(id);
 		if (disposed || current !== generation) return;
 		model.value = source ? normalizeModelDetails(source) : null;
 		readDraft.value = source ? createModelEditDraft(source) : {};
@@ -62,7 +68,7 @@ async function load() {
 				.then((value) => {
 					if (!disposed && current === generation) {
 						credential.value = value;
-						credentialName.value = value.credential_name;
+						if (!credentialName.value) credentialName.value = value.credential_name;
 					}
 				})
 				.catch(() => undefined);
@@ -105,21 +111,27 @@ function updated(value: DisplayProxyModel) {
 	emit("updated", value);
 }
 async function remove() {
+	if (disposed || pending.value) return;
+	const current = generation;
 	pending.value = true;
 	try {
 		await modelsApi.deleteModel(props.modelId);
+		if (disposed || current !== generation) return;
 		notification.success(t("Model deleted successfully"));
 		emit("updated", null);
 		emit("close");
 	} catch {
-		notification.fromBackend(t("Failed to delete model"));
+		if (!disposed && current === generation) notification.fromBackend(t("Failed to delete model"));
 	} finally {
-		pending.value = false;
-		deleteOpen.value = false;
+		if (current === generation) {
+			pending.value = false;
+			deleteOpen.value = false;
+		}
 	}
 }
 async function reuse() {
-	if (!model.value || !credential.value || usingCredential.value) return;
+	if (disposed || pending.value || !model.value || !credential.value || usingCredential.value) return;
+	const current = generation;
 	const name = credentialName.value.trim();
 	if (!name) {
 		credentialError.value = t("Enter a credential name");
@@ -133,15 +145,18 @@ async function reuse() {
 			attach_to_model: true,
 			credential_info: { custom_llm_provider: model.value.litellm_params.custom_llm_provider },
 		});
+		if (disposed || current !== generation) return;
 		notification.info(t("Storing credential.."));
 		const result = await modelsApi.listModels({ page: 1, size: 50, modelId: props.modelId });
+		if (disposed || current !== generation) return;
 		if (result.data[0]) updated(normalizeModelDetails(result.data[0]));
 		notification.success(t("Stored credential successfully"));
-		reuseOpen.value = false;
+		if (credentialName.value.trim() === name) reuseOpen.value = false;
 	} catch (error) {
+		if (disposed || current !== generation) return;
 		notification.fromBackend(error instanceof Error ? error.message : t("Failed to store credential"));
 	} finally {
-		pending.value = false;
+		if (current === generation) pending.value = false;
 	}
 }
 onBeforeUnmount(() => {

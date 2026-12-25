@@ -4,7 +4,7 @@ import { t } from "../../platform/i18n/Locale";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiCheckbox from "../../platform/ui/UiCheckbox.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
-import type { UiTableColumn } from "../../platform/ui/UiTypes";
+import type { UiTableColumn } from "../../platform/support/UiTypes";
 import "../../logs/ui/LogsSettingsStyles.css";
 const props = defineProps<{ columns: UiTableColumn[]; hidden: string[] }>();
 const emit = defineEmits<{ close: []; save: [keys: string[]] }>();

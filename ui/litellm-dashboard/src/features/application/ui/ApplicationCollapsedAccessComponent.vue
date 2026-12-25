@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { readViewport, useOpenViewport } from "@/features/platform/logic/Viewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, onBeforeUnmount, ref } from "vue";
 import UiIcon from "../../platform/ui/UiLucideIcon.vue";
-import { nextUiIdentity } from "../../platform/ui/UiIdentity";
+import { nextUiIdentity } from "../../platform/support/UiIdentity";
 import { dashboardHref } from "../logic/NavigationLogic";
 import { useBrowserPreferences } from "../stores/BrowserPreferencesStore";
 import type { NavigationItem } from "../support/NavigationModels";
@@ -15,29 +16,32 @@ const anchor = ref<HTMLButtonElement>(),
 	position = ref({ left: "0px", top: "0px" });
 const identity = nextUiIdentity("application-access");
 let timer: ReturnType<typeof setTimeout> | undefined;
+useOpenViewport(open, positionPopup);
 function positionPopup() {
 	const a = anchor.value?.getBoundingClientRect(),
 		p = popup.value?.getBoundingClientRect();
+	const viewport = readViewport();
 	if (a)
 		position.value = {
 			left: a.right + window.scrollX + "px",
-			top: window.scrollY + Math.max(4, Math.min(a.top, window.innerHeight - (p?.height ?? 0) - 4)) + "px",
+			top: window.scrollY + Math.max(viewport.top + 4, Math.min(a.top, viewport.bottom - (p?.height ?? 0) - 4)) + "px",
 		};
 }
 async function show() {
 	clearTimeout(timer);
 	open.value = true;
 	await nextTick();
+	if (!open.value) return;
 	positionPopup();
 	document.addEventListener("pointerdown", outside);
-	window.addEventListener("resize", positionPopup);
+
 	window.addEventListener("scroll", positionPopup, true);
 }
 function hide() {
 	clearTimeout(timer);
 	open.value = false;
 	document.removeEventListener("pointerdown", outside);
-	window.removeEventListener("resize", positionPopup);
+
 	window.removeEventListener("scroll", positionPopup, true);
 }
 function hold() {

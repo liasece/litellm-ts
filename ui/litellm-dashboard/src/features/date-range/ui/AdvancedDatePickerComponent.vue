@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
-import { nextUiIdentity } from "../../platform/ui/UiIdentity";
+import { nextUiIdentity } from "../../platform/support/UiIdentity";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import { relativeDateOptions, type DateRangeValue } from "../support/DateRangeModels";
@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
 							</p>
 						</div>
 					</div>
-					<footer>
+					<footer class="ui-safe-actions">
 						<UiButton appearance="tremor" @click="store.cancel">{{ t("Cancel") }}</UiButton
 						><UiButton
 							appearance="tremor"

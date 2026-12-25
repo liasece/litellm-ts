@@ -7,7 +7,7 @@ import UsageLegend from "./charts/UsageLegendComponent.vue";
 import UsageKeyModel from "./UsageKeyModelComponent.vue";
 import UsageCrossCharts from "./UsageCrossChartsComponent.vue";
 import type { UsageCrossEntityKind } from "../logic/UsageCrossLogic";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
 import { tokenChartFields, usageTokenBreakdown } from "../logic/UsageTokenLogic";
 import type { ModelActivityData, DailyData, UsageQuery } from "../support/UsageModels";

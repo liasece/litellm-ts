@@ -5,7 +5,7 @@ import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiHeroIcon from "../../platform/ui/UiHeroIcon.vue";
 import UiCheckbox from "../../platform/ui/UiCheckbox.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
-import { usePriceDisplayStore } from "../../platform/stores/PriceDisplayStore";
+import { usePriceDisplayStore } from "../../formatting/stores/PriceDisplayStore";
 import ModelFamilyLabel from "../../providers/ui/ModelFamilyLabelComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { deploymentIconProps, modelDisplayName, modelPriceIdentity } from "../logic/ModelDataLogic";

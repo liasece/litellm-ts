@@ -7,7 +7,7 @@ const key = "litellm_chat_history_v1";
 export function createChatHistoryStore(storage?: PlaygroundStorage) {
 	const state = shallowReactive({ conversations: [] as ChatConversation[], activeId: null as string | null, storageUnavailable: false });
 	try {
-		storage ??= window.localStorage;
+		if (!storage) state.storageUnavailable = true;
 		const raw = storage?.getItem(key);
 		if (raw) state.conversations = z.array(conversationSchema).parse(JSON.parse(raw));
 	} catch {

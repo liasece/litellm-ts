@@ -10,9 +10,9 @@ import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiHeroIcon from "../../platform/ui/UiHeroIcon.vue";
-import { routerSettingsApi } from "../api/RouterSettingsApi";
+import { routerSettingsData } from "../data/RouterSettingsData";
 import { routerString } from "../support/RouterSettingsModels";
-import type { ProxyConfigField } from "../../proxy-config/api/ProxyConfigApi";
+import type { ProxyConfigField } from "../../proxy-config/data/ProxyConfigData";
 import notification from "../../notifications/logic/NotificationManager";
 const fields = ref<ProxyConfigField[]>([]),
 	candidates = ref<{ value: string; label: string }[]>([]);
@@ -22,7 +22,7 @@ async function load() {
 	if (loading.value) return;
 	loading.value = true;
 	failed.value = false;
-	const results = await Promise.allSettled([routerSettingsApi.general(), routerSettingsApi.candidates()]);
+	const results = await Promise.allSettled([routerSettingsData.general(), routerSettingsData.candidates()]);
 	loading.value = false;
 	if (results[0].status === "rejected") {
 		failed.value = true;
@@ -41,7 +41,7 @@ async function update(field: ProxyConfigField) {
 	if (field.field_value == null || pending.has(field.field_name)) return;
 	pending.add(field.field_name);
 	try {
-		await routerSettingsApi.updateField(field.field_name, field.field_value);
+		await routerSettingsData.updateField(field.field_name, field.field_value);
 		field.stored_in_db = true;
 		notification.success(t("Successfully updated value!"));
 	} catch (error) {
@@ -54,7 +54,7 @@ async function reset(field: ProxyConfigField) {
 	if (pending.has(field.field_name)) return;
 	pending.add(field.field_name);
 	try {
-		await routerSettingsApi.resetField(field.field_name);
+		await routerSettingsData.resetField(field.field_name);
 		field.field_value = null;
 		field.stored_in_db = null;
 		notification.success(t("Field reset on proxy"));

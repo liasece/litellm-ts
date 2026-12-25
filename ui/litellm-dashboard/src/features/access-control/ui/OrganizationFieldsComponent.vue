@@ -4,13 +4,15 @@ import AccessFieldComponent from "./AccessFieldComponent.vue";
 import AccessModelOverflowComponent from "./AccessModelOverflowComponent.vue";
 import { organizationFields, budgetDurationOptions } from "../support/TeamFields";
 import type { AccessCatalog, AccessRecord } from "../support/AccessModels";
+// 创建可同时建立预算。组织更新仅支持更换预算编号，不接受行内预算值。
+const editableFields = organizationFields.filter((field) => field.name === "organization_alias" || field.name === "models");
 const draft = defineModel<AccessRecord>({ required: true });
 defineProps<{ catalog: AccessCatalog; editing?: boolean; errors?: Record<string, string> }>();
 </script>
 <template>
 	<div>
 		<AccessFieldComponent
-			v-for="field in organizationFields"
+			v-for="field in editing ? editableFields : organizationFields"
 			:key="field.name"
 			v-model="draft[field.name]"
 			:name="'organization-' + field.name"

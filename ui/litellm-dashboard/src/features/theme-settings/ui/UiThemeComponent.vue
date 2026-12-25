@@ -7,7 +7,7 @@ import UiCard from "../../platform/ui/UiCard.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
-import { themeSettingsApi } from "../api/ThemeSettingsApi";
+import { themeSettingsApi } from "../data/ThemeSettingsData";
 import notification from "../../notifications/logic/NotificationManager";
 import "./UiThemeStyles.css";
 const application = useApplicationStore(),

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
@@ -16,14 +16,12 @@ import OrganizationDetailsComponent from "./OrganizationDetailsComponent.vue";
 import OrganizationModelsComponent from "./OrganizationModelsComponent.vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
-import { createResourceStore } from "../stores/ResourceStore";
-import { accessApi } from "../api/AccessApi";
-import { buildOrganizationPayload } from "../logic/ResourceDraftLogic";
-import { loadAccessCatalog } from "../data/AccessCatalogData";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
-import type { UiTableColumn } from "../../platform/ui/UiTypes";
-import { emptyAccessCatalog, type AccessRecord, type AccessOrganization } from "../support/AccessModels";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
+import { createOrganizationsStore } from "../stores/OrganizationsStore";
+import { accessCatalogData } from "../data/AccessCatalogData";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
+import type { UiTableColumn } from "../../platform/support/UiTypes";
+import { type AccessRecord, type AccessOrganization } from "../support/AccessModels";
 import "../styles/AccessStyles.css";
 const auth = useAuthenticationStore(),
 	app = useApplicationStore(),
@@ -36,8 +34,9 @@ const auth = useAuthenticationStore(),
 	deleting = ref<AccessOrganization | null>(null),
 	detailId = ref(""),
 	edit = ref(false),
-	catalog = shallowRef(emptyAccessCatalog());
-const store = createResourceStore((signal) => accessApi.organizations({ org_id: orgId.value, org_alias: alias.value }, signal)),
+	directory = accessCatalogData(),
+	{ catalog } = directory;
+const store = createOrganizationsStore(() => ({ id: orgId.value, alias: alias.value }), refreshDirectory),
 	{ state, rows } = store;
 const createdTime = useTimeRangeFilter<AccessRecord>({
 	key: "created_at",
@@ -152,7 +151,7 @@ const columns: readonly UiTableColumn[] = [
 ];
 const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	const entries: UiTableActiveFilter[] = [];
-	if (orgId.value) entries.push({ key: "org_id", label: t("Organization ID"), value: orgId.value, text: orgId.value, match: "fuzzy" });
+	if (orgId.value) entries.push({ key: "org_id", label: t("Organization ID"), value: orgId.value, text: orgId.value, match: "exact" });
 	if (alias.value)
 		entries.push({ key: "org_alias", label: t("Organization Name"), value: alias.value, text: alias.value, match: "fuzzy" });
 	if (createdTime.activeFilter) entries.push(createdTime.activeFilter);
@@ -191,50 +190,36 @@ function open(org: AccessOrganization, editing = false) {
 	detailId.value = org.organization_id;
 	edit.value = editing;
 }
+const canEditDetail = computed(
+	() =>
+		auth.userRole.value === "Admin" ||
+		rows.value.some(
+			(org) =>
+				org.organization_id === detailId.value &&
+				org.members.some((member) => member.user_id === auth.state.session?.user_id && member.user_role === "org_admin"),
+		),
+);
+async function refreshDirectory() {
+	await Promise.all([directory.load(), app.initialize()]);
+}
 async function changed() {
-	await store.refresh();
-	await app.initialize();
+	await Promise.all([store.refresh(), refreshDirectory()]);
 }
 async function create(draft: AccessRecord) {
-	try {
-		const payload = buildOrganizationPayload(draft);
-		if (
-			await store.run(
-				() => accessApi.createOrganization(payload),
-				t("Organization created successfully"),
-				() => app.initialize(),
-			)
-		)
-			createOpen.value = false;
-	} catch (reason) {
-		state.error = reason instanceof Error ? reason.message : t("Failed to create organization");
-	}
+	if (await store.create(draft)) createOpen.value = false;
 }
 async function remove() {
 	const org = deleting.value;
-	if (
-		org &&
-		(await store.run(
-			() => accessApi.deleteOrganization(org.organization_id),
-			t("Organization deleted successfully"),
-			() => app.initialize(),
-		))
-	)
-		deleting.value = null;
+	if (org && (await store.remove(org)) && deleting.value === org) deleting.value = null;
 }
 onMounted(() => {
 	if (auth.state.session?.premium_user) {
 		void store.refresh();
-		void loadAccessCatalog()
-			.then((value) => {
-				catalog.value = value;
-			})
-			.catch((reason) => {
-				state.error = reason instanceof Error ? reason.message : t("Failed to load organization options");
-			});
+		void directory.load();
 	}
 });
 onBeforeUnmount(store.dispose);
+onBeforeUnmount(directory.dispose);
 </script>
 <template>
 	<div v-if="!auth.state.session?.premium_user" class="ui-page-stack">
@@ -262,13 +247,13 @@ onBeforeUnmount(store.dispose);
 		</div>
 	</div>
 	<div v-else class="ui-page-stack access-organizations-page">
-		<AccessNoticeComponent :error="state.error" :message="state.message" /><OrganizationDetailsComponent
+		<AccessNoticeComponent :error="state.error || directory.error.value" :message="state.message" /><OrganizationDetailsComponent
 			v-if="detailId"
 			:key="detailId"
 			:organization-id="detailId"
 			:catalog="catalog"
 			:edit="edit"
-			can-edit
+			:can-edit="canEditDetail"
 			@back="detailId = ''"
 			@changed="changed"
 		/><template v-else>
@@ -298,7 +283,7 @@ onBeforeUnmount(store.dispose);
 					:sort-order="sortOrder"
 					:active-filters="activeFilters"
 					@row-click="open(organization($event))"
-					@sort="($event.key && (sortBy = $event.key), (sortOrder = $event.order ?? 'desc'), store.refresh())"
+					@sort="($event.key && (sortBy = $event.key), (sortOrder = $event.order ?? 'desc'))"
 					@filter-change="applyOrganizationFilters"
 					@remove-filter="removeOrganizationFilter"
 					@clear-filters="clearOrganizationFilters"
@@ -341,15 +326,18 @@ onBeforeUnmount(store.dispose);
 					><template #cell-created_at="{ value }">{{ value ? new Date(String(value)).toLocaleDateString() : "N/A" }}</template
 					><template #cell-spend="{ row }">{{ money(organization(row).spend, 4) }}</template
 					><template #cell-budget="{ row }">{{
-						organization(row).litellm_budget_table.max_budget == null
-							? t("No limit")
-							: money(organization(row).litellm_budget_table.max_budget)
+						!organization(row).litellm_budget_table
+							? "—"
+							: organization(row).litellm_budget_table?.max_budget == null
+								? t("No limit")
+								: money(organization(row).litellm_budget_table?.max_budget)
 					}}</template
 					><template #cell-models="{ row }"><OrganizationModelsComponent :models="organization(row).models" /></template
 					><template #cell-limits="{ row }"
-						><span
-							>{{ t("TPM:") }} {{ organization(row).litellm_budget_table.tpm_limit || t("Unlimited") }}<br />{{ t("RPM:") }}
-							{{ organization(row).litellm_budget_table.rpm_limit || t("Unlimited") }}</span
+						><span v-if="!organization(row).litellm_budget_table">—</span
+						><span v-else
+							>{{ t("TPM:") }} {{ organization(row).litellm_budget_table?.tpm_limit ?? t("Unlimited") }}<br />{{ t("RPM:") }}
+							{{ organization(row).litellm_budget_table?.rpm_limit ?? t("Unlimited") }}</span
 						></template
 					><template #cell-info="{ row }">{{ organization(row).members.length }} {{ t("Members") }}</template
 					><template #cell-actions="{ row }"

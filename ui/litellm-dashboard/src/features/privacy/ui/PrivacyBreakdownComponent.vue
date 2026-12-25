@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
-import type { UiTableColumn, UiTableRow } from "../../platform/ui/UiTypes";
+import type { UiTableColumn, UiTableRow } from "../../platform/support/UiTypes";
 import { privacyBreakdownLabel, privacyBreakdownNote, privacyCount, privacyKindTone, privacyShare } from "../logic/PrivacyLogic";
 import type { PrivacyBreakdownRow } from "../support/PrivacyModels";
 defineOptions({ name: "PrivacyBreakdownComponent" });

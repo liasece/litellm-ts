@@ -2,7 +2,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { useRoute } from "vue-router";
-import { requestJson } from "../../platform/api/HttpApiClient";
+import { loadEndUsers } from "../data/LogsData";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
 import UiTabs from "../../platform/ui/UiTabs.vue";
@@ -10,25 +10,25 @@ import LogsListHeadingComponent from "./LogsListHeadingComponent.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import LogsListCardComponent from "./LogsListCardComponent.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
-import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
+import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
 import { createLogsListStore } from "../stores/LogsListStore";
 import { createLogsSettingsStore } from "../stores/LogsSettingsStore";
 import { FILTER_KEYS, LOG_ERROR_STATUSES, logColumnPatch, type ScalarFilterKey } from "../logic/LogsFilterLogic";
 import { navigableSessionGroup } from "../logic/LogsIdentityLogic";
 import { filteredLogPosition } from "../logic/LogNavigationLogic";
-import { endUserChoices, endUserChoicesQuery } from "../logic/LogsFilterChoicesLogic";
+import { endUserChoices } from "../logic/LogsFilterChoicesLogic";
 import { utcApiDate } from "../logic/LogsDateLogic";
 import { formatTimeRangeText } from "../logic/LogsTimeRangeLogic";
 import { ALL_TIME_INTERVAL, ERROR_CODE_OPTIONS } from "../support/LogsConstants";
 import type { LogEntry, SessionGroupRef } from "../support/LogsModels";
-import { fetchChoicePage } from "../../selectors/api/PaginatedChoiceApi";
+import { fetchChoicePage } from "../../selectors/data/PaginatedChoiceData";
 import LogsToolbarComponent from "./LogsToolbarComponent.vue";
 import LogsPaginationComponent from "./LogsPaginationComponent.vue";
 import LogsTableComponent from "./LogsTableComponent.vue";
 import LogsProviderWarningsComponent from "./LogsProviderWarningsComponent.vue";
 import LogsSettingsDialogComponent from "./LogsSettingsDialogComponent.vue";
 import KeyDetailDrawerComponent from "../../virtual-keys/ui/KeyDetailDrawerComponent.vue";
-import { keyInfo } from "../../virtual-keys/api/VirtualKeysApi";
+import { keyInfo } from "../../virtual-keys/data/VirtualKeysData";
 import { safeKeySearch } from "../../virtual-keys/logic/KeySearchLogic";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import type { VirtualKey } from "../../virtual-keys/support/VirtualKeyModels";
@@ -150,7 +150,7 @@ async function modelChoices(term: string, page: number, signal: AbortSignal) {
 		options: result.options.map((option) => ({
 			value: option.value,
 			label: option.label,
-			iconModel: option.modelName || option.value,
+			iconKey: option.modelName || option.value,
 		})),
 		hasMore: result.page < result.pages,
 	};
@@ -160,7 +160,7 @@ async function keyAliasChoices(term: string, page: number, signal: AbortSignal) 
 	return { options: result.options, hasMore: result.page < result.pages };
 }
 async function customerChoices(term: string, _page: number, signal: AbortSignal): Promise<UiTableFilterChoice[]> {
-	return endUserChoices(await requestJson(endUserChoicesQuery(term), { signal }));
+	return endUserChoices(await loadEndUsers(term, signal));
 }
 const filterFields = computed<Record<string, readonly UiTableFilterField[]>>(() => ({
 	status: [
@@ -260,14 +260,14 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	// 从链接恢复时没有候选元数据，优先用同一部署的日志补全图标。
 	for (const model of filters[FILTER_KEYS.MODEL]) {
 		const selection = modelSelections.value.get(model);
-		const name = selection?.iconModel || list.page.value.data.find((row) => row.model_id === model)?.model;
+		const name = selection?.iconKey || list.page.value.data.find((row) => row.model_id === model)?.model;
 		entries.push({
 			key: FILTER_KEYS.MODEL,
 			label: t("Model"),
 			value: model,
 			text: selection?.text || (name && name !== model ? name + " (" + model + ")" : model),
 			match: "exact",
-			iconModel: name || model,
+			iconKey: name || model,
 		});
 	}
 	return entries;

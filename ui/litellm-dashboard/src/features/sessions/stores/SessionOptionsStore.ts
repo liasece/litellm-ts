@@ -1,5 +1,5 @@
 import { shallowReactive } from "vue";
-import { fetchSessionOptions } from "../api/SessionsApi";
+import { fetchSessionOptions } from "../data/SessionsData";
 import type { SessionOptions } from "../support/SessionsModels";
 
 function emptyOptions(): SessionOptions {

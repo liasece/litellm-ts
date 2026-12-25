@@ -1,7 +1,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive } from "vue";
 import { createRefreshScheduler } from "../../platform/logic/RefreshSchedulerLogic";
-import { modelsApi, type ModelsApi } from "../api/ModelsApi";
+import { modelsApi, type ModelsApi } from "../data/ModelsData";
 import { transformModels } from "../logic/ModelDataLogic";
 import type { ModelCatalog, ProxyModel } from "../support/ModelModels";
 
@@ -42,6 +42,11 @@ export function createModelsStore(api: ModelsApi = modelsApi) {
 		AUTO_REFRESH_MS,
 	);
 	async function load(options: LoadOptions = {}) {
+		if (disposed) return;
+		if (timer !== null) {
+			clearTimeout(timer);
+			timer = null;
+		}
 		const current = ++generation;
 		controller?.abort();
 		controller = new AbortController();
@@ -89,6 +94,10 @@ export function createModelsStore(api: ModelsApi = modelsApi) {
 		if (typeof document !== "undefined") document.removeEventListener("visibilitychange", wakeAutoRefresh);
 	}
 	function search(value: string) {
+		if (disposed) return;
+		generation++;
+		controller?.abort();
+		state.loading = true;
 		state.search = value;
 		state.page = 1;
 		if (timer) clearTimeout(timer);
@@ -173,6 +182,7 @@ export function createModelsStore(api: ModelsApi = modelsApi) {
 	}
 	function dispose() {
 		disposed = true;
+		state.loading = false;
 		generation++;
 		controller?.abort();
 		if (timer) clearTimeout(timer);

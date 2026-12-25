@@ -17,8 +17,9 @@ const draft = ref<AccessRecord>(createUserDraft(props.user ?? undefined)),
 	unlimited = ref(props.user?.max_budget == null),
 	error = ref("");
 watch(
-	() => props.user,
-	(value) => {
+	() => props.user?.user_id,
+	() => {
+		const value = props.user;
 		draft.value = createUserDraft(value ?? undefined);
 		unlimited.value = value?.max_budget == null;
 		error.value = "";

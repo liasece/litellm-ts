@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import { createRefreshScheduler, type RefreshSchedulerEnvironment } from "../../platform/logic/RefreshSchedulerLogic";
-import { upstreamQuotaApi, type UpstreamAccount, type AccountQuota, type BuiltInQuotaAccount } from "../api/UpstreamQuotaApi";
+import { upstreamQuotaApi, type UpstreamAccount, type AccountQuota, type BuiltInQuotaAccount } from "../data/UpstreamQuotaData";
 import {
 	readUpstreamQuotaCache,
 	resolveUpstreamQuotaStorage,
@@ -127,6 +127,10 @@ export function createUpstreamQuotaStore(
 				state.accounts = accounts;
 				state.accountsError = null;
 				if (accounts.length) quotasRefreshed = await quotas(accounts, request.signal, current);
+				else {
+					state.quotas = {};
+					quotasRefreshed = true;
+				}
 			} catch (error: unknown) {
 				// 列表失败时保留缓存里的账号行，页面同时显示真实原因。
 				if (!disposed && current === generation && !request.signal.aborted) state.accountsError = describe(error);
@@ -144,15 +148,18 @@ export function createUpstreamQuotaStore(
 		scheduler.wake();
 	}
 	function start() {
-		if (disposed) return;
+		if (disposed || started) return;
 		void load();
-		if (started) return;
 		started = true;
 		scheduler.start();
 		if (typeof document !== "undefined") document.addEventListener("visibilitychange", wake);
 	}
 	function dispose() {
 		disposed = true;
+		state.refreshing = false;
+		state.quotas = {};
+		state.accounts = [];
+		state.providers = [];
 		generation++;
 		started = false;
 		scheduler.stop();

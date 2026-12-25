@@ -1,5 +1,5 @@
 import { inject, provide, type InjectionKey } from "vue";
-import { nextUiIdentity } from "../../platform/ui/UiIdentity";
+import { nextUiIdentity } from "../../platform/support/UiIdentity";
 const keyFormIdentity: InjectionKey<string> = Symbol("VirtualKeyFormIdentity");
 export function provideKeyFormIdentity(kind: string): (name: string) => string {
 	const prefix = nextUiIdentity(kind);

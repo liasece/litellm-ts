@@ -13,7 +13,7 @@ import { selectedModelMappings, type ModelCreateDraft } from "../logic/ModelCrea
 import { isSubscriptionProviderSlug } from "../../subscriptions/logic/SubscriptionProviderLogic";
 import { modelString, modelStrings, modelOptions, type ModelCatalog } from "../support/ModelModels";
 import { TEST_MODES } from "../data/ModelModesData";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import notification from "../../notifications/logic/NotificationManager";
 const values = defineModel<ModelCreateDraft>({ required: true });
 const provider = defineModel<string>("provider", { required: true });

@@ -5,7 +5,7 @@ import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import ModelSettingsGrid from "./ModelSettingsGridComponent.vue";
 import { MissingManualCredentialError, createModelEditDraft, prepareModelUpdate, mergeModelUpdate } from "../logic/ModelEditLogic";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import { normalizeModelDetails } from "../logic/ModelDataLogic";
 import type { DisplayProxyModel, ModelCatalog } from "../support/ModelModels";
 import notification from "../../notifications/logic/NotificationManager";

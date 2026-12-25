@@ -1,6 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { reactive } from "vue";
-import { virtualKeysApi, type VirtualKeysApi } from "../api/VirtualKeysApi";
+import { virtualKeysApi, type VirtualKeysApi } from "../data/VirtualKeysData";
 import { loadKeyCatalog } from "../data/KeyCatalogData";
 import { emptyKeyCatalog, type KeyCatalog, type KeyFilters, type VirtualKey } from "../support/VirtualKeyModels";
 
@@ -27,8 +27,10 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 	});
 	let generation = 0;
 	let controller: AbortController | null = null;
-	let catalogRequest: Promise<KeyCatalog> | null = null;
+	let catalogRequest: AbortController | null = null;
+	let disposed = false;
 	async function refresh() {
+		if (disposed) return;
 		const current = ++generation;
 		controller?.abort();
 		controller = new AbortController();
@@ -60,19 +62,25 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		}
 	}
 	async function catalog(teamId?: string): Promise<KeyCatalog> {
-		if (catalogRequest && !teamId) return catalogRequest;
+		if (disposed) return emptyKeyCatalog();
+		catalogRequest?.abort();
+		const request = new AbortController();
+		catalogRequest = request;
 		state.catalogLoading = true;
-		const pending = loadKeyCatalog(teamId)
-			.then((result) => {
-				if (generation >= 0) state.catalog = result;
-				return result;
-			})
-			.finally(() => {
+		state.catalog = emptyKeyCatalog();
+		try {
+			const data = await loadKeyCatalog(teamId, request.signal);
+			if (!request.signal.aborted) state.catalog = data;
+			return state.catalog;
+		} catch (error) {
+			if (!request.signal.aborted) throw error;
+			return emptyKeyCatalog();
+		} finally {
+			if (catalogRequest === request) {
 				state.catalogLoading = false;
-				if (catalogRequest === pending) catalogRequest = null;
-			});
-		if (!teamId) catalogRequest = pending;
-		return pending;
+				catalogRequest = null;
+			}
+		}
 	}
 	function filter(filters: KeyFilters) {
 		state.filters = { ...filters };
@@ -104,19 +112,28 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		return refresh();
 	}
 	async function toggleEnabled(key: VirtualKey, enabled: boolean) {
-		if (state.pendingToken) return;
+		if (disposed || state.pendingToken) return;
 		state.pendingToken = key.token;
 		try {
 			await api.updateKey({ token: key.token, blocked: !enabled });
 			await refresh();
 		} catch (error: unknown) {
-			state.error = error instanceof Error ? error.message : t("Failed to update key");
+			if (!disposed) state.error = error instanceof Error ? error.message : t("Failed to update key");
 		} finally {
 			state.pendingToken = "";
 		}
 	}
 	function dispose() {
-		generation = -1;
+		disposed = true;
+		state.pendingToken = "";
+		generation++;
+		catalogRequest?.abort();
+		catalogRequest = null;
+		state.catalogLoading = false;
+		state.loading = false;
+		state.refreshing = false;
+		state.rows = [];
+		state.catalog = emptyKeyCatalog();
 		controller?.abort();
 	}
 	return { state, refresh, catalog, filter, resetFilters, setTimeRange, sort, setSort, page, toggleEnabled, dispose };

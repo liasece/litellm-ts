@@ -1,5 +1,5 @@
 import type { KeyDraft } from "./VirtualKeyModels";
-import type { UiSelectOption } from "../../platform/ui/UiTypes";
+import type { UiSelectOption } from "../../platform/support/UiTypes";
 
 export type TextKeyField = Exclude<{ [K in keyof KeyDraft]: KeyDraft[K] extends string ? K : never }[keyof KeyDraft], "owner">;
 export type NumericKeyField = "max_budget" | "tpm_limit" | "rpm_limit" | "max_parallel_requests";

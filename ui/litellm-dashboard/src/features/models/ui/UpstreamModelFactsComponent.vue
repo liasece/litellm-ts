@@ -8,7 +8,7 @@ import { t } from "@/features/platform/i18n/Locale";
  */
 
 import { computed, onMounted, ref } from "vue";
-import { ensureUpstreamModelInfo, peekUpstreamModelInfo, pickUpstreamModelInfo } from "../logic/UpstreamModelInfoLogic";
+import { ensureUpstreamModelInfo, peekUpstreamModelInfo, pickUpstreamModelInfo } from "../data/UpstreamModelInfoData";
 import { upstreamFieldRows, type UpstreamModelInfoPayload } from "../support/UpstreamModelInfoModels";
 
 const props = withDefaults(

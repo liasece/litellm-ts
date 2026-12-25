@@ -10,7 +10,7 @@ import {
 	summarizeToolArguments,
 	toolArgumentEntries,
 } from "../../../logic/SessionTimelineContentLogic";
-import { useMoneyFormatter } from "../../../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../../../formatting/stores/PriceDisplayStore";
 import UiLucideIcon from "../../../../platform/ui/UiLucideIcon.vue";
 import PrivacyPlaceholderText from "../../../../content/ui/PrivacyPlaceholderText.vue";
 import RichTextContent from "../../../../content/ui/RichTextContent.vue";

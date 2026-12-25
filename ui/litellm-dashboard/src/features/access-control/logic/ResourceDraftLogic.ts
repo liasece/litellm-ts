@@ -48,7 +48,6 @@ export function organizationDraft(org?: AccessOrganization): AccessRecord {
 	return {
 		organization_alias: org.organization_alias,
 		models: [...org.models],
-		...org.litellm_budget_table,
 		metadata: org.metadata ? JSON.stringify(org.metadata, null, 2) : "",
 		vector_stores: org.object_permission?.vector_stores ?? [],
 		mcp_servers: org.object_permission?.mcp_servers ?? [],
@@ -165,12 +164,6 @@ export function buildOrganizationPayload(draft: AccessRecord, org?: AccessOrgani
 		organization_id: org.organization_id,
 		organization_alias: draft.organization_alias,
 		models: draft.models,
-		litellm_budget_table: {
-			tpm_limit: draft.tpm_limit,
-			rpm_limit: draft.rpm_limit,
-			max_budget: draft.max_budget,
-			budget_duration: draft.budget_duration,
-		},
 		metadata: draft.metadata ? parseMetadata(draft.metadata) : null,
 		object_permission: {
 			...org.object_permission,

@@ -14,7 +14,7 @@ import MembersTableComponent from "./MembersTableComponent.vue";
 import MemberDialogComponent from "./MemberDialogComponent.vue";
 import OrganizationFieldsComponent from "./OrganizationFieldsComponent.vue";
 import PermissionSummaryComponent from "./PermissionSummaryComponent.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { createOrganizationDetailStore } from "../stores/OrganizationDetailStore";
 import { organizationDraft } from "../logic/ResourceDraftLogic";
 import type { AccessCatalog } from "../support/AccessModels";
@@ -26,17 +26,16 @@ const store = createOrganizationDetailStore(props.organizationId, () => emit("ch
 	draft = ref(organizationDraft()),
 	error = ref(""),
 	money = useMoneyFormatter();
-watch(
-	() => [state.editing, data.value],
-	() => {
-		draft.value = organizationDraft(data.value ?? undefined);
-		error.value = "";
-	},
-);
+state.editing = Boolean(props.edit && props.canEdit);
+watch([() => state.editing, () => data.value?.organization_id], () => {
+	draft.value = organizationDraft(data.value ?? undefined);
+	error.value = "";
+});
 function addMember() {
 	state.memberOpen = true;
 }
 function save() {
+	if (!props.canEdit) return;
 	if (!draft.value.organization_alias) {
 		error.value = t("Please input an organization name");
 		return;
@@ -51,7 +50,11 @@ onBeforeUnmount(store.dispose);
 </script>
 <template>
 	<p v-if="state.loading && !data">{{ t("Loading...") }}</p>
-	<p v-else-if="!data">{{ t("Organization not found") }}</p>
+	<div v-else-if="!data">
+		<AccessNoticeComponent :error="state.error || t('Organization not found')" />
+		<UiButton @click="emit('back')">{{ t("Back to Organizations") }}</UiButton>
+		<UiButton @click="store.refresh">{{ t("Retry") }}</UiButton>
+	</div>
 	<div v-else class="access-organization-detail">
 		<AccessNoticeComponent :error="state.error || error" :message="state.message" />
 		<header class="access-org-detail-header">
@@ -86,20 +89,21 @@ onBeforeUnmount(store.dispose);
 				><p>{{ t("Budget Status") }}</p>
 				<div class="access-overview-values">
 					<h3>{{ money(data.spend, 4) }}</h3>
-					<p>
+					<p v-if="data.litellm_budget_table">
 						of
 						{{ data.litellm_budget_table.max_budget == null ? t("Unlimited") : money(data.litellm_budget_table.max_budget, 4) }}
 					</p>
-					<p v-if="data.litellm_budget_table.budget_duration" class="access-muted">
+					<p v-if="data.litellm_budget_table?.budget_duration" class="access-muted">
 						{{ t("Reset:") }} {{ data.litellm_budget_table.budget_duration }}
 					</p>
 				</div></UiCard
 			><UiCard
 				><p>{{ t("Rate Limits") }}</p>
-				<div class="access-overview-values">
-					<p>{{ t("TPM:") }} {{ data.litellm_budget_table.tpm_limit || t("Unlimited") }}</p>
-					<p>{{ t("RPM:") }} {{ data.litellm_budget_table.rpm_limit || t("Unlimited") }}</p>
-					<p v-if="data.litellm_budget_table.max_parallel_requests">
+				<div v-if="!data.litellm_budget_table">—</div>
+				<div v-else class="access-overview-values">
+					<p>{{ t("TPM:") }} {{ data.litellm_budget_table.tpm_limit ?? t("Unlimited") }}</p>
+					<p>{{ t("RPM:") }} {{ data.litellm_budget_table.rpm_limit ?? t("Unlimited") }}</p>
+					<p v-if="data.litellm_budget_table.max_parallel_requests != null">
 						{{ t("Max Parallel Requests:") }} {{ data.litellm_budget_table.max_parallel_requests }}
 					</p>
 				</div></UiCard
@@ -133,7 +137,7 @@ onBeforeUnmount(store.dispose);
 					t("Edit Settings")
 				}}</UiButton>
 			</header>
-			<form v-if="state.editing" @submit.prevent="save">
+			<form v-if="state.editing && canEdit" @submit.prevent="save">
 				<OrganizationFieldsComponent v-model="draft" :catalog="catalog" editing />
 				<footer class="access-sticky-footer">
 					<UiButton appearance="tremor" :disabled="state.pending" @click="state.editing = false">{{ t("Cancel") }}</UiButton
@@ -168,16 +172,16 @@ onBeforeUnmount(store.dispose);
 						/>
 					</div>
 				</div>
-				<div>
+				<div v-if="data.litellm_budget_table">
 					<p>{{ t("Rate Limits") }}</p>
-					<div>{{ t("TPM:") }} {{ data.litellm_budget_table.tpm_limit || t("Unlimited") }}</div>
-					<div>{{ t("RPM:") }} {{ data.litellm_budget_table.rpm_limit || t("Unlimited") }}</div>
+					<div>{{ t("TPM:") }} {{ data.litellm_budget_table.tpm_limit ?? t("Unlimited") }}</div>
+					<div>{{ t("RPM:") }} {{ data.litellm_budget_table.rpm_limit ?? t("Unlimited") }}</div>
 				</div>
-				<div>
+				<div v-if="data.litellm_budget_table">
 					<p>{{ t("Budget") }}</p>
 					<div>
 						{{ t("Max:") }}
-						{{ data.litellm_budget_table.max_budget !== null ? money(data.litellm_budget_table.max_budget, 4) : t("No Limit") }}
+						{{ data.litellm_budget_table.max_budget != null ? money(data.litellm_budget_table.max_budget, 4) : t("No Limit") }}
 					</div>
 					<div>{{ t("Reset:") }} {{ data.litellm_budget_table.budget_duration || t("Never") }}</div>
 				</div>

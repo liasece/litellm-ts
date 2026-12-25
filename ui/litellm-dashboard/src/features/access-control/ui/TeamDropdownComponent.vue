@@ -55,7 +55,7 @@ onBeforeUnmount(store.dispose);
 		searchable
 		:filterable="false"
 		clearable
-		:empty-text="t('No teams found')"
+		:empty-text="store.error.value || t('No teams found')"
 		@search="store.queue"
 		@popup-scroll="scroll"
 		@update:model-value="choose"

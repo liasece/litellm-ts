@@ -1,6 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { reactive } from "vue";
-import { builtinCapabilitiesApi, type BuiltinCapabilitiesApi } from "../api/BuiltinCapabilitiesApi";
+import { builtinCapabilitiesApi, type BuiltinCapabilitiesApi } from "../data/BuiltinCapabilitiesData";
 import type { Capabilities, Choice, BuiltinCapabilitiesResponse } from "../support/BuiltinCapabilitiesModels";
 import { validateCapabilities } from "../logic/ExecutorChainLogic";
 import { builtinCapabilitiesFormValues } from "../logic/BuiltinCapabilitiesFormLogic";

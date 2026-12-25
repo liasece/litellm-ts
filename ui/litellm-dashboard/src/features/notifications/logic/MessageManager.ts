@@ -1,4 +1,4 @@
-import { messageStore } from "../stores/MessageStore";
+import { messageStore } from "../data/MessageQueue";
 export const messageManager = {
 	success(content: string, duration?: number): void {
 		messageStore.push("success", content, duration);

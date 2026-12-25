@@ -62,7 +62,7 @@ export interface AccessOrganization extends AccessRecord {
 	teams?: AccessTeam[];
 	metadata?: AccessRecord | null;
 	object_permission?: ObjectPermission | null;
-	litellm_budget_table: AccessBudget;
+	litellm_budget_table: AccessBudget | null;
 	created_at?: string;
 }
 export interface AccessUser extends AccessRecord {

@@ -13,11 +13,11 @@ const memberSchema = z
 	.object({
 		user_id: z.string().nullish(),
 		user_email: z.string().nullish(),
-		role: z.string().optional(),
-		user_role: z.string().optional(),
+		role: z.string().nullish(),
+		user_role: z.string().nullish(),
 	})
 	.passthrough()
-	.transform((value) => ({ ...value, role: value.role ?? value.user_role ?? "" }));
+	.transform((value) => ({ ...value, user_role: value.user_role ?? undefined, role: value.role ?? value.user_role ?? "" }));
 export const budgetSchema = z.object({ budget_id: z.string() }).passthrough();
 export const teamSchema = z
 	.object({
@@ -39,7 +39,7 @@ export const organizationSchema = z
 			.array(memberSchema)
 			.nullish()
 			.transform((value) => value ?? []),
-		litellm_budget_table: budgetSchema,
+		litellm_budget_table: budgetSchema.nullable(),
 	})
 	.passthrough();
 export const userSchema = z.object({ user_id: z.string(), models: strings }).passthrough();

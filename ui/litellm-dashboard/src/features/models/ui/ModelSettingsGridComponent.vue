@@ -22,11 +22,11 @@ import {
 	type ModelCatalog,
 } from "../support/ModelModels";
 import { modelPriceIdentity } from "../logic/ModelDataLogic";
-import { usePriceDisplayStore } from "../../platform/stores/PriceDisplayStore";
-import { modelsApi } from "../api/ModelsApi";
+import { usePriceDisplayStore } from "../../formatting/stores/PriceDisplayStore";
+import { modelsApi } from "../data/ModelsData";
 import { isSubscriptionProviderSlug } from "../../subscriptions/logic/SubscriptionProviderLogic";
-import { getServerRootPath } from "../../platform/api/HttpApiClient";
-import type { UiSelectOption } from "../../platform/ui/UiTypes";
+import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
+import type { UiSelectOption } from "../../platform/support/UiTypes";
 const draft = defineModel<Record<string, unknown>>({ required: true });
 const props = defineProps<{ model: DisplayProxyModel; catalog: ModelCatalog; editing: boolean; modelNames: string[] }>();
 const price = usePriceDisplayStore(),

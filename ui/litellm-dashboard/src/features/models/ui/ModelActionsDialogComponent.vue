@@ -15,7 +15,7 @@ import ModelField from "./ModelFormFieldComponent.vue";
 import ModelResourceDelete from "./ModelResourceDeleteDialogComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { deploymentIconProps } from "../logic/ModelDataLogic";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import { modelFallbackEntry, updateModelFallbacks } from "../logic/ModelFallbackLogic";
 import { modelRecord, modelString, modelStrings, modelOptions, type DisplayProxyModel, type ModelCatalog } from "../support/ModelModels";
 import { getModelGroupAliasExtraNames, type ModelGroupAliasValue } from "../logic/ModelGroupAliasLogic";

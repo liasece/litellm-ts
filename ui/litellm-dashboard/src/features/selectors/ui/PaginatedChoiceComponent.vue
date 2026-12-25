@@ -4,7 +4,7 @@ import { onBeforeUnmount, onMounted } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import { createPaginatedChoiceStore } from "../stores/PaginatedChoiceStore";
-import type { ChoiceKind } from "../api/PaginatedChoiceApi";
+import type { ChoiceKind } from "../data/PaginatedChoiceData";
 const props = withDefaults(
 	defineProps<{
 		modelValue?: string | null;

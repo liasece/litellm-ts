@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { UiAppearance } from "./UiTypes";
+import type { UiAppearance } from "../support/UiTypes";
 withDefaults(
 	defineProps<{
 		modelValue?: boolean;

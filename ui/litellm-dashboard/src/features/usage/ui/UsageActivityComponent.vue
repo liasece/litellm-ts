@@ -6,7 +6,7 @@ import UiIcon from "../../platform/ui/UiIcon.vue";
 import UsageActivitySection from "./UsageActivitySectionComponent.vue";
 import UsageActivityTrends from "./UsageActivityTrendsComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import type { ModelActivityData, UsageQuery } from "../support/UsageModels";
 import type { ActivitySeries } from "../logic/UsageSeriesLogic";
 type ActivityEntityKind = "model" | "key" | "agent" | "account";

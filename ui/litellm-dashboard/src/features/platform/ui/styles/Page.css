@@ -1,3 +1,72 @@
+/* The shell owns navigation and status content. Flex allocates its actual height
+   before the workspace and the scrollable page receive the remainder. */
+:root {
+	--ui-viewport-height: 100vh;
+	--ui-viewport-top: 0px;
+	--ui-viewport-bottom: 0px;
+	--ui-inset-top: env(safe-area-inset-top, 0px);
+	--ui-inset-bottom: env(safe-area-inset-bottom, 0px);
+	--ui-inset-left: env(safe-area-inset-left, 0px);
+	--ui-inset-right: env(safe-area-inset-right, 0px);
+}
+@supports (height: 100dvh) {
+	:root {
+		--ui-viewport-height: 100dvh;
+	}
+}
+.ui-screen {
+	display: flex;
+	flex-direction: column;
+	height: var(--ui-viewport-height);
+	min-height: 0;
+	min-width: 0;
+	padding: var(--ui-inset-top) var(--ui-inset-right) var(--ui-inset-bottom) var(--ui-inset-left);
+	overflow: hidden;
+}
+.ui-screen--row {
+	flex-direction: row;
+}
+.ui-screen--flow {
+	height: auto;
+	min-height: var(--ui-viewport-height);
+	overflow: visible;
+	padding: max(var(--ui-inset-top), var(--ui-screen-y, 0px)) max(var(--ui-inset-right), var(--ui-screen-x, 0px))
+		max(var(--ui-inset-bottom), var(--ui-screen-y, 0px)) max(var(--ui-inset-left), var(--ui-screen-x, 0px));
+}
+.ui-workspace {
+	display: flex;
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+}
+.ui-page-scroll {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	padding: var(--ui-page-padding);
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.ui-safe-actions {
+	position: sticky;
+	bottom: 0;
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 12px 16px calc(12px + var(--ui-inset-bottom));
+	background: var(--ui-surface);
+}
+@media (max-width: 767px) {
+	.ui-page-scroll .ui-card--tremor {
+		padding: 16px;
+	}
+	.ui-safe-scroll-end {
+		padding-bottom: calc(16px + var(--ui-inset-bottom));
+	}
+}
+
 .ui-page-stack {
 	display: flex;
 	flex-direction: column;

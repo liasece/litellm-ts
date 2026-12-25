@@ -11,7 +11,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiPopover from "../../platform/ui/UiPopover.vue";
-import { ensureUpstreamModelInfo, peekUpstreamModelInfo, pickUpstreamModelInfo } from "../logic/UpstreamModelInfoLogic";
+import { ensureUpstreamModelInfo, peekUpstreamModelInfo, pickUpstreamModelInfo } from "../data/UpstreamModelInfoData";
 import {
 	formatFreshness,
 	shouldShowUpstreamHint,

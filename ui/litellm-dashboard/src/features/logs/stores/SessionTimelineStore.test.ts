@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSessionTimelineStore } from "./SessionTimelineStore";
-import { parseSessionTimeline, parseSessionTimelineUpdate } from "../api/SessionTimelineApi";
-import type { SessionTimelineApi, TimelineSocketCallbacks, SessionLineageBranch } from "../api/SessionTimelineApi";
+import { parseSessionTimeline, parseSessionTimelineUpdate } from "../data/SessionTimelineData";
+import type { SessionTimelineApi, TimelineSocketCallbacks, SessionLineageBranch } from "../data/SessionTimelineData";
 import type { SessionTimelineEvent, SessionTimelineResponse } from "../support/SessionTimelineModels";
 
 function event(id: string, branchId: string, timestamp: string): SessionTimelineEvent {
@@ -52,7 +52,7 @@ describe("SessionTimelineStore branches", () => {
 		second.data.push({ ...event("different", "side", "2026-01-01T00:00:02.000Z"), lineage_branch_id: "b_other" });
 		second.branches.push({ ...second.branches[0]!, id: "side", label: "side" });
 		const store = createSessionTimelineStore({
-			api: { fetch: async (_group, _team, params) => (params?.before || params?.after ? second : page("original", "first")) },
+			api: { readTimeline: async (_group, _team, params) => (params?.before || params?.after ? second : page("original", "first")) },
 			socket: () => () => {},
 		});
 		store.bind({ type: "session_id", id: "example" }, undefined);
@@ -95,7 +95,7 @@ describe("SessionTimelineStore branches", () => {
 			branches: [{ id: "auxiliary", label: "辅助请求", request_count: 1, message_count: 0, event_count: 1 }],
 		};
 		const store = createSessionTimelineStore({
-			api: { fetch: vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(audit) },
+			api: { readTimeline: vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(audit) },
 			socket: () => () => {},
 		});
 		store.bind({ type: "session_id", id: "example" }, undefined);
@@ -107,7 +107,7 @@ describe("SessionTimelineStore branches", () => {
 		store.dispose();
 	});
 	it("默认只显示消息最多的分支，切换后只过滤已加载事件", async () => {
-		const api: SessionTimelineApi = { fetch: vi.fn().mockResolvedValue(response) };
+		const api: SessionTimelineApi = { readTimeline: vi.fn().mockResolvedValue(response) };
 		const store = createSessionTimelineStore({ api, socket: () => () => {} });
 		store.bind({ type: "session_id", id: "s:test" }, undefined, true);
 		await store.refresh();
@@ -119,7 +119,7 @@ describe("SessionTimelineStore branches", () => {
 		store.setBranch("side");
 		expect(store.activeBranchId.value).toBe("side");
 		expect(store.displayed.value.map((item) => item.id)).toEqual(["side-1"]);
-		expect(api.fetch).toHaveBeenCalledTimes(1);
+		expect(api.readTimeline).toHaveBeenCalledTimes(1);
 		store.dispose();
 	});
 });
@@ -146,7 +146,7 @@ describe("消息序列分支", () => {
 		};
 		const data = { ...response, data: [...response.data, audit] };
 		const store = createSessionTimelineStore({
-			api: { fetch: async () => data, lineage: async () => [branch("b_main")] },
+			api: { readTimeline: async () => data, lineage: async () => [branch("b_main")] },
 			socket: () => () => {},
 		});
 		store.bind({ type: "session_id", id: "test" }, undefined);
@@ -161,11 +161,11 @@ describe("消息序列分支", () => {
 	it("选中分支后按新范围分页，丢弃旧连接推送，取消选择后回到全会话", async () => {
 		const group = { type: "session_id" as const, id: "group" };
 		const first = { ...response, window: { ...response.window!, has_more: true, before: "next" } };
-		const fetch = vi.fn().mockResolvedValue(first);
+		const readTimeline = vi.fn().mockResolvedValue(first);
 		const frames: TimelineSocketCallbacks[] = [];
 		const subscriptions: (string | undefined)[] = [];
 		const store = createSessionTimelineStore({
-			api: { fetch, lineage: async () => [branch("b_child")] },
+			api: { readTimeline, lineage: async () => [branch("b_child")] },
 			socket: (_group, _team, callbacks, id) => {
 				frames.push(callbacks);
 				subscriptions.push(id);
@@ -180,9 +180,13 @@ describe("消息序列分支", () => {
 		frames[0]!.frame({ type: "snapshot", group, data: { ...response, data: [] } });
 		expect(store.displayed.value).toHaveLength(3);
 		await store.loadEarlier();
-		expect(fetch).toHaveBeenLastCalledWith(group, "team", expect.objectContaining({ lineageBranchId: "b_child", before: "next" }));
+		expect(readTimeline).toHaveBeenLastCalledWith(
+			group,
+			"team",
+			expect.objectContaining({ lineageBranchId: "b_child", before: "next" }),
+		);
 		await store.setNewestFirst(false);
-		expect(fetch).toHaveBeenLastCalledWith(
+		expect(readTimeline).toHaveBeenLastCalledWith(
 			group,
 			"team",
 			expect.objectContaining({ lineageBranchId: "b_child", direction: "forward" }),
@@ -207,7 +211,7 @@ describe("消息序列分支", () => {
 			.mockResolvedValue([branch("b_new")]);
 		const frames: TimelineSocketCallbacks[] = [];
 		const store = createSessionTimelineStore({
-			api: { fetch: async () => response, lineage },
+			api: { readTimeline: async () => response, lineage },
 			socket: (_group, _team, callbacks) => {
 				frames.push(callbacks);
 				return () => {};
@@ -236,18 +240,66 @@ describe("消息序列分支", () => {
 });
 
 it("详情页的分支深链直接约束首屏、订阅与后续切换，不额外抓取旧分支列表", async () => {
-	const api = { fetch: vi.fn().mockResolvedValue(response), lineage: vi.fn().mockResolvedValue([]) };
+	const api = { readTimeline: vi.fn().mockResolvedValue(response), lineage: vi.fn().mockResolvedValue([]) };
 	const socket = vi.fn().mockReturnValue(() => {});
 	const store = createSessionTimelineStore({ api, socket, managedLineage: true });
 	const group = { type: "session_id" as const, id: "test" };
 	store.bind(group, "team", true, "b_first");
 	await store.refresh();
-	expect(api.fetch).toHaveBeenCalledTimes(1);
-	expect(api.fetch).toHaveBeenCalledWith(group, "team", expect.objectContaining({ lineageBranchId: "b_first" }));
+	expect(api.readTimeline).toHaveBeenCalledTimes(1);
+	expect(api.readTimeline).toHaveBeenCalledWith(group, "team", expect.objectContaining({ lineageBranchId: "b_first" }));
 	expect(socket).toHaveBeenCalledWith(group, "team", expect.anything(), "b_first");
 	store.bind(group, "team", true, "b_second");
 	await store.refresh();
-	expect(api.fetch).toHaveBeenLastCalledWith(group, "team", expect.objectContaining({ lineageBranchId: "b_second" }));
+	expect(api.readTimeline).toHaveBeenLastCalledWith(group, "team", expect.objectContaining({ lineageBranchId: "b_second" }));
 	expect(api.lineage).not.toHaveBeenCalled();
 	store.dispose();
+});
+
+it("通知合并追读，重新握手补读，旧连接无权刷新新分支", async () => {
+	const links: TimelineSocketCallbacks[] = [];
+	let finish!: (value: SessionTimelineResponse) => void;
+	const readTimeline = vi
+		.fn()
+		.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finish = resolve;
+				}),
+		)
+		.mockResolvedValue(response);
+	const store = createSessionTimelineStore({
+		api: { readTimeline },
+		socket: (_group, _team, callbacks) => {
+			links.push(callbacks);
+			return () => {};
+		},
+		managedLineage: true,
+	});
+	const group = { type: "session_id" as const, id: "synthetic" };
+	vi.useFakeTimers();
+	try {
+		store.bind(group, "t", true, "b1");
+		links[0].frame({ type: "timeline_changed" });
+		links[0].frame({ type: "timeline_changed" });
+		expect(readTimeline).toHaveBeenCalledTimes(1);
+		finish({ ...response, data: [] });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(readTimeline).toHaveBeenCalledTimes(2);
+		expect(store.state.response?.data).toHaveLength(3);
+		links[0].close();
+		await vi.advanceTimersByTimeAsync(1000);
+		links[1].open();
+		links[1].frame({ type: "timeline_changed" });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(readTimeline).toHaveBeenCalledTimes(3);
+		store.bind(group, "t", true, "b2");
+		links[1].frame({ type: "timeline_changed" });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(readTimeline).toHaveBeenCalledTimes(4);
+		expect(readTimeline).toHaveBeenLastCalledWith(group, "t", expect.objectContaining({ lineageBranchId: "b2" }));
+	} finally {
+		store.dispose();
+		vi.useRealTimers();
+	}
 });

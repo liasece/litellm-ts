@@ -1,3 +1,4 @@
+import { sessionSignal } from "../../gateway/data/SessionScope";
 import { z } from "zod";
 import {
 	accountQuotaSchema,
@@ -6,7 +7,7 @@ import {
 	type AccountQuota,
 	type BuiltInQuotaAccount,
 	type UpstreamAccount,
-} from "../api/UpstreamQuotaApi";
+} from "./UpstreamQuotaData";
 
 /**
  * 上游账号额度的浏览器缓存。
@@ -95,11 +96,28 @@ export function clearUpstreamQuotaCache(storage: UpstreamQuotaStorage | null | u
 	}
 }
 
-/** 默认使用浏览器 localStorage；SSR 或禁用存储时返回 null。 */
-export function resolveUpstreamQuotaStorage(): UpstreamQuotaStorage | null {
-	try {
-		return typeof window === "undefined" ? null : window.localStorage;
-	} catch {
-		return null;
+/** 快照可在同次登录内跨页面复用。不能把账号详情带到下一次登录或其他工作节点。 */
+const snapshots = new WeakMap<AbortSignal, Map<string, string>>();
+export function resolveUpstreamQuotaStorage(): UpstreamQuotaStorage {
+	const owner = sessionSignal();
+	let store = snapshots.get(owner);
+	if (!store) {
+		store = new Map();
+		snapshots.set(owner, store);
+		try {
+			window.localStorage.removeItem(STORAGE_KEY);
+		} catch {
+			/* 旧快照不再读取。 */
+		}
 	}
+	const values = store;
+	return {
+		getItem: (key) => (owner.aborted ? null : (values.get(key) ?? null)),
+		setItem: (key, value) => {
+			if (!owner.aborted) values.set(key, value);
+		},
+		removeItem: (key) => {
+			values.delete(key);
+		},
+	};
 }

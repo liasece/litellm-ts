@@ -1,7 +1,6 @@
 .identity-login-background {
-	min-height: 100vh;
-	min-height: 100dvh;
-	padding: 24px 12px;
+	--ui-screen-y: 24px;
+	--ui-screen-x: 12px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -275,7 +274,7 @@
 .identity-loading {
 	display: flex;
 	gap: 16px;
-	min-height: 100vh;
+
 	align-items: center;
 	justify-content: center;
 }
@@ -376,7 +375,7 @@
 }
 .identity-oauth-background {
 	display: flex;
-	min-height: 100vh;
+	min-height: var(--ui-viewport-height);
 	box-sizing: border-box;
 	padding: 24px;
 	align-items: center;
@@ -518,8 +517,8 @@
 /* 手机端：卡片留出页面内边距、表单从顶部排布，并放大密码可见性按钮的触屏命中区。 */
 @media (max-width: 640px) {
 	.identity-login-background {
-		min-height: 100dvh;
-		padding: 16px;
+		--ui-screen-y: 16px;
+		--ui-screen-x: 16px;
 		align-items: center;
 	}
 	.identity-login-card {

@@ -2,7 +2,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, type VNode } from "vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
-import { notificationStore } from "../stores/NotificationStore";
+import { notificationStore } from "../data/NotificationQueue";
 import {
 	notificationPlacements,
 	type NotificationContent,

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { toActiveFilter } from "../../platform/ui/UiTableFilterModels";
+import { toActiveFilter } from "../../platform/support/UiTableFilterModels";
 import {
 	applySessionFilters,
 	removeSessionFilter,
@@ -23,7 +23,7 @@ it("逐列提交时其他列和旧链接包含条件保持，取消一项不会�
 	const chips = sessionActiveFilters(final);
 	expect(chips.find((chip) => chip.value === "old")).toMatchObject({ key: "model", match: "fuzzy" });
 	const chip = chips.find((chip) => chip.value === "a");
-	expect(chip).toMatchObject({ key: "model_exact", match: "exact", iconModel: "a" });
+	expect(chip).toMatchObject({ key: "model_exact", match: "exact", iconKey: "a" });
 	if (!chip) throw new Error("Missing model chip");
 	const filters = removeSessionFilter(final, chip.key, chip.value);
 	expect(filters).toEqual({

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from "vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
-import { messageStore } from "../stores/MessageStore";
+import { messageStore } from "../data/MessageQueue";
 import type { MessageKind } from "../support/MessageModels";
 const icons: Record<MessageKind, string> = {
 	success: "CheckCircleFilled",

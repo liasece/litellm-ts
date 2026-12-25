@@ -86,6 +86,9 @@
 	color: rgb(0 0 0 / 88%);
 }
 .notification-notice__description {
+	max-height: min(40vh, calc(var(--ui-viewport-height, 100vh) * 0.4));
+	overflow: auto;
+	overflow-wrap: anywhere;
 	margin-left: 36px;
 	margin-top: 8px;
 	font-size: 14px;

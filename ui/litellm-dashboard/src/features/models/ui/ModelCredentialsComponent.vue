@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, ref } from "vue";
+import { computed, ref, onBeforeUnmount } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
@@ -15,11 +15,11 @@ import ModelProviderFields from "./ModelProviderFieldsComponent.vue";
 import ModelResourceDelete from "./ModelResourceDeleteDialogComponent.vue";
 import ProviderLogo from "../../providers/ui/ProviderLogoComponent.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
-import { nextUiIdentity } from "../../platform/ui/UiIdentity";
+import { nextUiIdentity } from "../../platform/support/UiIdentity";
 import { Providers, providerLogoMap } from "../../providers/data/ProviderCatalogData";
 import notification from "../../notifications/logic/NotificationManager";
 import { createCredentialPayload, updateCredentialPayload } from "../logic/CredentialPayloadLogic";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import { modelString, type ModelCredential, type ModelCatalog } from "../support/ModelModels";
 const props = defineProps<{ catalog: ModelCatalog }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -32,6 +32,10 @@ const values = ref<Record<string, unknown>>({}),
 	deleted = ref<string[]>([]),
 	errors = ref<Record<string, string>>({}),
 	pending = ref(false);
+let disposed = false;
+onBeforeUnmount(() => {
+	disposed = true;
+});
 const prefix = nextUiIdentity("credential");
 const detailsProvider = computed(() => modelString(details.value?.credential_info.custom_llm_provider) || "");
 const detailsProviderInfo = computed(() => (detailsProvider.value ? getProviderLogoAndName(detailsProvider.value) : null));
@@ -82,6 +86,10 @@ function provider(value: unknown) {
 	set("custom_llm_provider", next);
 }
 async function save() {
+	if (disposed || pending.value) return;
+	const draft = values.value,
+		removed = deleted.value,
+		editing = edit.value;
 	errors.value = {};
 	if (!values.value.credential_name) errors.value.credential_name = t("Credential name is required");
 	if (!values.value.custom_llm_provider) errors.value.custom_llm_provider = t("Required");
@@ -100,26 +108,30 @@ async function save() {
 				updateCredentialPayload(values.value, touched, edit.value, deleted.value),
 			);
 		else await modelsApi.saveCredential(createCredentialPayload(values.value));
-		notification.success(edit.value ? t("Credential updated successfully") : t("Credential added successfully"));
-		editorOpen.value = false;
+		if (disposed) return;
+		notification.success(editing ? t("Credential updated successfully") : t("Credential added successfully"));
+		if (values.value === draft && deleted.value === removed) editorOpen.value = false;
 		emit("changed");
 	} catch (error) {
-		notification.error(error instanceof Error ? error.message : t("Failed to save credential"));
+		if (!disposed && values.value === draft)
+			notification.error(error instanceof Error ? error.message : t("Failed to save credential"));
 	} finally {
 		pending.value = false;
 	}
 }
 async function remove() {
 	if (!toDelete.value || pending.value) return;
+	const deleting = toDelete.value;
 	pending.value = true;
 	try {
-		await modelsApi.removeCredential(toDelete.value.credential_name);
+		await modelsApi.removeCredential(deleting.credential_name);
+		if (disposed) return;
 		notification.success(t("Credential deleted successfully"));
 		emit("changed");
 	} catch (error) {
 		notification.error(error instanceof Error ? error.message : t("Failed to delete credential"));
 	} finally {
-		toDelete.value = null;
+		if (deleting === toDelete.value) toDelete.value = null;
 		pending.value = false;
 	}
 }

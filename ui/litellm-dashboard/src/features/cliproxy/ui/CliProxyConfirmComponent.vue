@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computeFloatingPanelPosition } from "@/features/platform/ui/UiFloatingPanelLogic";
+import { readViewport, useOpenViewport } from "@/features/platform/logic/Viewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -13,18 +15,20 @@ function close() {
 	open.value = false;
 	document.removeEventListener("pointerdown", outside);
 	document.removeEventListener("keydown", keyboard);
-	window.removeEventListener("resize", place);
+
 	window.removeEventListener("scroll", place, true);
 }
+useOpenViewport(open, place);
 function place() {
 	const rect = anchor.value?.getBoundingClientRect();
 	if (!rect) return;
-	const width = Math.min(300, window.innerWidth - 24);
-	const height = panel.value?.offsetHeight ?? 150;
-	position.value = {
-		left: Math.min(Math.max(12, rect.right - width), window.innerWidth - width - 12),
-		top: rect.bottom + height + 12 > window.innerHeight ? Math.max(12, rect.top - height - 12) : rect.bottom + 12,
-	};
+	const viewport = readViewport();
+	position.value = computeFloatingPanelPosition(
+		rect,
+		{ width: Math.min(300, viewport.width - 24), height: panel.value?.offsetHeight ?? 150 },
+		viewport,
+		{ align: "end", gap: 12, margin: 12 },
+	);
 }
 function outside(event: PointerEvent) {
 	if (!panel.value?.contains(event.target as Node) && !anchor.value?.contains(event.target as Node)) close();
@@ -40,10 +44,11 @@ async function toggle() {
 	if (open.value) return close();
 	open.value = true;
 	await nextTick();
+	if (!open.value) return;
 	place();
 	document.addEventListener("pointerdown", outside);
 	document.addEventListener("keydown", keyboard);
-	window.addEventListener("resize", place);
+
 	window.addEventListener("scroll", place, true);
 }
 onBeforeUnmount(close);

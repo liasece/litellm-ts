@@ -8,7 +8,7 @@ import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
 import UiPopover from "../../platform/ui/UiPopover.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import { modelString } from "../support/ModelModels";
 import notification from "../../notifications/logic/NotificationManager";
 defineEmits<{ reloaded: [] }>();

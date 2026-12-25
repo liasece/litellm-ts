@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { preferredScrollBehavior } from "../../platform/logic/Viewport";
 import UiLanguageSelect from "../../platform/ui/UiLanguageSelect.vue";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
-import { getApiBaseUrl } from "../../platform/api/HttpApiClient";
+import { gatewayLogoUrl } from "../../application/data/BrandAssets";
 import { createChatInferenceStore } from "../stores/ChatInferenceStore";
 import { chatGreeting } from "../logic/ChatHistoryLogic";
 import UiIcon from "../../platform/ui/UiIcon.vue";
@@ -24,10 +25,7 @@ import "./chat/PlaygroundMessageStyles.css";
 const route = useRoute(),
 	router = useRouter(),
 	auth = useAuthenticationStore(),
-	store = createChatInferenceStore((id, replace) => {
-		const query = id ? { id } : {};
-		void (replace ? router.replace({ path: route.path, query }) : router.push({ path: route.path, query }));
-	}),
+	store = createChatInferenceStore(navigate, auth.state.session),
 	state = store.state,
 	collapsed = ref(false),
 	/** Phones show the conversation rail as an overlay drawer instead of a fixed column. */
@@ -47,7 +45,7 @@ const greeting = computed(() => {
 			index = path.indexOf("/ui");
 		return index >= 0 ? path.slice(0, index + 3) + "/" : "/";
 	}),
-	logo = getApiBaseUrl() + "/get_image";
+	logo = gatewayLogoUrl();
 watch(
 	() => route.query.id,
 	(id) => store.select(typeof id === "string" ? id : null),
@@ -78,13 +76,18 @@ function scroll() {
 }
 function bottom() {
 	if (messages.value) {
-		messages.value.scrollTo({ top: messages.value.scrollHeight, behavior: "smooth" });
+		messages.value.scrollTo({ top: messages.value.scrollHeight, behavior: preferredScrollBehavior() });
 		if (scrollLock.value !== null) scrollLock.value = messages.value.scrollHeight;
 	}
 }
+/** Legacy links route by ?page=chat. Replacing the query drops that page and cancels the stream. */
+function navigate(id: string | null, replace = false) {
+	const target = { path: route.path, query: { ...route.query, id: id ?? undefined } };
+	void (replace ? router.replace(target) : router.push(target));
+}
 function select(id: string) {
 	mobileOpen.value = false;
-	void router.push({ path: route.path, query: { id } });
+	navigate(id);
 }
 function newChat() {
 	mobileOpen.value = false;
@@ -95,7 +98,7 @@ onBeforeUnmount(store.dispose);
 defineExpose({ store });
 </script>
 <template>
-	<div class="chat-page">
+	<div class="chat-page ui-screen ui-screen--row">
 		<div v-if="mobileOpen" class="chat-sidebar-backdrop" @click="mobileOpen = false"></div>
 		<aside class="chat-sidebar" :class="{ 'is-collapsed': collapsed, 'is-mobile-open': mobileOpen }">
 			<header>

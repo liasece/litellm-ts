@@ -1,7 +1,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { isVNode } from "vue";
 import { titleFor, classifyGeneralMessage } from "./NotificationClassificationLogic";
-import { notificationStore } from "../stores/NotificationStore";
+import { notificationStore } from "../data/NotificationQueue";
 import { type NotificationConfig, type NotificationContent, type NotificationKind } from "../support/NotificationModels";
 const defaults: Record<NotificationKind, { title: string; duration: number }> = {
 	error: {

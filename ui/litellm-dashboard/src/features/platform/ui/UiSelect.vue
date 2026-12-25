@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { readViewport, useOpenViewport } from "@/features/platform/logic/Viewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, ref, useAttrs, watch, type StyleValue } from "vue";
-import type { UiAppearance, UiControlSize, UiSelectOption, UiValue } from "./UiTypes";
-import { nextUiIdentity } from "./UiIdentity";
+import type { UiAppearance, UiControlSize, UiSelectOption, UiValue } from "../support/UiTypes";
+import { nextUiIdentity } from "../support/UiIdentity";
 import UiIcon from "./UiIcon.vue";
 import { useSelectTagOverflow } from "./UiSelectTagOverflow";
 
@@ -122,17 +123,21 @@ function clear() {
 	query.value = "";
 	input.value?.focus();
 }
+useOpenViewport(open, positionPopup);
 function positionPopup() {
 	const bounds = root.value?.getBoundingClientRect();
 	if (!bounds) return;
-	const availableBelow = window.innerHeight - bounds.bottom - 8;
+	const viewport = readViewport();
+	const width = Math.min(bounds.width, viewport.width - 8);
+	const availableBelow = viewport.bottom - bounds.bottom - 8;
+	const availableAbove = bounds.top - viewport.top - 8;
 	const desired = Math.min(256, filteredOptions.value.length * 32 + 8);
-	const above = availableBelow < desired && bounds.top > availableBelow;
+	const above = availableBelow < desired && availableAbove > availableBelow;
 	popupStyle.value = {
-		left: Math.max(4, Math.min(bounds.left, window.innerWidth - bounds.width - 4)) + "px",
-		width: bounds.width + "px",
-		maxHeight: Math.max(80, above ? bounds.top - 8 : availableBelow) + "px",
-		...(above ? { bottom: window.innerHeight - bounds.top + 4 + "px" } : { top: bounds.bottom + 4 + "px" }),
+		left: Math.max(viewport.left + 4, Math.min(bounds.left, viewport.right - width - 4)) + "px",
+		width: width + "px",
+		maxHeight: Math.max(80, above ? availableAbove : availableBelow) + "px",
+		...(above ? { bottom: viewport.layoutHeight - bounds.top + 4 + "px" } : { top: bounds.bottom + 4 + "px" }),
 	};
 }
 function outsidePointer(event: PointerEvent) {
@@ -204,11 +209,11 @@ watch(open, (value) => {
 		activeIndex.value = selected >= 0 ? selected : filteredOptions.value.findIndex((option) => !option.disabled);
 		positionPopup();
 		document.addEventListener("pointerdown", outsidePointer);
-		window.addEventListener("resize", positionPopup);
+
 		window.addEventListener("scroll", positionPopup, true);
 	} else {
 		document.removeEventListener("pointerdown", outsidePointer);
-		window.removeEventListener("resize", positionPopup);
+
 		window.removeEventListener("scroll", positionPopup, true);
 	}
 });
@@ -220,7 +225,7 @@ watch(
 );
 onBeforeUnmount(() => {
 	document.removeEventListener("pointerdown", outsidePointer);
-	window.removeEventListener("resize", positionPopup);
+
 	window.removeEventListener("scroll", positionPopup, true);
 });
 defineExpose({

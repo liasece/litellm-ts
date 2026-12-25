@@ -2,7 +2,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { PlaygroundResponseUsage } from "../../support/PlaygroundResponseMetricsModels";
-import { useMoneyFormatter } from "../../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../../formatting/stores/PriceDisplayStore";
 import UiTooltip from "../../../platform/ui/UiTooltip.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
 const props = defineProps<{

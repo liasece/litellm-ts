@@ -4,7 +4,7 @@ import { computed } from "vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiDrawer from "../../platform/ui/UiDrawer.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
-import type { UiTableColumn } from "../../platform/ui/UiTypes";
+import type { UiTableColumn } from "../../platform/support/UiTypes";
 import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityComponent.vue";
 import { activeRequestColumns } from "../../logs/support/LogsColumnModels";
 import type { LogEntry } from "../../logs/support/LogsModels";

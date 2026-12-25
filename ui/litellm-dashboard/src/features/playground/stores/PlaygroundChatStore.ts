@@ -1,24 +1,25 @@
 import { t } from "@/features/platform/i18n/Locale";
-import { shallowReactive } from "vue";
-import { sendInference } from "../api/PlaygroundInferenceApi";
-import { createPlaygroundCatalogStore, type PlaygroundCatalogStore } from "./PlaygroundCatalogStore";
+import { createPlaygroundSessionData } from "../data/PlaygroundSessionData";
+import type { WebUiSessionInfo } from "../../identity/support/IdentityModels";
+
+import { shallowReactive, watch } from "vue";
+import { sendInference } from "../data/PlaygroundInferenceData";
+import { createPlaygroundCatalogData } from "../data/PlaygroundOptionsData";
 import { createPlaygroundHistoryStore } from "./PlaygroundHistoryStore";
 import { createPlaygroundSettingsStore } from "./PlaygroundSettingsStore";
 import type { PlaygroundCallbacks, PlaygroundRequest } from "../support/PlaygroundModels";
-import { fileDataUrl, type PlaygroundStorage } from "../logic/PlaygroundStorageLogic";
+import { fileDataUrl } from "../logic/PlaygroundStorageLogic";
 import { notify } from "../logic/PlaygroundValueLogic";
 export interface PlaygroundChatOptions {
-	storage?: PlaygroundStorage;
-	catalog?: PlaygroundCatalogStore;
+	session?: WebUiSessionInfo | null;
 	disabledPersonalKeyCreation?: boolean;
-	send?: typeof sendInference;
 	authenticated?: () => boolean;
 }
 export function createPlaygroundChatStore(options: PlaygroundChatOptions = {}) {
-	const settings = createPlaygroundSettingsStore(options),
-		catalog = options.catalog ?? createPlaygroundCatalogStore(),
-		history = createPlaygroundHistoryStore({ storage: settings.storage }),
-		sendRequest = options.send ?? sendInference;
+	const data = createPlaygroundSessionData(options.session ?? null, dispose);
+	const settings = createPlaygroundSettingsStore({ ...options, storage: data.tab }),
+		catalog = createPlaygroundCatalogData(),
+		history = createPlaygroundHistoryStore({ storage: settings.storage });
 	const state = shallowReactive({
 		input: "",
 		loading: false,
@@ -27,6 +28,21 @@ export function createPlaygroundChatStore(options: PlaygroundChatOptions = {}) {
 		audio: null as File | null,
 		error: null as string | null,
 	});
+	let disposed = false;
+	const stopWatching = watch(
+		[
+			() => settings.state.endpoint,
+			() => settings.state.selectedModel,
+			() => settings.state.apiKeySource,
+			() => settings.state.apiKey,
+			() => settings.state.customBaseUrl,
+		],
+		() => {
+			if (state.loading) cancel(false);
+			history.state.responseId = null;
+		},
+		{ flush: "sync" },
+	);
 	let controller: AbortController | undefined,
 		generation = 0;
 	function singleImage(file: File | null) {
@@ -60,7 +76,7 @@ export function createPlaygroundChatStore(options: PlaygroundChatOptions = {}) {
 		notify("success", "Chat history cleared.");
 	}
 	async function send() {
-		if (state.loading) return;
+		if (disposed || state.loading) return;
 		const config = settings.state,
 			endpoint = config.endpoint,
 			input = state.input;
@@ -185,7 +201,7 @@ export function createPlaygroundChatStore(options: PlaygroundChatOptions = {}) {
 					if (active()) history.callbacks.embeddings?.(value, model);
 				},
 			};
-			await sendRequest(request, callbacks);
+			await sendInference(request, callbacks);
 			if (active() && endpoint === "transcription") notify("success", t("Audio transcribed successfully"));
 		} catch (error) {
 			if (active()) {
@@ -196,18 +212,22 @@ export function createPlaygroundChatStore(options: PlaygroundChatOptions = {}) {
 			if (generation === current) {
 				state.loading = false;
 				controller = undefined;
-				state.input = "";
-				if (["responses", "chat"].includes(endpoint) && attached) singleImage(null);
-				if (endpoint === "transcription" && audio) state.audio = null;
+				if (state.input === input) state.input = "";
+				if (["responses", "chat"].includes(endpoint) && attached && attached === state.singleImage) singleImage(null);
+				if (endpoint === "transcription" && audio && audio === state.audio) state.audio = null;
 			}
 		}
 	}
 	function dispose() {
+		if (disposed) return;
+		disposed = true;
+		data.dispose();
+		stopWatching();
 		cancel(false);
 		clearFiles();
 		settings.dispose();
 		history.dispose();
-		if (!options.catalog) catalog.dispose();
+		catalog.dispose();
 	}
 	return { state, settings, catalog, history, send, cancel, clear, singleImage, clearFiles, dispose };
 }

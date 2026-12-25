@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { t, locale } from "../../platform/i18n/Locale";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { localLogTime } from "../../logs/logic/LogsPresentationLogic";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { eventLabel, inputHitRate, percent } from "../logic/SessionDetailLogic";
 import { usageGeometry, usageIndexAt } from "../render/SessionUsageRender";
-import type { SessionUsagePoint } from "../api/SessionDetailApi";
+import type { SessionUsagePoint } from "../data/SessionDetailData";
 
 const props = defineProps<{ points: readonly SessionUsagePoint[] }>();
 defineEmits<{ "open-log": [requestId: string] }>();

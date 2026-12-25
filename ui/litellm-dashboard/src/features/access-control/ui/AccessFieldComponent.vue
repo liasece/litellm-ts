@@ -7,7 +7,7 @@ import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
-import type { UiAppearance, UiControlSize } from "../../platform/ui/UiTypes";
+import type { UiAppearance, UiControlSize } from "../../platform/support/UiTypes";
 import type { ResourceOption } from "../support/AccessModels";
 const props = withDefaults(
 	defineProps<{

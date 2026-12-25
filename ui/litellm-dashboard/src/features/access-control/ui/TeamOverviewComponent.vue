@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import PermissionSummaryComponent from "./PermissionSummaryComponent.vue";
 import LoggingSummaryComponent from "./LoggingSummaryComponent.vue";
 import { objectValue, stringList } from "../logic/ResourceDraftLogic";

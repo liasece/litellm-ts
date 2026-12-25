@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { provideKeyFormIdentity } from "../support/KeyFormIdentity";
 import { computed, ref } from "vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import UiButton from "../../platform/ui/UiButton.vue";

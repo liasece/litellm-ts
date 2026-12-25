@@ -1,7 +1,7 @@
 import { shallowReactive, watch } from "vue";
 import { z } from "zod";
 import type { CodeInterpreterResult, EndpointType, PlaygroundAuth } from "../support/PlaygroundModels";
-import { browserSessionStorage, readStored, readText, storeValue, type PlaygroundStorage } from "../logic/PlaygroundStorageLogic";
+import { readStored, readText, storeValue, type PlaygroundStorage } from "../logic/PlaygroundStorageLogic";
 const endpoints = z.enum([
 	"chat",
 	"responses",
@@ -14,14 +14,11 @@ const endpoints = z.enum([
 	"video",
 ]);
 export function createPlaygroundSettingsStore(options: { storage?: PlaygroundStorage; disabledPersonalKeyCreation?: boolean } = {}) {
-	const storage = options.storage ?? browserSessionStorage();
+	const storage = options.storage;
 	const state = shallowReactive({
-		apiKeySource: readStored(
-			storage,
-			"apiKeySource",
-			z.enum(["session", "custom"]),
-			options.disabledPersonalKeyCreation ? "custom" : "session",
-		),
+		apiKeySource: options.disabledPersonalKeyCreation
+			? ("custom" as const)
+			: readStored(storage, "apiKeySource", z.enum(["session", "custom"]), "session"),
 		apiKey: readText(storage, "apiKey"),
 		customBaseUrl: readText(storage, "customProxyBaseUrl"),
 		endpoint: endpoints.safeParse(readText(storage, "endpointType", "chat")).data ?? "chat",
@@ -70,8 +67,8 @@ export function createPlaygroundSettingsStore(options: { storage?: PlaygroundSto
 	}
 	function selectEndpoint(value: EndpointType) {
 		state.endpoint = value;
-		state.selectedModel = "";
-		state.customModel = false;
+		selectModel("");
+		state.customModelName = "";
 		storeValue(storage, "selectedModel", null);
 	}
 	function dispose() {

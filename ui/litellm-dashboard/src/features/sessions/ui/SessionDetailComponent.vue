@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import { t } from "../../platform/i18n/Locale";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import UiDrawer from "../../platform/ui/UiDrawer.vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiTag from "../../platform/ui/UiTag.vue";

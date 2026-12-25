@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
-import { searchToolsApi } from "../api/SearchToolsApi";
+import { searchToolsApi } from "../data/SearchToolsData";
 import { cleanSearchError } from "../logic/SearchToolLogic";
 import ProviderLogo from "../../providers/ui/ProviderLogoComponent.vue";
 import type { SearchConnectionResult } from "../support/SearchToolModels";

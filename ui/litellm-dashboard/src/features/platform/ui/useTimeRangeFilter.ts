@@ -2,7 +2,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
 import type { TimeRangePresetOption, TimeRangeSelection } from "../logic/TimeRangeLogic";
 import { formatTimeRangeText, isAllTimeInterval, parseLocalDateTime } from "../logic/TimeRangeLogic";
-import type { UiTableActiveFilter } from "./UiTableFilterModels";
+import type { UiTableActiveFilter } from "../support/UiTableFilterModels";
 
 export const ALL_TIME_PRESET = {
 	get label() {

@@ -1,5 +1,5 @@
 import { t, type Message } from "../../platform/i18n/Locale";
-import type { SessionDetailData, SessionUsagePoint } from "../api/SessionDetailApi";
+import type { SessionDetailData, SessionUsagePoint } from "../data/SessionDetailData";
 
 const eventNames: Readonly<Record<string, Message>> = {
 	model_switch: "Model switch",

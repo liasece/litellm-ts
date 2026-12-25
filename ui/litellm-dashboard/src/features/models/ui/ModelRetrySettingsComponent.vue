@@ -5,7 +5,7 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import { modelOptions, modelRecord, type ModelCatalog } from "../support/ModelModels";
 import notification from "../../notifications/logic/NotificationManager";
 const props = defineProps<{ catalog: ModelCatalog; modelGroups: string[] }>();

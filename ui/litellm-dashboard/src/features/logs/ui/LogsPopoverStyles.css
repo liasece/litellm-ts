@@ -18,14 +18,14 @@
 /* 面板比默认 tooltip 宽，气泡卡按内容放宽（仍受视口约束） */
 .ui-popover.logs-cost-popover-shell {
 	--ui-popover-max-width: 414px;
-	max-height: calc(100vh - 8px);
+	max-height: calc(var(--ui-viewport-height) - 8px);
 	overflow-y: auto;
 }
 .ui-popover.logs-model-popover-shell {
 	/* 路由行要放下 provider/model 这种长名字（如 commandcode/deepseek/deepseek-v4.1-flash），
 	   卡片比默认宽度再宽一些，避免最后一个字符被挤到第二行。 */
 	--ui-popover-max-width: 520px;
-	max-height: calc(100vh - 8px);
+	max-height: calc(var(--ui-viewport-height) - 8px);
 	overflow-y: auto;
 }
 .logs-cost-popover {

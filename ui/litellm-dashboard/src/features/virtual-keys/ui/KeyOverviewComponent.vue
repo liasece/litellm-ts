@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import UiCard from "../../platform/ui/UiCard.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import type { KeyCatalog, VirtualKey } from "../support/VirtualKeyModels";
 import KeyBadge from "./KeyBadgeComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";

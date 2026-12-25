@@ -7,9 +7,9 @@ import { DATE_RANGE_PRESETS, type LocalTimeRangeFilter } from "../../../platform
 import type { TimeRangeSelection } from "../../../platform/logic/TimeRangeLogic";
 import UiTag from "../../../platform/ui/UiTag.vue";
 import UiTooltip from "../../../platform/ui/UiTooltip.vue";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../../platform/ui/UiTableFilterModels";
-import type { UiTableColumn, UiTableRow, UiTableSort } from "../../../platform/ui/UiTypes";
-import { useMoneyFormatter } from "../../../platform/stores/PriceDisplayStore";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../../platform/support/UiTableFilterModels";
+import type { UiTableColumn, UiTableRow, UiTableSort } from "../../../platform/support/UiTypes";
+import { useMoneyFormatter } from "../../../formatting/stores/PriceDisplayStore";
 import type { DeletedLogColumn } from "../../support/DeletedLogColumnModels";
 import { useCompactViewport } from "../../../platform/logic/CompactViewport";
 import ModelName from "../../../providers/ui/ModelNameComponent.vue";

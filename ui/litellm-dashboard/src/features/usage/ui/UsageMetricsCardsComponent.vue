@@ -4,7 +4,7 @@ import { computed } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { formatNumberWithCommas } from "../../formatting/logic/NumberFormattingLogic";
 import { usageTokenBreakdown } from "../logic/UsageTokenLogic";
 import { requestComposition } from "../logic/UsageRequestCompositionLogic";

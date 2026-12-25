@@ -228,7 +228,7 @@
 }
 .access-permission-summary:not(.access-permission-summary--inline) > .vk-permission-summary {
 	display: grid;
-	grid-template-columns: 1fr;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 	gap: 24px;
 }
 .access-permission-summary:not(.access-permission-summary--inline) > .vk-permission-summary > section {
@@ -244,14 +244,4 @@
 }
 .access-permission-summary--inline > header > h3 {
 	font-weight: 500;
-}
-@media (min-width: 768px) {
-	.access-permission-summary:not(.access-permission-summary--inline) > .vk-permission-summary {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-}
-@media (min-width: 1024px) {
-	.access-permission-summary:not(.access-permission-summary--inline) > .vk-permission-summary {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-	}
 }

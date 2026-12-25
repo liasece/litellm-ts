@@ -1,6 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { reactive, ref } from "vue";
-import { proxyConfigApi, type ProxyConfigField } from "../../proxy-config/api/ProxyConfigApi";
+import { proxyConfigApi, type ProxyConfigField } from "../../proxy-config/data/ProxyConfigData";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import { LOGS_OPTIONAL_COLUMNS, type LogsOptionalColumnId } from "../support/LogsModels";
 const known = new Set<string>(LOGS_OPTIONAL_COLUMNS.map((column) => column.id));

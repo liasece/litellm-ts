@@ -1,6 +1,6 @@
 import { Providers, provider_map } from "../../providers/data/ProviderCatalogData";
 import { isSubscriptionProviderSlug, providerSlugFromValue } from "../../subscriptions/logic/SubscriptionProviderLogic";
-import type { UiSelectOption } from "../../platform/ui/UiTypes";
+import type { UiSelectOption } from "../../platform/support/UiTypes";
 import type { ProviderMetadata } from "../support/ModelModels";
 export function providerModels(provider: string, costs: Record<string, Record<string, unknown>>): string[] {
 	const mapped = provider_map[provider],

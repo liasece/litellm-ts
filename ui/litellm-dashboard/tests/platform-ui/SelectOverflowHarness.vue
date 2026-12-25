@@ -3,7 +3,7 @@ import { ref } from "vue";
 import UiSelect from "../../src/features/platform/ui/UiSelect.vue";
 import AccessFieldComponent from "../../src/features/access-control/ui/AccessFieldComponent.vue";
 import AccessModelOverflowComponent from "../../src/features/access-control/ui/AccessModelOverflowComponent.vue";
-import type { UiControlSize, UiValue } from "../../src/features/platform/ui/UiTypes";
+import type { UiControlSize, UiValue } from "../../src/features/platform/support/UiTypes";
 const options = ref([
 	{ value: "alpha", label: "Alpha model" },
 	{ value: "beta", label: "Beta model" },

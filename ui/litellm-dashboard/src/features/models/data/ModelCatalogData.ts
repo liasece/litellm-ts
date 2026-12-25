@@ -1,20 +1,17 @@
+import { sessionSignal } from "../../gateway/data/SessionScope";
 import { t } from "@/features/platform/i18n/Locale";
-import { requestJson } from "../../platform/api/HttpApiClient";
-import { modelsApi } from "../api/ModelsApi";
+import { queryTeams } from "../../access-control/data/AccessData";
+import { queryUiSettings } from "../../application/data/ApplicationData";
+import { modelsApi } from "./ModelsData";
 import { emptyModelCatalog, modelRecord, type ModelCatalog, type ProviderMetadata } from "../support/ModelModels";
 import type { KeyTeam } from "../../virtual-keys/support/VirtualKeyModels";
-let providerCache: { at: number; value: ProviderMetadata[] } | null = null;
-export async function loadProviderFields(): Promise<ProviderMetadata[]> {
-	if (providerCache && Date.now() - providerCache.at < 86400000) return providerCache.value;
-	const value = await modelsApi.fetchProviderFields();
-	providerCache = { at: Date.now(), value };
-	return value;
-}
+export const loadProviderFields = modelsApi.fetchProviderFields;
 function records(value: unknown, key: string): Record<string, unknown>[] {
 	const values = Array.isArray(value) ? value : modelRecord(value)[key];
 	return Array.isArray(values) ? values.map(modelRecord) : [];
 }
 export async function loadModelCatalog(): Promise<ModelCatalog> {
+	const owner = sessionSignal();
 	const result = emptyModelCatalog();
 	const keys = ["costs", "credentials", "models", "accessGroups", "hub", "router", "providerFields", "uiSettings", "teams"] as const;
 	const loaded = await Promise.allSettled([
@@ -25,9 +22,11 @@ export async function loadModelCatalog(): Promise<ModelCatalog> {
 		modelsApi.fetchModelHub(),
 		modelsApi.fetchCallbacks(),
 		loadProviderFields(),
-		requestJson("/get/ui_settings"),
-		requestJson("/team/list"),
+		queryUiSettings(),
+		queryTeams(),
 	]);
+	// 单项请求先后完成，退出时已完成的旧会话字段也不能拼入新目录。
+	if (owner.aborted) return result;
 	for (let index = 0; index < loaded.length; index++) {
 		const outcome = loaded[index],
 			key = keys[index];

@@ -4,19 +4,18 @@ import notificationManager from "../../notifications/logic/NotificationManager";
 import { provideKeyFormIdentity } from "../support/KeyFormIdentity";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
-import { requestJson } from "../../platform/api/HttpApiClient";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
-import { virtualKeysApi } from "../api/VirtualKeysApi";
-import { loadKeyCatalog } from "../data/KeyCatalogData";
+import { virtualKeysApi } from "../data/VirtualKeysData";
+import { loadKeyCatalog, teamModels } from "../data/KeyCatalogData";
 import { applyKeyPrefill, createKeyDraft, validateKeyDraft } from "../logic/KeyDraftLogic";
 import { buildKeyPayload } from "../logic/KeyPayloadLogic";
 import { budgetFields, detailsFields } from "../render/KeyFormPresentation";
-import { emptyKeyCatalog, markKeyField, recordValue, type KeyCatalog, type VirtualKey } from "../support/VirtualKeyModels";
+import { emptyKeyCatalog, markKeyField, type KeyCatalog, type VirtualKey } from "../support/VirtualKeyModels";
 import KeyAccordion from "./KeyAccordionComponent.vue";
 import KeyOwnershipFields from "./KeyOwnershipFieldsComponent.vue";
 import KeyFormFields from "./KeyFormFieldsComponent.vue";
@@ -56,7 +55,9 @@ const availableModels = ref<string[]>([]);
 const models = computed(() => (availableModels.value.length ? availableModels.value : catalog.value.models));
 const disabled = computed(() => models.value.includes("no-default-models") && !draft.value.team_id);
 const budgets = computed(() => budgetFields(selectedTeam.value, true, formatMoney));
-let generation = 0;
+let generation = 0,
+	opening = 0;
+const catalogLoading = ref(false);
 let modelRequest: AbortController | null = null;
 watch(optionalOpen, (value) => {
 	if (value) {
@@ -72,15 +73,8 @@ watch(
 		if (!open.value) return;
 		modelRequest = new AbortController();
 		try {
-			const value = await requestJson(
-				"/models?include_model_access_groups=True&return_wildcard_routes=True" +
-					(teamId ? "&team_id=" + encodeURIComponent(teamId) : ""),
-				{ signal: modelRequest.signal },
-			);
-			if (generation === current) {
-				const data = recordValue(value).data;
-				availableModels.value = Array.isArray(data) ? data.map((model) => String(recordValue(model).id || "")).filter(Boolean) : [];
-			}
+			const value = await teamModels(teamId, modelRequest.signal);
+			if (generation === current) availableModels.value = value;
 		} catch {
 			if (generation === current) availableModels.value = [];
 		}
@@ -88,7 +82,11 @@ watch(
 );
 watch(
 	open,
-	async (value) => {
+	async (value, _, cleanup) => {
+		opening++;
+		pending.value = false;
+		catalogLoading.value = false;
+		secret.value = "";
 		if (!value) {
 			generation++;
 			modelRequest?.abort();
@@ -100,7 +98,21 @@ watch(
 		errors.value = {};
 		error.value = "";
 		availableModels.value = [];
-		if (!props.catalog) catalogData.value = await loadKeyCatalog(props.teamId);
+		if (!props.catalog) {
+			const controller = new AbortController();
+			cleanup(() => controller.abort());
+			catalogLoading.value = true;
+			try {
+				const next = await loadKeyCatalog(props.teamId, controller.signal);
+				if (controller.signal.aborted) return;
+				catalogData.value = next;
+			} catch (reason) {
+				if (!controller.signal.aborted) error.value = String(reason);
+				return;
+			} finally {
+				if (!controller.signal.aborted) catalogLoading.value = false;
+			}
+		}
 		if (!open.value) return;
 		draft.value.team_id = props.teamId || "";
 		const team = catalog.value.teams.find((team) => team.team_id === props.teamId);
@@ -110,6 +122,8 @@ watch(
 	{ immediate: true },
 );
 async function submit() {
+	if (pending.value || catalogLoading.value) return;
+	const current = opening;
 	errors.value = validateKeyDraft(draft.value, {
 		creating: true,
 		team: selectedTeam.value,
@@ -132,6 +146,7 @@ async function submit() {
 			customKeysDisabled: customDisabled.value,
 		});
 		const response = await virtualKeysApi.createKey(payload);
+		if (current !== opening) return;
 		notificationManager.success(t("Virtual Key Created"));
 		secret.value = String(response.key || "");
 		draft.value = createKeyDraft();
@@ -142,16 +157,18 @@ async function submit() {
 		emit("created", response);
 		if (!secret.value) open.value = false;
 	} catch (reason: unknown) {
+		if (current !== opening) return;
 		error.value = reason instanceof Error ? reason.message : t("Error creating key");
 		notificationManager.fromBackend(reason);
 	} finally {
-		pending.value = false;
+		if (current === opening) pending.value = false;
 	}
 }
 function createdUser(id: string) {
 	draft.value.user_id = id;
 }
 onBeforeUnmount(() => {
+	opening++;
 	generation++;
 	modelRequest?.abort();
 });
@@ -166,7 +183,8 @@ provideKeyFormIdentity("key-create");
 		:aria-label="t('Create New Key')"
 		class="vk-create-modal"
 	>
-		<form class="vk-create-form" @submit.prevent="submit">
+		<div v-if="catalogLoading" role="status">{{ t("Loading...") }}</div>
+		<form v-else class="vk-create-form" @submit.prevent="submit">
 			<h2 class="vk-create-title">{{ t("Create New Key") }}</h2>
 			<UiAlert v-if="error" type="error" class="vk-form-error">{{ error }}</UiAlert>
 			<KeyField
@@ -235,7 +253,7 @@ provideKeyFormIdentity("key-create");
 					</KeyAccordion>
 				</section>
 			</template>
-			<footer class="vk-form-submit">
+			<footer class="vk-form-submit ui-safe-actions">
 				<UiButton type="submit" :loading="pending" :disabled="disabled">{{ t("Create Key") }}</UiButton>
 			</footer>
 		</form>

@@ -17,7 +17,7 @@ import {
 	quotaWindowPeriodSeconds,
 	remainingTone,
 	roundedRemainingPercent,
-} from "../../platform/logic/QuotaDisplayLogic";
+} from "../../formatting/logic/QuotaDisplayLogic";
 import { useRelativeTimeClock } from "../../platform/stores/RelativeTimeClock";
 import { activeRequestsForAccount, type ActiveRequestsTarget } from "../logic/ActiveRequestLogic";
 import { accountHealthBadge } from "../logic/AccountHealthLogic";

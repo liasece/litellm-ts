@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, normalizeStyle, ref, useAttrs, watch } from "vue";
-import type { UiAppearance, UiControlSize } from "./UiTypes";
+import type { UiAppearance, UiControlSize } from "../support/UiTypes";
 
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(

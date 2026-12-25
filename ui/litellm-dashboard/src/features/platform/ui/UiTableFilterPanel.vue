@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
-import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField, UiTableFilterMatch } from "./UiTableFilterModels";
-import { defaultFilterMatch } from "./UiTableFilterModels";
-import { createRemoteFilterChoices } from "./UiRemoteFilterChoices";
-import ModelName from "../../providers/ui/ModelNameComponent.vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField, UiTableFilterMatch } from "../support/UiTableFilterModels";
+import { defaultFilterMatch, filterLabelKey } from "../support/UiTableFilterModels";
+import { createRemoteFilterChoices } from "../data/RemoteFilterChoices";
+const FilterLabel = inject(filterLabelKey, null);
 
 /** 面板内的一个待提交值；多选字段可以有多项，文本字段最多一项。 */
 interface FilterSelection {
 	value: string;
 	text: string;
-	/** 候选值是模型时携带图标来源；提交后成为筛选标签上的模型图标。 */
-	iconModel?: string;
+	/** 候选图标在提交后由标签沿用。 */
+	iconKey?: string;
 }
 
 interface FilterDraft {
@@ -43,7 +43,7 @@ function selectionOf(field: UiTableFilterField, value: string): FilterSelection 
 for (const field of props.fields) {
 	const selected = props.active.filter((filter) => filter.key === field.key && filter.value);
 	drafts[field.key] = {
-		selections: selected.map((filter) => ({ value: filter.value, text: filter.text || filter.value, iconModel: filter.iconModel })),
+		selections: selected.map((filter) => ({ value: filter.value, text: filter.text || filter.value, iconKey: filter.iconKey })),
 		match: selected[0]?.match ?? defaultFilterMatch(field),
 	};
 	queries[field.key] = "";
@@ -85,7 +85,7 @@ function visibleChoices(field: UiTableFilterField): readonly UiTableFilterChoice
 	// 已选项跨搜索保留；服务端分页返回同一个 ID 时使用完整的候选信息。
 	const found = new Set(list.map((choice) => choice.value));
 	const missing = drafts[field.key].selections.filter((selection) => !found.has(selection.value));
-	list.unshift(...missing.map((selection) => ({ value: selection.value, label: selection.text, iconModel: selection.iconModel })));
+	list.unshift(...missing.map((selection) => ({ value: selection.value, label: selection.text, iconKey: selection.iconKey })));
 	const query = (queries[field.key] ?? "").trim().toLocaleLowerCase();
 	if (!query || field.control.kind === "remote") return list;
 	return list.filter((choice) => choice.label.toLocaleLowerCase().includes(query) || choice.value.toLocaleLowerCase().includes(query));
@@ -116,11 +116,11 @@ function choose(field: UiTableFilterField, choice: UiTableFilterChoice): void {
 	const existing = draft.selections.findIndex((selection) => selection.value === choice.value);
 	if (multiple(field)) {
 		if (existing >= 0) draft.selections.splice(existing, 1);
-		else draft.selections.push({ value: choice.value, text: choice.label, iconModel: choice.iconModel });
+		else draft.selections.push({ value: choice.value, text: choice.label, iconKey: choice.iconKey });
 		commit();
 		return;
 	}
-	draft.selections = existing >= 0 ? [] : [{ value: choice.value, text: choice.label, iconModel: choice.iconModel }];
+	draft.selections = existing >= 0 ? [] : [{ value: choice.value, text: choice.label, iconKey: choice.iconKey }];
 	resetQuery(field);
 	commit();
 }
@@ -205,7 +205,7 @@ function commit(): void {
 				value,
 				text: selection.text.trim() || value,
 				match: draft.match,
-				...(selection.iconModel ? { iconModel: selection.iconModel } : {}),
+				...(selection.iconKey ? { iconKey: selection.iconKey } : {}),
 			});
 		}
 	}
@@ -307,13 +307,10 @@ onBeforeUnmount(() => {
 					>
 						<span class="ui-filter-option__main">
 							<span class="ui-filter-option__label">
-								<ModelName
-									v-if="choice.iconModel"
-									:model="choice.iconModel"
-									:name="choice.label"
-									:size="14"
-									:truncate="true"
-								/><template v-else>{{ choice.label }}</template>
+								<FilterLabel v-if="choice.iconKey && FilterLabel" :icon="choice.iconKey" :text="choice.label" /><template
+									v-else
+									>{{ choice.label }}</template
+								>
 							</span>
 							<span v-if="choice.description" class="ui-filter-option__description">{{ choice.description }}</span>
 						</span>

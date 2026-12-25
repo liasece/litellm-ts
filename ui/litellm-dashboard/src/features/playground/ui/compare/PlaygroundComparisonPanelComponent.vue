@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
-import type { ComparisonInstance, ComparisonSettings } from "../../support/PlaygroundCompareModels";
-import type { PlaygroundCompareStore } from "../../stores/PlaygroundCompareStore";
-import type { UiValue } from "../../../platform/ui/UiTypes";
+import type { ComparisonSettings } from "../../support/PlaygroundCompareModels";
+import type { ComparisonInstance, PlaygroundCompareStore } from "../../stores/PlaygroundCompareStore";
+import type { UiValue } from "../../../platform/support/UiTypes";
 import { modelOptions } from "../../data/PlaygroundEndpointData";
 import UiSelect from "../../../platform/ui/UiSelect.vue";
 import UiCheckbox from "../../../platform/ui/UiCheckbox.vue";

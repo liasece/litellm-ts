@@ -1,6 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive } from "vue";
-import { fetchChoicePage, type ChoiceKind, type PaginatedChoice } from "../api/PaginatedChoiceApi";
+import { fetchChoicePage, type ChoiceKind, type PaginatedChoice } from "../data/PaginatedChoiceData";
 export function createPaginatedChoiceStore(kind: ChoiceKind, pageSize = 50, fetchPage = fetchChoicePage) {
 	const state = reactive({
 		options: [] as PaginatedChoice[],
@@ -16,7 +16,7 @@ export function createPaginatedChoiceStore(kind: ChoiceKind, pageSize = 50, fetc
 		request: AbortController | null = null,
 		timer: ReturnType<typeof setTimeout> | null = null;
 	async function load(append = false) {
-		if (disposed || (append && (state.loading || state.loadingMore || state.page >= state.pages))) return;
+		if (disposed || (append && (timer !== null || state.loading || state.loadingMore || state.page >= state.pages))) return;
 		const current = ++generation;
 		request?.abort();
 		request = new AbortController();
@@ -24,7 +24,8 @@ export function createPaginatedChoiceStore(kind: ChoiceKind, pageSize = 50, fetc
 		else state.loading = true;
 		state.error = null;
 		try {
-			const result = await fetchPage(kind, append ? state.page + 1 : 1, pageSize, state.search, request.signal);
+			const page = append ? state.page + 1 : 1;
+			const result = await fetchPage(kind, page, pageSize, state.search, request.signal);
 			if (disposed || current !== generation) return;
 			const seen = new Set<string>(),
 				options = append ? [...state.options, ...result.options] : result.options;
@@ -33,7 +34,7 @@ export function createPaginatedChoiceStore(kind: ChoiceKind, pageSize = 50, fetc
 				seen.add(option.value);
 				return true;
 			});
-			state.page = result.page;
+			state.page = page;
 			state.pages = result.pages;
 		} catch (error: unknown) {
 			if (!disposed && current === generation && !(error instanceof DOMException && error.name === "AbortError"))
@@ -46,7 +47,13 @@ export function createPaginatedChoiceStore(kind: ChoiceKind, pageSize = 50, fetc
 		}
 	}
 	function search(value: string) {
+		if (disposed) return;
 		state.search = value;
+		state.options = [];
+		state.page = 0;
+		state.pages = 1;
+		state.loading = true;
+		state.error = null;
 		generation++;
 		request?.abort();
 		state.loadingMore = false;
@@ -62,6 +69,9 @@ export function createPaginatedChoiceStore(kind: ChoiceKind, pageSize = 50, fetc
 	}
 	function dispose() {
 		disposed = true;
+		state.loading = false;
+		state.loadingMore = false;
+		state.options = [];
 		generation++;
 		request?.abort();
 		if (timer !== null) clearTimeout(timer);

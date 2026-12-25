@@ -84,7 +84,7 @@ const modeMapping: Record<string, EndpointType> = {
 	realtime: "realtime",
 };
 export const endpointForMode = (mode: string | undefined): EndpointType => modeMapping[mode ?? ""] ?? "chat";
-export function modelOptions(models: PlaygroundModel[], endpoint?: EndpointType) {
+export function modelOptions(models: readonly PlaygroundModel[], endpoint?: EndpointType) {
 	const candidates = models.filter(
 		(model) =>
 			!endpoint ||

@@ -4,14 +4,14 @@ import { computed, ref } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiSwitch from "../../platform/ui/UiSwitch.vue";
 import UiTable from "../../platform/ui/UiTable.vue";
-import type { UiTableColumn, UiTableRow } from "../../platform/ui/UiTypes";
+import type { UiTableColumn, UiTableRow } from "../../platform/support/UiTypes";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import ProviderLogo from "../../providers/ui/ProviderLogoComponent.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
 import UsageChartLoader from "./UsageChartLoaderComponent.vue";
 import UsageTokensCell from "./UsageTokensCellComponent.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import type { ProviderRanking } from "../support/UsageModels";
 const props = defineProps<{ providerSpend: ProviderRanking[]; loading: boolean; isDateChanging: boolean }>();
 const includeZero = ref(false),

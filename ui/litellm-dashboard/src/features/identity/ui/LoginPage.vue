@@ -33,13 +33,18 @@ async function submit() {
 </script>
 
 <template>
-	<div v-if="auth.state.loading || state.loading" class="identity-loading" role="status" :aria-label="t('Loading')">
+	<div
+		v-if="auth.state.loading || state.loading"
+		class="identity-loading ui-screen ui-screen--flow ui-screen--row"
+		role="status"
+		:aria-label="t('Loading')"
+	>
 		<div class="identity-loading-brand"><ApplicationBrandLogo class="identity-loading-logo" /></div>
 		<div class="identity-loading-progress">
 			<span class="identity-spinner identity-spinner--small"></span><span>{{ t("Loading...") }}</span>
 		</div>
 	</div>
-	<div v-else class="identity-login-background">
+	<div v-else class="identity-login-background ui-screen ui-screen--flow ui-screen--row">
 		<main class="identity-login-card">
 			<div class="identity-login-stack">
 				<div class="identity-login-heading"><ApplicationBrandLogo class="identity-brand-logo" /><UiLanguageSelect /></div>

@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import VirtualKeysTableComponent from "../../virtual-keys/ui/VirtualKeysTableComponent.vue";
 import KeyDetailDrawerComponent from "../../virtual-keys/ui/KeyDetailDrawerComponent.vue";
 import UiPagination from "../../platform/ui/UiPagination.vue";
 import AccessNoticeComponent from "./AccessNoticeComponent.vue";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
 import { keySearchFilters, safeKeySearch } from "../../virtual-keys/logic/KeySearchLogic";
 import { createVirtualKeysStore } from "../../virtual-keys/stores/VirtualKeysStore";
-import { emptyKeyCatalog, type KeyTimeRange, type VirtualKey } from "../../virtual-keys/support/VirtualKeyModels";
+import { type KeyTimeRange, type VirtualKey } from "../../virtual-keys/support/VirtualKeyModels";
 import type { AccessTeam } from "../support/AccessModels";
 const props = defineProps<{ team: AccessTeam }>();
 const store = createVirtualKeysStore(),
 	{ state } = store,
-	catalog = shallowRef(emptyKeyCatalog()),
+	catalog = computed(() => state.catalog),
 	selected = ref<VirtualKey | null>(null),
 	detailOpen = ref(false);
 state.filters.team = props.team.team_id;
@@ -40,27 +40,32 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	if (filters.user) entries.push({ key: "user", label: t("User ID"), value: filters.user, text: filters.user, match: "exact" });
 	return entries;
 });
+let filterRevision = 0;
 async function applyFilters(entries: readonly UiTableActiveFilter[]): Promise<void> {
+	const revision = ++filterRevision;
 	let next = { ...state.filters };
 	for (const entry of entries) {
 		if (entry.key === "alias") {
 			try {
 				next = keySearchFilters(next, await safeKeySearch(entry.value));
 			} catch {
+				if (revision !== filterRevision) return;
 				state.error = t("Use an alias or a key ID. This browser cannot hash keys locally.");
 				return;
 			}
 		} else if (entry.key === "organization" || entry.key === "user") next[entry.key] = entry.value;
 	}
-	void store.filter(next);
+	if (revision === filterRevision) void store.filter(next);
 }
 function setTimeRange(range: { key: string; after: string; before: string } | null) {
 	void store.setTimeRange(range as KeyTimeRange | null);
 }
 function removeFilter(key: string): void {
+	filterRevision++;
 	void store.filter({ ...state.filters, [key]: "" });
 }
 function clearFilters(): void {
+	filterRevision++;
 	void store.resetFilters(props.team.team_id);
 }
 function select(key: VirtualKey) {
@@ -69,12 +74,11 @@ function select(key: VirtualKey) {
 }
 onMounted(() => {
 	void store.refresh();
-	void store.catalog(props.team.team_id).then((value) => {
-		catalog.value = value;
-	});
+	void store.catalog(props.team.team_id);
 	window.addEventListener("storage", store.refresh);
 });
 onBeforeUnmount(() => {
+	filterRevision++;
 	window.removeEventListener("storage", store.refresh);
 	store.dispose();
 });

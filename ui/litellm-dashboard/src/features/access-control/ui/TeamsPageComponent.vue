@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onBeforeUnmount, onMounted, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
@@ -20,13 +20,13 @@ import TeamFormDialogComponent from "./TeamFormDialogComponent.vue";
 import TeamDetailsComponent from "./TeamDetailsComponent.vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { createTeamsStore } from "../stores/TeamsStore";
-import { loadAccessCatalog } from "../data/AccessCatalogData";
+import { accessCatalogData } from "../data/AccessCatalogData";
 import { canManageTeams } from "../logic/AccessPermissionLogic";
 import { objectValue } from "../logic/ResourceDraftLogic";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
-import { emptyAccessCatalog, type AccessRecord, type AccessTeam } from "../support/AccessModels";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
+import { type AccessRecord, type AccessTeam } from "../support/AccessModels";
 import "../styles/AccessStyles.css";
 const auth = useAuthenticationStore(),
 	application = useApplicationStore(),
@@ -34,8 +34,9 @@ const auth = useAuthenticationStore(),
 	userId = computed(() => auth.state.session?.user_id ?? ""),
 	premium = computed(() => auth.state.session?.premium_user ?? false),
 	money = useMoneyFormatter(),
-	catalog = shallowRef(emptyAccessCatalog());
-const store = createTeamsStore(role.value, userId.value, () => application.initialize()),
+	directory = accessCatalogData(),
+	{ catalog } = directory;
+const store = createTeamsStore(role.value, userId.value, refreshDirectory),
 	{ state, rows } = store;
 const createdTime = useTimeRangeFilter<AccessRecord>({
 	key: "created_at",
@@ -142,6 +143,12 @@ function open(value: AccessTeam, edit = false) {
 	state.detailId = value.team_id;
 	state.editDetail = edit;
 }
+async function refreshDirectory() {
+	await Promise.all([directory.load(), application.initialize()]);
+}
+async function changed() {
+	await Promise.all([store.refresh(), refreshDirectory()]);
+}
 function org(value: AccessTeam) {
 	return (
 		catalog.value.organizations.find((org) => org.organization_id === value.organization_id)?.organization_alias ||
@@ -159,19 +166,14 @@ async function copy(value: AccessTeam) {
 }
 onMounted(() => {
 	void store.refresh();
-	void loadAccessCatalog()
-		.then((value) => {
-			catalog.value = value;
-		})
-		.catch((error) => {
-			state.error = error instanceof Error ? error.message : t("Failed to load team options");
-		});
+	void directory.load();
 });
 onBeforeUnmount(store.dispose);
+onBeforeUnmount(directory.dispose);
 </script>
 <template>
 	<div class="ui-page-stack access-teams-page">
-		<AccessNoticeComponent :error="state.error" :message="state.message" />
+		<AccessNoticeComponent :error="state.error || directory.error.value" :message="state.message" />
 		<template v-if="!state.detailId">
 			<UiPageHeader :title="t('Teams')">
 				<template #description>{{ t("Manage teams, members, and their access to models and budgets") }}</template>
@@ -322,7 +324,7 @@ onBeforeUnmount(store.dispose);
 			:premium="premium"
 			:disable-team-admin-delete="Boolean(objectValue(application.state.settings).disable_team_admin_delete_team_user)"
 			@close="state.detailId = ''"
-			@changed="store.refresh"
+			@changed="changed"
 		/><TeamFormDialogComponent
 			v-model:open="state.createOpen"
 			:catalog="catalog"

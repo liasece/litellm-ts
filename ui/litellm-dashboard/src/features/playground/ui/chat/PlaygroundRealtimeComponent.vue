@@ -8,7 +8,7 @@ import UiInput from "../../../platform/ui/UiInput.vue";
 import UiButton from "../../../platform/ui/UiButton.vue";
 import UiIcon from "../../../platform/ui/UiIcon.vue";
 import UiSelect from "../../../platform/ui/UiSelect.vue";
-const props = defineProps<{ auth: PlaygroundAuth; model: string; baseUrl?: string }>(),
+const props = defineProps<{ active: boolean; auth: PlaygroundAuth; model: string; baseUrl?: string }>(),
 	store = createPlaygroundRealtimeStore({
 		auth: () => props.auth,
 		model: () => props.model,
@@ -21,6 +21,12 @@ watch(
 	async () => {
 		await nextTick();
 		end.value?.scrollIntoView({ behavior: "smooth", block: "end" });
+	},
+);
+watch(
+	() => props.active,
+	(visible) => {
+		if (!visible) store.disconnect();
 	},
 );
 onBeforeUnmount(store.dispose);

@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, onMounted } from "vue";
 import { createDeletedLogsStore } from "../../stores/DeletedLogsStore";
 import { deletedKeyColumns } from "../../support/DeletedLogColumnModels";
 import type { DeletedKeyFilters } from "../../support/DeletedLogFilterModels";
-import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../../platform/ui/UiTableFilterModels";
+import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../../platform/support/UiTableFilterModels";
 import { useApplicationStore } from "../../../application/stores/ApplicationStore";
 import DeletedRecordsTableComponent from "./DeletedRecordsTableComponent.vue";
 import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../../platform/ui/useTimeRangeFilter";

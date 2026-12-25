@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { usageGeometry, usageIndexAt } from "./SessionUsageRender";
 import { inputHitRate } from "../logic/SessionDetailLogic";
-import type { SessionUsagePoint } from "../api/SessionDetailApi";
+import type { SessionUsagePoint } from "../data/SessionDetailData";
 
 function point(id: string, prompt: number, events: string[]): SessionUsagePoint {
 	return {

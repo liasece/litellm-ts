@@ -189,8 +189,8 @@
 	flex-direction: column;
 	gap: 12px;
 	width: min(288px, calc(100vw - 16px));
-	max-height: min(80vh, 640px);
-	overflow: hidden;
+	max-height: min(80vh, 640px, calc(var(--ui-viewport-height) - 16px));
+	overflow-y: auto;
 	padding: 12px;
 	border: 1px solid #e5e7eb;
 	border-radius: 10px;
@@ -421,7 +421,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	max-width: 320px;
+	max-width: min(100%, 320px);
 	padding: 2px 4px 2px 10px;
 	border: 1px solid #cfe0fa;
 	border-radius: 999px;
@@ -485,7 +485,7 @@
 	text-decoration: underline;
 }
 
-.ui-active-filters__model {
+.ui-active-filters__decorated {
 	max-width: 200px;
 }
 

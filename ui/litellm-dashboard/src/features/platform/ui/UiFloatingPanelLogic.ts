@@ -11,6 +11,8 @@ export interface FloatingPanelSize {
 }
 
 export interface FloatingViewportSize {
+	top?: number;
+	left?: number;
 	width: number;
 	height: number;
 }
@@ -30,6 +32,8 @@ export interface FloatingPanelOptions {
 	 * 贴着触发器下边缘，高度上限交给 `maxHeight`，由面板内部的列表滚动。
 	 */
 	fill?: boolean;
+	/** 触发器被键盘遮挡时，保留输入与至少一行候选的高度。 */
+	minHeight?: number;
 }
 
 export interface FloatingPanelPosition {
@@ -57,17 +61,24 @@ export function computeFloatingPanelPosition(
 ): FloatingPanelPosition {
 	const gap = options.gap ?? 8;
 	const margin = options.margin ?? 8;
-	const left = clamp(options.align === "end" ? anchor.right - panel.width : anchor.left, margin, viewport.width - panel.width - margin);
+	const leftEdge = viewport.left ?? 0;
+	const topEdge = viewport.top ?? 0;
+	const bottomEdge = topEdge + viewport.height;
+	const left = clamp(
+		options.align === "end" ? anchor.right - panel.width : anchor.left,
+		leftEdge + margin,
+		leftEdge + viewport.width - panel.width - margin,
+	);
 	const below = anchor.bottom + gap;
 	if (options.fill) {
 		// 选项异步到达时高度可能相差几十倍，定位只由触发器和视口决定。
 		// 极端贴底时至少保留一行可滚动区域，避免 0 高面板。
-		const top = clamp(below, margin, viewport.height - margin - 48);
-		return { top, left, maxHeight: Math.max(1, viewport.height - margin - top) };
+		const top = clamp(below, topEdge + margin, bottomEdge - margin - (options.minHeight ?? 48));
+		return { top, left, maxHeight: Math.max(1, bottomEdge - margin - top) };
 	}
-	const fitsBelow = below + panel.height <= viewport.height - margin;
+	const fitsBelow = below + panel.height <= bottomEdge - margin;
 	return {
-		top: clamp(fitsBelow ? below : anchor.top - panel.height - gap, margin, viewport.height - panel.height - margin),
+		top: clamp(fitsBelow ? below : anchor.top - panel.height - gap, topEdge + margin, bottomEdge - panel.height - margin),
 		left,
 	};
 }

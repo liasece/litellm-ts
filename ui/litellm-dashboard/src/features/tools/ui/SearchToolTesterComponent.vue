@@ -5,7 +5,7 @@ import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import AccessHeroIconComponent from "../../access-control/ui/AccessHeroIconComponent.vue";
-import { searchToolsApi } from "../api/SearchToolsApi";
+import { searchToolsApi } from "../data/SearchToolsData";
 import type { SearchResult } from "../support/SearchToolModels";
 const props = defineProps<{ name: string }>();
 const emit = defineEmits<{ error: [message: string]; notice: [message: string] }>();

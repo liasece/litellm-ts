@@ -25,7 +25,7 @@ export function createBrowserPreferencesStore(
 		}
 	}
 	function changed(event: Event) {
-		const key = "key" in event ? event.key : (event as CustomEvent<{ key?: string }>).detail?.key;
+		const key = "key" in event ? event.key : undefined;
 		refresh(typeof key === "string" ? key : undefined);
 	}
 	function setPreference(key: string, enabled: boolean) {

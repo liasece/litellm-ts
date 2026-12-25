@@ -1,15 +1,19 @@
+import { createPlaygroundSessionData } from "../data/PlaygroundSessionData";
+import type { WebUiSessionInfo } from "../../identity/support/IdentityModels";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, shallowReactive } from "vue";
 import { z } from "zod";
 import { createChatHistoryStore } from "./ChatHistoryStore";
-import { fetchModelGroupIcons, type ModelGroupIcons } from "../../providers/api/ModelGroupIconsApi";
-import { sendInference } from "../api/PlaygroundInferenceApi";
+import { fetchModelGroupIcons, type ModelGroupIcons } from "../../providers/data/ModelGroupIconsData";
+import { sendInference } from "../data/PlaygroundInferenceData";
 import type { ChatComparisonExchange } from "../support/ChatModels";
 import type { PlaygroundRequest } from "../support/PlaygroundModels";
 import { messageManager } from "../../notifications/logic/MessageManager";
 const modelKey = "litellm_chat_selected_models";
-export function createChatInferenceStore(navigate: (id: string | null, replace?: boolean) => void) {
-	const history = createChatHistoryStore(),
+export function createChatInferenceStore(navigate: (id: string | null, replace?: boolean) => void, session: WebUiSessionInfo | null) {
+	const data = createPlaygroundSessionData(session, dispose);
+	let disposed = false;
+	const history = createChatHistoryStore(data.local),
 		state = shallowReactive({
 			models: [] as string[],
 			modelIcons: new Map() as ModelGroupIcons,
@@ -29,23 +33,30 @@ export function createChatInferenceStore(navigate: (id: string | null, replace?:
 	const comparisonControllers = new Map<string, AbortController>();
 	function persistModels() {
 		try {
-			localStorage.setItem(modelKey, JSON.stringify(state.selected));
+			data.local?.setItem(modelKey, JSON.stringify(state.selected));
 		} catch {
 			/* Model selection remains available in this session. */
 		}
 	}
 	async function load() {
-		modelController = new AbortController();
+		if (disposed) return;
+		modelController?.abort();
+		const controller = new AbortController();
+		modelController = controller;
+		state.loadingModels = true;
+		const initial = state.selected;
 		try {
-			const icons = await fetchModelGroupIcons(modelController.signal);
+			const icons = await fetchModelGroupIcons(controller.signal);
+			if (controller.signal.aborted) return;
 			const models = [...icons.keys()].sort((a, b) => a.localeCompare(b));
 			state.modelIcons = icons;
 			state.models = models;
+			if (initial !== state.selected) return;
 			let saved: string[] = [];
 			try {
 				saved = z
 					.array(z.string())
-					.parse(JSON.parse(localStorage.getItem(modelKey) || "[]"))
+					.parse(JSON.parse(data.local?.getItem(modelKey) || "[]"))
 					.filter((model) => models.includes(model));
 			} catch {
 				/* Ignore invalid preferences. */
@@ -53,14 +64,19 @@ export function createChatInferenceStore(navigate: (id: string | null, replace?:
 			state.selected = saved.length ? saved : models.slice(0, 1);
 			persistModels();
 		} catch {
-			if (!modelController.signal.aborted) messageManager.error(t("Could not load models"));
+			if (!controller.signal.aborted) messageManager.error(t("Could not load models"));
 		} finally {
-			state.loadingModels = false;
+			if (modelController === controller) {
+				state.loadingModels = false;
+				modelController = undefined;
+			}
 		}
 	}
 	function toggleModel(model: string) {
 		if (state.selected.includes(model)) state.selected = state.selected.filter((item) => item !== model);
 		else if (state.selected.length < 3) state.selected = [...state.selected, model];
+		else return;
+		state.responseId = null;
 		persistModels();
 	}
 	function stop() {
@@ -102,7 +118,7 @@ export function createChatInferenceStore(navigate: (id: string | null, replace?:
 	}
 	async function sendSingle(text: string, override?: { role: string; content: string }[]) {
 		const input = text.trim();
-		if (!input || !state.selected.length || state.streaming) return;
+		if (disposed || !input || !state.selected.length || loading.value) return;
 		const model = state.selected[0];
 		state.input = "";
 		let id = history.state.activeId;
@@ -133,7 +149,11 @@ export function createChatInferenceStore(navigate: (id: string | null, replace?:
 		let content = "",
 			reasoning = "";
 		const conversationId = id;
-		const currentConversation = () => generation === current && history.state.activeId === conversationId;
+		const currentConversation = () =>
+			generation === current &&
+			history.state.activeId === conversationId &&
+			state.selected[0] === model &&
+			!controller.signal.aborted;
 		try {
 			await sendInference(
 				{ ...request(model, input, messages, controller.signal, "responses"), previousResponseId: previous },
@@ -167,7 +187,7 @@ export function createChatInferenceStore(navigate: (id: string | null, replace?:
 	}
 	async function sendComparison(text: string) {
 		const input = text.trim();
-		if (!input || !state.selected.length || loading.value) return;
+		if (disposed || !input || !state.selected.length || loading.value) return;
 		state.input = "";
 		const before = [...state.exchanges],
 			index = before.length,
@@ -229,9 +249,17 @@ export function createChatInferenceStore(navigate: (id: string | null, replace?:
 		}
 	}
 	function dispose() {
+		if (disposed) return;
+		disposed = true;
+		data.dispose();
 		generation++;
+		state.streaming = false;
+		state.streamingModels = new Set();
+		state.loadingModels = false;
 		stop();
 		modelController?.abort();
+		comparisonControllers.clear();
+		singleController = undefined;
 		history.dispose();
 	}
 	return { state, history, comparison, loading, load, toggleModel, stop, select, newChat, submit, edit, remove, dispose };

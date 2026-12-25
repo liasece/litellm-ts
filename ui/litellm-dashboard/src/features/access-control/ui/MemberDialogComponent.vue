@@ -50,12 +50,12 @@ const roles = props.organization
 		];
 watch(
 	() => props.open,
-	(open) => {
-		if (open) store.reset(undefined, props.organization ? "internal_user" : "user");
-	},
+	() => store.reset(undefined, props.organization ? "internal_user" : "user"),
+	{ immediate: true },
 );
 onBeforeUnmount(store.dispose);
 function submit() {
+	if (!state.draft.user_id || props.pending) return;
 	state.error = "";
 	if (!state.draft.role) {
 		state.error = t("Please select a role!");
@@ -84,23 +84,26 @@ function submit() {
 			<UiFormField :label="t('Email')" for="member-search-email" horizontal
 				><UiSelect
 					id="member-search-email"
-					:model-value="state.draft.user_email"
+					:model-value="state.draft.user_id"
 					:options="
 						state.field === 'user_email'
 							? state.options.map((user) => ({
-									value: user.user_email || user.user_id,
+									value: user.user_id,
 									label: user.user_email || user.user_id,
 								}))
 							: []
 					"
 					searchable
 					:filterable="false"
-					:loading="state.loading"
+					:loading="state.loading && state.field === 'user_email'"
+					:disabled="pending"
 					clearable
 					:placeholder="t('Search by email')"
 					@search="store.search($event, 'user_email')"
 					@update:model-value="store.select"
-			/></UiFormField>
+					><template #value>{{ state.draft.user_email || state.draft.user_id }}</template></UiSelect
+				></UiFormField
+			>
 			<p class="access-member-or">{{ t("OR") }}</p>
 			<UiFormField :label="t('User ID')" for="member-search-id" horizontal
 				><UiSelect
@@ -109,18 +112,19 @@ function submit() {
 					:options="state.field === 'user_id' ? state.options.map((user) => ({ value: user.user_id, label: user.user_id })) : []"
 					searchable
 					:filterable="false"
-					:loading="state.loading"
+					:loading="state.loading && state.field === 'user_id'"
+					:disabled="pending"
 					clearable
 					:placeholder="t('Search by user ID')"
 					@search="store.search($event, 'user_id')"
 					@update:model-value="store.select"
 			/></UiFormField>
 			<UiFormField :label="t('Member Role')" for="member-role" required horizontal
-				><UiSelect id="member-role" v-model="state.draft.role" :options="roles"
+				><UiSelect id="member-role" :disabled="pending" v-model="state.draft.role" :options="roles"
 			/></UiFormField>
 			<footer class="access-form-footer">
 				<UiButton :disabled="pending" @click="emit('update:open', false)">{{ t("Cancel") }}</UiButton
-				><UiButton variant="primary" type="submit" :loading="pending"
+				><UiButton variant="primary" type="submit" :loading="pending" :disabled="!state.draft.user_id"
 					><template #icon><UiIcon name="UserAddOutlined" /></template>{{ t("Add Member") }}</UiButton
 				>
 			</footer>

@@ -1,6 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { shallowReactive } from "vue";
-import { dailyActivityApi } from "../api/DailyActivityApi";
+import { dailyActivityApi } from "../data/DailyActivityData";
 import type {
 	DailyActivityResponse,
 	UsageDetailResponse,
@@ -129,7 +129,8 @@ export function createUsageOverviewStore(api: UsageInsightsApi = dailyActivityAp
 		state.fullLoading = true;
 		state.fullError = null;
 		try {
-			return await api.full(query, controller.signal);
+			const result = await api.full(query, controller.signal);
+			return controller.signal.aborted ? null : result;
 		} catch (error: unknown) {
 			if (!controller.signal.aborted) state.fullError = messageOf(error);
 			return null;

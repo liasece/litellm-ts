@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { getApiBaseUrl } from "../../platform/api/HttpApiClient";
+import { gatewayLogoUrl } from "../data/BrandAssets";
 import { useApplicationStore } from "../stores/ApplicationStore";
 
 const application = useApplicationStore();
-const fallback = computed(() => getApiBaseUrl() + "/get_image");
+const fallback = computed(() => gatewayLogoUrl());
 const source = computed(() => application.displayedTheme.value.logo_url || fallback.value);
 
 /**

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref } from "vue";
-import { nextUiIdentity } from "../../platform/ui/UiIdentity";
+import { nextUiIdentity } from "../../platform/support/UiIdentity";
 import PrivacyPlaceholderText from "./PrivacyPlaceholderText.vue";
 defineOptions({ name: "JsonTreeNode" });
 const props = withDefaults(

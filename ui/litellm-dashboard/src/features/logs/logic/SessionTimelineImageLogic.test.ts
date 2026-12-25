@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MessagePart } from "../support/PrettyMessagesModels";
 import { messageImageSource } from "./SessionTimelineImageLogic";
 
-vi.mock("../../platform/api/HttpApiClient", () => ({ getApiBaseUrl: () => "https://proxy.test" }));
+vi.mock("../../platform/support/ApiEnvironmentSupport", () => ({ getApiBaseUrl: () => "https://proxy.test" }));
 
 function imagePart(data: unknown, text?: string): MessagePart {
 	return { kind: "image", label: "Image", data, text };

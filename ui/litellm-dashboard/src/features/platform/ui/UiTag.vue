@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
-import type { UiAppearance } from "./UiTypes";
+import type { UiAppearance } from "../support/UiTypes";
 const props = withDefaults(defineProps<{ color?: string; appearance?: UiAppearance; closable?: boolean; size?: "xs" | "sm" }>(), {
 	color: "default",
 	appearance: "antd",

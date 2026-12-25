@@ -1,6 +1,6 @@
 import { t, type Message } from "../../platform/i18n/Locale";
 import { formatTimeRangeText } from "../../platform/logic/TimeRangeLogic";
-import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
+import type { UiTableActiveFilter, UiTableFilterChoice, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
 import {
 	SESSION_CLIENTS,
 	SESSION_HEALTH,
@@ -60,7 +60,7 @@ function choices(key: SessionMultiKey, values: readonly string[]): UiTableFilter
 	const options: UiTableFilterChoice[] = values.map((value) => ({
 		value,
 		label: displayValue(key, value),
-		...(key === "model_exact" ? { iconModel: value } : {}),
+		...(key === "model_exact" ? { iconKey: value } : {}),
 	}));
 	return { key, label: t(fieldLabels[key]), control: { kind: "select", options, multiple: true, searchable: key.endsWith("_exact") } };
 }
@@ -171,7 +171,7 @@ export function sessionActiveFilters(filters: SessionFilters): UiTableActiveFilt
 				value,
 				text: fuzzy ? t("Contains") + " " + value : displayValue(key, value),
 				match: fuzzy ? "fuzzy" : "exact",
-				...(key === "model_exact" ? { iconModel: value } : {}),
+				...(key === "model_exact" ? { iconKey: value } : {}),
 			});
 		}
 	}

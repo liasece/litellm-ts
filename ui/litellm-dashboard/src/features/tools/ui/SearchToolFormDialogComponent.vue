@@ -9,7 +9,7 @@ import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import SearchConnectionResultComponent from "./SearchConnectionResultComponent.vue";
-import { searchToolsApi } from "../api/SearchToolsApi";
+import { searchToolsApi } from "../data/SearchToolsData";
 import { searchDraft, searchDraftErrors, searchToolPayload } from "../logic/SearchToolLogic";
 import type { SearchTool, SearchProvider, SearchDraft } from "../support/SearchToolModels";
 const open = defineModel<boolean>("open", { required: true });

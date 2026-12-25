@@ -8,7 +8,7 @@ import {
 	type SessionTimelineApi,
 	type SessionLineageBranch,
 	type TimelineSocketFactory,
-} from "../api/SessionTimelineApi";
+} from "../data/SessionTimelineData";
 import { applySessionTimelineUpdate, safeSessionError } from "../logic/SessionTimelineMergeLogic";
 import type { SessionGroupRef } from "../support/LogsModels";
 import type { SessionTimelineBranch, SessionTimelineEvent, SessionTimelineResponse } from "../support/SessionTimelineModels";
@@ -56,6 +56,7 @@ export function createSessionTimelineStore(
 		inFlight: Promise<void> | null = null;
 	let lineageController: AbortController | null = null;
 	let lineageDirty = false;
+	let timelineDirty = false;
 	// 流式正文每秒都可能变化，分支表只在结算时更新。请求未结束时把多次结算合并为一次补读。
 	async function refreshLineage() {
 		if (options.managedLineage || !enabled || !group || !api.lineage) return;
@@ -202,7 +203,7 @@ export function createSessionTimelineStore(
 		state.error = null;
 		const request = (async () => {
 			try {
-				const response = await api.fetch(selectedGroup, teamId, {
+				const response = await api.readTimeline(selectedGroup, teamId, {
 					...(forward ? { direction: "forward" } : {}),
 					lineageBranchId: state.lineageBranchId,
 					signal: requestController.signal,
@@ -229,7 +230,12 @@ export function createSessionTimelineStore(
 		})();
 		inFlight = request;
 		void request.finally(() => {
-			if (inFlight === request) inFlight = null;
+			if (inFlight !== request) return;
+			inFlight = null;
+			if (timelineDirty) {
+				timelineDirty = false;
+				void refresh();
+			}
 		});
 		return request;
 	}
@@ -243,7 +249,7 @@ export function createSessionTimelineStore(
 		state.loadingEarlier = true;
 		state.earlierError = null;
 		try {
-			const page = await api.fetch(group, teamId, {
+			const page = await api.readTimeline(group, teamId, {
 				before: cursor,
 				lineageBranchId: state.lineageBranchId,
 				signal: requestController.signal,
@@ -279,7 +285,7 @@ export function createSessionTimelineStore(
 		state.loadingLater = true;
 		state.laterError = null;
 		try {
-			const page = await api.fetch(group, teamId, {
+			const page = await api.readTimeline(group, teamId, {
 				direction: "forward",
 				after: cursor,
 				lineageBranchId: state.lineageBranchId,
@@ -345,6 +351,12 @@ export function createSessionTimelineStore(
 					},
 					frame: (frame) => {
 						if (selectedEpoch !== epoch || !enabled || !state.newestFirst) return;
+						if (frame.type === "timeline_changed") {
+							// 握手也会收到一次通知，覆盖断线窗口；读期间的多次变化只需再追一次。
+							if (inFlight) timelineDirty = true;
+							else void refresh();
+							return;
+						}
 						const target = frame.group;
 						if (!target || typeof target !== "object" || Array.isArray(target)) return;
 						const record = target as Record<string, unknown>;
@@ -383,6 +395,11 @@ export function createSessionTimelineStore(
 				state.lineageBranchId,
 			);
 		} catch {
+			const delay = Math.min(30000, 1000 * 2 ** reconnectAttempt++);
+			retryTimer = setTimeout(() => {
+				retryTimer = null;
+				connect();
+			}, delay);
 			state.streaming = false;
 		}
 	}
@@ -419,6 +436,7 @@ export function createSessionTimelineStore(
 		lineageController?.abort();
 		lineageController = null;
 		lineageDirty = false;
+		timelineDirty = false;
 		controller?.abort();
 		earlierController?.abort();
 		laterController?.abort();

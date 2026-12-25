@@ -1,6 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { relativeDetailDate } from "../../logs/logic/LogDetailsDisplayLogic";
-import { formatShortResetCountdown } from "../../platform/logic/QuotaDisplayLogic";
+import { formatShortResetCountdown } from "../../formatting/logic/QuotaDisplayLogic";
 import type { Account, AccountHealth, SubscriptionFailureKind, SubscriptionState } from "../support/CliProxyModels";
 
 /** 卡片状态行的语气：红色表示需要人工处理，橙色表示等一会儿会自己好。 */

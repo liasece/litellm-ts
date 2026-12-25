@@ -1,5 +1,5 @@
 import { reactive } from "vue";
-import { dailyActivityApi } from "../api/DailyActivityApi";
+import { dailyActivityApi } from "../data/DailyActivityData";
 import type { DailyActivityResponse, UsageApi, UsageMetadata, UsageQuery } from "../support/UsageModels";
 export const summedMetadataKeys = [
 	"total_spend",

@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UpstreamModelHint from "./UpstreamModelHintComponent.vue";
-import { usePriceDisplayStore } from "../../platform/stores/PriceDisplayStore";
+import { usePriceDisplayStore } from "../../formatting/stores/PriceDisplayStore";
 import { modelDisplayName, modelPriceIdentity } from "../logic/ModelDataLogic";
 import { modelCostTiers, peakPricingSummary, type ModelCostTier } from "../logic/ModelPriceTierLogic";
 import { UPSTREAM_PRICE_FIELDS } from "../support/UpstreamModelInfoModels";

@@ -24,11 +24,11 @@ import ModelAliasConvertDialog from "./ModelAliasConvertDialogComponent.vue";
 import ModelDetailsDrawer from "./ModelDetailsDrawerComponent.vue";
 import { emptyModelCatalog, type DisplayProxyModel } from "../support/ModelModels";
 import { loadModelCatalog } from "../data/ModelCatalogData";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import { createModelsStore } from "../stores/ModelsStore";
 import { createModelHealthStore } from "../stores/ModelHealthStore";
 import { modelManagementSection, modelSectionFromLegacyTab, pageByModelSection } from "../logic/ModelManagementSections";
-import { getServerRootPath } from "../../platform/api/HttpApiClient";
+import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
 import { subscriptionAccountsHref } from "../../subscriptions/logic/SubscriptionProviderLogic";
 import "./ModelsStyles.css";
 import "./ModelFormsStyles.css";
@@ -104,7 +104,12 @@ function aliasesChanged(aliases: Record<string, unknown>) {
 	catalog.router = { ...catalog.router, model_group_alias: aliases };
 }
 async function credentials() {
-	catalog.credentials = await modelsApi.fetchCredentials();
+	try {
+		const next = await modelsApi.fetchCredentials();
+		if (!disposed) catalog.credentials = next;
+	} catch (error) {
+		if (!disposed && !(error instanceof DOMException && error.name === "AbortError")) store.state.error = String(error);
+	}
 }
 /** 列表里的凭据链接跳到凭据页面；非管理员原本也切不过去，这里直接忽略。 */
 function credential() {

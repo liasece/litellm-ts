@@ -5,44 +5,41 @@ import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiPagination from "@/features/platform/ui/UiPagination.vue";
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onBeforeUnmount, onMounted, shallowRef, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AccessNoticeComponent from "./AccessNoticeComponent.vue";
 import AccessDeleteDialogComponent from "./AccessDeleteDialogComponent.vue";
 import UsersTableComponent from "./UsersTableComponent.vue";
 import UserDetailsComponent from "./UserDetailsComponent.vue";
+import { rolesWithWriteAccess } from "../../identity/logic/UserRoleLogic";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { createUsersStore, emptyUserFilters } from "../stores/UsersStore";
-import { loadAccessCatalog } from "../data/AccessCatalogData";
-import { objectValue } from "../logic/ResourceDraftLogic";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
-import { emptyAccessCatalog, type AccessUser } from "../support/AccessModels";
+import { accessCatalogData } from "../data/AccessCatalogData";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
+import { type AccessUser } from "../support/AccessModels";
 import "../styles/AccessStyles.css";
 import "../styles/UsersStyles.css";
 const auth = useAuthenticationStore(),
 	app = useApplicationStore(),
-	catalog = shallowRef(emptyAccessCatalog()),
+	directory = accessCatalogData(),
+	{ catalog } = directory,
 	role = computed(() => auth.userRole.value),
 	money = useMoneyFormatter();
-const organizationIds =
-	role.value === "Org Admin"
-		? app.state.organizations
-				.filter((org) => {
-					const members = objectValue(org).members;
-					return (
-						Array.isArray(members) &&
-						members.some(
-							(member) =>
-								objectValue(member).user_id === auth.state.session?.user_id &&
-								objectValue(member).user_role === "org_admin",
-						)
-					);
-				})
-				.map((org) => org.organization_id)
-		: [];
-const store = createUsersStore(organizationIds),
+const organizationIds = computed(() => {
+	if (role.value === "Admin" || role.value === "Admin Viewer") return [];
+	const ids = app.state.organizations
+		.filter((org) => org.members?.some((member) => member.user_id === auth.state.session?.user_id && member.user_role === "org_admin"))
+		.map((org) => org.organization_id);
+	return ids.length ? ids.sort() : null;
+});
+const store = createUsersStore(organizationIds.value),
 	{ state, rows } = store;
+watch(
+	() => JSON.stringify([auth.state.session?.user_id, role.value, organizationIds.value]),
+	() => void store.setScope(organizationIds.value),
+	{ immediate: true },
+);
 const emailDraft = ref(state.filters.email);
 watch(
 	() => state.filters.email,
@@ -61,6 +58,9 @@ function searchEmail() {
 function clearFilters() {
 	emailDraft.value = "";
 	store.reset();
+}
+async function changed() {
+	await Promise.all([store.refresh(), directory.load(), app.initialize()]);
 }
 function open(user: AccessUser, edit = false) {
 	state.detailId = user.user_id;
@@ -129,24 +129,13 @@ function removeUserFilter(key: string): void {
 function applyUserTimeRange(payload: { key: string; after: string; before: string } | null): void {
 	void store.setTimeRange(payload);
 }
-async function deleted() {
-	await store.refresh();
-}
-onMounted(() => {
-	void store.refresh();
-	void loadAccessCatalog()
-		.then((value) => {
-			catalog.value = value;
-		})
-		.catch((reason) => {
-			state.error = reason instanceof Error ? reason.message : t("Failed to load user settings");
-		});
-});
+onMounted(() => void directory.load());
 onBeforeUnmount(store.dispose);
+onBeforeUnmount(directory.dispose);
 </script>
 <template>
 	<div class="ui-page-stack access-users-page">
-		<AccessNoticeComponent :error="state.error" :message="state.message" />
+		<AccessNoticeComponent :error="state.error || directory.error.value" :message="state.message" />
 		<UiPageHeader :title="t('Internal Users')">
 			<template #description>{{ t("Manage users and their organization and team access") }}</template>
 		</UiPageHeader>
@@ -166,6 +155,7 @@ onBeforeUnmount(store.dispose);
 				</form>
 			</div>
 			<UsersTableComponent
+				:can-manage="rolesWithWriteAccess.includes(role)"
 				:rows="rows"
 				server-filtered
 				:loading="state.loading"
@@ -203,8 +193,8 @@ onBeforeUnmount(store.dispose);
 			:role="role"
 			:edit="state.editDetail"
 			@close="state.detailId = ''"
-			@changed="store.refresh"
-			@deleted="deleted"
+			@changed="changed"
+			@deleted="store.removed"
 		/>
 		<AccessDeleteDialogComponent
 			:open="Boolean(state.deleting)"

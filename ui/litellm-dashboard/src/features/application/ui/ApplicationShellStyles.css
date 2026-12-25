@@ -1,12 +1,6 @@
 .application-shell {
 	--sidebar-width: 220px;
 	background: var(--ui-canvas);
-	display: flex;
-	height: 100vh;
-	height: 100dvh;
-	min-height: 0;
-	flex-direction: column;
-	overflow: hidden;
 }
 .application-shell--collapsed {
 	--sidebar-width: 58px;
@@ -125,20 +119,6 @@
 }
 .application-mobile-menu-button {
 	display: none;
-}
-.application-workspace {
-	display: flex;
-	position: relative;
-	min-height: 0;
-	flex: 1;
-	overflow: hidden;
-}
-.application-main {
-	padding: var(--ui-page-padding);
-	min-width: 0;
-	flex: 1;
-	overflow: auto;
-	overscroll-behavior: contain;
 }
 .application-main:focus {
 	outline: none;
@@ -418,7 +398,7 @@
 }
 
 .application-user-popup {
-	max-height: calc(100dvh - 64px);
+	max-height: calc(var(--ui-viewport-height) - 64px);
 	overflow: auto;
 	border: 1px solid var(--ui-border-subtle);
 	box-shadow: var(--ui-overlay-shadow);

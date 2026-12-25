@@ -11,7 +11,7 @@ import UiSectionCard from "../../platform/ui/UiSectionCard.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiSortableList from "../../platform/ui/UiSortableList.vue";
 import UiSwitchRow from "../../platform/ui/UiSwitchRow.vue";
-import type { UiSelectOption } from "../../platform/ui/UiTypes";
+import type { UiSelectOption } from "../../platform/support/UiTypes";
 import type { ModelAliasDraft } from "../logic/ModelAliasDraftLogic";
 import type { ModelGroupAliasAllocation } from "../logic/ModelGroupAliasLogic";
 import { isModelGroupAliasAllocation } from "../logic/ModelGroupAliasLogic";

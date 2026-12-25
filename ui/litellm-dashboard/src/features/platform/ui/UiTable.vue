@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { observeViewport, readViewport } from "@/features/platform/logic/Viewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import UiColumnScroll from "./UiColumnScroll.vue";
@@ -13,8 +14,8 @@ import { displayTableValue, readTableValue, sortTableRows } from "./UiTableLogic
 import { computeUiTableVirtualWindow } from "./UiTableVirtualLogic";
 import { computeUiTableColumnWidths } from "./UiTableWidthLogic";
 import { isTableRowInteractiveTarget } from "../logic/TableRowClick";
-import type { UiTableActiveFilter } from "./UiTableFilterModels";
-import type { UiAppearance, UiTableColumn, UiTableRow, UiSortOrder, UiTableSort } from "./UiTypes";
+import type { UiTableActiveFilter } from "../support/UiTableFilterModels";
+import type { UiAppearance, UiTableColumn, UiTableRow, UiSortOrder, UiTableSort } from "../support/UiTypes";
 
 const props = withDefaults(
 	defineProps<{
@@ -158,7 +159,7 @@ const renderedRows = computed(() => {
 function renderedIndex(index: number): number {
 	return props.virtual ? virtualWindow.value.start + index : index;
 }
-/** 最近的纵向滚动祖先；日志页的主滚动容器是 application-main，而不是 window。 */
+/** 以最近的纵向滚动祖先为准，也支持直接在窗口中滚动的表格。 */
 function findVirtualScrollRoot(): VirtualScrollRoot {
 	let node = scroller.value?.parentElement ?? null;
 	while (node && node !== document.body) {
@@ -169,11 +170,13 @@ function findVirtualScrollRoot(): VirtualScrollRoot {
 	}
 	return window;
 }
+let stopViewport: (() => void) | undefined;
 function unbindVirtualScrollRoot(): void {
 	if (virtualScrollRoot === null || typeof window === "undefined") return;
 	if (virtualScrollRoot === window) window.removeEventListener("scroll", scheduleVirtualMeasure);
 	else virtualScrollRoot.removeEventListener("scroll", scheduleVirtualMeasure);
-	window.removeEventListener("resize", handleVirtualViewportChange);
+	stopViewport?.();
+	stopViewport = undefined;
 	virtualScrollRoot = null;
 }
 function bindVirtualScrollRoot(): void {
@@ -184,7 +187,7 @@ function bindVirtualScrollRoot(): void {
 	virtualScrollRoot = next;
 	if (next === window) next.addEventListener("scroll", scheduleVirtualMeasure, { passive: true });
 	else next.addEventListener("scroll", scheduleVirtualMeasure, { passive: true });
-	window.addEventListener("resize", handleVirtualViewportChange);
+	stopViewport = observeViewport(handleVirtualViewportChange);
 }
 function handleVirtualViewportChange(): void {
 	bindVirtualScrollRoot();
@@ -198,7 +201,8 @@ function virtualMeasurements(): { bodyTop: number; viewportHeight: number } | nu
 		const rootRect = virtualScrollRoot.getBoundingClientRect();
 		return { bodyTop: body.getBoundingClientRect().top - rootRect.top, viewportHeight: virtualScrollRoot.clientHeight };
 	}
-	return { bodyTop: body.getBoundingClientRect().top, viewportHeight: window.innerHeight };
+	const viewport = readViewport();
+	return { bodyTop: body.getBoundingClientRect().top - viewport.top, viewportHeight: viewport.height };
 }
 /** 每次只测量一次，并在下一帧统一更新，避免滚动期间连续触发布局和渲染。 */
 function scheduleVirtualMeasure(): void {

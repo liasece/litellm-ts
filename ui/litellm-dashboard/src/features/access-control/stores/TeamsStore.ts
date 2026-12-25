@@ -1,18 +1,16 @@
 import { t } from "@/features/platform/i18n/Locale";
-import { reactive, shallowRef } from "vue";
-import { accessApi, type AccessApi } from "../api/AccessApi";
+import { reactive, computed } from "vue";
+import { teamsData } from "../data/AccessDirectories";
 import type { AccessRecord, AccessTeam } from "../support/AccessModels";
 import { buildTeamCreatePayload } from "../logic/ResourceDraftLogic";
-export function createTeamsStore(role: string, userId: string, onChanged: () => void | Promise<void>, api: AccessApi = accessApi) {
-	const rows = shallowRef<AccessTeam[]>([]),
+export function createTeamsStore(role: string, userId: string, onChanged: () => void | Promise<void>) {
+	const resource = teamsData(role, userId),
+		rows = computed(() => resource.data.value?.rows ?? []),
 		state = reactive({
-			loading: true,
-			pending: false,
-			error: "",
-			message: "",
+			...resource.status,
 			page: 1,
 			pageSize: 10,
-			total: 0,
+			total: computed(() => resource.data.value?.total ?? 0),
 			query: "",
 			organizationId: "",
 			timeRange: null as { key: string; after: string; before: string } | null,
@@ -24,41 +22,8 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 			detailId: "",
 			editDetail: false,
 		});
-	let generation = 0,
-		controller: AbortController | null = null;
-	async function refresh() {
-		const current = ++generation;
-		controller?.abort();
-		controller = new AbortController();
-		state.loading = true;
-		state.error = "";
-		try {
-			const result = await api.teams(
-				{
-					page: state.page,
-					page_size: state.pageSize,
-					organization_id: state.organizationId,
-					team_alias: state.query,
-					user_id: role !== "Admin" && role !== "Admin Viewer" ? userId : null,
-					sort_by: state.sortBy,
-					sort_order: state.sortOrder,
-					created_after: state.timeRange?.key === "created_at" ? state.timeRange.after || undefined : undefined,
-					created_before: state.timeRange?.key === "created_at" ? state.timeRange.before || undefined : undefined,
-					updated_after: state.timeRange?.key === "updated_at" ? state.timeRange.after || undefined : undefined,
-					updated_before: state.timeRange?.key === "updated_at" ? state.timeRange.before || undefined : undefined,
-				},
-				controller.signal,
-			);
-			if (current === generation) {
-				rows.value = result.rows;
-				state.total = result.total;
-			}
-		} catch (reason) {
-			if (current === generation && !(reason instanceof DOMException && reason.name === "AbortError"))
-				state.error = reason instanceof Error ? reason.message : t("Failed to load teams");
-		} finally {
-			if (current === generation) state.loading = false;
-		}
+	function refresh() {
+		return resource.load(state);
 	}
 	function applyFilters(update: { team_alias?: string; organization_id?: string }) {
 		if (update.team_alias !== undefined) state.query = update.team_alias;
@@ -79,26 +44,10 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 		return refresh();
 	}
 	function sort(key: string, order: "asc" | "desc" | null) {
+		state.page = 1;
 		state.sortBy = order ? key : "created_at";
 		state.sortOrder = order ?? "desc";
 		return refresh();
-	}
-	async function run(operation: () => Promise<unknown>, message: string) {
-		if (state.pending) return false;
-		state.pending = true;
-		state.error = "";
-		try {
-			await operation();
-			state.message = message;
-			await refresh();
-			await onChanged();
-			return true;
-		} catch (reason) {
-			state.error = reason instanceof Error ? reason.message : t("Request failed");
-			return false;
-		} finally {
-			state.pending = false;
-		}
 	}
 	async function create(value: AccessRecord) {
 		if (rows.value.some((team) => team.team_alias === value.team_alias)) {
@@ -106,21 +55,23 @@ export function createTeamsStore(role: string, userId: string, onChanged: () => 
 			return;
 		}
 		try {
-			if (await run(() => api.createTeam(buildTeamCreatePayload(value)), "Team created")) state.createOpen = false;
+			const payload = buildTeamCreatePayload(value);
+			if (await resource.create(payload)) {
+				state.createOpen = false;
+				await Promise.all([refresh(), onChanged()]);
+			}
 		} catch (reason) {
 			state.error = reason instanceof Error ? reason.message : t("Error creating the team");
 		}
 	}
 	async function remove() {
 		const team = state.deleting;
-		if (team) {
-			await run(() => api.deleteTeam(team.team_id), t("Team deleted successfully"));
-			state.deleting = null;
+		if (!team) return;
+		if (await resource.remove(team.team_id)) {
+			if (state.deleting === team) state.deleting = null;
+			if (state.page > 1 && rows.value.length === 1 && rows.value[0]?.team_id === team.team_id) state.page--;
+			await Promise.all([refresh(), onChanged()]);
 		}
 	}
-	function dispose() {
-		++generation;
-		controller?.abort();
-	}
-	return { state, rows, refresh, applyFilters, setTimeRange, clearFilters, sort, create, remove, dispose };
+	return { state, rows, refresh, applyFilters, setTimeRange, clearFilters, sort, create, remove, dispose: resource.dispose };
 }

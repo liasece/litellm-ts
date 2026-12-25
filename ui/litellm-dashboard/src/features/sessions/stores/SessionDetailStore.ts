@@ -1,6 +1,6 @@
 import { shallowReactive } from "vue";
-import { HttpApiError } from "../../platform/api/HttpApiClient";
-import { fetchSessionDetail, type SessionDetailData, type SessionDetailScope } from "../api/SessionDetailApi";
+import { HttpApiError } from "../../platform/support/HttpApiErrorSupport";
+import { fetchSessionDetail, type SessionDetailData, type SessionDetailScope } from "../data/SessionDetailData";
 
 // 同一页可能同时被实时通知和“加载更多”命中。用原游标锚定旧页，更新首屏时只拼接仍连续的区间。
 function mergePage(old: SessionDetailData, fresh: SessionDetailData, earlier: boolean): SessionDetailData {
@@ -15,7 +15,7 @@ function mergePage(old: SessionDetailData, fresh: SessionDetailData, earlier: bo
 	return { ...fresh, requests: [...requests.values()] };
 }
 
-export function createSessionDetailStore(fetch = fetchSessionDetail) {
+export function createSessionDetailStore(readPage = fetchSessionDetail) {
 	const state = shallowReactive({
 		data: undefined as SessionDetailData | undefined,
 		loading: false,
@@ -40,7 +40,7 @@ export function createSessionDetailStore(fetch = fetchSessionDetail) {
 		state.paging = earlier;
 		state.error = false;
 		try {
-			const fresh = await fetch(scope, request.signal, cursor ?? undefined);
+			const fresh = await readPage(scope, request.signal, cursor ?? undefined);
 			if (request.signal.aborted) return;
 			state.denied = false;
 			state.data = state.data ? mergePage(state.data, fresh, earlier) : fresh;

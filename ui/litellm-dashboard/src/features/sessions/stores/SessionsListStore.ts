@@ -1,7 +1,7 @@
 import { shallowReactive } from "vue";
 import { DEFAULT_LIVE_TAIL_INTERVAL_MS, isLiveTailIntervalMs } from "../../logs/support/LogsConstants";
-import { openLogsSocket } from "../../logs/api/LogsSocketApi";
-import { fetchSessions } from "../api/SessionsApi";
+import { openLogsSocket } from "../../logs/data/LogsSocketData";
+import { fetchSessions } from "../data/SessionsData";
 import type { SessionsPage } from "../support/SessionsModels";
 
 const INDEX_REFRESH = 5000;
@@ -87,7 +87,7 @@ export function createSessionsListStore({
 			if (started && state.live && !hidden()) reconnect = setTimeout(connect, RECONNECT_DELAY);
 		}
 		try {
-			disconnect = socket("/spend/logs/ui/live", {
+			disconnect = socket({
 				open: () => {
 					state.connected = true;
 					if (reconnecting) invalidate();

@@ -11,15 +11,15 @@ import ModelField from "./ModelFormFieldComponent.vue";
 import ModelCreateFields from "./ModelCreateFieldsComponent.vue";
 import ModelProviderFields from "./ModelProviderFieldsComponent.vue";
 import ModelAdvancedFields from "./ModelAdvancedFieldsComponent.vue";
-import { nextUiIdentity } from "../../platform/ui/UiIdentity";
+import { nextUiIdentity } from "../../platform/support/UiIdentity";
 import { prepareModelCreate, validateModelCreate, type ModelCreateDraft } from "../logic/ModelCreateLogic";
 import { modelString, modelStrings, modelOptions, type ModelCatalog } from "../support/ModelModels";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import notification from "../../notifications/logic/NotificationManager";
 import { providerSlug } from "../logic/ModelCreateLogic";
 import { providerCatalogSlug } from "../logic/ModelProviderLogic";
 import { isSubscriptionProviderSlug, subscriptionAccountsHref } from "../../subscriptions/logic/SubscriptionProviderLogic";
-import { getServerRootPath } from "../../platform/api/HttpApiClient";
+import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
 const props = defineProps<{ catalog: ModelCatalog; admin: boolean; teamAdmin: boolean; premium: boolean; userId: string }>();
 const emit = defineEmits<{ created: []; cancel: [] }>();
 const values = ref<ModelCreateDraft>({ litellm_credential_name: null }),
@@ -50,7 +50,10 @@ async function submit() {
 	try {
 		const requests = prepareModelCreate(values.value, (value) => providerCatalogSlug(props.catalog.providerFields, value));
 		if (!requests.length) return;
-		for (const request of requests) await modelsApi.createModel(request);
+		for (const request of requests) {
+			await modelsApi.createModel(request);
+			notification.success("Model " + request.model_name + " created successfully");
+		}
 		values.value = { litellm_credential_name: null };
 		emit("created");
 	} catch (error) {

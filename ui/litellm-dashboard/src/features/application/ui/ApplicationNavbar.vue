@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { clearStoredReturnUrl } from "../../identity/logic/ReturnUrlLogic";
-import { getApiBaseUrl, getServerRootPath } from "../../platform/api/HttpApiClient";
+import { getApiBaseUrl, getServerRootPath } from "../../platform/support/ApiEnvironmentSupport";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import { createSessionNavigation } from "../logic/ApplicationSessionNavigationLogic";
 import UiIcon from "../../platform/ui/UiIcon.vue";

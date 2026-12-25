@@ -2,13 +2,13 @@
 import { computed } from "vue";
 import { t } from "../../platform/i18n/Locale";
 import { logStatusView, localLogTime } from "../../logs/logic/LogsPresentationLogic";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import UiTable from "../../platform/ui/UiTable.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
-import type { UiTableColumn } from "../../platform/ui/UiTypes";
+import type { UiTableColumn } from "../../platform/support/UiTypes";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
-import type { SessionDetailData } from "../api/SessionDetailApi";
+import type { SessionDetailData } from "../data/SessionDetailData";
 import { eventLabel, inputHitRate, percent, shortBranch } from "../logic/SessionDetailLogic";
 
 const props = defineProps<{ requests: SessionDetailData["requests"]; hasMore: boolean; loading: boolean }>();

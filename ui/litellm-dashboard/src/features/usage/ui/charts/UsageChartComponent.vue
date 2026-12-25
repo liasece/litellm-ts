@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCompactViewport } from "@/features/platform/logic/CompactViewport";
 import { t } from "@/features/platform/i18n/Locale";
 import "../../styles/UsageChartsStyles.css";
 import { computed, onBeforeUnmount, onMounted, ref, useSlots, watch } from "vue";
@@ -85,11 +86,7 @@ const RANKING_ROW = 22,
 	RANKING_CHROME = 38,
 	RANKING_MIN = 150;
 let observer: ResizeObserver | undefined;
-const narrow = ref(false);
-let media: MediaQueryList | undefined;
-function syncNarrow(event?: MediaQueryListEvent) {
-	narrow.value = event ? event.matches : Boolean(media?.matches);
-}
+const narrow = useCompactViewport();
 let lastPointer: Pick<MouseEvent, "clientX" | "clientY"> | null = null;
 function measureChart() {
 	const element = root.value;
@@ -104,15 +101,9 @@ onMounted(() => {
 		observer = new ResizeObserver(measureChart);
 		observer.observe(root.value);
 	}
-	if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-		media = window.matchMedia("(max-width: 767px)");
-		syncNarrow();
-		media.addEventListener("change", syncNarrow);
-	}
 });
 onBeforeUnmount(() => {
 	observer?.disconnect();
-	media?.removeEventListener("change", syncNarrow);
 });
 const chartHeight = computed(() => {
 	if (!props.ranking || !narrow.value) return props.height;

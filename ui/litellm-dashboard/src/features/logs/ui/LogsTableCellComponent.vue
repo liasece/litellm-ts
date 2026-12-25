@@ -9,7 +9,7 @@ import ProviderLogoComponent from "../../providers/ui/ProviderLogoComponent.vue"
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import UpstreamModelFacts from "../../models/ui/UpstreamModelFactsComponent.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { priceBackfill, priceSnapshot, priceSnapshotRows } from "../support/LogsPriceModels";
 import {
 	buildModelResolutionLines,

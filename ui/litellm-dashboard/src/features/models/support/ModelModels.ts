@@ -1,5 +1,5 @@
 import type { UpstreamModelInfoPayload } from "./UpstreamModelInfoModels";
-import type { UiSelectOption } from "../../platform/ui/UiTypes";
+import type { UiSelectOption } from "../../platform/support/UiTypes";
 export interface ProxyModelInfo extends Record<string, unknown> {
 	id?: string | null;
 	db_model?: boolean;

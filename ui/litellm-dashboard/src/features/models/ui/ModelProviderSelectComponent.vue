@@ -4,7 +4,7 @@ import { computed } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import { getProviderLogoAndName } from "../../providers/logic/ProviderIdentityLogic";
 import { providerSelectOptions } from "../logic/ModelProviderLogic";
-import type { UiValue } from "../../platform/ui/UiTypes";
+import type { UiValue } from "../../platform/support/UiTypes";
 import type { ModelCatalog } from "../support/ModelModels";
 const props = withDefaults(
 	defineProps<{

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -11,7 +11,7 @@ import UiDragHandle from "../../platform/ui/UiDragHandle.vue";
 import UiEntryRemove from "../../platform/ui/UiEntryRemove.vue";
 import UiSortableList from "../../platform/ui/UiSortableList.vue";
 import UiSortableRow from "../../platform/ui/UiSortableRow.vue";
-import { loadRouterSettings, type RouterField } from "../api/RouterSettingsApi";
+import { routerFieldsData, type RouterField } from "../data/RouterSettingsData";
 import {
 	fallbackDraft,
 	fallbackPayload,
@@ -31,10 +31,11 @@ const props = withDefaults(
 	{ modelValue: () => ({}), models: () => [], metadata: undefined, strategyDescriptions: undefined },
 );
 const emit = defineEmits<{ "update:modelValue": [value: AccessRecord] }>();
+const fieldSource = routerFieldsData();
 const tab = ref("loadbalancing"),
-	fields = ref<RouterField[]>(props.metadata ?? []),
-	descriptions = ref(props.strategyDescriptions ?? {}),
-	error = ref(""),
+	fields = computed(() => props.metadata ?? fieldSource.data.value?.fields ?? []),
+	descriptions = computed(() => props.strategyDescriptions ?? fieldSource.data.value?.routing_strategy_descriptions ?? {}),
+	error = fieldSource.status.error,
 	groups = ref(fallbackDraft(props.modelValue.fallbacks)),
 	values = ref<AccessRecord>({ ...props.modelValue }),
 	texts = ref<Record<string, string>>({});
@@ -113,19 +114,15 @@ function setGroupModels(index: number, models: string[]) {
 	group.models = models;
 	publish();
 }
-onMounted(() => {
-	void (
-		props.metadata
-			? Promise.resolve()
-			: loadRouterSettings().then((result) => {
-					fields.value = result.fields;
-					descriptions.value = result.routing_strategy_descriptions ?? {};
-				})
-	).catch((reason) => {
-		error.value = reason instanceof Error ? reason.message : t("Failed to load router settings");
-	});
-	publish();
-});
+watch(
+	() => props.metadata,
+	(value) => {
+		if (value) fieldSource.clear();
+		else void fieldSource.load();
+	},
+	{ immediate: true },
+);
+onBeforeUnmount(fieldSource.dispose);
 </script>
 <template>
 	<div class="access-router">

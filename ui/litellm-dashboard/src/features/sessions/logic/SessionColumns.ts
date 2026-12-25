@@ -1,5 +1,5 @@
 import { locale, t } from "../../platform/i18n/Locale";
-import type { UiTableColumn } from "../../platform/ui/UiTypes";
+import type { UiTableColumn } from "../../platform/support/UiTypes";
 import { sessionFilterFields, SESSION_RANGE_COLUMNS } from "./SessionFilters";
 import { SESSION_SORTS, type SessionOptions } from "../support/SessionsModels";
 

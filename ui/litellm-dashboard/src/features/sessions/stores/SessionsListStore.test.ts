@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import type { LogsSocketCallbacks } from "../../logs/api/LogsSocketApi";
+import type { LogsSocketCallbacks } from "../../logs/data/LogsSocketData";
 import type { SessionsPage } from "../support/SessionsModels";
 import { createSessionsListStore } from "./SessionsListStore";
 
@@ -43,7 +43,7 @@ describe("会话列表生命周期", () => {
 			.mockResolvedValue(page);
 		const store = createSessionsListStore({
 			list,
-			socket: (_, callbacks) => {
+			socket: (callbacks) => {
 				channel = callbacks;
 				return close;
 			},

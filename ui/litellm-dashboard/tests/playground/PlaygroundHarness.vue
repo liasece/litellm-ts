@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { provide } from "vue";
 import { createAuthenticationStore, authenticationStoreKey } from "../../src/features/identity/stores/AuthenticationStore";
-import { createPriceDisplayStore, priceDisplayStoreKey } from "../../src/features/platform/stores/PriceDisplayStore";
+import { createPriceDisplayStore, priceDisplayStoreKey } from "../../src/features/formatting/stores/PriceDisplayStore";
 import PlaygroundPageComponent from "../../src/features/playground/ui/PlaygroundPageComponent.vue";
 import MessageLayerComponent from "../../src/features/notifications/ui/MessageLayerComponent.vue";
 import ChatPageComponent from "../../src/features/playground/ui/ChatPageComponent.vue";

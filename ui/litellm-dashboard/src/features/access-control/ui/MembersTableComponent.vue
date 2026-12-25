@@ -6,12 +6,12 @@ import UiTimeRangeFilter from "../../platform/ui/UiTimeRangeFilter.vue";
 import { DATE_RANGE_PRESETS, useTimeRangeFilter } from "../../platform/ui/useTimeRangeFilter";
 import type { TimeRangeSelection } from "../../platform/logic/TimeRangeLogic";
 import { filterRowsByFields } from "../../platform/ui/UiTableFilterLogic";
-import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
+import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import AccessActionComponent from "./AccessActionComponent.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { objectValue } from "../logic/ResourceDraftLogic";
 import type { AccessMember, AccessRecord } from "../support/AccessModels";
 const props = withDefaults(

@@ -1,4 +1,4 @@
-import type { UiTableActiveFilter } from "./UiTableFilterModels";
+import type { UiTableActiveFilter } from "../support/UiTableFilterModels";
 
 /** 把行值规范成可比较文本；数组以空格连接，对象退化为 JSON 便于诊断。 */
 function normalizedValue(value: unknown): string {

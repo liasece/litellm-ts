@@ -1,9 +1,9 @@
 import { reactive } from "vue";
-import { modelSpeed } from "../api/ModelSpeedApi";
+import { modelSpeed } from "../data/ModelSpeedData";
 import { normalizeSpeedSaturationTps, resolveSpeedRange, SPEED_FULL_SATURATION_TPS } from "../logic/ModelSpeedLogic";
 import type { ModelSpeedReport, SpeedApi } from "../support/SpeedModels";
 import notificationManager from "../../notifications/logic/NotificationManager";
-import { HttpApiError } from "../../platform/api/HttpApiClient";
+import { HttpApiError } from "../../platform/support/HttpApiErrorSupport";
 
 const SATURATION_STORAGE_KEY = "speedColorSaturationTps";
 

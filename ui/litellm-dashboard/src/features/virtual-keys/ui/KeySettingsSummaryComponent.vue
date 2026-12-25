@@ -3,7 +3,7 @@ import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { keyTimestamp } from "../render/KeyTablePresentation";
 import { stringValues, type KeyCatalog, type VirtualKey } from "../support/VirtualKeyModels";
 import KeyBadge from "./KeyBadgeComponent.vue";

@@ -7,7 +7,7 @@ import UiSelect from "../../platform/ui/UiSelect.vue";
 import ModelField from "./ModelFormFieldComponent.vue";
 import ModelSemanticRoutes from "./ModelSemanticRoutesComponent.vue";
 import { routesFromConfig, type SemanticRoute } from "../logic/AutoRouterLogic";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import { transformModels } from "../logic/ModelDataLogic";
 import { modelString, modelStrings, modelOptions, type DisplayProxyModel, type ModelCatalog } from "../support/ModelModels";
 import notification from "../../notifications/logic/NotificationManager";

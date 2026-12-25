@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { readViewport, useOpenViewport } from "@/features/platform/logic/Viewport";
 import { nextTick, onBeforeUnmount, onUpdated, ref, useSlots, watch } from "vue";
-import { nextUiIdentity } from "./UiIdentity";
+import { nextUiIdentity } from "../support/UiIdentity";
 
 const props = withDefaults(
 	defineProps<{
@@ -40,14 +41,14 @@ async function show() {
 	if (!open.value || !hasContent()) return;
 	reposition();
 	document.addEventListener("pointerdown", outside);
-	window.addEventListener("resize", reposition);
+
 	window.addEventListener("scroll", reposition, true);
 }
 function hide() {
 	cancelTimer();
 	open.value = false;
 	document.removeEventListener("pointerdown", outside);
-	window.removeEventListener("resize", reposition);
+
 	window.removeEventListener("scroll", reposition, true);
 }
 function scheduleShow() {
@@ -65,6 +66,7 @@ function scheduleHide() {
 function outside(event: PointerEvent) {
 	if (event.target instanceof Node && !anchor.value?.contains(event.target) && !popup.value?.contains(event.target)) hide();
 }
+useOpenViewport(open, reposition);
 function reposition() {
 	const a = anchor.value?.getBoundingClientRect();
 	const p = popup.value?.getBoundingClientRect();
@@ -79,9 +81,11 @@ function reposition() {
 		top = a.top + (a.height - p.height) / 2;
 		left = a.left - p.width - 8;
 	}
-	if (top < 4) top = a.bottom + 8;
-	if (top + p.height > window.innerHeight - 4) top = Math.max(4, a.top - p.height - 8);
-	left = Math.max(4, Math.min(left, window.innerWidth - p.width - 4));
+	const viewport = readViewport();
+	if (top < viewport.top + 4) top = a.bottom + 8;
+	if (top + p.height > viewport.bottom - 4)
+		top = Math.max(viewport.top + 4, Math.min(a.top - p.height - 8, viewport.bottom - p.height - 4));
+	left = Math.max(viewport.left + 4, Math.min(left, viewport.right - p.width - 4));
 	style.value = { top: top + "px", left: left + "px", "--ui-popover-anchor-x": a.left + a.width / 2 - left + "px" };
 }
 function click() {

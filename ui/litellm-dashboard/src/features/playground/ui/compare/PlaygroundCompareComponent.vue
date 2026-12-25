@@ -15,7 +15,7 @@ import "./PlaygroundCompareStyles.css";
 const auth = useAuthenticationStore(),
 	disabled =
 		Boolean(auth.state.session?.disabled_non_admin_personal_key_creation) && !["Admin", "Admin Viewer"].includes(auth.userRole.value),
-	store = createPlaygroundCompareStore(disabled),
+	store = createPlaygroundCompareStore(disabled, auth.state.session),
 	state = store.state,
 	fileInput = ref<HTMLInputElement>(),
 	hasMessages = computed(() => state.comparisons.some((item) => item.history.state.messages.length)),

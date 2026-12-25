@@ -1,5 +1,5 @@
 import { ref, reactive, computed } from "vue";
-import { applicationUsageApi } from "../api/ApplicationUsageApi";
+import { applicationUsageApi } from "../data/ApplicationUsageData";
 import { applicationUsageMetrics } from "../logic/ApplicationUsageLogic";
 import type { ApplicationUsageData, ApplicationLicenseInfo } from "../support/ApplicationUsageModels";
 export function createApplicationUsageIndicatorStore(authorized: () => boolean, api = applicationUsageApi) {

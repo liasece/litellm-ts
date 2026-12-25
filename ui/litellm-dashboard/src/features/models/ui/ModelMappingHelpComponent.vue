@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readViewport } from "@/features/platform/logic/Viewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { ref } from "vue";
 import UiPopover from "../../platform/ui/UiPopover.vue";
@@ -7,7 +8,8 @@ defineProps<{ kind: "public" | "litellm" }>();
 const placement = ref<"top" | "bottom">("top");
 function place(event: MouseEvent | FocusEvent) {
 	const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-	placement.value = box.top < 300 && window.innerHeight - box.bottom > 300 ? "bottom" : "top";
+	const viewport = readViewport();
+	placement.value = box.top - viewport.top < 300 && viewport.bottom - box.bottom > 300 ? "bottom" : "top";
 }
 </script>
 <template>

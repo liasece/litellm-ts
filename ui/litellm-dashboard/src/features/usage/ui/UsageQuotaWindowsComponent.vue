@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import type { QuotaWindow } from "../api/UpstreamQuotaApi";
+import type { QuotaWindow } from "../data/UpstreamQuotaData";
 import {
 	formatShortResetCountdown,
 	QUOTA_TONE_COLORS,
@@ -9,7 +9,7 @@ import {
 	quotaWindowPeriodSeconds,
 	remainingTone,
 	roundedRemainingPercent,
-} from "../../platform/logic/QuotaDisplayLogic";
+} from "../../formatting/logic/QuotaDisplayLogic";
 import { useRelativeTimeClock } from "../../platform/stores/RelativeTimeClock";
 defineProps<{ windows: QuotaWindow[] }>();
 const now = useRelativeTimeClock();

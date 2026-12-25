@@ -1,6 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, inject, reactive, type InjectionKey } from "vue";
-import { applicationApi } from "../api/ApplicationApi";
+import { applicationApi } from "../data/ApplicationData";
 import type { ShellOrganization, ShellSettings, ShellTeam, ShellTheme } from "../support/ApplicationModels";
 
 export function createApplicationStore() {
@@ -15,17 +15,21 @@ export function createApplicationStore() {
 		loading: false,
 		errors: [] as string[],
 	});
-	let generation = 0;
+	let generation = 0,
+		themeGeneration = 0;
 	// 登录页、导航和主题表单共用公开主题。草稿只参与预览，不能成为下一次打开设置时的默认值。
 	const displayedTheme = computed(() => state.themePreview ?? state.theme);
 	async function loadTheme() {
 		if (state.themeStatus === "loading") return;
+		const current = themeGeneration;
 		state.themeStatus = "loading";
 		try {
-			state.theme = await applicationApi.theme();
+			const theme = await applicationApi.theme();
+			if (current !== themeGeneration) return;
+			state.theme = theme;
 			state.themeStatus = "ready";
 		} catch {
-			state.themeStatus = "error";
+			if (current === themeGeneration) state.themeStatus = "error";
 		}
 	}
 	async function initialize(): Promise<void> {
@@ -50,6 +54,10 @@ export function createApplicationStore() {
 	}
 	function clear(): void {
 		generation++;
+		themeGeneration++;
+		state.themePreview = null;
+		state.theme = {};
+		state.themeStatus = "idle";
 		state.organizations = [];
 		state.teams = [];
 		state.settings = {};

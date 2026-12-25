@@ -1,5 +1,5 @@
 import type { ChartRow } from "./UsageChartLogic";
-import { localDate } from "../api/DailyActivityApi";
+import { localDate } from "../data/DailyActivityData";
 
 /** 图表行上的哨兵字段：这一天在所选范围里，但没有任何数据。 */
 export const NO_DATA_KEY = "__noData";

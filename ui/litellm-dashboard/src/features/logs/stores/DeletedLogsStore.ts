@@ -1,6 +1,6 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, reactive, shallowRef } from "vue";
-import { auxiliaryLogsApi } from "../api/AuxiliaryLogsApi";
+import { auxiliaryLogsApi } from "../data/AuxiliaryLogsData";
 import { createEmptyDeletedKeyFilters, type DeletedKeyFilters } from "../support/DeletedLogFilterModels";
 export function createDeletedLogsStore(kind: "keys" | "teams") {
 	const state = reactive({

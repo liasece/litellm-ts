@@ -1,5 +1,6 @@
+import feedback from "../../notifications/logic/NotificationManager";
 import { reactive } from "vue";
-import { usageCatalogApi } from "../api/UsageCatalogApi";
+import { usageCatalogApi } from "../data/UsageCatalogData";
 import type { EntityOption } from "../support/UsageModels";
 export function createUsageCatalogStore(api = usageCatalogApi) {
 	const state = reactive({
@@ -49,9 +50,10 @@ export function createUsageCatalogStore(api = usageCatalogApi) {
 								: u.user_id,
 					})),
 			];
-			state.userPage = data.page;
+			state.userPage = page;
 			state.userTotalPages = data.totalPages;
-		} catch {
+		} catch (error) {
+			if (!disposed && current === userGeneration && !request.signal.aborted) feedback.fromBackend(error);
 			/* The selector stays usable with already loaded options. */
 		} finally {
 			if (current === userGeneration && !disposed) {
@@ -61,9 +63,17 @@ export function createUsageCatalogStore(api = usageCatalogApi) {
 		}
 	}
 	function searchUsers(value: string) {
+		if (disposed) return;
+		userGeneration++;
+		userController?.abort();
+		state.usersLoading = true;
+		state.usersFetchingMore = false;
+		state.users = [];
+		state.userPage = state.userTotalPages = 0;
+		state.userSearch = value;
 		if (searchTimer) clearTimeout(searchTimer);
 		searchTimer = setTimeout(() => {
-			state.userSearch = value;
+			searchTimer = null;
 			void users();
 		}, 300);
 	}
@@ -73,15 +83,22 @@ export function createUsageCatalogStore(api = usageCatalogApi) {
 	}
 	async function initialize(admin: boolean): Promise<void> {
 		const tasks = [
-			api.currentUser(controller.signal).then((user) => {
-				if (!disposed) state.maxBudget = user.max_budget ?? null;
-			}),
+			api
+				.currentUser(controller.signal)
+				.then((user) => {
+					if (!disposed) state.maxBudget = user.max_budget ?? null;
+				})
+				.catch((error: unknown) => {
+					if (!disposed) feedback.fromBackend(error);
+				}),
 		];
 		if (admin) tasks.push(users());
 		await Promise.allSettled(tasks);
 	}
 	function dispose() {
 		disposed = true;
+		state.usersLoading = state.usersFetchingMore = false;
+		state.users = [];
 		controller.abort();
 		userGeneration++;
 		userController?.abort();

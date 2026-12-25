@@ -1,5 +1,5 @@
 import { reactive, shallowRef } from "vue";
-import { fetchHealthReadiness, type HealthReadiness } from "../api/HealthReadinessApi";
+import { fetchHealthReadiness, type HealthReadiness } from "../data/HealthReadinessData";
 const FRESHNESS = 5 * 60 * 1000;
 function delay(milliseconds: number, signal: AbortSignal) {
 	return new Promise<void>((resolve, reject) => {

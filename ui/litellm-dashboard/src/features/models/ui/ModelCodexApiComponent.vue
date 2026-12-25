@@ -2,14 +2,14 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onMounted, ref } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
-import { getApiBaseUrl } from "../../platform/api/HttpApiClient";
+import { getApiBaseUrl } from "../../platform/support/ApiEnvironmentSupport";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
-import type { UiSelectOption } from "../../platform/ui/UiTypes";
+import type { UiSelectOption } from "../../platform/support/UiTypes";
 import notification from "../../notifications/logic/NotificationManager";
-import { fetchCodexApiConfig, saveCodexApiConfig, type CodexApiConfigView, type CodexApiModel } from "../api/CodexApi";
+import { fetchCodexApiConfig, saveCodexApiConfig, type CodexApiConfigView, type CodexApiModel } from "../data/CodexData";
 import { buildCodexApiClientConfig } from "../logic/CodexApiClientConfigLogic";
 import type { ModelCatalog } from "../support/ModelModels";
 

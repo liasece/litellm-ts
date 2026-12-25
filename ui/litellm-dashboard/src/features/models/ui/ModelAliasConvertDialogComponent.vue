@@ -6,7 +6,7 @@ import UiDialog from "../../platform/ui/UiDialog.vue";
 import ModelAliasEditorForm from "./ModelAliasEditorFormComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { deploymentIconProps } from "../logic/ModelDataLogic";
-import { modelsApi } from "../api/ModelsApi";
+import { modelsApi } from "../data/ModelsData";
 import {
 	aliasDraftError,
 	aliasEditorRouterSettings,

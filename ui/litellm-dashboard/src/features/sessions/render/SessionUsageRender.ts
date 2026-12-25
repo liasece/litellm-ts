@@ -1,4 +1,4 @@
-import type { SessionUsagePoint } from "../api/SessionDetailApi";
+import type { SessionUsagePoint } from "../data/SessionDetailData";
 import { inputHitRate } from "../logic/SessionDetailLogic";
 
 export const usageEventColors = {

@@ -9,7 +9,7 @@ export const EndpointType = {
 	REALTIME: "realtime",
 	VIDEO: "video",
 } as const;
-import type { PlaygroundAuth } from "../../platform/api/HttpApiClient";
+import type { PlaygroundAuth } from "../../platform/support/PlaygroundAuth";
 export type { PlaygroundAuth };
 export type EndpointType =
 	| "chat"

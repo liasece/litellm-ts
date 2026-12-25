@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readViewport } from "@/features/platform/logic/Viewport";
 import { t, locale } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { SessionGroupRef } from "../../../support/LogsModels";
@@ -12,9 +13,9 @@ import {
 	reachesTimelineNewerEnd,
 	timelineAnchorShift,
 } from "../../../logic/SessionTimelineScrollLogic";
-import { useMoneyFormatter } from "../../../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../../../formatting/stores/PriceDisplayStore";
 import UiTabs from "../../../../platform/ui/UiTabs.vue";
-import type { UiTabItem } from "../../../../platform/ui/UiTypes";
+import type { UiTabItem } from "../../../../platform/support/UiTypes";
 import UiButton from "../../../../platform/ui/UiButton.vue";
 import UiIcon from "../../../../platform/ui/UiIcon.vue";
 import UiTag from "../../../../platform/ui/UiTag.vue";
@@ -203,9 +204,10 @@ function showAnchorPreview(anchor: { id: string; preview: string; timestamp: str
 	const target = event.currentTarget;
 	if (!(target instanceof HTMLElement)) return;
 	const rect = target.getBoundingClientRect();
+	const viewport = readViewport();
 	anchorPreview.value = {
 		...anchor,
-		top: Math.max(12, Math.min(rect.top - 10, window.innerHeight - 120)),
+		top: Math.max(viewport.top + 12, Math.min(rect.top - 10, viewport.bottom - 120)),
 	};
 }
 function hideAnchorPreview() {

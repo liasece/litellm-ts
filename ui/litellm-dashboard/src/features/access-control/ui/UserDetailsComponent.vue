@@ -15,7 +15,7 @@ import AccessFieldComponent from "./AccessFieldComponent.vue";
 import UserEditFieldsComponent from "./UserEditFieldsComponent.vue";
 import { createUserDetailStore } from "../stores/UserDetailStore";
 import { rolesWithWriteAccess } from "../../identity/logic/UserRoleLogic";
-import { useMoneyFormatter } from "../../platform/stores/PriceDisplayStore";
+import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { budgetDurationOptions } from "../support/TeamFields";
 import type { AccessCatalog } from "../support/AccessModels";
 const props = defineProps<{ userId: string; catalog: AccessCatalog; role: string; edit?: boolean }>(),
@@ -36,14 +36,18 @@ state.tab = props.edit ? "details" : "overview";
 const canManage = computed(() => rolesWithWriteAccess.includes(props.role)),
 	proxyAdmin = computed(() => props.role === "Admin" || props.role === "proxy_admin"),
 	availableTeams = computed(() => state.allTeams.filter((team) => !teams.value.some((current) => current.team_id === team.team_id)));
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+let disposed = false;
 async function copy() {
 	try {
 		await copyText(props.userId);
 	} catch {
 		return;
 	}
+	if (disposed) return;
+	clearTimeout(copiedTimer);
 	copied.value = true;
-	setTimeout(() => {
+	copiedTimer = setTimeout(() => {
 		copied.value = false;
 	}, 2000);
 }
@@ -51,7 +55,11 @@ function duration(value: string | null | undefined) {
 	return budgetDurationOptions.find((option) => option.value === value)?.label || value || t("Not set");
 }
 onMounted(() => void store.refresh());
-onBeforeUnmount(store.dispose);
+onBeforeUnmount(() => {
+	disposed = true;
+	clearTimeout(copiedTimer);
+	store.dispose();
+});
 </script>
 <template>
 	<UiDrawer open class="access-user-drawer" :title="data?.user_email || t('User details')" @close="emit('close')"
@@ -62,7 +70,15 @@ onBeforeUnmount(store.dispose);
 					<div v-if="data" class="access-drawer-resource-subtitle">{{ data.user_id }}</div>
 				</div>
 				<div v-if="canManage" class="access-drawer-resource-actions">
-					<UiButton appearance="tremor" variant="primary" @click="state.editing = true">{{ t("Edit") }}</UiButton>
+					<UiButton
+						appearance="tremor"
+						variant="primary"
+						@click="
+							state.tab = 'details';
+							state.editing = true;
+						"
+						>{{ t("Edit") }}</UiButton
+					>
 				</div>
 			</div></template
 		><AccessNoticeComponent :error="state.error" :message="state.message" />
@@ -159,12 +175,19 @@ onBeforeUnmount(store.dispose);
 			<UiCard v-else
 				><header class="access-card-inline-header">
 					<h3>{{ t("User Settings") }}</h3>
-					<UiButton v-if="!state.editing && canManage" appearance="tremor" variant="primary" @click="state.editing = true">{{
-						t("Edit Settings")
-					}}</UiButton>
+					<UiButton
+						v-if="!state.editing && canManage"
+						appearance="tremor"
+						variant="primary"
+						@click="
+							state.tab = 'details';
+							state.editing = true;
+						"
+						>{{ t("Edit Settings") }}</UiButton
+					>
 				</header>
 				<UserEditFieldsComponent
-					v-if="state.editing"
+					v-if="state.editing && canManage"
 					:user="data"
 					:catalog="catalog"
 					:role="role"
@@ -225,7 +248,7 @@ onBeforeUnmount(store.dispose);
 						<pre>{{ JSON.stringify(data.metadata || {}, null, 2) }}</pre>
 					</div>
 				</div></UiCard
-			><UiDialog
+			><AccessDeleteDialogComponent
 				v-model:open="state.deleteOpen"
 				:title="t('Delete User?')"
 				:message="t('Are you sure you want to delete this user? This action cannot be undone.')"
@@ -240,19 +263,22 @@ onBeforeUnmount(store.dispose);
 				@confirm="store.remove"
 			/><UiDialog
 				scroll-mode="overlay"
-				v-model:open="state.teamOpen"
+				:open="state.teamOpen"
+				@update:open="!$event && store.closeTeam()"
 				:title="t('Add User to Team')"
 				:width="600"
 				:ok-text="t('Add to Team')"
 				:confirm-loading="state.pending"
 				@ok="store.addTeam"
-				><AccessFieldComponent
+				><AccessNoticeComponent :error="state.teamError" /><AccessFieldComponent
+					:disabled="state.pending || state.loadingTeams"
 					v-model="state.selectedTeamId"
 					name="add-user-team"
 					:label="t('Team')"
 					type="select"
 					:options="availableTeams.map((team) => ({ value: team.team_id, label: team.team_alias || team.team_id }))"
 					:placeholder="t('Select a team')" /><AccessFieldComponent
+					:disabled="state.pending"
 					v-model="state.selectedRole"
 					name="add-user-team-role"
 					:label="t('Team Role')"

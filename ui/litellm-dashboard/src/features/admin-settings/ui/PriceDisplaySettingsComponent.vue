@@ -5,8 +5,8 @@ import UiInput from "../../platform/ui/UiInput.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
-import { ExchangeRateError, usePriceDisplayStore, DEFAULT_PRICE_SETTINGS } from "../../platform/stores/PriceDisplayStore";
-import { fetchExchangeRates } from "../../platform/logic/ExchangeRatesService";
+import { ExchangeRateError, usePriceDisplayStore, DEFAULT_PRICE_SETTINGS } from "../../formatting/stores/PriceDisplayStore";
+import { fetchExchangeRates } from "../../formatting/data/ExchangeRatesData";
 const store = usePriceDisplayStore(),
 	source = ref(store.state.settings.source),
 	result = shallowRef<Message | ExchangeRateError | null>(null),

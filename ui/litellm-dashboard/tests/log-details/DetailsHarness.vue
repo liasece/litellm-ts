@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { provide, ref } from "vue";
-import { createPriceDisplayStore, priceDisplayStoreKey } from "../../src/features/platform/stores/PriceDisplayStore";
+import { createPriceDisplayStore, priceDisplayStoreKey } from "../../src/features/formatting/stores/PriceDisplayStore";
 import LogDetailsDrawerComponent from "../../src/features/logs/ui/details/LogDetailsDrawerComponent.vue";
 import type { LogEntry, SessionGroupRef } from "../../src/features/logs/support/LogsModels";
 import { cooldown, first, second, sessionFirst } from "./Fixtures";

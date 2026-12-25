@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { provide } from "vue";
 import ModelCostCell from "../../src/features/models/ui/ModelCostCellComponent.vue";
-import { createPriceDisplayStore, priceDisplayStoreKey } from "../../src/features/platform/stores/PriceDisplayStore";
+import { createPriceDisplayStore, priceDisplayStoreKey } from "../../src/features/formatting/stores/PriceDisplayStore";
 import { transformModels } from "../../src/features/models/logic/ModelDataLogic";
 import type { ProxyModel } from "../../src/features/models/support/ModelModels";
 
