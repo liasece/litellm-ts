@@ -139,6 +139,7 @@ const columns = computed<readonly UiTableColumn[]>(() => {
 		{ key: "status", label: t("Status"), width: 180, sortable: true },
 		{ key: "renewal", label: t("Renewal"), width: 160, sortable: true },
 		{ key: "weight", label: t("Weight"), width: 110, sortable: true, initialSortOrder: "desc" },
+		{ key: "consumption", label: t("Consumption priority"), width: 150, sortable: true },
 		{ key: "actions", label: t("Action"), width: 220, sticky: "right" },
 	];
 });
@@ -146,6 +147,7 @@ function accountValue(account: Account, key: string): string | number {
 	if (key === "account") return identity(account) ?? "";
 	if (key === "enabled") return account.disabled ? "Disabled" : "Enabled";
 	if (key === "weight") return account.weight ?? 0;
+	if (key === "consumption") return account.consumption_priority ?? -1;
 	if (key === "status") {
 		const badge = healthBadge(account);
 		if (badge) return `${badge.label} ${badge.detail}`;
@@ -343,6 +345,22 @@ function edit(account: Account) {
 							class="cp-weight-input"
 							@blur="saveWeight(account, $event)"
 						/>
+					</td>
+					<td
+						:data-label="t('Consumption priority')"
+						:title="
+							t(
+								'Consumption priority is derived from quota snapshots: the more remaining quota, the closer the window is to reset, the higher the score; new sessions are preferentially assigned to accounts with higher scores.',
+							)
+						"
+						:class="{
+							'ui-table__cell--empty': account.consumption_priority === undefined || account.consumption_priority === null,
+						}"
+					>
+						<span v-if="account.consumption_priority !== undefined && account.consumption_priority !== null">{{
+							account.consumption_priority
+						}}</span>
+						<span v-else>—</span>
 					</td>
 					<td class="ui-table__cell--sticky-right" :data-label="t('Action')">
 						<div class="cp-inline cp-gap-8">

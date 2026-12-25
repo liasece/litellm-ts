@@ -128,6 +128,8 @@
 	"Connected": "已连接",
 	"Connection Test Results": "连接测试结果",
 	"Connection to": "连接",
+	"Consumption priority": "消耗优先级",
+	"Consumption priority is derived from quota snapshots: the more remaining quota, the closer the window is to reset, the higher the score; new sessions are preferentially assigned to accounts with higher scores.": "消耗优先级由额度快照计算：剩余额度越多、窗口越临近重置，分数越高；新会话优先分配给分数更高的账号。",
 	"Contains…": "包含…",
 	"Content view": "内容显示方式",
 	"Controls randomness. Lower values make output more deterministic, higher values more creative.": "数值越低，输出越稳定。数值越高，输出越多样。",

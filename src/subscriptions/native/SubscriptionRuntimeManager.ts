@@ -30,6 +30,7 @@ import type {
 } from "./types";
 import { catalogForSource } from "./catalog/catalog";
 import { QuotaAvailability } from "./quota/QuotaAvailability";
+import { ConsumptionPriorityRegistry } from "./quota/consumptionPriority";
 import type { StoredAccountState, SubscriptionAccountStatePersistence } from "./quota/accountStatePersistence";
 import { isQuotaCredentialRejection, quotaForAccount } from "./quota/quota";
 import {
@@ -123,6 +124,8 @@ export class SubscriptionRuntimeManager {
 	private _operation: string | null = null;
 	/** 额度闸门：额度确定用尽的账号在被选中前就跳过。 */
 	private readonly _quota = new QuotaAvailability();
+	/** 消耗优先级：由额度快照派生，新会话选号时优先落在分档更高的账号上。 */
+	private readonly _consumption = new ConsumptionPriorityRegistry();
 	private readonly _schedulerState: SubscriptionAccountStatePersistence | undefined;
 	/** 待落盘的账号（`provider\0accountId`）；同一批失败合并成一次写入。 */
 	private readonly _dirtyStates = new Set<string>();
@@ -137,6 +140,7 @@ export class SubscriptionRuntimeManager {
 			affinityTtlMs: options.affinityTtlMs,
 			loadAccounts: (source) => this._accounts.list(source),
 			blocking: (source, now) => this._quota.blocked(source, now),
+			consumptionBand: (source, accountId) => this._consumption.band(source, accountId),
 			onStateChange: (source, accountId) => this._markStateDirty(source, accountId),
 		});
 		this._providers = options.providers;
@@ -486,6 +490,7 @@ export class SubscriptionRuntimeManager {
 		// 旧目录虽然只是冷备份，但若留着，永久删除后仍可能被回滚或后续导入恢复。
 		await this._accounts.removeLegacyBackups(account.key);
 		await this._accounts.remove(account.id);
+		this._consumption.remove(account.source, account.id);
 		this._scheduler.reset();
 		this.appendSystemLog(`订阅账号 ${account.key} 已彻底删除`);
 	}
@@ -505,6 +510,8 @@ export class SubscriptionRuntimeManager {
 		});
 		await this._applySubscriptionState(account, quota.subscription_state);
 		await this._rememberQuotaEmail(account, quota.email);
+		// 卡片手动查询也刷新消耗优先级：与周期刷新同一口径，谁先拿到事实谁先更新。
+		this._consumption.applyQuota(account.source, account.id, quota);
 		return quota;
 	}
 
@@ -897,6 +904,7 @@ export class SubscriptionRuntimeManager {
 			refresh_failures: account.refreshFailures ?? 0,
 			rate_limit: this._bridge.rateLimit(account.id) ?? null,
 			health: this._accountHealth(account),
+			consumption_priority: this._consumption.score(account.source, account.id),
 			modified_at: account.updatedAt ?? new Date().toISOString(),
 		};
 	}
@@ -1122,6 +1130,7 @@ export class SubscriptionRuntimeManager {
 						const snapshot = await this._withQuotaCredentialRetry(account, (current) => adapter.quota(current));
 						await this._rememberQuotaEmail(account, snapshot.email);
 						await this._applySubscriptionState(account, snapshot.subscriptionState);
+						this._consumption.applySnapshot(adapter.source, account.id, snapshot);
 						const before = this._quota.state(adapter.source, account.id) !== undefined;
 						const after = this._quota.applySnapshot(adapter.source, account.id, snapshot) !== undefined;
 						if (before !== after) {

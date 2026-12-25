@@ -22,6 +22,14 @@ export interface SubscriptionAccountSchedulerOptions {
 	readonly loadAccounts?: (source: SubscriptionSource) => Promise<readonly SubscriptionAccount[]>;
 	/** 额度闸门：返回当前因额度用尽不可用的账号 ID；见 quota/QuotaAvailability。 */
 	readonly blocking?: (source: SubscriptionSource, now: number) => ReadonlySet<string>;
+	/**
+	 * 消耗优先级分档：数值越小越优先（0 高、1 中、2 低）。
+	 *
+	 * 新会话（没有命中亲和）选号时先落在分档最小的账号组里；同组内仍按权重
+	 * 平滑轮询分摊并发。提供该钩子后，会话亲和与冷却分组的语义不变。
+	 * 见 quota/consumptionPriority。
+	 */
+	readonly consumptionBand?: (source: SubscriptionSource, accountId: string) => number;
 	/** 账号状态变化回调；用于把冷却与最近失败时间落盘。 */
 	readonly onStateChange?: (source: SubscriptionSource, accountId: string) => void;
 }
@@ -189,6 +197,7 @@ export class SubscriptionAccountScheduler {
 	 */
 	private readonly _lastFailureAt = new Map<string, number>();
 	private readonly _blocking?: (source: SubscriptionSource, now: number) => ReadonlySet<string>;
+	private readonly _consumptionBand?: (source: SubscriptionSource, accountId: string) => number;
 	private readonly _onStateChange?: (source: SubscriptionSource, accountId: string) => void;
 
 	constructor(options: SubscriptionAccountSchedulerOptions = {}) {
@@ -196,6 +205,7 @@ export class SubscriptionAccountScheduler {
 		this._maxAffinityEntries = options.maxAffinityEntries ?? 10_000;
 		this._loadAccounts = options.loadAccounts;
 		this._blocking = options.blocking;
+		this._consumptionBand = options.consumptionBand;
 		this._onStateChange = options.onStateChange;
 	}
 
@@ -329,7 +339,10 @@ export class SubscriptionAccountScheduler {
 		}
 		// `least-recently-used` 与别名层的同名规则保持一致：选最久没被用过的账号，
 		// 而不是按权重轮询；`balanced` 沿用默认的平滑加权轮询，两者当前实现相同。
-		const account = allocation === "least-recently-used" ? this._leastRecentlyUsed(source, pool) : this._weightedPick(source, pool);
+		// 消耗优先级：新会话（未命中亲和）先在分档最小的账号组里选；同组内仍按
+		// 权重/LRU 分摊，高组被冷却或额度挡住时自然落到下一组。
+		const group = this._byConsumptionBand(source, pool)[0]!;
+		const account = allocation === "least-recently-used" ? this._leastRecentlyUsed(source, group) : this._weightedPick(source, group);
 		this._noteSelection(source, account.id);
 		if (sessionKey && this._affinityTtlMs > 0) {
 			this._remember(source, sessionKey, account.id);
@@ -356,6 +369,34 @@ export class SubscriptionAccountScheduler {
 			oldest = Math.min(oldest, this._lastFailureAt.get(this._cooldownKey(source, account.id)) ?? 0);
 		}
 		return accounts.filter((account) => (this._lastFailureAt.get(this._cooldownKey(source, account.id)) ?? 0) === oldest);
+	}
+
+	/**
+	 * 按消耗优先级把候选分成若干组，按分档从小到大排列。
+	 *
+	 * 没有注入分档钩子时整池为一组，行为与之前完全一致。同一分档内不排序，
+	 * 由加权轮询或 LRU 决定具体账号，保证并发分摊不被优先级破坏。
+	 * @param source - 账号来源
+	 * @param accounts - 候选
+	 */
+	private _byConsumptionBand(
+		source: SubscriptionSource,
+		accounts: readonly SubscriptionAccount[],
+	): readonly (readonly SubscriptionAccount[])[] {
+		if (this._consumptionBand === undefined) {
+			return [accounts];
+		}
+		const bands = new Map<number, SubscriptionAccount[]>();
+		for (const account of accounts) {
+			const band = this._consumptionBand(source, account.id);
+			const group = bands.get(band);
+			if (group) {
+				group.push(account);
+			} else {
+				bands.set(band, [account]);
+			}
+		}
+		return [...bands.entries()].sort((left, right) => left[0] - right[0]).map((entry) => entry[1]);
 	}
 
 	/**

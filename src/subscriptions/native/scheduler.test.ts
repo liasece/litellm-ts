@@ -410,3 +410,77 @@ describe("冷却到期后的账号恢复探针", () => {
 		}
 	});
 });
+
+describe("消耗优先级分档", () => {
+	it("新会话优先落在分档更高的账号上，同档内仍按权重分摊", () => {
+		// high=档0、mid=档1、low=档2；三个账号权重相同，档0 应拿走全部新会话。
+		const bands = new Map<string, number>([
+			["high", 0],
+			["mid", 1],
+			["low", 2],
+		]);
+		const scheduler = new SubscriptionAccountScheduler({
+			consumptionBand: (_source, accountId) => bands.get(accountId) ?? 1,
+		});
+		const accounts = [account("low"), account("mid"), account("high")];
+		for (let index = 0; index < 6; index += 1) {
+			expect(scheduler.select("codex", "", accounts).account.id).toBe("high");
+		}
+	});
+
+	it("高分档账号被排除（冷却/额度挡住）时自然落到下一档", () => {
+		const bands = new Map<string, number>([
+			["high", 0],
+			["mid", 1],
+		]);
+		const scheduler = new SubscriptionAccountScheduler({
+			consumptionBand: (_source, accountId) => bands.get(accountId) ?? 1,
+		});
+		const high = account("high");
+		const mid = account("mid");
+		// 排除 high 后，新会话应落在 mid。
+		expect(scheduler.select("codex", "", [high, mid], new Set(["high"])).account.id).toBe("mid");
+	});
+
+	it("会话亲和优先于消耗优先级：已钉在低档账号的会话不因高分档恢复而迁走", () => {
+		jest.useFakeTimers();
+		try {
+			jest.setSystemTime(new Date("2026-12-25T00:00:00Z"));
+			const bands = new Map<string, number>([
+				["high", 0],
+				["low", 2],
+			]);
+			const scheduler = new SubscriptionAccountScheduler({
+				consumptionBand: (_source, accountId) => bands.get(accountId) ?? 1,
+			});
+			const high = account("high");
+			const low = account("low");
+			// high 冷却中：会话只能落到 low，并把亲和钉在 low 上。
+			scheduler.markFailure("codex", "high", 429, 60_000);
+			const first = scheduler.select("codex", "session-1", [high, low]);
+			expect(first.account.id).toBe("low");
+			// high 恢复后，同一会话仍留在 low——亲和优先于消耗优先级。
+			scheduler.markSuccess("codex", "high");
+			const again = scheduler.select("codex", "session-1", [high, low]);
+			expect(again.account.id).toBe("low");
+			expect(again.affinity).toBe(true);
+			// 新会话没有亲和，才优先落在高分档的 high 上；此时 low 也有失败记录，
+			// 错误史分组不会把刚被选过的 low 排到 high 前面。
+			scheduler.markFailure("codex", "low", 429, 0);
+			expect(scheduler.select("codex", "", [high, low]).account.id).toBe("high");
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it("没有注入分档钩子时行为不变：仍按权重平滑轮询", () => {
+		const scheduler = new SubscriptionAccountScheduler();
+		const first = account("first", { weight: 1 });
+		const second = account("second", { weight: 1 });
+		const picked = new Set<string>();
+		for (let index = 0; index < 4; index += 1) {
+			picked.add(scheduler.select("codex", "", [first, second]).account.id);
+		}
+		expect(picked.size).toBe(2);
+	});
+});

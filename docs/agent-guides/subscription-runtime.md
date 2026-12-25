@@ -19,9 +19,20 @@
   选号顺序：从未失败过的账号优先；所有账号都失败过时，按「失败时间从远到近」挑，
   最近失败的账号最后才试。同组内再按 priority、会话亲和与加权轮询分散，不会把流量压死在一个账号上。
   会话亲和只在当前候选池内生效——把会话钉在刚失败过的账号上正是要避免的行为。
+   未命中亲和的新会话还会先按消耗优先级的分档分组（见 `quota/consumptionPriority.ts`），优先落在分档更高的账号组里，组内再按权重/LRU 分摊；分档只在错误史与冷却分组之后生效，不会把刚失败过的账号凭高分数提回前面。
 - `quota/QuotaAvailability.ts`：额度闸门。额度确定用尽（窗口剩余 0 且有未来重置时间）的账号
   不参与调度，直到重置时间；`SubscriptionRuntimeManager` 每 5 分钟串行刷新各账号额度快照，
   失败不动已有状态；全部账号被挡住时兜底放行一个并告警，避免额度接口抖动打挂整个模型。
+- `quota/consumptionPriority.ts`：消耗优先级。动机是有些账号额度很多却来不及消耗，窗口重置时
+  剩余额度直接作废。它从额度快照为每个账号算一个 0..100 的分数——剩余额度越多、窗口越临近
+  重置、越宽裕的账号分数越高（headroom 取最宽裕窗口的剩余比例，再按「剩余 × 重置紧迫度」的
+  最大值加成，紧迫度在距重置 24 小时内线性衰减）——并按阈值分成高/中/低三档。`SubscriptionRuntimeManager`
+  在周期额度刷新与账号卡片手动查询两条路径上喂快照，调度器通过 `consumptionBand` 钩子读分档：
+  **新会话（未命中亲和）优先落在分档最小的账号组里**，同组内仍按平滑加权轮询或 LRU 分摊并发，
+  会话亲和与冷却分组语义不变；高组被冷却或额度挡住时自然落到下一组。没有额度窗口数据的账号
+  没有分数，按中档（中性）参与调度——不知道不等于差，也不值得优先。分数只在进程内，重启后由
+  启动时的首轮额度刷新重建，不落盘。管理面 `GET /subscriptions/accounts` 的每个账号带
+  `consumption_priority`（分数，无数据为 null），账号表据此显示一列。
 - `quota/accountStatePersistence.ts` + `LiteLLM_SubscriptionAccountState`：最近失败时间与额度耗尽
   截止时间落盘，启动时恢复，重启后不必再用真实失败重新探路。
 - `bridge.ts`：解析 `litellm-subscription://<source>/<operation>`，选择账号、刷新凭据、按入口/上游协议翻译请求与响应；流式响应通过有状态 translator 转换。失败是否换号按语义类别和操作区分：对话类换可恢复失败的账号；图片、视频与语音只换上游在开工前明确拒绝的 `credential`/`quota`/`rate_limit`，因为 `upstream`（5xx 或 408）时生成任务可能已经创建并计费。`permission` 与 `request` 两类不换号。判定集中在 `isAccountRetryable(operation, kind)`，新增操作时先想清楚重试的副作用再决定是否加进 `ACCOUNT_RETRY_OPERATIONS`。

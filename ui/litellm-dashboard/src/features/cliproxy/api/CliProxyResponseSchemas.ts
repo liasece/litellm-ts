@@ -54,6 +54,7 @@ const account = z
 		weight: z.number().nullable(),
 		priority: z.number().optional(),
 		health: accountHealth,
+		consumption_priority: z.number().nullable().optional(),
 		modified_at: z.string(),
 	})
 	.passthrough();
