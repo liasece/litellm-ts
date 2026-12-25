@@ -76,6 +76,8 @@ OpenAI 兼容上游的 Chat 响应由 `OpenAICompatProvider` 在聚合之前统�
 
 原生 Responses 的协议支持与托管搜索能力分别判定。模型组绑定的联网执行器可用，且这些部署均显式声明 `model_info.supports_web_search=false` 时，`prepareResponsesTools` 将托管搜索和读取网页的声明改为同名函数，继续由网关执行。顶层与 `additional_tools` 共用去重规则，记账保留客户端原文。无法保留离线或域名限制的请求返回 400。其他原生上游保持原声明。
 
+Responses 流式请求从准备上游调用起监听下游断开，通过 `RequestRoutingContext` 将取消信号传给 Router。断开会中止等待响应头或读取中的调用，先释放部署名额再结算，排队期间已断开的请求获得名额后直接归还。只有客户端取消记作 `aborted`，上游超时仍计失败，正常终态后的连接关闭不改变结算结果。
+
 自建 vLLM 的 `qwen4-35b-a3b` 按实际部署启用思考重复检测，入口见 `src/router/ReasoningRepetition.ts`。Chat、Responses 和 Messages 按上游尝试独立检查，正文和工具参数不参与。流式命中时取消本次上游，按 `repetition_detected` 走现有失败与候选切换逻辑。非流式上游只能在收到完整结果后拦截，无法提前节省生成。
 
 当原生 Responses 经网关的内置工具循环返回时，终态响应决定是否截断。达到输出上限时，聚合及流式接口均保留 `incomplete`，未完成的函数调用不能交给工具执行。

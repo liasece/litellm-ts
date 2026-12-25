@@ -28,6 +28,7 @@ import {
 } from "./RouterExecutor";
 import { chooseInformativeProviderError } from "../core/api/ProviderErrorPriority";
 import { getRetryPolicyOverride, shouldRetryThisError } from "./RouterRetryPolicy";
+import { currentRequestRoutingContext } from "./RequestRoutingContext";
 import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
 import { invokeRouterCallback } from "./RouterCallbacks";
 import { buildResponseHeaders } from "./RouterResponseHeaders";
@@ -153,6 +154,10 @@ export async function executeWithFallback(
 					streamAttemptedModels: request.streamAttemptedModels ?? new Set<string>(),
 				}
 			: request;
+	const clientSignal = currentRequestRoutingContext()?.clientSignal;
+	clientSignal?.throwIfAborted();
+	const streamSignal = req.streamAbortController?.signal;
+	const signal = clientSignal && streamSignal ? AbortSignal.any([clientSignal, streamSignal]) : (clientSignal ?? streamSignal);
 	const { model, messages, optionalParams, fallbackDepth, fallbackModels, previousError, modelResolutionTrace } = req;
 	const effectiveFallbackModels: string[] = fallbackModels.length > 0 ? fallbackModels : [model];
 
@@ -388,6 +393,7 @@ export async function executeWithFallback(
 	const releaseSlot = (): void => {
 		if (!slotReleased) {
 			slotReleased = true;
+			clientSignal?.removeEventListener("abort", releaseSlot);
 			releaseActiveSlot();
 		}
 	};
@@ -406,7 +412,10 @@ export async function executeWithFallback(
 
 		for (let attempt = 0; attempt <= maxRetries; attempt++) {
 			try {
-				const execResult = await executeRequest(provider, deployment, messages, optionalParams, req.streamAbortController?.signal);
+				// 等待部署名额或退避期间客户端也可能已经离开。
+				signal?.throwIfAborted();
+				const execResult = await executeRequest(provider, deployment, messages, optionalParams, signal);
+				signal?.throwIfAborted();
 				const { response, body, ttft, stream } = execResult;
 				const responseProtocol = execResult.responseProtocol ?? "chat_completions";
 				const elapsed = Date.now() - startTime;
@@ -548,6 +557,7 @@ export async function executeWithFallback(
 
 				if (isStreamReq && stream) {
 					streamOwnsSlot = true;
+					clientSignal?.addEventListener("abort", releaseSlot, { once: true });
 					let publicStreamResult: Record<string, unknown> = {};
 					let closingStream = false;
 					let fallbackStream: AsyncGenerator<unknown> | undefined;
@@ -601,8 +611,8 @@ export async function executeWithFallback(
 							});
 							const attemptedModels = req.streamAttemptedModels ?? new Set<string>();
 							attemptedModels.add(resolvedModel);
-							if (closingStream || req.streamAbortController?.signal.aborted) {
-								if (!closingStream && req.streamAbortController?.signal.aborted) {
+							if (closingStream || signal?.aborted) {
+								if (!closingStream && signal?.aborted) {
 									const decision = decide({
 										outcome: "aborted",
 										reason: "client_aborted",
@@ -638,8 +648,8 @@ export async function executeWithFallback(
 							const finalFailure = chooseInformativeProviderError(req.previousError, streamFailure);
 							releaseSlot();
 							for (let cursor = req.fallbackCursor ?? 0; cursor < plan.length; cursor++) {
-								if (closingStream || req.streamAbortController?.signal.aborted) {
-									if (!closingStream && req.streamAbortController?.signal.aborted) {
+								if (closingStream || signal?.aborted) {
+									if (!closingStream && signal?.aborted) {
 										const decision = decide({
 											outcome: "aborted",
 											reason: "client_aborted",
@@ -707,8 +717,8 @@ export async function executeWithFallback(
 										return;
 									}
 								} catch (failure) {
-									if (closingStream || req.streamAbortController?.signal.aborted) {
-										if (!closingStream && req.streamAbortController?.signal.aborted) {
+									if (closingStream || signal?.aborted) {
+										if (!closingStream && signal?.aborted) {
 											const decision = decide({
 												outcome: "aborted",
 												reason: "client_aborted",
@@ -840,7 +850,7 @@ export async function executeWithFallback(
 					throw err;
 				}
 				lastError = err instanceof Error ? err : new Error(String(err));
-				if (req.streamAbortController?.signal.aborted) {
+				if (signal?.aborted) {
 					throw lastError;
 				}
 				lastError.message = redactConfiguredSecrets(lastError.message, {
@@ -919,7 +929,8 @@ export async function executeWithFallback(
 			throw err;
 		}
 		const error = err instanceof Error ? err : new Error(String(err));
-		if (req.streamAbortController?.signal.aborted) {
+		if (signal?.aborted) {
+			clientSignal?.throwIfAborted();
 			throw error;
 		}
 		error.message = redactConfiguredSecrets(error.message, deployment.litellm_params);

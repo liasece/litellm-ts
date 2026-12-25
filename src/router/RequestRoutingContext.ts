@@ -22,6 +22,8 @@ export interface RequestRoutingContext {
 	readonly sessionKey: string;
 	/** 本次请求已经决定的 alias → 目标，避免同一别名在请求内被分配到不同上游。 */
 	readonly aliasTargets: Map<string, string>;
+	/** 客户端断开时终止本轮和后续上游调用，不进入模型参数。 */
+	readonly clientSignal?: AbortSignal;
 	/** 本次请求命中的非默认目标分配规则，随内部请求信息传给订阅账号调度。 */
 	aliasAllocation?: ModelGroupAliasAllocation;
 	/**
@@ -65,6 +67,17 @@ export function runWithRequestRoutingContext<T>(sessionKey: string | undefined, 
 /** 当前请求的路由上下文；不在请求作用域内（后台任务、健康检查）时为 undefined。 */
 export function currentRequestRoutingContext(): RequestRoutingContext | undefined {
 	return contexts.getStore();
+}
+
+/**
+ * 为当前调用及内置能力的嵌套请求绑定同一个下游信号。单个候选结束不能反向取消调用方。
+ * @template T - 回调结果
+ * @param clientSignal - 当前下游连接的取消信号
+ * @param callback - 请求的路由与消费
+ */
+export function runWithClientSignal<T>(clientSignal: AbortSignal, callback: () => T): T {
+	const current = contexts.getStore() ?? { sessionKey: "", aliasTargets: new Map<string, string>() };
+	return contexts.run({ ...current, clientSignal: clientSignal }, callback);
 }
 
 /** 当前请求的会话键；无作用域或无法识别会话时为空字符串。 */

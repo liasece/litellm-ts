@@ -21,6 +21,7 @@ import { ApiError } from "../../core/api/ApiError";
 import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy";
 import { providerErrorFromResolution } from "../../core/api/ProviderFailure";
 import { RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE } from "../../core/stream/StreamSemantics";
+import { runWithClientSignal } from "../../router/RequestRoutingContext";
 import { getResultModelResolutionMetadata } from "../../router/ModelResolutionTrace";
 import { ROUTER_CALL_TYPE_PARAM, ROUTER_RESPONSES_BODY_PARAM } from "../../router/Router";
 import { getUpstreamLogContext, UPSTREAM_STREAM_RESPONSE_KEY } from "../../router/UpstreamLogContext";
@@ -67,6 +68,59 @@ import type { ResponsesStreamContext, ResponsesStreamState } from "./types";
  * @param context - 端点装配好的请求上下文
  */
 export async function handleResponsesStream(context: ResponsesStreamContext): Promise<void> {
+	const { req, res } = context;
+	const client = new AbortController();
+	const onClose = (): void => {
+		if (!res.writableEnded && !client.signal.aborted) {
+			client.abort(Object.assign(new Error("client aborted"), { name: "AbortError" }));
+		}
+	};
+	req.once("aborted", onClose);
+	res.once("close", onClose);
+	try {
+		// 鉴权和预算预留期间连接可能已经关闭，close 不会重放。
+		if (req.aborted || res.destroyed || res.closed) {
+			onClose();
+		}
+		await runWithClientSignal(client.signal, () => relayResponsesStream(context, client.signal));
+	} finally {
+		req.off("aborted", onClose);
+		res.off("close", onClose);
+	}
+}
+
+// 上游可能不响应 abort（例如自定义迭代器）。只保留当前一次读取的拒绝回调，
+// 避免每一帧都向同一个长期未完成的 Promise 追加一个 race 分支。
+async function* readResponsesStream(stream: AsyncIterable<unknown>, signal: AbortSignal): AsyncGenerator<unknown> {
+	const iterator = stream[Symbol.asyncIterator]();
+	let rejectRead: ((reason: unknown) => void) | undefined;
+	const interrupt = (): void => rejectRead?.(signal.reason);
+	signal.addEventListener("abort", interrupt, { once: true });
+	let done = false;
+	try {
+		while (!done) {
+			signal.throwIfAborted();
+			const current = await new Promise<IteratorResult<unknown>>((resolve, reject) => {
+				rejectRead = reject;
+				iterator.next().then(resolve, reject);
+			});
+			rejectRead = undefined;
+			if (current.done) {
+				done = true;
+			} else {
+				yield current.value;
+			}
+		}
+	} finally {
+		signal.removeEventListener("abort", interrupt);
+		if (!done) {
+			// 调用 return 先归还上游名额，不等仍阻塞在 next 的生成器或记账落库。
+			void iterator.return?.().catch(() => undefined);
+		}
+	}
+}
+
+async function relayResponsesStream(context: ResponsesStreamContext, signal: AbortSignal): Promise<void> {
 	const {
 		litellmRouter,
 		model,
@@ -102,6 +156,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 	let capabilitySseStarted = false;
 	let streamResult: Record<string, unknown>;
 	try {
+		signal.throwIfAborted();
 		const capabilityMessages = messages as unknown as Array<Record<string, unknown>>;
 		const nativeResponses = litellmRouter.supportsNativeResponses?.(model) ?? false;
 		const preparedVision = await prepareOpenAIVisionRequest(litellmRouter, model, capabilityMessages, visionImageStore);
@@ -118,6 +173,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 				);
 		const capabilityDeclaredTools = [...toolRegistry.chatTools, ...hostedWebToolDeclarations];
 		const preparedWeb = await prepareOpenAIWebRequest(litellmRouter, model, capabilityMessages, capabilityDeclaredTools);
+		signal.throwIfAborted();
 		if (preparedVision || preparedImageGeneration || preparedWeb) {
 			// 工具执行与 worker 调用保持非流式；主模型轮的可见文本边收边发。
 			if (!res.headersSent) {
@@ -167,10 +223,12 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 					try {
 						streamed = await nativeStreaming(completionModel, completionMessages, params);
 					} catch {
+						signal.throwIfAborted();
 						// 原生流失败时退回 chat，保持既有可用性兜底。
 						try {
 							streamed = await chatStreamingMainTurn(completionModel, completionMessages, params);
 						} catch (error) {
+							signal.throwIfAborted();
 							if (nativeCompletion) {
 								return nativeCompletion(completionModel, completionMessages, params);
 							}
@@ -181,6 +239,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 					try {
 						streamed = await chatStreamingMainTurn(completionModel, completionMessages, params);
 					} catch (error) {
+						signal.throwIfAborted();
 						// 上游不支持流式时回退到既有非流式能力调用。
 						if (nativeCompletion) {
 							return nativeCompletion(completionModel, completionMessages, params);
@@ -227,7 +286,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 					// 原生 Responses SSE：转成内部 chat chunk 后走同一条下发管道。
 					const nativeAccumulator = new NativeResponsesAccumulator();
 					const parseNativeEvents = createNativeEventParser();
-					for await (const raw of upstreamStream as AsyncIterable<unknown>) {
+					for await (const raw of readResponsesStream(upstreamStream, signal)) {
 						for (const record of parseNativeEvents(raw)) {
 							nativeAccumulator.accumulate(record);
 							const chunk = nativeResponsesEventToChatChunk(record);
@@ -255,7 +314,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 					return mapped;
 				}
 				const accumulator: ChatStreamAccumulator = { choices: new Map(), estimatedCompletionTokens: 0 };
-				for await (const chunk of upstreamStream as AsyncIterable<unknown>) {
+				for await (const chunk of readResponsesStream(upstreamStream, signal)) {
 					consumeChatStreamChunk(stripPrivateToolDeltas(chunk), state, res);
 					accumulateChatChunk(accumulator, chunk as ModelResponseStream);
 				}
@@ -314,11 +373,22 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 		} else {
 			streamResult = await litellmRouter.completion(model, messages as never, optionalParams, modelResolutionTrace);
 		}
+		// 上游已经返回迭代器，下游却可能在中继接手前关闭。此时不能再刷新响应头。
+		if (signal.aborted) {
+			const stream = streamResult["stream"];
+			if (isAsyncIterable(stream)) {
+				void stream[Symbol.asyncIterator]()
+					.return?.()
+					.catch(() => undefined);
+			}
+			signal.throwIfAborted();
+		}
 	} catch (error) {
 		// 能力分支会先写出 response.created / response.in_progress，再逐块下发真实上游增量。
 		// 这条 SSE 一旦开始，失败就必须以 Responses 的终态事件收尾：继续向上抛会让上层把
 		// chat 格式的 {error} 帧塞进这条流，客户端读不到 response.failed，只看到被截断的响应。
-		const failedAfterSseStarted = capabilitySseStarted && res.headersSent;
+		const clientAborted = signal.aborted && error === signal.reason;
+		const failedAfterSseStarted = !signal.aborted && capabilitySseStarted && res.headersSent;
 		const failureBody = failedAfterSseStarted
 			? buildStreamResponse(state, requestBody, "failed", {
 					code: streamErrorCode(error),
@@ -331,9 +401,12 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 			response: failureBody,
 			error: error,
 			upstreamLogContext: getUpstreamLogContext(error),
-			status: SpendLogStatus.Failure,
+			status: clientAborted ? SpendLogStatus.Aborted : SpendLogStatus.Failure,
 			...getResultModelResolutionMetadata(error as unknown as Record<string, unknown>),
 		});
+		if (clientAborted) {
+			return;
+		}
 		if (failureBody !== undefined) {
 			writeTerminalEvent(res, state, "response.failed", { response: failureBody });
 			if (!res.writableEnded) {
@@ -357,7 +430,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 		throw error;
 	}
 	if (streamResult["_responseProtocol"] === "responses") {
-		await relayNativeResponsesStream(context, streamResult, stream);
+		await relayNativeResponsesStream(context, streamResult, stream, signal);
 		return;
 	}
 
@@ -400,7 +473,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 		);
 	}
 
-	if (!capabilitySseStarted) {
+	if (!signal.aborted && !capabilitySseStarted) {
 		writeEvent(res, state, "response.created", {
 			response: buildStreamResponse(state, requestBody, "in_progress", null),
 		});
@@ -409,28 +482,9 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 		});
 	}
 
-	const iterator = stream[Symbol.asyncIterator]();
-	let clientAborted = false;
-	const clientAbortError = Object.assign(new Error("client aborted"), { name: "AbortError" });
-	let rejectClientAbort: ((error: Error) => void) | undefined;
-	const clientAbort = new Promise<never>((_resolve, reject) => {
-		rejectClientAbort = reject;
-	});
-	const onClose = (): void => {
-		if (!res.writableEnded && !clientAborted) {
-			clientAborted = true;
-			rejectClientAbort?.(clientAbortError);
-		}
-	};
-	res.once("close", onClose);
-	let terminalError: unknown;
 	try {
-		while (true) {
-			const current = await Promise.race([iterator.next(), clientAbort]);
-			if (current.done) {
-				break;
-			}
-			consumeChatStreamChunk(current.value, state, res);
+		for await (const chunk of readResponsesStream(stream, signal)) {
+			consumeChatStreamChunk(chunk, state, res);
 			streamingCheckpointScheduler?.onChunk();
 		}
 		assertStreamReadable(state);
@@ -470,12 +524,11 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 			...getResultModelResolutionMetadata(streamResult),
 		});
 	} catch (error) {
-		terminalError = error;
 		// Classify the error that won the race, before any later disconnect can change the flag.
-		const status = error === clientAbortError ? SpendLogStatus.Aborted : SpendLogStatus.Failure;
+		const status = signal.aborted && error === signal.reason ? SpendLogStatus.Aborted : SpendLogStatus.Failure;
 		const errorCode = status === SpendLogStatus.Aborted ? "client_aborted" : streamErrorCode(error);
 		await streamingCheckpointScheduler?.dispose();
-		if (!clientAborted) {
+		if (!signal.aborted) {
 			const responseError = { code: errorCode, message: errorMessage(error) };
 			writeTerminalEvent(res, state, "response.failed", {
 				response: buildStreamResponse(state, requestBody, "failed", responseError),
@@ -499,11 +552,7 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 		});
 	} finally {
 		stopKeepalive();
-		res.removeListener("close", onClose);
-		if (terminalError !== undefined && iterator.return) {
-			void iterator.return().catch(() => undefined);
-		}
-		if (!res.writableEnded && !clientAborted) {
+		if (!res.writableEnded && !signal.aborted) {
 			res.end();
 		}
 	}
@@ -513,6 +562,7 @@ async function relayNativeResponsesStream(
 	context: ResponsesStreamContext,
 	streamResult: Record<string, unknown>,
 	stream: AsyncIterable<unknown>,
+	signal: AbortSignal,
 ): Promise<void> {
 	const { res, requestBody, toolRegistry, spend, req, model } = context;
 	if (!res.headersSent) {
@@ -531,7 +581,6 @@ async function relayNativeResponsesStream(
 		getKeepaliveDeployment(context.litellmRouter, model, (streamResult["_spendInfo"] as DeploymentSpendInfo | undefined)?.modelId),
 	);
 
-	const iterator = stream[Symbol.asyncIterator]();
 	const nativeAccumulator = new NativeResponsesAccumulator();
 	let streamingCheckpointScheduler: StreamingCheckpointScheduler<StreamingCheckpoint> | undefined;
 	if (spend !== undefined) {
@@ -558,38 +607,20 @@ async function relayNativeResponsesStream(
 			),
 		);
 	}
-	let clientAborted = false;
-	const clientAbortError = Object.assign(new Error("client aborted"), { name: "AbortError" });
 	let terminalType: "response.completed" | "response.incomplete" | "response.failed" | undefined;
 	let terminalResponse: Record<string, unknown> | undefined;
 	let upstreamTerminalResponse: Record<string, unknown> | undefined;
 	let lastSequence = -1;
-	let thrown: unknown;
 	// TTFT 取首个语义增量（推理/正文/工具参数）的到达时间。response.created 等包络事件由本端立即转发，
 	// 把它算作首字会让每次请求的 TTFT 都接近 0，反而掩盖真实的首字延迟。
 	let firstSemanticDeltaAt: Date | undefined;
-	let rejectClientAbort: ((error: Error) => void) | undefined;
-	const clientAbort = new Promise<never>((_resolve, reject) => {
-		rejectClientAbort = reject;
-	});
-	const onClose = (): void => {
-		if (!res.writableEnded && !clientAborted) {
-			clientAborted = true;
-			rejectClientAbort?.(clientAbortError);
-		}
-	};
-	res.once("close", onClose);
 
 	try {
-		while (true) {
-			const current = await Promise.race([iterator.next(), clientAbort]);
-			if (current.done) {
-				break;
-			}
-			if (typeof current.value !== "object" || current.value === null || Array.isArray(current.value)) {
+		for await (const chunk of readResponsesStream(stream, signal)) {
+			if (typeof chunk !== "object" || chunk === null || Array.isArray(chunk)) {
 				throw ApiError.unavailable("Provider 返回 malformed Responses stream event");
 			}
-			const upstreamEvent = structuredClone(current.value) as Record<string, unknown>;
+			const upstreamEvent = structuredClone(chunk) as Record<string, unknown>;
 			const event = structuredClone(upstreamEvent);
 			if (event["error"] !== undefined && typeof event["type"] !== "string") {
 				throw ApiError.unavailable(errorMessage(event["error"]));
@@ -687,13 +718,12 @@ async function relayNativeResponsesStream(
 			...getResultModelResolutionMetadata(streamResult),
 		});
 	} catch (error) {
-		thrown = error;
 		// Classify the error that won the race, before any later disconnect can change the flag.
-		const status = error === clientAbortError ? SpendLogStatus.Aborted : SpendLogStatus.Failure;
+		const status = signal.aborted && error === signal.reason ? SpendLogStatus.Aborted : SpendLogStatus.Failure;
 		const errorCode = status === SpendLogStatus.Aborted ? "client_aborted" : streamErrorCode(error);
 		await streamingCheckpointScheduler?.dispose();
 		let failedResponse: Record<string, unknown> | undefined;
-		if (!clientAborted && !res.writableEnded) {
+		if (!signal.aborted && !res.writableEnded) {
 			const responseError = { code: errorCode, message: errorMessage(error) };
 			failedResponse = {
 				id: `resp_${randomUUID()}`,
@@ -726,11 +756,7 @@ async function relayNativeResponsesStream(
 		});
 	} finally {
 		stopKeepalive();
-		res.removeListener("close", onClose);
-		if ((thrown !== undefined || terminalType !== undefined) && iterator.return) {
-			void iterator.return().catch(() => undefined);
-		}
-		if (!res.writableEnded && !clientAborted) {
+		if (!res.writableEnded && !signal.aborted) {
 			res.end();
 		}
 	}

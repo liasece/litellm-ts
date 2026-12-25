@@ -16,6 +16,7 @@ import * as SpendReservationLedger from "../spend/ledger/SpendReservationLedger"
 import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { upstreamExchangeScope } from "../middleware/UpstreamExchangeScope";
 import { registerResponsesApiRoutes } from "./ResponsesApiEndpoints";
+import * as SseKeepalive from "./SseKeepalive";
 import { registerChatCompletionsRoutes } from "./ChatCompletionsEndpoint";
 import { setSubscriptionRequestHandler } from "../router/SubscriptionDispatch";
 
@@ -3382,6 +3383,166 @@ describe("Responses API contract matrix", () => {
 			metadata: { status: "failure", termination_reason: "request_failed" },
 		});
 	});
+
+	test.each(["queued", "headers", "handoff", "keepalive", "body", "completed"] as const)(
+		"Responses connection closes at %s before accounting completes",
+		async (phase) => {
+			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+				status: "reserved",
+				requestId: "request-cancel",
+				reserved: 1,
+				actual: null,
+			});
+			let beginAccounting!: () => void;
+			const accountingStarted = new Promise<void>((resolve) => {
+				beginAccounting = resolve;
+			});
+			let finishAccounting!: () => void;
+			const pendingAccounting = new Promise<void>((resolve) => {
+				finishAccounting = resolve;
+			});
+			const track = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockImplementation(async () => {
+				beginAccounting();
+				await pendingAccounting;
+				return { status: "committed", requestId: "request-cancel", spend: 0 };
+			});
+			const primary = deployment("local", "https://primary.invalid/v1");
+			Object.assign(primary.litellm_params, {
+				model: "openai/qwen4-35b-a3b",
+				custom_llm_provider: "vllm",
+				supported_endpoints: ["/v1/responses"],
+				max_parallel_requests: 1,
+				num_retries: 1,
+			});
+			const router = buildDeploymentRouter([primary, deployment("backup", "https://backup.invalid/v1")], [{ local: ["backup"] }]);
+			const server = buildApp(router, true).listen(0);
+			const afterClose: jest.SpyInstance[] = [];
+			const disconnect = new Promise<void>((resolve) => {
+				server.once("request", (_req, res) =>
+					res.once("close", () => {
+						afterClose.push(jest.spyOn(res, "write"), jest.spyOn(res, "end"), jest.spyOn(res, "flushHeaders"));
+						resolve();
+					}),
+				);
+			});
+			const address = server.address();
+			if (!address || typeof address === "string") throw new Error("expected HTTP address");
+			const client = http.request(
+				{
+					host: "127.0.0.1",
+					port: address.port,
+					path: "/v1/responses",
+					method: "POST",
+					headers: { "content-type": "application/json" },
+				},
+				(response) => {
+					if (phase === "completed") response.resume();
+					else response.once("data", () => response.destroy());
+				},
+			);
+			client.on("error", (error: NodeJS.ErrnoException) => {
+				if (error.code !== "ECONNRESET") throw error;
+			});
+			let release: (() => void) | undefined;
+			if (phase === "queued") {
+				release = await router.acquireActiveRequestSlot(primary);
+				const acquire = router.acquireActiveRequestSlot.bind(router);
+				jest.spyOn(router, "acquireActiveRequestSlot").mockImplementationOnce((dep) => {
+					const waiting = acquire(dep);
+					client.destroy();
+					return waiting;
+				});
+			} else if (phase === "handoff") {
+				const completion = router.completion.bind(router);
+				jest.spyOn(router, "completion").mockImplementationOnce(async (...args) => {
+					const result = await completion(...args);
+					client.destroy();
+					await disconnect;
+					return result;
+				});
+			} else if (phase === "keepalive") {
+				jest.spyOn(SseKeepalive, "startSseKeepalive").mockImplementationOnce(async () => {
+					client.destroy();
+					await disconnect;
+					return () => undefined;
+				});
+			}
+			const cancelled = jest.fn();
+			let finishUpstream!: () => void;
+			const complete = nativeResponsesSse({ id: "resp_cancel", text: "done", usage: {} });
+			const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
+				if (phase === "completed" || phase === "queued") return new Response(complete);
+				const abort = new DOMException("upstream disconnected", "AbortError");
+				init?.signal?.addEventListener("abort", () => {
+					cancelled();
+					finishUpstream();
+				});
+				if (phase === "headers") {
+					return await new Promise<Response>((resolve, reject) => {
+						finishUpstream = () => (init?.signal?.aborted ? reject(abort) : resolve(new Response(complete)));
+						client.destroy();
+					});
+				}
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							finishUpstream = () =>
+								init?.signal?.aborted ? controller.error(abort) : controller.enqueue(new TextEncoder().encode(complete));
+							controller.enqueue(
+								new TextEncoder().encode('data: {"type":"response.reasoning_text.delta","delta":"first"}\n\n'),
+							);
+						},
+					}),
+				);
+			});
+			let timedOut!: NodeJS.Timeout;
+			const deadline = new Promise<never>((_resolve, reject) => {
+				timedOut = setTimeout(() => reject(new Error(`missing close or accounting at ${phase}`)), 3000);
+			});
+			try {
+				client.end(JSON.stringify({ model: "local", input: "hello", stream: true }));
+				await Promise.race([disconnect, deadline]);
+				if (phase !== "queued" && phase !== "completed") {
+					expect(cancelled).toHaveBeenCalledTimes(1);
+				}
+				release?.();
+				await Promise.race([accountingStarted, deadline]);
+				for (const operation of afterClose) expect(operation).not.toHaveBeenCalled();
+				if (phase === "queued") {
+					expect(fetchSpy).not.toHaveBeenCalled();
+				} else {
+					expect(fetchSpy).toHaveBeenCalledTimes(1);
+					expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual({
+						input: "hello",
+						model: "qwen4-35b-a3b",
+						stream: true,
+						store: false,
+					});
+				}
+				expect(router.getActiveRequestCount()).toBe(0);
+				expect(track).toHaveBeenCalledTimes(1);
+				if (phase === "completed") {
+					expect(track.mock.calls[0]?.[1]).toMatchObject({ status: "success" });
+				} else {
+					expect(track.mock.calls[0]?.[1]).toMatchObject({
+						status: "aborted",
+						metadata: {
+							termination_reason: "client_disconnected",
+							error_information: { error_type: "AbortError", error_message: "client aborted" },
+						},
+					});
+				}
+			} finally {
+				clearTimeout(timedOut);
+				release?.();
+				finishAccounting();
+				if (!cancelled.mock.calls.length) finishUpstream?.();
+				client.destroy();
+				server.closeAllConnections();
+				await new Promise<void>((resolve) => server.close(() => resolve()));
+			}
+		},
+	);
 
 	test.each(["chat", "native"] as const)("client abort interrupts a pending %s stream and records one aborted log", async (protocol) => {
 		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
