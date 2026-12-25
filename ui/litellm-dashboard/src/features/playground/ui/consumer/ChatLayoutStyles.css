@@ -343,6 +343,8 @@
 	white-space: nowrap;
 }
 .chat-composer__send {
+	flex: none;
+	white-space: nowrap;
 	background: #1677ff;
 	border: 0;
 	border-radius: 7px;

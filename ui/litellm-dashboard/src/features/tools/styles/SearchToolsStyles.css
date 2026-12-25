@@ -207,13 +207,15 @@
 	display: none;
 }
 .tools-mobile-controls {
-	display: flex;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	align-items: center;
 	gap: 8px;
 	margin-bottom: 8px;
 }
 .tools-mobile-controls > .ui-header-filter {
-	width: auto;
+	width: 100%;
+	justify-content: center;
 	min-width: 40px;
 	height: 40px;
 	margin-inline: 0;
@@ -228,19 +230,13 @@
 	width: 15px;
 	height: 15px;
 }
-.tools-mobile-controls > .ui-header-filter::after {
-	content: "Filter";
-	font-size: 13px;
-	line-height: 18px;
-	font-weight: 500;
-}
 .tools-mobile-controls > .ui-header-filter--active {
 	border-color: var(--ui-primary);
 	background: var(--ui-primary);
 	color: #fff;
 }
 .tools-mobile-sort {
-	flex: 1;
+	width: 100%;
 	min-width: 0;
 }
 .tools-mobile-active {

@@ -42,7 +42,7 @@ function key(event: KeyboardEvent) {
 					v-if="!store.comparison.value"
 					class="chat-composer__model"
 					:model="state.selected[0]"
-					:name="state.selected[0] || 'No model'"
+					:name="state.selected[0] || t('Select model')"
 					v-bind="store.state.modelIcons.get(state.selected[0])"
 					:size="14"
 					:truncate="true"

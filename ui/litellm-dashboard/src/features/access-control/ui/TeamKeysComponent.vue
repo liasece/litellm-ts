@@ -6,8 +6,9 @@ import KeyDetailDrawerComponent from "../../virtual-keys/ui/KeyDetailDrawerCompo
 import UiPagination from "../../platform/ui/UiPagination.vue";
 import AccessNoticeComponent from "./AccessNoticeComponent.vue";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/ui/UiTableFilterModels";
-import { createVirtualKeysStore, emptyKeyFilters } from "../../virtual-keys/stores/VirtualKeysStore";
-import { emptyKeyCatalog, type KeyFilters, type VirtualKey } from "../../virtual-keys/support/VirtualKeyModels";
+import { keySearchFilters, safeKeySearch } from "../../virtual-keys/logic/KeySearchLogic";
+import { createVirtualKeysStore } from "../../virtual-keys/stores/VirtualKeysStore";
+import { emptyKeyCatalog, type KeyTimeRange, type VirtualKey } from "../../virtual-keys/support/VirtualKeyModels";
 import type { AccessTeam } from "../support/AccessModels";
 const props = defineProps<{ team: AccessTeam }>();
 const store = createVirtualKeysStore(),
@@ -34,20 +35,33 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 			text: filters.organization,
 			match: "exact",
 		});
+	if (filters.hash) entries.push({ key: "hash", label: t("Key Hash"), value: filters.hash, text: filters.hash, match: "exact" });
 	if (filters.alias) entries.push({ key: "alias", label: t("Key Alias"), value: filters.alias, text: filters.alias, match: "fuzzy" });
 	if (filters.user) entries.push({ key: "user", label: t("User ID"), value: filters.user, text: filters.user, match: "exact" });
 	return entries;
 });
-function applyFilters(entries: readonly UiTableActiveFilter[]): void {
-	const next: KeyFilters = { ...emptyKeyFilters(), team: props.team.team_id };
-	for (const entry of entries) next[entry.key as keyof KeyFilters] = entry.value;
+async function applyFilters(entries: readonly UiTableActiveFilter[]): Promise<void> {
+	let next = { ...state.filters };
+	for (const entry of entries) {
+		if (entry.key === "alias") {
+			try {
+				next = keySearchFilters(next, await safeKeySearch(entry.value));
+			} catch {
+				state.error = t("Use an alias or a key ID. This browser cannot hash keys locally.");
+				return;
+			}
+		} else if (entry.key === "organization" || entry.key === "user") next[entry.key] = entry.value;
+	}
 	void store.filter(next);
+}
+function setTimeRange(range: { key: string; after: string; before: string } | null) {
+	void store.setTimeRange(range as KeyTimeRange | null);
 }
 function removeFilter(key: string): void {
 	void store.filter({ ...state.filters, [key]: "" });
 }
 function clearFilters(): void {
-	void store.filter({ ...emptyKeyFilters(), team: props.team.team_id });
+	void store.resetFilters(props.team.team_id);
 }
 function select(key: VirtualKey) {
 	selected.value = key;
@@ -81,6 +95,7 @@ onBeforeUnmount(() => {
 			:active-filters="activeFilters"
 			@select="select"
 			@sort="store.sort"
+			@time-range="setTimeRange"
 			@filter-change="applyFilters"
 			@remove-filter="removeFilter"
 			@clear-filters="clearFilters"

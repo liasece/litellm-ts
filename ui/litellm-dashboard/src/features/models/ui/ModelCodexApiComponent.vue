@@ -356,6 +356,7 @@ onMounted(() => {
 	right: 8px;
 }
 .codex-api-error {
+	overflow-wrap: anywhere;
 	padding: 12px 14px;
 	border: 1px solid #f1b8b8;
 	border-radius: 8px;

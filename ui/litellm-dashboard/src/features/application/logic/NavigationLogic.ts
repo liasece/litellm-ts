@@ -79,6 +79,9 @@ export function pageTitle(page: string): string {
 	const item = navigationGroups.flatMap((group) => group.items).find((item) => item.page === page);
 	if (item) return t(item.label);
 	if (page === "login") return t("Sign in");
+	if (page === "ui-theme") return t("UI Theme Customization");
+	if (page === "api-reference") return t("API Reference Docs");
+	if (page === "test-key") return t("Test Key");
 	if (page === "chat") return t("Playground");
 	return t("Dashboard");
 }

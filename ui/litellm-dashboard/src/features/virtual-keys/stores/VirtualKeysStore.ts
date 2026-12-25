@@ -79,9 +79,9 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		state.page = 1;
 		return refresh();
 	}
-	function resetFilters() {
+	function resetFilters(team = "") {
 		state.timeRange = null;
-		return filter(emptyKeyFilters());
+		return filter({ ...emptyKeyFilters(), team });
 	}
 	function setTimeRange(range: import("../support/VirtualKeyModels").KeyTimeRange | null) {
 		state.timeRange = range;
@@ -89,10 +89,9 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		return refresh();
 	}
 	function sort(key: string) {
-		state.sortOrder =
+		const order =
 			state.sortBy === key ? (state.sortOrder === "asc" ? "desc" : "asc") : ["spend", "max_budget"].includes(key) ? "desc" : "asc";
-		state.sortBy = key;
-		return refresh();
+		return setSort(key, order);
 	}
 	function setSort(key: string, order: "asc" | "desc") {
 		state.sortBy = key;

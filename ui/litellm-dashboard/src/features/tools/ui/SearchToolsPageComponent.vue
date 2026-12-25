@@ -125,7 +125,7 @@ const columns = computed(() => [
 	{ key: "actions", label: t("Actions"), width: 120, sticky: "right" as const },
 ]);
 /** 手机端卡片与表格共用同一份排序状态；默认保持接口顺序。 */
-const sort = ref<UiTableSort>({ key: "", order: null });
+const sort = ref<UiTableSort>({ key: "created_at", order: "desc" });
 const mobileFilterFields = computed<readonly UiTableFilterField[]>(() => [...toolIdFilter, ...toolNameFilter, ...providerFilter.value]);
 const mobileSortOptions = computed(() =>
 	columns.value
@@ -253,9 +253,10 @@ onBeforeUnmount(store.dispose);
 		<div v-if="!selected" class="tools-mobile-only">
 			<div class="tools-mobile-controls">
 				<UiHeaderFilterButton
+					:button-text="t('Filters')"
 					:label="t('Search tools')"
 					:fields="mobileFilterFields"
-					:active="allFilters"
+					:active="activeFilters"
 					@change="applyToolFilters"
 				/>
 				<UiSelect
@@ -268,6 +269,7 @@ onBeforeUnmount(store.dispose);
 					@update:model-value="changeSort"
 				/>
 				<UiHeaderFilterButton
+					:button-text="t('Created at')"
 					:label="t('Created at')"
 					:fields="[]"
 					:active="createdTime.activeFilter ? [createdTime.activeFilter] : []"
@@ -287,6 +289,7 @@ onBeforeUnmount(store.dispose);
 					</template>
 				</UiHeaderFilterButton>
 				<UiHeaderFilterButton
+					:button-text="t('Updated at')"
 					:label="t('Updated at')"
 					:fields="[]"
 					:active="updatedTime.activeFilter ? [updatedTime.activeFilter] : []"
