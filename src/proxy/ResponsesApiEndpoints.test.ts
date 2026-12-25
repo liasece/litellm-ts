@@ -3384,9 +3384,10 @@ describe("Responses API contract matrix", () => {
 		});
 	});
 
-	test.each(["queued", "headers", "handoff", "keepalive", "body", "completed"] as const)(
+	test.each(["queued", "headers", "handoff", "keepalive", "body", "completed", "settings"] as const)(
 		"Responses connection closes at %s before accounting completes",
 		async (phase) => {
+			const completed = phase === "completed" || phase === "settings";
 			jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 				status: "reserved",
 				requestId: "request-cancel",
@@ -3436,7 +3437,7 @@ describe("Responses API contract matrix", () => {
 					headers: { "content-type": "application/json" },
 				},
 				(response) => {
-					if (phase === "completed") response.resume();
+					if (completed) response.resume();
 					else response.once("data", () => response.destroy());
 				},
 			);
@@ -3460,6 +3461,8 @@ describe("Responses API contract matrix", () => {
 					await disconnect;
 					return result;
 				});
+			} else if (phase === "settings") {
+				jest.spyOn(SseKeepalive, "startSseKeepalive").mockRejectedValueOnce(new Error("settings unavailable"));
 			} else if (phase === "keepalive") {
 				jest.spyOn(SseKeepalive, "startSseKeepalive").mockImplementationOnce(async () => {
 					client.destroy();
@@ -3471,7 +3474,7 @@ describe("Responses API contract matrix", () => {
 			let finishUpstream!: () => void;
 			const complete = nativeResponsesSse({ id: "resp_cancel", text: "done", usage: {} });
 			const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
-				if (phase === "completed" || phase === "queued") return new Response(complete);
+				if (completed || phase === "queued") return new Response(complete);
 				const abort = new DOMException("upstream disconnected", "AbortError");
 				init?.signal?.addEventListener("abort", () => {
 					cancelled();
@@ -3502,7 +3505,7 @@ describe("Responses API contract matrix", () => {
 			try {
 				client.end(JSON.stringify({ model: "local", input: "hello", stream: true }));
 				await Promise.race([disconnect, deadline]);
-				if (phase !== "queued" && phase !== "completed") {
+				if (phase !== "queued" && !completed) {
 					expect(cancelled).toHaveBeenCalledTimes(1);
 				}
 				release?.();
@@ -3521,7 +3524,7 @@ describe("Responses API contract matrix", () => {
 				}
 				expect(router.getActiveRequestCount()).toBe(0);
 				expect(track).toHaveBeenCalledTimes(1);
-				if (phase === "completed") {
+				if (completed) {
 					expect(track.mock.calls[0]?.[1]).toMatchObject({ status: "success" });
 				} else {
 					expect(track.mock.calls[0]?.[1]).toMatchObject({

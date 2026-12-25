@@ -83,6 +83,10 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 			onClose();
 		}
 		await runWithClientSignal(client.signal, () => relayResponsesStream(context, client.signal));
+	} catch (error) {
+		// 响应头写入等交接步骤也可能在开始读流前失败。
+		client.abort(error);
+		throw error;
 	} finally {
 		req.off("aborted", onClose);
 		res.off("close", onClose);
@@ -117,6 +121,32 @@ async function* readResponsesStream(stream: AsyncIterable<unknown>, signal: Abor
 			// 调用 return 先归还上游名额，不等仍阻塞在 next 的生成器或记账落库。
 			void iterator.return?.().catch(() => undefined);
 		}
+	}
+}
+
+async function beginResponsesStream(context: ResponsesStreamContext, streamResult: Record<string, unknown>): Promise<() => void> {
+	const { res, req, litellmRouter, model } = context;
+	if (!res.headersSent) {
+		copyProviderHeaders(streamResult, res);
+		res.status(200);
+		res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+		res.setHeader("Cache-Control", "no-cache");
+		res.setHeader("Connection", "keep-alive");
+		res.setHeader("X-Accel-Buffering", "no");
+	}
+
+	res.flushHeaders();
+	try {
+		const deployment = getKeepaliveDeployment(
+			litellmRouter,
+			model,
+			(streamResult["_spendInfo"] as DeploymentSpendInfo | undefined)?.modelId,
+		);
+		return await startSseKeepalive(req, res, deployment);
+	} catch {
+		// 心跳只用于维持连接。读取设置失败也要接管并消费已取得的上游流。
+		logger.warn("Responses 心跳初始化失败，本次继续转发但不发送心跳");
+		return () => undefined;
 	}
 }
 
@@ -434,21 +464,7 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 		return;
 	}
 
-	if (!res.headersSent) {
-		copyProviderHeaders(streamResult, res);
-		res.status(200);
-		res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-		res.setHeader("Cache-Control", "no-cache");
-		res.setHeader("Connection", "keep-alive");
-		res.setHeader("X-Accel-Buffering", "no");
-	}
-
-	res.flushHeaders();
-	const stopKeepalive = await startSseKeepalive(
-		req,
-		res,
-		getKeepaliveDeployment(litellmRouter, model, (streamResult["_spendInfo"] as DeploymentSpendInfo | undefined)?.modelId),
-	);
+	const stopKeepalive = await beginResponsesStream(context, streamResult);
 
 	let streamingCheckpointScheduler: StreamingCheckpointScheduler<StreamingCheckpoint> | undefined;
 	if (spend !== undefined) {
@@ -565,21 +581,7 @@ async function relayNativeResponsesStream(
 	signal: AbortSignal,
 ): Promise<void> {
 	const { res, requestBody, toolRegistry, spend, req, model } = context;
-	if (!res.headersSent) {
-		copyProviderHeaders(streamResult, res);
-		res.status(200);
-		res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-		res.setHeader("Cache-Control", "no-cache");
-		res.setHeader("Connection", "keep-alive");
-		res.setHeader("X-Accel-Buffering", "no");
-	}
-
-	res.flushHeaders();
-	const stopKeepalive = await startSseKeepalive(
-		req,
-		res,
-		getKeepaliveDeployment(context.litellmRouter, model, (streamResult["_spendInfo"] as DeploymentSpendInfo | undefined)?.modelId),
-	);
+	const stopKeepalive = await beginResponsesStream(context, streamResult);
 
 	const nativeAccumulator = new NativeResponsesAccumulator();
 	let streamingCheckpointScheduler: StreamingCheckpointScheduler<StreamingCheckpoint> | undefined;

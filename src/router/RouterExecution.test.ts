@@ -9,7 +9,9 @@
  *   - DIFF-004: per-deployment num_retries 覆盖
  *   - DIFF-015: mock_testing_fallbacks 抛 InternalServerError
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { Router } from "./Router";
+import { runWithClientSignal } from "./RequestRoutingContext";
 import type { Deployment } from "../types/router";
 import { RoutingStrategyName } from "../types/router";
 import { RateLimitError, AuthenticationError, BadRequestError } from "./RouterErrors";
@@ -25,6 +27,41 @@ beforeEach(() => {
 });
 
 describe("Router execution chain", () => {
+	it.each(["HTTP 503", "network error"])(
+		"disconnect during retry backoff after %s frees the only slot without a failure",
+		async (source) => {
+			if (source === "HTTP 503") mockFetch.mockResolvedValueOnce(errorResponse(503));
+			else mockFetch.mockRejectedValueOnce(new TypeError("network error"));
+			const deployment = mkDeployment("local");
+			deployment.litellm_params.max_parallel_requests = 1;
+			const onFailure = jest.fn();
+			let retry!: () => void;
+			const retrying = new Promise<void>((resolve) => {
+				retry = resolve;
+			});
+			const router = new Router({
+				model_list: [deployment],
+				routing_strategy: RoutingStrategyName.SimpleShuffle,
+				num_retries: 1,
+				retry_after: 2,
+				router_callbacks: { onRetry: () => retry(), onFailure: onFailure },
+			});
+			const client = new AbortController();
+			const request = runWithClientSignal(client.signal, () =>
+				router.completion("local", [{ role: "user", content: "hi" }], { stream: true }),
+			).catch((error: unknown) => error);
+			// onRetry 同步触发，回到这里时单部署的非零退避已经开始。
+			await Promise.race([retrying, request]);
+			expect(router.getActiveRequestCount()).toBe(1);
+			client.abort(new DOMException("client aborted", "AbortError"));
+			const outcome = await Promise.race([request, nextTurn()]);
+			expect(router.getActiveRequestCount()).toBe(0);
+			expect(outcome).toBe(client.signal.reason);
+			expect(mockFetch).toHaveBeenCalledTimes(1);
+			expect(onFailure).not.toHaveBeenCalled();
+		},
+	);
+
 	describe("_getRetryPolicyOverride", () => {
 		it("AuthenticationError → AuthenticationErrorRetries", () => {
 			const router = new Router({

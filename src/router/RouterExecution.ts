@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
 import { PrivacyBlockedError } from "../privacy/PrivacyDispatch";
 /**
@@ -527,7 +528,7 @@ export async function executeWithFallback(
 						if (sleepSec === 0) {
 							continue;
 						} else {
-							await new Promise((resolve) => setTimeout(resolve, sleepSec * 1000));
+							await delay(sleepSec * 1000, undefined, { signal: signal });
 						}
 					}
 					continue;
@@ -918,7 +919,7 @@ export async function executeWithFallback(
 					if (sleepSec === 0) {
 						continue;
 					}
-					await new Promise((resolve) => setTimeout(resolve, sleepSec * 1000));
+					await delay(sleepSec * 1000, undefined, { signal: signal });
 				}
 			}
 		}
