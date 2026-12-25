@@ -465,7 +465,8 @@ export async function handleResponsesStream(context: ResponsesStreamContext): Pr
 			usage: state.usage as unknown as Record<string, unknown> | undefined,
 			spendInfo: spendInfo,
 			upstreamLogContext: getUpstreamLogContext(streamResult),
-			status: SpendLogStatus.Success,
+			status: terminalError ? SpendLogStatus.Failure : SpendLogStatus.Success,
+			error: terminalError ? Object.assign(new Error(terminalError.message), { code: terminalError.code }) : undefined,
 			...getResultModelResolutionMetadata(streamResult),
 		});
 	} catch (error) {

@@ -22,3 +22,14 @@ import { normalizeUsageTokens } from "../core/utils/usage";
 export function normalizeUsageForSpend(usage: Record<string, unknown> | undefined): ReturnType<typeof normalizeUsageTokens> {
 	return normalizeUsageTokens(usage);
 }
+
+/**
+ * 公开响应和结算必须扣除同一份推理用量。历史记录可能只在顶层保留详情。
+ * @param usage - 上游用量
+ * @param fallback - 旧记录的输出详情
+ */
+export function reasoningTokensForSpend(usage: Record<string, unknown> | undefined, fallback?: unknown): number {
+	const details = usage?.["completion_tokens_details"] ?? usage?.["output_tokens_details"] ?? fallback;
+	const tokens = details && typeof details === "object" && "reasoning_tokens" in details ? details.reasoning_tokens : undefined;
+	return typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0 ? tokens : 0;
+}

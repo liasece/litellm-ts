@@ -9,7 +9,7 @@
 import { adjustCost, costTrackingConfigService, resolveCostProvider } from "../../cost/CostTrackingConfig";
 import { costPerToken } from "../../cost/CostCalculator";
 import type { ModelResponse, ModelResponseStream, Usage } from "../../types/openai";
-import { normalizeUsageForSpend } from "../UsageNormalization";
+import { normalizeUsageForSpend, reasoningTokensForSpend } from "../UsageNormalization";
 
 /**
  * 计算并设置响应的花费
@@ -53,14 +53,7 @@ export function calculateAndSetCost(
 		usage.prompt_tokens_details?.cache_creation_tokens ??
 		usage.cache_creation_input_tokens ??
 		0;
-	// DIFF-003: Chat 使用 completion_tokens_details，Responses 使用
-	// output_tokens_details；两者都要把 reasoning_tokens 透传到 costPerToken。
-	const usageRecord = usage as unknown as Record<string, unknown>;
-	const completionDetails = (usageRecord["completion_tokens_details"] ?? usageRecord["output_tokens_details"]) as
-		| Record<string, unknown>
-		| undefined;
-	const reasoningTokens =
-		typeof completionDetails?.["reasoning_tokens"] === "number" ? (completionDetails["reasoning_tokens"] as number) : 0;
+	const reasoningTokens = reasoningTokensForSpend(usage as unknown as Record<string, unknown>);
 	// GAP 6: 优先从 response._customCostPerToken 读取（Router 透传），其次用参数显式传入。
 	// 批次 9: response._spendInfo.customCostPerToken（model_info/litellm_params 合并价格）
 	// 介于两者之间——比 legacy _customCostPerToken（仅 litellm_params.custom_cost_per_token）更完整。

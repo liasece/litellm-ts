@@ -568,14 +568,15 @@ export function costPerToken(
 		const tierInput = entry[`input_cost_per_token_${tierSuffix}`];
 		const tierOutput = entry[`output_cost_per_token_${tierSuffix}`];
 		if (typeof tierInput === "number" || typeof tierOutput === "number") {
-			inputPerMillion = (tierInput ?? 0) * PER_MILLION;
-			outputPerMillion = (tierOutput ?? 0) * PER_MILLION;
+			inputPerMillion = (tierInput ?? entry["input_cost_per_token"] ?? 0) * PER_MILLION;
+			// 仅显式 batch 输出报价折半。使用同一实收价生成费用与单价快照。
+			const outputPrice = tierOutput ?? entry["output_cost_per_token"] ?? 0;
+			outputPerMillion = outputPrice * PER_MILLION * (serviceTier === ServiceTier.Batch && typeof tierOutput === "number" ? 0.5 : 1);
 			usedTierKey = true;
 		}
 	}
 	// DIFF-COST-01: batch tier 但 modelCostMap 未提供 batches 字段时，
 	// 不强制回退 standard — 直接用 lookupPrice 流程（已包含 standard 兜底）。
-	// outputMultiplier 仍为 1.0（仅 usedTierKey=true 才 * 0.5）。
 	if (!usedTierKey) {
 		// DIFF-007: 优先尝试 above_200k tiered pricing（仅当 prompt_tokens > 阈值 且 modelCostMap 命中时）
 		let above200kHit = false;
@@ -629,14 +630,7 @@ export function costPerToken(
 	const nonReasoningCompletion = Math.max(0, effectiveCompletion - reasoningTokens);
 	// DIFF-COST-01: 移除硬编码 tierMultiplier，缺省时 input/output 直接用 lookup 得到的单价。
 	const inputCost = (nonCachePrompt / PER_MILLION) * inputPerMillion * peakMultiplier;
-	// DIFF-COST-01: batch tier 输出 * 0.5
-	// PY `cost_calculator.py:140-159 _get_service_tier_cost_key`：batch 走
-	//   output_cost_per_token_batches / 2（即 output_cost_per_token_batches 字段再除以 2）。
-	// TS 把"再除以 2"折叠到 multiplier；仅当 modelCostMap 提供 batches 字段（usedTierKey=true）时启用，
-	// 缺省（回退 standard）时 output 不应用 0.5 折扣。直接内联 batch+usedTierKey 判定，避免
-	// 多余的 isBatchTier 中间变量。
-	const outputMultiplier = serviceTier === ServiceTier.Batch && usedTierKey ? 0.5 : 1.0;
-	const outputCost = (nonReasoningCompletion / PER_MILLION) * outputPerMillion * outputMultiplier * peakMultiplier;
+	const outputCost = (nonReasoningCompletion / PER_MILLION) * outputPerMillion * peakMultiplier;
 
 	// GAP: 模型级动态 cache 定价（cost_calculator.py 从 model_cost_map 读取
 	//   cache_read_input_token_cost / cache_creation_input_token_cost 字段）。

@@ -2826,6 +2826,33 @@ describe("Responses API contract matrix", () => {
 		]);
 	});
 
+	test("Chat 内容过滤转换为 response.failed 时按失败结算", async () => {
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+			status: "reserved",
+			requestId: "request-1",
+			reserved: 1,
+			actual: null,
+		});
+		const track = jest
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
+			.mockResolvedValue({ status: "committed", requestId: "request-1", spend: 0 });
+		async function* stream() {
+			yield {
+				id: "filtered",
+				model: "demo",
+				choices: [{ index: 0, delta: { content: "partial" }, finish_reason: "content_filter" }],
+				usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+			};
+		}
+		const app = buildApp(buildRouter(jest.fn().mockResolvedValue({ _stream: true, stream: stream() })), true);
+		const response = await request(app)
+			.post("/v1/responses")
+			.send({ model: "responses-model", input: "hello", stream: true })
+			.expect(200);
+		expect(parseSseEvents(response.text).at(-1)?.type).toBe("response.failed");
+		expect(track.mock.calls[0]?.[1]).toMatchObject({ status: "failure", total_tokens: 2 });
+	});
+
 	test("stream keeps the answer when a single frame is unreadable", async () => {
 		// 生产回归（请求 c07e7787）：上游 200、SSE 已开始下发，流里夹进一帧不带 choices 的对象，
 		// 旧实现把它升级成 ApiError.unavailable，整条 3.8MB 上下文的请求在末尾变成 503 failed，

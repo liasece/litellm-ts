@@ -341,6 +341,16 @@ describe("costPerToken", () => {
 			// input 走 batches 字段，output 走 batches 字段 * 0.5
 			expect(r.inputCost).toBeCloseTo(1.0, 4);
 			expect(r.outputCost).toBeCloseTo(1.0, 4); // 1M * 2e-6 * 0.5
+			expect(r.prices?.output_cost_per_token?.per_token).toBeCloseTo(1e-6, 12);
+		});
+
+		it("批量计费只覆盖有报价的方向，显式零价保留", () => {
+			const result = costPerToken("partial", 1_000_000, 1_000_000, 0, 0, {
+				service_tier: ServiceTier.Batch,
+				modelCostMap: { partial: { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6, input_cost_per_token_batches: 0 } },
+			});
+			expect(result.inputCost).toBe(0);
+			expect(result.outputCost).toBeCloseTo(2);
 		});
 
 		it("tier=batch 但无 batches 字段 → 回退 standard，不应用 0.5 折扣", () => {

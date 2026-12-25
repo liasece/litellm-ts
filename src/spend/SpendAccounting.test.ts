@@ -2409,6 +2409,22 @@ describe("trackSpendLog cost_breakdown 注入与 cache_hit 大小写（PY str(bo
 			);
 	}
 
+	it("Responses 结算保留完整输出量，仅对非推理输出收费", async () => {
+		const rows: Record<string, unknown>[] = [];
+		await trackSpendLog(
+			createInsertCaptureDb(rows),
+			createMinimalLogEntry({
+				usage: { input_tokens: 0, output_tokens: 10, total_tokens: 10, output_tokens_details: { reasoning_tokens: 4 } },
+				prompt_tokens: 0,
+				completion_tokens: 10,
+				total_tokens: 10,
+				custom_cost_per_token: { input_cost_per_token: 0, output_cost_per_token: 1e-6 },
+			}),
+		);
+		expect(rows[0]?.["completion_tokens"]).toBe(10);
+		expect(rows[0]?.["spend"]).toBeCloseTo(6e-6, 12);
+	});
+
 	it("metadata.cost_breakdown 注入缓存输入、输入、输出与总费用", async () => {
 		const insertedSpendLogs: Record<string, unknown>[] = [];
 		await trackSpendLog(createInsertCaptureDb(insertedSpendLogs), createMinimalLogEntry({}));

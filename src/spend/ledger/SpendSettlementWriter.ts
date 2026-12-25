@@ -44,7 +44,7 @@ import {
 import { projectSpendMetadata, validateSpendMetadataFields } from "../../core/validation/SpendMetadataFields";
 import { buildPriceSnapshot, chargedUnitPrices } from "../PriceSnapshot";
 import { publishSpendLogChange } from "../spendLogChangeFeed";
-import { normalizeUsageForSpend } from "../UsageNormalization";
+import { normalizeUsageForSpend, reasoningTokensForSpend } from "../UsageNormalization";
 import { resolveFinalModelGroup } from "../log/SpendLogBuilder";
 import { filterColumnText, protectApiKeyForDb, sanitizeSpendLogPayload } from "../log/SpendLogPrivacy";
 
@@ -274,15 +274,7 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 	// DIFF-COST-01/02: 透传 model_cost_map 让 costPerToken 在 service_tier=flex/priority
 	// 时联动 model_cost_map[model]?.input_cost_per_token_${tier} 字段。
 	const modelCostMapEntry = logEntry.model_cost_map;
-	// DIFF-003: 从 SpendLog.usage 透传 reasoning_tokens（如果存在）到 costPerToken。
-	// 对齐 PY cost_calculator.py:2093-2098 — completion_tokens -= reasoning_tokens。
-	const usageRecord = logEntry.usage;
-	const completionDetails =
-		(usageRecord?.["completion_tokens_details"] as Record<string, unknown> | undefined) ??
-		logEntry.completion_tokens_details ??
-		undefined;
-	const reasoningTokens =
-		typeof completionDetails?.["reasoning_tokens"] === "number" ? (completionDetails["reasoning_tokens"] as number) : 0;
+	const reasoningTokens = reasoningTokensForSpend(logEntry.usage, logEntry.completion_tokens_details);
 	// 纯按次计费的行既没有 token，也没有可查的 token 单价（见上方 perRequestChargeOnly），
 	// 直接取零，避免为每次搜索/抓取打印一次"未找到模型价格"。
 	const tokenCost = perRequestChargeOnly
