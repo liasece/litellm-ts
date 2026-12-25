@@ -300,60 +300,80 @@ export async function executeWithFallback(
 						logger.warn(
 							`Context window exceeded on ${deployment.model_name}: estimated ${estimatedTokens} > ${maxInputTokens}`,
 						);
-						throw new ContextWindowExceededError(
+						const error = new ContextWindowExceededError(
 							`Context window exceeded on ${deployment.model_name}: estimated ${estimatedTokens} > ${maxInputTokens}`,
 						);
+						const dispatched = tryRouteToFallback({
+							ctx: ctx,
+							req: req,
+							helpers: helpers,
+							model: model,
+							error: error,
+							deployment: deployment,
+							errorKind: FallbackErrorKind.Categorized,
+							runExecution: executeWithFallback,
+						});
+						if (dispatched) {
+							return dispatched;
+						}
+						throw error;
 					}
 				}
 			}
 		}
-		if (!ctx.optionalPreCallChecks || ctx.optionalPreCallChecks["model_rate_limit"] !== false) {
-			const rpmLimit = deployment.litellm_params.rpm;
-			const tpmLimit = deployment.litellm_params.tpm;
-			if (rpmLimit !== undefined || tpmLimit !== undefined) {
-				const estimatedInputTokens = estimateInputTokens(messages);
-				const reserved = await ctx.tpmRpmLimiter.checkAndReserve(depKey, tpmLimit, rpmLimit, estimatedInputTokens);
-				if (!reserved) {
-					const usage = ctx.tpmRpmLimiter.getUsage(depKey);
-					logger.warn(
-						`Rate limit reached on ${deployment.model_name} (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"}), trying fallback`,
+	}
+	if (ctx.reserveUsageSlot || (ctx.preCallChecks && ctx.optionalPreCallChecks?.["model_rate_limit"] !== false)) {
+		const rpmLimit = ctx.reserveUsageSlot
+			? (deployment.rpm ?? deployment.litellm_params.rpm ?? deployment.model_info?.rpm)
+			: deployment.litellm_params.rpm;
+		const tpmLimit = ctx.reserveUsageSlot
+			? (deployment.tpm ?? deployment.litellm_params.tpm ?? deployment.model_info?.tpm)
+			: deployment.litellm_params.tpm;
+		if (ctx.reserveUsageSlot || rpmLimit !== undefined || tpmLimit !== undefined) {
+			const estimatedInputTokens = tpmLimit === undefined ? 0 : estimateInputTokens(messages);
+			const reserved = ctx.reserveUsageSlot
+				? ctx.tpmRpmLimiter.tryReserveSync(depKey, tpmLimit, rpmLimit, estimatedInputTokens)
+				: await ctx.tpmRpmLimiter.checkAndReserve(depKey, tpmLimit, rpmLimit, estimatedInputTokens);
+			if (!reserved) {
+				const usage = ctx.tpmRpmLimiter.getUsage(depKey);
+				logger.warn(
+					`Rate limit reached on ${deployment.model_name} (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"}), trying fallback`,
+				);
+				const planned = nextPlannedFallback(ctx, req);
+				if (planned) {
+					const nextFallback = planned.entry;
+					const rateLimitError = Object.assign(
+						new Error(
+							`Rate limit reached on ${deployment.model_name} (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"})`,
+						),
+						{ name: "RateLimitError", statusCode: 429 },
 					);
-					const planned = nextPlannedFallback(ctx, req);
-					if (planned) {
-						const nextFallback = planned.entry;
-						const rateLimitError = Object.assign(
-							new Error(
-								`Rate limit reached on ${deployment.model_name} (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"})`,
-							),
-							{ name: "RateLimitError", statusCode: 429 },
-						);
-						appendRoutingTrace(modelResolutionTrace, {
-							fromModel: model,
-							toResolution: nextFallback,
-							routingType: "general_fallback",
-							reason: "rate_limit",
-							error: rateLimitError,
-							attemptedDeployment: deployment.model_name,
-						});
-						return executeWithFallback(
-							ctx,
-							{
-								...req,
-								fallbackDepth: fallbackDepth + 1,
-								model: nextFallback.inputModel,
-								fallbackModels: [...effectiveFallbackModels, nextFallback.resolvedModel],
-								fallbackPlan: fallbackPlanFor(ctx, req),
-								fallbackCursor: planned.cursor,
-							},
-							helpers,
-						);
-					}
-					throw new Error(
-						`Rate limit exceeded on ${deployment.model_name} and no fallback available (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"})`,
+					appendRoutingTrace(modelResolutionTrace, {
+						fromModel: model,
+						toResolution: nextFallback,
+						routingType: "general_fallback",
+						reason: "rate_limit",
+						error: rateLimitError,
+						attemptedDeployment: deployment.model_name,
+					});
+					return executeWithFallback(
+						ctx,
+						{
+							...req,
+							fallbackDepth: fallbackDepth + 1,
+							model: nextFallback.inputModel,
+							fallbackModels: [...effectiveFallbackModels, nextFallback.resolvedModel],
+							fallbackPlan: fallbackPlanFor(ctx, req),
+							fallbackCursor: planned.cursor,
+						},
+						helpers,
 					);
 				}
-				rpmSlotPreReserved = true;
+				throw new Error(
+					`Rate limit exceeded on ${deployment.model_name} and no fallback available (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"})`,
+				);
 			}
+			rpmSlotPreReserved = true;
 		}
 	}
 

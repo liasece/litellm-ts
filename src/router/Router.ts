@@ -1029,9 +1029,6 @@ export class Router {
 			deployments: deployments,
 			tpmRpmLimiter: {
 				getUsage: (name: string) => this._tpmRpmLimiter.getUsage(name),
-				tryReserveSync: (name: string, tpmLimit?: number, rpmLimit?: number, estimatedInputTokens?: number): boolean =>
-					this._tpmRpmLimiter.tryReserveSync(name, tpmLimit, rpmLimit, estimatedInputTokens),
-				rollbackReservation: (name: string): boolean => this._tpmRpmLimiter.rollbackReservation(name),
 			},
 			activeRequests: this._activeRequests,
 			latencies: this._latencies,
@@ -1204,6 +1201,7 @@ export class Router {
 		const credentialName = inlineParams["litellm_credential_name"];
 		let resolvedParams: Record<string, unknown> = { ...inlineParams };
 		let credential: string | undefined;
+		let namedValues: Record<string, unknown> = {};
 		if (credentialName !== undefined) {
 			if (credentialName === null || (typeof credentialName === "string" && credentialName.trim().length === 0)) {
 				delete resolvedParams["litellm_credential_name"];
@@ -1214,13 +1212,14 @@ export class Router {
 				if (credentialValues === undefined) {
 					throw new Error("Credential configuration is invalid");
 				}
+				namedValues = credentialValues;
 				resolvedParams = { ...inlineParams, ...credentialValues };
 				delete resolvedParams["litellm_credential_name"];
 				credential = credentialName;
 			}
 		}
 		const resolved: Deployment = { ...deployment, litellm_params: resolvedParams as LitellmParams };
-		return attachUpstreamIdentity(resolved, this._directUpstreamIdentity(resolved, credential, inlineParams));
+		return attachUpstreamIdentity(resolved, this._directUpstreamIdentity(resolved, credential, namedValues));
 	}
 
 	/**
@@ -1231,12 +1230,12 @@ export class Router {
 	 * 账号，只记录指纹。
 	 * @param deployment - 已合并 Credential 值的 deployment
 	 * @param credential - 本次实际引用的 Credential 名；inline 时 undefined
-	 * @param inlineParams - deployment 原始参数，用来识别 inline key 是否覆盖了 Credential key
+	 * @param namedValues - 仅有地址等非密钥参数的凭据不能认领内联密钥的用量
 	 */
 	private _directUpstreamIdentity(
 		deployment: Deployment,
 		credential: string | undefined,
-		inlineParams: Record<string, unknown>,
+		namedValues: Record<string, unknown>,
 	): UpstreamIdentity | undefined {
 		const provider = resolveDeploymentProvider(deployment);
 		if (isSubscriptionProvider(provider)) {
@@ -1246,10 +1245,7 @@ export class Router {
 		if (secret === undefined) {
 			return undefined;
 		}
-		// Credential 与 inline key 同时存在时 inline 在合并中胜出；此时真实发送的
-		// 不是 Credential 里的 key，不能把用量挂到该 Credential 名下。
-		const inlineSecret = resolveDirectUpstreamSecret(inlineParams, provider);
-		const belongsToCredential = credential !== undefined && (inlineSecret === undefined || inlineSecret === secret);
+		const belongsToCredential = credential !== undefined && resolveDirectUpstreamSecret(namedValues, provider) === secret;
 		return {
 			keyHash: hashUpstreamKey(secret),
 			...(belongsToCredential ? { account: { kind: "credential" as const, id: credential, provider: provider } } : {}),
@@ -1508,6 +1504,8 @@ export class Router {
 			modelGroupRetryPolicy: runtime.modelGroupRetryPolicy,
 			numRetries: runtime.numRetries,
 			maxFallbacks: runtime.maxFallbacks,
+			// 查询候选也用于展示和预估。只有通过上下文检查并准备执行时才占用请求名额。
+			reserveUsageSlot: runtime.routeFn === usageBasedRoutingV2,
 			preCallChecks: runtime.preCallChecks,
 			optionalPreCallChecks: runtime.optionalPreCallChecks,
 			retryAfter: runtime.retryAfter,

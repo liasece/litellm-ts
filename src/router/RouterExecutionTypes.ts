@@ -60,6 +60,8 @@ export interface RouterExecContext {
 	numRetries: number;
 	/** 最大回退深度 */
 	maxFallbacks: number;
+	/** 按用量路由的名额在实际执行前预留一次，候选查询不占用。 */
+	reserveUsageSlot?: boolean;
 	/** 是否启用 pre_call_checks（TPM/RPM pre-reserve + max_input_tokens 校验） */
 	preCallChecks: boolean;
 	/** 细粒度 pre_call_checks 开关（deployment_affinity/model_rate_limit 等） */

@@ -7,6 +7,7 @@
  *   - RouterModelGroup.test.ts: 模型组缓存
  *   - RouterIntegration.test.ts: 集成
  */
+import { getUpstreamIdentity } from "./UpstreamKeyIdentity";
 import { DeploymentNotFoundError, Router } from "./Router";
 import { installMockFetch, mkDeployment, okResponse, errorResponse } from "./RouterTestHelpers";
 import { RoutingStrategyName } from "../types/router";
@@ -279,6 +280,9 @@ describe("Router runtime credential resolution", () => {
 		const router = createCredentialRouter(deployment);
 		const available = router.getAvailableDeployment("credential-model");
 
+		expect(getUpstreamIdentity(available?.deployment)?.account?.id).toBe("production");
+		const addressOnly = createCredentialRouter(deployment, createAccessor({ production: { api_base: "https://example.invalid" } }));
+		expect(getUpstreamIdentity(addressOnly.getAvailableDeployment("credential-model")?.deployment)?.account).toBeUndefined();
 		expect(available?.deployment).not.toBe(deployment);
 		expect(available?.deployment.litellm_params).toEqual({
 			model: "openai/gpt-4",

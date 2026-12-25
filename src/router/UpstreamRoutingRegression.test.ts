@@ -513,6 +513,28 @@ describe("upstream Router regressions and strategy additions", () => {
 		).rejects.toThrow("Context window");
 		expect(fetch).not.toHaveBeenCalled();
 	});
+	it.each([true, false])("按用量路由只为执行占一次名额，预检 %s", async (pre) => {
+		const dep = deployment("limited");
+		dep.litellm_params.rpm = 3;
+		const instance = router([dep], { pre_call_checks: pre, routing_strategy: RoutingStrategyName.UsageBasedRoutingV2 });
+		const fetch = jest.spyOn(global, "fetch").mockImplementation(async () => new Response('{"choices":[]}'));
+		expect(instance.getAvailableDeployment("limited")).not.toBeNull();
+		await instance.acompletion("limited", message);
+		await instance.acompletion("limited", message);
+		expect(instance.getAvailableDeployment("limited")).toBeNull();
+		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+	it("本地判断工具超窗时只调用专用备用模型", async () => {
+		const dep = deployment("small");
+		dep.model_info!.max_input_tokens = 50;
+		const fetch = jest.spyOn(global, "fetch").mockResolvedValue(new Response('{"choices":[]}'));
+		const result = await router([dep, deployment("large")], {
+			pre_call_checks: true,
+			context_window_fallbacks: { small: ["large"] },
+		}).acompletion("small", message, { tools: [{ description: "schema ".repeat(500) }] });
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(result).toMatchObject({ _fallbackDepth: 1 });
+	});
 	it("combines exclusions, required and OR tags and uses the default pool for deny-only requests", () => {
 		const a = deployment("a");
 		a.litellm_params["tags"] = ["default", "eu", "fast"];
