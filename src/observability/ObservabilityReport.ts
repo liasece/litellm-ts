@@ -33,6 +33,8 @@ import {
 	llmTokensTotal,
 	llmFirstByte,
 	llmFirstContent,
+	messagesStreamDuration,
+	MESSAGES_STREAM_PHASES,
 	llmTtfb,
 	llmUpstreamAttempts,
 	llmUpstreamHeaders,
@@ -349,6 +351,12 @@ function summarizeLlm(windowMs: number) {
 		aborted: aborted,
 		error_rate: ratio(errors, requests),
 		first_byte_ms: describeHistogram(llmFirstByte, windowMs),
+		messages_stream: Object.fromEntries(
+			MESSAGES_STREAM_PHASES.map((phase) => [
+				`${phase}_ms`,
+				describeHistogram(messagesStreamDuration, windowMs, (labels) => labels["phase"] === phase),
+			]),
+		),
 		first_content_ms: describeHistogram(llmFirstContent, windowMs),
 		ttfb_ms: describeHistogram(llmTtfb, windowMs),
 		duration_ms: describeHistogram(llmRequestDuration, windowMs),

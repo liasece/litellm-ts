@@ -1,4 +1,8 @@
 import express from "express";
+import { httpMetricsMiddleware } from "../observability/HttpMetrics";
+import { recentSlowRequests } from "../observability/SlowRequestLog";
+import { buildObservabilitySummary } from "../observability/ObservabilityReport";
+import { performance } from "node:perf_hooks";
 import request from "supertest";
 import { formatAnthropicPingEvent, registerAnthropicMessagesEndpoints } from "./AnthropicMessagesEndpoint";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
@@ -22,6 +26,7 @@ function sseResponse(events: Record<string, unknown>[]): Response {
 }
 
 interface BuildAppSettings {
+	observe?: boolean;
 	/** 覆盖 provider 返回的上游 URL，用来验证目的地相关的计费头策略。 */
 	upstreamUrl?: string;
 	reasoningEffortOverride?: string;
@@ -69,6 +74,9 @@ function buildApp(settings: BuildAppSettings = {}) {
 		maxFallbacks: 3,
 	};
 	const app = express();
+	if (settings.observe) {
+		app.use(httpMetricsMiddleware);
+	}
 	app.use(express.json());
 	app.use((req, res, next) => {
 		req.auth = { api_key: "sk-test", user_id: "user-1" } as never;
@@ -845,7 +853,7 @@ describe("native Anthropic streaming SpendLog", () => {
 				{ status: 200, headers: { "content-type": "text/event-stream" } },
 			),
 		);
-		const app = buildApp();
+		const app = buildApp({ observe: true });
 
 		const response = await request(app)
 			.post("/v1/messages")
@@ -855,6 +863,10 @@ describe("native Anthropic streaming SpendLog", () => {
 		expect(response.text).toContain("event: message_stop");
 		expect(response.text).not.toContain("event: error");
 		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({ status: SpendLogStatus.Success });
+		const timing = spendSpy.mock.calls[0]?.[1].metadata.messages_stream;
+		expect(timing.thinking_frames).toBe(0);
+		expect(timing.answer_ms).toBeUndefined();
+		expect(timing.flush_ms).toBeUndefined();
 	});
 
 	it("答案前没有可换候选时，流内 error 原样收尾并登记 deployment 失败", async () => {
@@ -906,8 +918,79 @@ describe("native Anthropic streaming SpendLog", () => {
 		});
 	});
 
+	it("思考期间上游跨多次读取，慢请求和结算都能区分等待与写出，签名不计为思考", async () => {
+		const app = buildApp({ observe: true });
+		let now = 1000;
+		jest.spyOn(performance, "now").mockImplementation(() => now);
+		const chunks = [
+			[firstMessage, { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } }],
+			[{ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "private-one" } }],
+			[{ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "private-two" } }],
+			[
+				{ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "hidden" } },
+				{ type: "content_block_stop", index: 0 },
+			],
+			[
+				{ type: "content_block_start", index: 1, content_block: { type: "tool_use", name: "lookup", id: "t", input: {} } },
+				messageEnd,
+			],
+		];
+		const elapsed = [100, 200, 12000, 500, 1000];
+		let i = 0;
+		jest.spyOn(global, "fetch").mockImplementation(
+			async () =>
+				new Response(
+					new ReadableStream<Uint8Array>(
+						{
+							pull(controller) {
+								now += elapsed[i]!;
+								controller.enqueue(
+									new TextEncoder().encode(
+										chunks[i++]!.map((event) => "data: " + JSON.stringify(event) + "\n\n").join(""),
+									),
+								);
+								if (i === chunks.length) {
+									controller.close();
+								}
+							},
+						},
+						{ highWaterMark: 0 },
+					),
+					{ status: 200 },
+				),
+		);
+		await request(app)
+			.post("/v1/messages")
+			.send({ model: "native-group", messages: [{ role: "user", content: "hello" }], stream: true })
+			.expect(200);
+		const timing = recentSlowRequests(1)[0]?.messages_stream;
+		expect(timing).toMatchObject({
+			attempt: 1,
+			source_first_ms: 100,
+			source_thinking_frames: 2,
+			source_first_thinking_ms: 300,
+			source_last_thinking_ms: 12300,
+			first_frame_ms: 100,
+			first_thinking_ms: 300,
+			last_thinking_ms: 12300,
+			thinking_span_ms: 12000,
+			thinking_frames: 2,
+			buffered_frames: 6,
+			answer_ms: 13800,
+			source_answer_ms: 13800,
+			source_read_ms: 13700,
+			wait_ms: 13700,
+			max_wait_ms: 12000,
+			handling_ms: 0,
+			flush_ms: 0,
+		});
+		expect(JSON.stringify(timing)).not.toMatch(/private|hidden|lookup/);
+		expect(spendSpy.mock.calls[0]?.[1].metadata.messages_stream).toEqual(timing);
+		expect(buildObservabilitySummary().llm.messages_stream["wait_ms"]?.mean_ms).toBe(13700);
+	});
+
 	it("首页答案内容之前的上游流内 error 会换 fallback 候选重播，不把错误帧发给客户端", async () => {
-		const app = buildApp();
+		const app = buildApp({ observe: true });
 		const router = (
 			app as unknown as {
 				__router: {
@@ -932,6 +1015,7 @@ describe("native Anthropic streaming SpendLog", () => {
 			.mockResolvedValueOnce(
 				sseResponse([
 					firstMessage,
+					{ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "discarded" } },
 					{
 						type: "error",
 						error: {
@@ -973,6 +1057,7 @@ describe("native Anthropic streaming SpendLog", () => {
 		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
 			status: SpendLogStatus.Success,
 			metadata: {
+				messages_stream: expect.objectContaining({ attempt: 2, thinking_frames: 0, buffered_frames: 2 }),
 				attempted_retries: 1,
 				fallback_models: ["native-group", "fallback-group"],
 			},

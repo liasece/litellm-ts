@@ -10,6 +10,8 @@
  * 因此可以安全地进入日志与报表。
  */
 
+import { round1, diff1 } from "./Timing";
+import { MessagesStreamTiming } from "./MessagesStreamTiming";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { claimDbTraceBudget, type DbStatementRecord } from "./DbTrace";
@@ -75,6 +77,8 @@ export interface RequestTraceState {
 	aborted: boolean;
 	/** 标记点 */
 	readonly marks: Partial<Record<TraceMark, number>>;
+	/** 普通 Messages 当前尝试的首答案时间线。 */
+	messagesStream?: MessagesStreamTiming;
 	/** 上游尝试记录（最多保留最近 MAX_ATTEMPTS 条） */
 	readonly attempts: UpstreamAttemptRecord[];
 	/** 写回客户端的字节数 */
@@ -376,6 +380,8 @@ export interface RequestTimingBreakdown {
 	readonly firstByteMs?: number;
 	/** 首字耗时（TTFB）：请求到达 → 上游开始输出（非流式则为响应体读完） */
 	readonly ttfbMs?: number;
+	/** 当前尝试的首答案时间线快照。 */
+	readonly messagesStream?: ReturnType<MessagesStreamTiming["snapshot"]>;
 	/** 业务层确认的首个内容帧，沿用账单标记。 */
 	readonly firstContentMs?: number;
 	/** 从上游首块到下游首次非前言写出，包含等待答案的时间。 */
@@ -418,6 +424,7 @@ export function computeTimingBreakdown(trace: RequestTraceState, endAt?: number)
 		upstreamHeadersMs: diff1(firstAttempt?.headersAt, firstAttempt?.startedAt),
 		upstreamPayloadMs: diff1(lastAttempt?.firstPayloadAt, lastAttempt?.headersAt),
 		firstByteMs: diff1(trace.marks.first_client_byte, trace.startedAt),
+		messagesStream: trace.messagesStream?.snapshot(),
 		firstContentMs: trace.stream ? diff1(trace.marks.first_content_frame, trace.startedAt) : undefined,
 		ttfbMs: diff1(modelStartAt, trace.startedAt),
 		// 只有客户端确实晚于上游时才谈代理开销；前言早于上游时差值为负，没有意义。
@@ -431,21 +438,15 @@ export function computeTimingBreakdown(trace: RequestTraceState, endAt?: number)
 }
 
 /**
- * 两个时刻之差，任一缺失时返回 undefined，保留一位小数。
- * @param to - 结束时刻
- * @param from - 开始时刻
+ * 同一请求可先后打开多个流。每次打开都换一份计时，旧流即使还在异步收尾也只能更新旧对象。
+ * 只追踪普通 Messages 路径，内置工具的多轮私有输出不属于同一条可提交的答案流。
  */
-function diff1(to: number | undefined, from: number | undefined): number | undefined {
-	if (to === undefined || from === undefined) {
+export function beginMessagesStream(): MessagesStreamTiming | undefined {
+	const trace = currentRequestTrace();
+	if (!trace) {
 		return undefined;
 	}
-	return round1(to - from);
-}
-
-/**
- * 保留一位小数，避免日志里出现浮点尾数。
- * @param value - 原始数值
- */
-export function round1(value: number): number {
-	return Math.round(value * 10) / 10;
+	const timing = new MessagesStreamTiming(trace.startedAt, (trace.messagesStream?.attempt ?? 0) + 1);
+	trace.messagesStream = timing;
+	return timing;
 }

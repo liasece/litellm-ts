@@ -17,6 +17,8 @@ import {
 	httpResponseBytes,
 	llmFirstByte,
 	llmFirstContent,
+	messagesStreamDuration,
+	MESSAGES_STREAM_PHASES,
 	llmPreUpstream,
 	llmPreUpstreamDbQueries,
 	llmProxyOverhead,
@@ -29,7 +31,8 @@ import {
 } from "./MetricCatalog";
 import { SLOW_QUERY_THRESHOLD_MS } from "./DatabaseMetrics";
 import { classifyRoute } from "./RouteClassifier";
-import { annotateRequestTrace, computeTimingBreakdown, createRequestTrace, round1, runWithRequestTrace } from "./RequestTrace";
+import { annotateRequestTrace, computeTimingBreakdown, createRequestTrace, runWithRequestTrace } from "./RequestTrace";
+import { round1 } from "./Timing";
 import type { RequestTimingBreakdown, RequestTraceState } from "./RequestTrace";
 import { recordSlowRequest } from "./SlowRequestLog";
 
@@ -325,6 +328,14 @@ function recordLlmMetrics(trace: RequestTraceState, breakdown: RequestTimingBrea
 	if (breakdown.firstByteMs !== undefined) {
 		llmFirstByte.observe(breakdown.firstByteMs / 1000, { model: model, stream: streamLabel });
 	}
+	if (breakdown.messagesStream?.flush_ms !== undefined) {
+		for (const phase of MESSAGES_STREAM_PHASES) {
+			const elapsed = breakdown.messagesStream[`${phase}_ms`];
+			if (elapsed !== undefined) {
+				messagesStreamDuration.observe(elapsed / 1000, { phase: phase });
+			}
+		}
+	}
 	if (breakdown.firstContentMs !== undefined) {
 		llmFirstContent.observe(breakdown.firstContentMs / 1000, { model: model });
 	}
@@ -429,6 +440,7 @@ function reportIfNoteworthy(
 		dbMaxQueryMs: round1(trace.dbMaxQueryMs),
 		dbPoolWaitMs: round1(trace.dbPoolWaitMs),
 		firstContentMs: breakdown.firstContentMs,
+		messagesStream: breakdown.messagesStream,
 		totalMs: breakdown.totalMs,
 		ttfbMs: breakdown.ttfbMs,
 		preUpstreamMs: breakdown.preUpstreamMs,
@@ -468,6 +480,7 @@ function reportIfNoteworthy(
 			db_max_query_ms: fields.dbMaxQueryMs,
 			db_pool_wait_ms: fields.dbPoolWaitMs,
 			first_content_ms: fields.firstContentMs,
+			messages_stream: breakdown.messagesStream,
 		});
 	}
 	if (slow) {

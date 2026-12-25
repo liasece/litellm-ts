@@ -1,4 +1,6 @@
 import express from "express";
+import { httpMetricsMiddleware } from "../observability/HttpMetrics";
+import { buildObservabilitySummary } from "../observability/ObservabilityReport";
 import request from "supertest";
 import { registerAnthropicMessagesEndpoints } from "./AnthropicMessagesEndpoint";
 import { SubscriptionBridge, subscriptionBridgeUrl } from "../subscriptions/native/bridge";
@@ -106,6 +108,7 @@ it("Messages 流式入口消费订阅桥返回的实时 SSE", async () => {
 		maxFallbacks: 0,
 	};
 	const app = express();
+	app.use(httpMetricsMiddleware);
 	app.use(express.json());
 	app.use((req, _res, next) => {
 		req.auth = { api_key: "sk-test", user_id: "user-1" } as never;
@@ -123,6 +126,11 @@ it("Messages 流式入口消费订阅桥返回的实时 SSE", async () => {
 		expect(response.text).toContain("event: message_start");
 		expect(response.text).toContain("event: message_stop");
 		expect(response.text).not.toContain("event: error");
+		// 同一批上游字节里已包含首答案，桥接转换不能再重复累计下游读取。
+		const phases = buildObservabilitySummary().llm.messages_stream;
+		expect(phases["source_read_ms"]).toMatchObject({ count: 1, mean_ms: 0 });
+		expect(phases["flush_ms"]?.count).toBe(1);
+		expect(phases["thinking_span_ms"]?.count).toBe(0);
 	} finally {
 		setSubscriptionRequestHandler(undefined);
 		fetchSpy.mockRestore();

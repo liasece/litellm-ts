@@ -80,6 +80,24 @@ curl -s -H "x-litellm-api-key: $LITELLM_MASTER_KEY" "http://127.0.0.1:4000/metri
 Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几百 KB 的会话能占几百毫秒，没有这个
 拆分就会把「客户端网络慢」读成「代理变慢」。
 
+### Messages 流式首答案
+
+普通 `/v1/messages` 会暂存协议包络和思考块，直到有正文、工具调用等可以提交的答案才一起写出。这样上游在答案前失败时仍能切换候选。首块可能只是 `message_start`。内置能力的多轮私有流不使用这条暂存路径，不能从下面的统计推断其耗时。
+
+在 `/metrics/slow` 或概览的 `top_slow` 查看单条 `messages_stream`，慢请求日志中的字段为 `messagesStream`。结算日志 `metadata.messages_stream` 保留同样的数值，进程重启后仍可按请求回查。只记录最后一次打开流的时间线，`attempt` 是这次打开的序号，包含同部署降级重试，不等同于模型组回退深度或底层 HTTP 调用次数。各帧时刻是从请求到达算起的毫秒偏移，首次失败的候选可能已经贡献了请求级 `ttfb_ms`，应以本次的 `first_frame_ms` 为起点。
+
+| 观察点 | 字段 | 如何解读 |
+| --- | --- | --- |
+| 协议转换前 | `source_first_ms`、`source_first_thinking_ms`、`source_last_thinking_ms`、`source_thinking_frames`、`source_answer_ms` | 首个已解析对象、首末推理事件及帧数、首个可见答案。直连 Chat 从供应商解析器输出开始观察。 |
+| 上游读取 | `source_read_ms` | 上游首事件至首答案之间，等待响应体读取完成的累计时间，含网络与事件循环调度。直连 Chat 无原始读取计时，缺失时留空。 |
+| Messages 端点 | `first_frame_ms`、`first_thinking_ms`、`last_thinking_ms`、`answer_ms` | 迭代器交出首帧、首末思考帧和首个可提交答案的时刻。对照转换前时刻可定位翻译和队列积压。 |
+| 思考和暂存 | `thinking_frames`、`thinking_span_ms`、`buffered_frames` | 非空思考帧数、首末思考帧的跨度、暂存总帧数。签名和空块不算思考。只有一帧时跨度为零，不能推断模型内部计算时间。 |
+| 等待和写出 | `wait_ms`、`max_wait_ms`、`handling_ms`、`flush_ms` | 首帧后等待后续帧的累计值和最长单次等待、端点处理与暂存、批量调用响应写入的耗时。写入结束不代表客户端已经收到。 |
+
+对同一条已写出答案的流，`first_content_ms - first_frame_ms` 约等于 `wait_ms + handling_ms + flush_ms`。上游读取、思考跨度、端点等待可能同时发生，不可累加。如果上游一直在返回思考帧，首答案到达后很快写出，主要等待发生在答案生成期间。若上游已给出答案而端点迟迟没有收到，先查协议转换、预读队列和事件循环停顿。只有处理或写出时间高时再查端点同步工作及批量写出。
+
+概览的 `llm.messages_stream` 返回已写出答案的五组窗口分布，缺失阶段不贡献样本。协议空流、写出前断开与未完成的流不能计成零毫秒。单请求时间线不保留事件正文、工具名、参数或签名。
+
 ## 指标目录
 
 所有指标以 `litellm_` 为前缀，标签值截断到 120 字符，每个直方图最多 1000 条序列（超出部分计入 `litellm_observability_dropped_series`）。
@@ -100,6 +118,7 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 | `litellm_llm_requests_total`             | counter   | `model` `provider` `stream` `status` | `status` 为 `ok` / `error`（含 4xx/5xx）/ `aborted`（客户端断开）                                                                                                                                                                                                                              |
 | `litellm_llm_request_duration_seconds`   | histogram | `model` `stream`                     | 推理请求端到端                                                                                                                                                                                                                                                                                 |
 | `litellm_llm_first_byte_seconds`         | histogram | `model` `stream`                     | 客户端收到第一个字节（可能只是心跳/填充帧）                                                                                                                                                                                                                                                    |
+| `litellm_messages_stream_duration_seconds` | histogram | `phase` | Messages 首答案阶段，按 `source_read`、`thinking_span`、`wait`、`handling`、`flush` 分组 |
 | `litellm_llm_first_content_seconds` | histogram | `model` | 流式请求到达至业务首个内容帧标记 |
 | `litellm_llm_ttfb_seconds`               | histogram | `model` `stream`                     | 首字：请求到达 → 上游开始输出                                                                                                                                                                                                                                                                  |
 | `litellm_llm_pre_upstream_seconds`       | histogram | `model`                              | 上游请求发出前的本地耗时                                                                                                                                                                                                                                                                       |

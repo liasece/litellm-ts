@@ -82,6 +82,14 @@ export const llmFirstContent = metricsRegistry.register(
 	new Histogram("litellm_llm_first_content_seconds", "流式请求到达至首个内容帧标记", ["model"], TTFB_BUCKETS),
 );
 
+/** 仅按固定阶段分组。上游读取与思考阶段可能重叠，不能与端点分段相加。 */
+export const messagesStreamDuration = metricsRegistry.register(
+	new Histogram("litellm_messages_stream_duration_seconds", "Messages 首答案前的流式阶段耗时", ["phase"], PROXY_OVERHEAD_BUCKETS),
+);
+
+/** 毫秒快照字段与秒直方图的阶段名保持一一对应。 */
+export const MESSAGES_STREAM_PHASES = ["source_read", "thinking_span", "wait", "handling", "flush"] as const;
+
 /** 上游首块耗时，缺失时回退到下游首次写出。 */
 export const llmTtfb = metricsRegistry.register(
 	new Histogram("litellm_llm_ttfb_seconds", "推理请求首字节耗时", ["model", "stream"], TTFB_BUCKETS),

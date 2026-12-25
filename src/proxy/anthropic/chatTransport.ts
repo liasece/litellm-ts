@@ -12,6 +12,7 @@
  * 不经过这里，也不改变任何路由候选。
  */
 
+import { currentRequestTrace } from "../../observability/RequestTrace";
 import type { Message } from "../../types/openai";
 import type { ProviderRequest } from "../../types/provider";
 import type { ProtocolEvent, TranslationContext } from "../../protocol/types";
@@ -189,7 +190,9 @@ async function* translateAnthropicChatStream(
 	}
 	const translator = createStreamTranslator("messages", "chat", context);
 	const providerName = resolveDeploymentProvider(attempt.deployment);
+	const timing = currentRequestTrace()?.messagesStream;
 	for await (const chunk of guardReasoningStream(attempt.provider.streamResponse(response), response, attempt.deployment)) {
+		timing?.source(chunk);
 		const chunkRecord = typeof chunk === "object" && chunk !== null ? (chunk as unknown as Record<string, unknown>) : undefined;
 		if (chunkRecord !== undefined) {
 			// 在 messages←chat 翻译前读取供应商原始错误块：翻译器会把 code/type 压成

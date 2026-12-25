@@ -5,6 +5,7 @@
  * 解析结果保留原始 JSON 对象，非 JSON 数据（如 [DONE]）保留字符串。
  */
 
+import { performance } from "node:perf_hooks";
 import type { ProtocolEvent, ProtocolPayload } from "./types";
 
 /**
@@ -29,9 +30,13 @@ function parsePayload(raw: string): ProtocolPayload {
 /**
  * 逐条读取 SSE 流。
  * @param stream - 上游响应体
+ * @param onRead - 可选的单次读取等待观测（毫秒），不含调用方消费时间
  * @yields 解析后的协议事件
  */
-export async function* readSseEvents(stream: ReadableStream<Uint8Array>): AsyncGenerator<ProtocolEvent> {
+export async function* readSseEvents(
+	stream: ReadableStream<Uint8Array>,
+	onRead?: (durationMs: number) => void,
+): AsyncGenerator<ProtocolEvent> {
 	const reader = stream.getReader();
 	const decoder = new TextDecoder();
 	let buffer = "";
@@ -51,7 +56,9 @@ export async function* readSseEvents(stream: ReadableStream<Uint8Array>): AsyncG
 
 	try {
 		for (;;) {
+			const started = onRead ? performance.now() : 0;
 			const { done, value } = await reader.read();
+			onRead?.(performance.now() - started);
 			if (done) {
 				buffer += decoder.decode();
 				break;

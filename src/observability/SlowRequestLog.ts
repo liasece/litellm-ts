@@ -6,6 +6,8 @@
  * 只存数字与归一化标签，不存请求体、响应体或 Header。
  */
 
+import type { RequestTimingBreakdown } from "./RequestTrace";
+
 /** 一条慢请求摘要。 */
 export interface SlowRequestRecord {
 	/** 记录时刻（ISO-8601） */
@@ -56,6 +58,8 @@ export interface SlowRequestRecord {
 	readonly db_max_query_ms: number;
 	/** 取连接累计等待，含建连，单位毫秒。 */
 	readonly db_pool_wait_ms: number;
+	/** 普通 Messages 流的可提交答案时间线。 */
+	readonly messages_stream?: RequestTimingBreakdown["messagesStream"];
 	/** 与账单共用的首个内容帧标记。 */
 	readonly first_content_ms?: number;
 }

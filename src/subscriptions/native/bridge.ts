@@ -15,6 +15,7 @@ import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy"
 import { providerErrorFromResolution } from "../../core/api/ProviderFailure";
 import { classifyStreamChunk, RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE } from "../../core/stream/StreamSemantics";
 import { clampUpstreamOutputLimit } from "./upstream/limits";
+import { currentRequestTrace } from "../../observability/RequestTrace";
 import { llmOutputLimitClampedTotal, llmRecoveryProbesTotal } from "../../observability/MetricCatalog";
 import { logger } from "../../core/utils/logger";
 import type { ProviderRequest } from "../../types/provider";
@@ -1561,6 +1562,7 @@ export class SubscriptionBridge {
 			settled = true;
 			void this._settlePlan(plan);
 		};
+		const timing = context.inbound === "messages" ? currentRequestTrace()?.messagesStream : undefined;
 		const includeEventName = context.inbound !== "chat" && context.inbound !== "gemini";
 		const stream = new ReadableStream<Uint8Array>({
 			start: async (controller) => {
@@ -1580,7 +1582,8 @@ export class SubscriptionBridge {
 					controller.enqueue(encoder.encode(encodeSseEvent(event, includeEventName)));
 				};
 				try {
-					for await (const rawEvent of readSseEvents(source)) {
+					for await (const rawEvent of readSseEvents(source, timing?.onRead)) {
+						timing?.source(rawEvent.data);
 						// 先于方言拆包与协议翻译识别上游错误。翻译器会把供应商 code 改写成
 						// OpenAI/Anthropic 的语义字段；DevEco 的数值 429、OpenCode 的
 						// model_rejected_request 等如果晚一步被看到，Router 就只剩裸 Error。

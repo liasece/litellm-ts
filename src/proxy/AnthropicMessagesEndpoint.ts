@@ -2,11 +2,13 @@ import { createImageCompletionHistory } from "../capabilities/ImageCompletionHis
 import { applyPrivacyMaskingToUpstream } from "../privacy/PrivacyDispatch";
 import { privacyScopeTargetOf } from "../privacy/PrivacyScope";
 import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
-import { noteUpstreamFirstChunk } from "../observability/RequestTrace";
+import { performance } from "node:perf_hooks";
+import type { MessagesStreamTiming } from "../observability/MessagesStreamTiming";
+import { beginMessagesStream, currentRequestTrace, noteUpstreamFirstChunk } from "../observability/RequestTrace";
 import { buildThinkingDowngradedAnthropicBody, isThinkingReplayRejection } from "../providers/compatibility/DeepSeekReasoningReplay";
 import { llmThinkingReplayDowngradesTotal } from "../observability/MetricCatalog";
 import { startSseKeepalive } from "./SseKeepalive";
-import { AnthropicCapabilityStream, hasAnthropicContent, hasAnthropicVisibleAnswer } from "./AnthropicCapabilityStream";
+import { AnthropicCapabilityStream } from "./AnthropicCapabilityStream";
 import { failureSpendOutcome } from "./spendOutcome";
 import { StreamSessionState } from "../core/stream/StreamSemantics";
 import {
@@ -223,9 +225,10 @@ async function prepareAnthropicTokenCountBody(
  * 从已建立连接的上游 Response 读取 SSE 流的 async generator。
  * 调用方需先通过 _openAnthropicStream 完成连接与状态检查。
  * @param result - 上游 fetch Response（已确认 2xx）
+ * @param timing - 直连流的读取计时。订阅流在桥内记录，避免重复计算转换后的流。
  * @yields {string}
  */
-async function* _streamAnthropicSse(result: globalThis.Response): AsyncGenerator<string> {
+async function* _streamAnthropicSse(result: globalThis.Response, timing?: MessagesStreamTiming): AsyncGenerator<string> {
 	const reader = result.body?.getReader();
 	if (!reader) {
 		throw new Error("Provider stream body is missing");
@@ -238,7 +241,9 @@ async function* _streamAnthropicSse(result: globalThis.Response): AsyncGenerator
 
 	try {
 		while (true) {
+			const started = timing ? performance.now() : 0;
 			const { done, value } = await reader.read();
+			timing?.onRead(performance.now() - started);
 			if (done) {
 				throw new Error("Provider stream ended before message_stop");
 			}
@@ -269,6 +274,7 @@ async function* _streamAnthropicSse(result: globalThis.Response): AsyncGenerator
 
 				try {
 					const payload = JSON.parse(trimmed.slice(6));
+					timing?.source(payload);
 
 					// Patch 2: Qwen3 reasoning_text
 					if (payload.type === "response.reasoning_text.delta") {
@@ -370,7 +376,8 @@ async function _openAnthropicStream(
 		);
 	}
 
-	return guardReasoningStream(_streamAnthropicSse(result), result, attempt.deployment, parseSsePayload);
+	const timing = isSubscriptionBridgeUrl(attempt.upstreamUrl) ? undefined : currentRequestTrace()?.messagesStream;
+	return guardReasoningStream(_streamAnthropicSse(result, timing), result, attempt.deployment, parseSsePayload);
 }
 
 // ========== 端点注册 ==========
@@ -706,6 +713,7 @@ export function registerAnthropicMessagesEndpoints(
 				let streamStarted = false;
 				let streamCommitted = false;
 				const streamSession = new StreamSessionState();
+				let timing: MessagesStreamTiming | undefined;
 				let pendingStreamChunks: string[] = [];
 				let stopKeepalive: (() => void) | undefined;
 				// 对外保留上游 message_start 的完整 usage，只改写 id/model，避免泄露
@@ -756,6 +764,7 @@ export function registerAnthropicMessagesEndpoints(
 								attempt,
 								buildAnthropicAttemptBody(cleanBody, attempt),
 								async (upstreamBody) => {
+									timing = beginMessagesStream();
 									if (attempt.messagesProtocol === "chat") {
 										return await openAnthropicChatStream(
 											attempt,
@@ -783,10 +792,9 @@ export function registerAnthropicMessagesEndpoints(
 							resetStreamAttempt();
 							try {
 								for await (let sseChunk of opened) {
+									const received = timing && !streamCommitted ? performance.now() : undefined;
 									const payload = parseSsePayload(sseChunk);
-									if (payload) {
-										streamSession.observe(payload);
-									}
+									const frame = payload ? streamSession.observe(payload) : undefined;
 									if (payload?.["type"] === "error") {
 										recordUpstreamStreamError(payload);
 										const forwardedError = buildForwardedAnthropicStreamError(
@@ -828,16 +836,20 @@ export function registerAnthropicMessagesEndpoints(
 										accumulateNativeStreamEvent(streamAccumulator, payload);
 										streamingCheckpointScheduler?.onChunk();
 									}
-									const hasContent = payload !== undefined && hasAnthropicContent(payload);
-									const hasVisibleAnswer = payload !== undefined && hasAnthropicVisibleAnswer(payload);
+									if (received !== undefined) {
+										timing?.frame(received, frame, payload);
+									}
+									const hasVisibleAnswer = frame?.visibleAnswer;
 									if (!streamCommitted && !hasVisibleAnswer) {
 										// message_start、空块、ping 与思考内容都不构成答案；先攒着，允许重播。
 										pendingStreamChunks.push(sseChunk);
 										noteUpstreamFirstChunk();
+										timing?.buffered();
 										continue;
 									}
 									if (!streamCommitted) {
 										// 第一条答案内容到达：把同一跳的包络一并写出，之后不能再重播。
+										timing?.writing();
 										streamCommitted = true;
 										for (const pending of pendingStreamChunks) {
 											res.write(pending);
@@ -846,8 +858,9 @@ export function registerAnthropicMessagesEndpoints(
 									}
 									noteUpstreamFirstChunk();
 									res.write(sseChunk);
-									if (hasContent && hasVisibleAnswer && !res.destroyed) {
-										completionStartTime ??= markFirstContentFrame(req);
+									if (frame?.semanticOutput && hasVisibleAnswer && !res.destroyed && completionStartTime === undefined) {
+										timing?.written();
+										completionStartTime = markFirstContentFrame(req);
 									}
 								}
 								// 正常结束的空白响应（只有包络或终态）也要把这些帧交给客户端。
@@ -994,8 +1007,10 @@ export function registerAnthropicMessagesEndpoints(
 							usage: streamAccumulator.usage,
 							error: streamError,
 							downstreamError: downstreamError,
-							metadataOverrides:
-								streamFallbackDecision === undefined ? undefined : { stream_fallback: streamFallbackDecision },
+							metadataOverrides: {
+								...(streamFallbackDecision === undefined ? {} : { stream_fallback: streamFallbackDecision }),
+								...(timing ? { messages_stream: timing.snapshot() } : {}),
+							},
 							...(streamError === undefined ? { status: SpendLogStatus.Success } : failureSpendOutcome(streamError)),
 						});
 					} catch (accountingError) {
