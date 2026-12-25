@@ -115,7 +115,7 @@
 	line-height: 20px;
 	text-align: left;
 }
-/* 手机端日期触发区：48px 高、整行可点、单行省略，不再把日期折成竖排。 */
+/* 日期在窄屏也要能读到结束时间，允许在空格处折行。 */
 @media (max-width: 639px) {
 	.date-range-trigger {
 		min-height: 48px;
@@ -125,12 +125,16 @@
 		gap: 8px;
 	}
 	.date-range-trigger-main {
+		flex: 1;
 		min-width: 0;
 	}
 	.date-range-trigger-label {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		white-space: normal;
+		text-wrap: balance;
+	}
+	.date-range-trigger-content > svg,
+	.date-range-clock {
+		flex: none;
 	}
 }
 .date-range-trigger:hover {
