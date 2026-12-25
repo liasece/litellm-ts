@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import express from "express";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -20,6 +21,9 @@ import {
 } from "./MetricCatalog";
 import { recentSlowRequests, resetSlowRequests } from "./SlowRequestLog";
 import { beginUpstreamAttempt, endUpstreamAttempt, noteUpstreamFirstChunk, noteUpstreamHeaders } from "./RequestTrace";
+
+// 模拟的首包和内容间隔由测试控制，避免繁忙主机延迟唤醒定时器改变分位桶。
+let elapsedMs = 0;
 
 /** 测试用上游地址，主机名会作为 provider 标签。 */
 const UPSTREAM_URL = "https://api.deepseek.com/v1/chat/completions";
@@ -52,7 +56,7 @@ async function startServer(): Promise<Server> {
 	app.post("/v1/chat/completions", async (req, res) => {
 		const attempt = beginUpstreamAttempt(UPSTREAM_URL);
 		// 模拟上游首包延迟：首字节耗时应当把这 30ms 算进去。
-		await new Promise((resolve) => setTimeout(resolve, 30));
+		elapsedMs += 30;
 		noteUpstreamHeaders(attempt, 200);
 		noteUpstreamFirstChunk();
 		endUpstreamAttempt(attempt, "ok");
@@ -70,7 +74,7 @@ async function startServer(): Promise<Server> {
 		res.flushHeaders();
 		// 协议前言：先到 4KB 填充 ping，代表「链路已经通了」，但它不是模型输出。
 		res.write(`event: ping\ndata: ${JSON.stringify({ type: "ping", padding: " ".repeat(64) })}\n\n`);
-		await new Promise((resolve) => setTimeout(resolve, 60));
+		elapsedMs += 60;
 		res.write('event: response.output_text.delta\ndata: {"delta":"hi"}\n\n');
 		res.end();
 		void req.body;
@@ -81,10 +85,10 @@ async function startServer(): Promise<Server> {
 		res.flushHeaders();
 		// 本地合成的前言先到客户端，模型 80ms 后才开始产出，内容 160ms 才写出。
 		res.write('event: ping\ndata: {"type":"ping"}\n\n');
-		await new Promise((resolve) => setTimeout(resolve, 80));
+		elapsedMs += 80;
 		noteUpstreamHeaders(attempt, 200);
 		noteUpstreamFirstChunk();
-		await new Promise((resolve) => setTimeout(resolve, 80));
+		elapsedMs += 80;
 		res.write('event: content_block_delta\ndata: {"delta":{"text":"hi"}}\n\n');
 		res.end();
 		void req.body;
@@ -143,7 +147,13 @@ describe("httpMetricsMiddleware", () => {
 		await new Promise<void>((resolve) => server.close(() => resolve()));
 	});
 
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
 	beforeEach(() => {
+		elapsedMs = 0;
+		jest.spyOn(performance, "now").mockImplementation(() => 1000 + elapsedMs);
 		resetSlowRequests();
 	});
 
