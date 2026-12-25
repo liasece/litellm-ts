@@ -60,25 +60,32 @@ export function subscriptionProviderConsoleUrl(providerSlug: string): string {
 }
 
 /**
- * 订阅 Provider 的套餐与定价页面。
+ * 订阅 Provider 的套餐、定价与用量窗口页面。
  *
- * 控制台是「已经买了什么、还剩多少」的地方，定价页是「还能买什么」的地方：同一家的两个
- * 入口经常不在一个域名下（Claude 的账单在 claude.ai、定价在 claude.com；xAI 的账单在
- * grok.com、套餐说明在 grok.com/pricing），所以两张表分开维护，不互相推导。
+ * 控制台是「已经买了什么、还剩多少」的地方，定价页是「还能买什么、额度怎么分」的地方。
+ * 这里优先选同时给出档位价格与 5 小时/周窗口口径的页面，而不是只挂 Logo 和卖点的营销页：
+ * 判断某个档位能不能覆盖工作负载，价格与窗口必须一起读。各家承载这些事实的页面类型不同
+ * （OpenAI、CommandCode、OpenCode Go、OpenKodo、xAI 写成文档页，Claude 与 Antigravity
+ * 直接写在价格页），所以两张表分开维护，不按域名或路径规律推导。
+ *
+ * 同一家的两个入口也经常不在一个域名下（Claude 的账单在 claude.ai、定价在 claude.com；
+ * xAI 的账单在 grok.com、价格口径在 docs.grok.com）。
  *
  * DevEco Code 没有定价页：它的内置模型走华为开发者账号的免费通道（官方口径是单账号
  * 每分钟 50 次请求，未公布总量上限），充值、套餐和积分是华为云码道的另一套账号体系。
  * 指向码道的价格页会让读者以为在这里能买到 DevEco Code 的套餐，所以留空不渲染。
+ *
+ * 锚点指向页面里的用量小节：这些文档页顶部是导航与卖点，不落到小节读者要多翻一屏。
  */
 export const SUBSCRIPTION_PROVIDER_PRICING_URLS: Readonly<Record<string, string>> = {
-	[subscription_provider_slugs.codex]: "https://chatgpt.com/codex/pricing",
-	[subscription_provider_slugs.commandCode]: "https://commandcode.ai/pricing",
-	[subscription_provider_slugs.openCodeGo]: "https://opencode.ai/pricing",
-	[subscription_provider_slugs.openKodo]: "https://openkodo.ai/pricing",
-	[subscription_provider_slugs.kimi]: "https://www.kimi.com/membership/pricing",
+	[subscription_provider_slugs.codex]: "https://learn.chatgpt.com/docs/pricing#usage-limits",
+	[subscription_provider_slugs.commandCode]: "https://commandcode.ai/docs/resources/pricing-limits#usage-limits",
+	[subscription_provider_slugs.openCodeGo]: "https://opencode.ai/docs/console/go/#usage-limits",
+	[subscription_provider_slugs.openKodo]: "https://openkodo.ai/docs/billing#usage-allowance",
+	[subscription_provider_slugs.kimi]: "https://www.kimi.com/help/membership/membership-pricing",
 	[subscription_provider_slugs.claude]: "https://claude.com/pricing",
 	[subscription_provider_slugs.antigravity]: "https://antigravity.google/pricing",
-	[subscription_provider_slugs.xai]: "https://grok.com/pricing",
+	[subscription_provider_slugs.xai]: "https://docs.grok.com/x-subscription/pricing#plans-and-usage",
 };
 
 /**

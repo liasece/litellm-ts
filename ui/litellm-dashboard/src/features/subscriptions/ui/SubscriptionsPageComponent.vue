@@ -245,7 +245,9 @@ onBeforeUnmount(store.dispose);
 									target="_blank"
 									rel="noopener noreferrer"
 									:aria-label="
-										t('Open the {provider} plans and pricing (opens in a new tab)', { provider: provider.label })
+										t('Open the {provider} plans, pricing and usage limits (opens in a new tab)', {
+											provider: provider.label,
+										})
 									"
 								>
 									{{ t("Pricing") }}

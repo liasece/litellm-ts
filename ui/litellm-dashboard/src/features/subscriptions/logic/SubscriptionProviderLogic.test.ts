@@ -42,7 +42,6 @@ describe("subscription provider pricing links", () => {
 			}
 			expect(url, slug).toMatch(/^https:\/\/[^/]+\//);
 		}
-		expect(subscriptionProviderPricingUrl(" KIMI-SUBSCRIPTION ")).toBe("https://www.kimi.com/membership/pricing");
 	});
 
 	it("does not reuse the console page as a stand-in for missing pricing", () => {
@@ -51,5 +50,15 @@ describe("subscription provider pricing links", () => {
 			if (pricing) expect(pricing, slug).not.toBe(subscriptionProviderConsoleUrl(slug));
 		}
 		expect(subscriptionProviderPricingUrl("openai")).toBe("");
+	});
+
+	/**
+	 * 定价页多半带 `#usage-limits` 之类的片段，指向文档里的用量小节。
+	 * 查找时整串被 trim + toLowerCase，片段一旦丢失也不会报错，只会把读者送到页面顶部
+	 * 的导航和卖点里，所以要显式守住片段原样返回。
+	 */
+	it("keeps the URL fragment intact while normalizing case and surrounding spaces", () => {
+		expect(subscriptionProviderPricingUrl(" COMMANDCODE ")).toBe("https://commandcode.ai/docs/resources/pricing-limits#usage-limits");
+		expect(subscriptionProviderPricingUrl("XAI-SUBSCRIPTION")).toMatch(/#plans-and-usage$/);
 	});
 });

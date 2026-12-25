@@ -354,7 +354,7 @@
 	"Open redaction settings": "打开脱敏设置",
 	"Open search result": "打开搜索结果",
 	"Open the {provider} console (opens in a new tab)": "在新标签页打开 {provider} 控制台",
-	"Open the {provider} plans and pricing (opens in a new tab)": "在新标签页打开 {provider} 套餐与定价",
+	"Open the {provider} plans, pricing and usage limits (opens in a new tab)": "在新标签页打开 {provider} 的套餐、定价与用量窗口",
 	"OpenAI Compatible Proxy: API Reference": "兼容 OpenAI 的网关接口文档",
 	"OpenAI, Anthropic, Stripe and similar keys": "OpenAI / Anthropic / Stripe 等密钥",
 	"Optional: Add context or prompt for transcription...": "可选，添加转写上下文或提示词…",
