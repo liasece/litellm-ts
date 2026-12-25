@@ -11,6 +11,10 @@ function isThinking(frame: StreamFrame | undefined, payload: unknown): boolean {
 	if (frame?.kind !== "reasoning" || !frame.semanticOutput || !payload || typeof payload !== "object") {
 		return false;
 	}
+	// Responses 会把已发过的思考正文再次附在 done 事件中，只计产生增量的帧。
+	if (frame.eventType?.startsWith("response.")) {
+		return frame.eventType.endsWith(".delta");
+	}
 	if (frame.eventType !== "content_block_delta" && frame.eventType !== "content_block_start") {
 		return true;
 	}
@@ -76,7 +80,15 @@ export class MessagesStreamTiming {
 			this._sourceLastThinking = now;
 			this._sourceThinkingFrames++;
 		}
-		if (frame.visibleAnswer) {
+		// Responses 自身允许在工具声明后重试，但翻译到 Messages 时声明已生成 tool_use。
+		// 此处仅标记该上游事件到达时刻，不改变两种协议各自的重播边界。
+		const item = frame.eventType === "response.output_item.added" && "item" in payload ? payload.item : undefined;
+		const toolDeclaration =
+			typeof item === "object" &&
+			item !== null &&
+			"type" in item &&
+			(item.type === "function_call" || item.type === "custom_tool_call");
+		if (frame.visibleAnswer || toolDeclaration) {
 			this._sourceAnswer = now;
 		}
 	}

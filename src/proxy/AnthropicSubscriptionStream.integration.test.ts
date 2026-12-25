@@ -1,4 +1,6 @@
 import express from "express";
+import { performance } from "node:perf_hooks";
+import { recentSlowRequests, resetSlowRequests } from "../observability/SlowRequestLog";
 import { httpMetricsMiddleware } from "../observability/HttpMetrics";
 import { buildObservabilitySummary } from "../observability/ObservabilityReport";
 import request from "supertest";
@@ -52,7 +54,10 @@ function adapter(): SubscriptionProviderAdapter {
 	};
 }
 
-it("Messages 流式入口消费订阅桥返回的实时 SSE", async () => {
+it.each(["text", "tool"])("Messages 流式入口消费订阅桥返回的实时 SSE，按实际交付的 %s 事件计时", async (kind) => {
+	let now = 1000;
+	const clock = jest.spyOn(performance, "now").mockImplementation(() => now);
+	resetSlowRequests();
 	const provider = adapter();
 	const bridge = new SubscriptionBridge({
 		accounts: {
@@ -70,11 +75,18 @@ it("Messages 流式入口消费订阅桥返回的实时 SSE", async () => {
 		const sse =
 			[
 				'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_1","model":"gpt-test","created_at":100}}',
-				'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"OK"}',
+				...(kind === "tool"
+					? [
+							'data: {"type":"response.reasoning_text.delta","delta":"work"}',
+							'data: {"type":"response.reasoning_text.done","text":"work"}',
+							'data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"demo","call_id":"call","arguments":""}}',
+						]
+					: ['event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"OK"}']),
 				'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1","model":"gpt-test","status":"completed","usage":{"input_tokens":5,"output_tokens":1,"total_tokens":6}}}',
 			].join("\n\n") + "\n\n";
 		const body = new ReadableStream<Uint8Array>({
 			start(controller) {
+				now += 11000;
 				controller.enqueue(new TextEncoder().encode(sse));
 				controller.close();
 			},
@@ -128,11 +140,20 @@ it("Messages 流式入口消费订阅桥返回的实时 SSE", async () => {
 		expect(response.text).not.toContain("event: error");
 		// 同一批上游字节里已包含首答案，桥接转换不能再重复累计下游读取。
 		const phases = buildObservabilitySummary().llm.messages_stream;
-		expect(phases["source_read_ms"]).toMatchObject({ count: 1, mean_ms: 0 });
-		expect(phases["flush_ms"]?.count).toBe(1);
-		expect(phases["thinking_span_ms"]?.count).toBe(0);
+		expect(phases["source_read_ms"]?.mean_ms).toBe(0);
+		const timing = recentSlowRequests(1)[0]?.messages_stream;
+		expect(timing).toMatchObject({
+			source_answer_ms: 11000,
+			source_read_ms: 0,
+			flush_ms: 0,
+			source_thinking_frames: kind === "tool" ? 1 : 0,
+		});
+		if (kind === "tool") {
+			expect(response.text).toContain("tool_use");
+		}
 	} finally {
 		setSubscriptionRequestHandler(undefined);
 		fetchSpy.mockRestore();
+		clock.mockRestore();
 	}
 });

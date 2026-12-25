@@ -88,7 +88,7 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 
 | 观察点 | 字段 | 如何解读 |
 | --- | --- | --- |
-| 协议转换前 | `source_first_ms`、`source_first_thinking_ms`、`source_last_thinking_ms`、`source_thinking_frames`、`source_answer_ms` | 首个已解析对象、首末推理事件及帧数、首个可见答案。直连 Chat 从供应商解析器输出开始观察。 |
+| 协议转换前 | `source_first_ms`、`source_first_thinking_ms`、`source_last_thinking_ms`、`source_thinking_frames`、`source_answer_ms` | 首个已解析对象、首末推理增量及帧数、首个可见答案。Responses 工具声明在转换为 Messages 时会产生可提交的工具块，按声明到达计时。思考结束事件附带的全文不重复计数。直连 Chat 从供应商解析器输出开始观察。 |
 | 上游读取 | `source_read_ms` | 上游首事件至首答案之间，等待响应体读取完成的累计时间，含网络与事件循环调度。直连 Chat 无原始读取计时，缺失时留空。 |
 | Messages 端点 | `first_frame_ms`、`first_thinking_ms`、`last_thinking_ms`、`answer_ms` | 迭代器交出首帧、首末思考帧和首个可提交答案的时刻。对照转换前时刻可定位翻译和队列积压。 |
 | 思考和暂存 | `thinking_frames`、`thinking_span_ms`、`buffered_frames` | 非空思考帧数、首末思考帧的跨度、暂存总帧数。签名和空块不算思考。只有一帧时跨度为零，不能推断模型内部计算时间。 |
