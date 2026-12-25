@@ -669,6 +669,38 @@ describe("Codex provider", () => {
 		}
 	});
 
+	test("非流式聚合拒绝只有创建帧的截断响应", async () => {
+		const account = codexAccount();
+		const provider = providerWith(rejectFetch, account);
+		const bridge = new SubscriptionBridge({
+			accounts: fakeAccountStore(account),
+			scheduler: new SubscriptionAccountScheduler(),
+			providers: {
+				get: (source) => (source === "codex" ? provider : undefined),
+				list: () => [provider],
+			},
+		});
+		const fetchSpy = jest.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response('data: {"type":"response.created","response":{"status":"in_progress"}}\n\n', {
+				headers: { "content-type": "text/event-stream" },
+			}),
+		);
+		try {
+			await expect(
+				bridge.execute({
+					url: subscriptionBridgeUrl("codex", "messages"),
+					method: "POST",
+					headers: {},
+					body: { model: "gpt-5.6-sol", messages: [{ role: "user", content: "hello" }] },
+					model: "gpt-5.6-sol",
+					stream: false,
+				}),
+			).rejects.toThrow("终态");
+			expect(bridge.lastError(account.id)).toMatchObject({ status: 503, kind: "upstream" });
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
 	test("非流式 Messages 请求聚合 Codex SSE 后再翻译", async () => {
 		const account = codexAccount();
 		const provider = providerWith(rejectFetch, account);

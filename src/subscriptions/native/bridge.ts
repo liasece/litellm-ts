@@ -985,6 +985,23 @@ export class SubscriptionBridge {
 		plan: SubscriptionUpstreamPlan,
 		options: ProviderRequestExecutionOptions,
 	): Promise<ProviderRequestExecutionResult> {
+		// 换号或刷新凭据时旧计划不会进入最终响应处理。只有成功的响应把收尾交给正文消费者。
+		try {
+			const result = await this._sendPlan(plan, options);
+			if (!result.response.ok) {
+				await this._settlePlan(plan);
+			}
+			return result;
+		} catch (error) {
+			await this._settlePlan(plan);
+			throw error;
+		}
+	}
+
+	private async _sendPlan(
+		plan: SubscriptionUpstreamPlan,
+		options: ProviderRequestExecutionOptions,
+	): Promise<ProviderRequestExecutionResult> {
 		const executionOptions = plan.stream ? { ...options, readJson: false } : options;
 		const request = this._planRequest(plan);
 		const dispatchedRequest = await this._sendAndRecord(request, executionOptions);
@@ -1230,10 +1247,15 @@ export class SubscriptionBridge {
 			try {
 				// 必须读 JSON 体：探针要区分 200 与「200 但返回失败信封」，也要拿到错误原文判断
 				// 是不是思考形状被拒。
-				const result = await this._sendAndRecord(this._planRequest(plan), { timeoutMs: timeoutMs, readJson: true });
+				const result = await this._validatePlanResponse(
+					plan,
+					await this._sendAndRecord(this._planRequest(plan), { timeoutMs: timeoutMs, readJson: true }),
+				);
 				return { kind: "response", result: result };
 			} catch (error) {
 				return { kind: "error", error: error };
+			} finally {
+				await this._settlePlan(plan);
 			}
 		});
 	}
@@ -1408,7 +1430,14 @@ export class SubscriptionBridge {
 				dispatched.body && typeof dispatched.body === "object" && !Array.isArray(dispatched.body)
 					? (dispatched.body as Record<string, unknown>)
 					: undefined;
-			aggregatedBody = parsedBody ?? (await aggregateUpstreamResponse(response));
+			try {
+				aggregatedBody = parsedBody ?? (await aggregateUpstreamResponse(response));
+			} catch (error) {
+				if (error instanceof Error && error.message === RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE) {
+					this._recordResponsesStreamFailure(execution, plan);
+				}
+				throw error;
+			}
 			const headers = new Headers(response.headers);
 			headers.set("content-type", "application/json");
 			headers.delete("content-length");
@@ -1692,6 +1721,9 @@ async function aggregateUpstreamResponse(response: Response): Promise<Record<str
 				const detail = typeof event["message"] === "string" ? event["message"] : "上游流式响应失败";
 				throw ApiError.unavailable(detail);
 			}
+			if (type !== "response.completed" && type !== "response.incomplete") {
+				continue;
+			}
 			const responseObject = event["response"];
 			if (responseObject && typeof responseObject === "object" && !Array.isArray(responseObject)) {
 				final = responseObject as Record<string, unknown>;
@@ -1699,7 +1731,7 @@ async function aggregateUpstreamResponse(response: Response): Promise<Record<str
 		}
 	}
 	if (!final) {
-		throw ApiError.unavailable("订阅上游流式响应未产生完整结果");
+		throw ApiError.unavailable(RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE);
 	}
 	return final;
 }

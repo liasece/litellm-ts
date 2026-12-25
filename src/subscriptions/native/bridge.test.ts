@@ -1053,10 +1053,10 @@ describe("上游停用与请求体编码", () => {
 		}
 	});
 
-	it("非流式响应结束后只触发一次计划收尾", async () => {
+	it.each([false, true])("非流式每个计划收尾一次，换号 %s", async (retry) => {
 		const only = account("commandcode-a.json");
 		let settled = 0;
-		const { bridge } = harness([only], {
+		const { bridge } = harness(retry ? [only, account("commandcode-b.json")] : [only], {
 			planOverride: (context) => ({
 				url: "https://upstream.test/provider/v1/chat/completions",
 				method: "POST",
@@ -1070,10 +1070,13 @@ describe("上游停用与请求体编码", () => {
 				},
 			}),
 		});
-		const fetchStub = stubFetch([{ status: 200, body: { id: "chat-ok", choices: [] } }]);
+		const fetchStub = stubFetch([
+			...(retry ? [{ status: 503, body: { error: { message: "temporary" } } }] : []),
+			{ status: 200, body: { id: "chat-ok", choices: [] } },
+		]);
 		try {
 			await bridge.execute(REQUEST);
-			expect(settled).toBe(1);
+			expect(settled).toBe(retry ? 2 : 1);
 		} finally {
 			fetchStub.restore();
 		}
