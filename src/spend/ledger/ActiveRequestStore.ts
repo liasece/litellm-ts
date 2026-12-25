@@ -27,7 +27,7 @@ import {
 	writeSpendLogBlocks,
 	type SpendLogBlockRecord,
 } from "../SpendLogBlocks";
-import { publishSpendLogChange } from "../spendLogChangeFeed";
+import { markSpendLogChanged } from "../spendLogChangeFeed";
 import { getCanonicalSessionGroupKey, getOrCreateSpendSessionId } from "../log/SpendLogBuilder";
 import { getRequesterIpAddress, protectApiKeyForDb, sanitizeActiveRequestPayload, sanitizeSpendLogHeaders } from "../log/SpendLogPrivacy";
 import type { SpendReservationHeartbeat } from "./SpendReservationLedger";
@@ -206,7 +206,7 @@ export async function registerActiveRequest(
 		throw ApiError.unavailable("活跃请求记录数据库暂不可用");
 	}
 	rememberSpendLogBlocks(blocksToInsert);
-	publishSpendLogChange();
+	markSpendLogChanged();
 	return pendingBody === undefined ? {} : { pendingBody: pendingBody };
 }
 
@@ -256,7 +256,7 @@ export async function checkpointActiveRequest(
  */
 export async function removeActiveRequest(db: NodePgDatabase<typeof schema>, requestId: string): Promise<void> {
 	await spendRepositoryFor(db).deleteActiveRequest(db, requestId);
-	publishSpendLogChange();
+	markSpendLogChanged();
 }
 
 /**

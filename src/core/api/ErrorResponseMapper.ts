@@ -32,7 +32,7 @@ import {
 	ServiceUnavailableError,
 	TimeoutError,
 	UnprocessableEntityError,
-} from "../../router/RouterErrors";
+} from "./RouterErrors";
 
 /**
  * PY litellm.RateLimitError 的 type 属性值（litellm/exceptions.py:356 `self.type = "throttling_error"`）。

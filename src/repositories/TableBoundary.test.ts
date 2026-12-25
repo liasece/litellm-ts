@@ -1,107 +1,105 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import ts from "typescript";
+import { collectSourceGraph } from "../core/architecture/SourceImportGraph";
 
-/**
- * 表访问边界。
- *
- * 规则：`src/db/schema/*` 里的表符号只允许出现在 `*Repository.ts` 里。
- * 一张表的 SQL（读、写、聚合）集中在一个仓储文件里，缓存与失效才有一处可维护的地方；
- * 业务模块（端点和记账流程）拿仓储对象，不直接拼查询。
- *
- * 这条规则是「服务单例部署 + 仓储层负责缓存写穿」的前提：只有当一张表只有一个写入点，
- * 写穿才不会漏；也只有当读路径都经过仓储，分钟级 TTL 才不会被某个旁路查询绕过。
- */
-/**
- * 从 schema 文件里收集表符号。
- *
- * 手写一份表名清单会在新增表时静默失效；直接读 `pgTable(` 的导出名，
- * 边界跟着 schema 自动扩展。
- */
-function collectTableSymbols(schemaDir: string): string[] {
-	const symbols = new Set<string>();
-	for (const name of readdirSync(schemaDir)) {
-		if (!name.endsWith(".ts")) {
+/** 跟随 schema 声明同时检查 ORM 符号和 SQL 中的实际表名。 */
+function tablesIn(source: string): Array<[string, string]> {
+	const sourceFile = ts.createSourceFile("schema.ts", source, ts.ScriptTarget.Latest);
+	const result: Array<[string, string]> = [];
+	for (const statement of sourceFile.statements) {
+		if (!ts.isVariableStatement(statement)) {
 			continue;
 		}
-		const source = readFileSync(join(schemaDir, name), "utf8");
-		for (const match of source.matchAll(/export const (\w+)\s*=\s*pgTable\(/g)) {
-			symbols.add(match[1] as string);
+		for (const decl of statement.declarationList.declarations) {
+			const init = decl.initializer;
+			if (
+				!ts.isIdentifier(decl.name) ||
+				!init ||
+				!ts.isCallExpression(init) ||
+				!ts.isIdentifier(init.expression) ||
+				init.expression.text !== "pgTable"
+			) {
+				continue;
+			}
+			const first = init.arguments[0];
+			if (first && ts.isStringLiteralLike(first)) {
+				result.push([decl.name.text, first.text]);
+			}
 		}
 	}
-	return [...symbols].sort((left, right) => right.length - left.length);
+	return result;
 }
 
-/** 表符号的匹配式；按长度倒序，避免短名先命中半个标识符。 */
-const TABLE_PATTERNS = collectTableSymbols(join(process.cwd(), "src", "db", "schema")).map((symbol) => new RegExp(`\\b${symbol}\\b`));
-
-function referencesTable(source: string): boolean {
-	const stripped = stripComments(source);
-	return TABLE_PATTERNS.some((pattern) => pattern.test(stripped));
-}
-
-/** 允许引用表符号的非仓储文件：schema 自检只读列结构，属于结构层而不是业务访问。 */
-const STRUCTURAL_EXCEPTIONS = new Set(["src/core/db/SchemaPreflight.ts"]);
-
-/**
- * 尚未收敛的文件。
- *
- * 这个清单只允许变短：每迁移一个模块就从这里删一行，全部清空后这条用例才真正表达规则。
- */
-const PENDING: readonly string[] = [];
-
-function stripComments(source: string): string {
-	return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/.*$/gm, "$1");
-}
-
-function listSourceFiles(dir: string): string[] {
-	const files: string[] = [];
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const full = join(dir, entry.name);
-		if (entry.isDirectory()) {
-			files.push(...listSourceFiles(full));
-			continue;
+/** 查找表访问和绕开工厂构造仓储的入口。 */
+function inspect(file: string, source: string, symbols: Set<string>, names: Set<string>): Set<string> {
+	const violations = new Set<string>();
+	const aliases = new Set<string>();
+	const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+	function visit(node: ts.Node): void {
+		if (ts.isIdentifier(node) && symbols.has(node.text)) {
+			violations.add("table");
 		}
-		if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
-			files.push(full);
+		if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
+			if (symbols.has(node.text)) {
+				violations.add("table");
+			}
+			for (const match of node.text.matchAll(/\b(?:from|join|into|update|truncate(?:\s+table)?)\s+(?:"?\w+"?\.)?"?(\w+)/giu)) {
+				if (names.has(match[1]!.toLowerCase())) {
+					violations.add("table");
+				}
+			}
 		}
+		if (ts.isImportSpecifier(node) && node.propertyName && node.propertyName.text.endsWith("Repository")) {
+			aliases.add(node.name.text);
+		}
+		if (ts.isNewExpression(node)) {
+			const key = node.expression.getText(ast);
+			if (key.endsWith("Repository") || aliases.has(key)) {
+				violations.add("new");
+			}
+		}
+		ts.forEachChild(node, visit);
 	}
-	return files;
+	visit(ast);
+	return violations;
 }
 
-describe("表访问边界", () => {
-	const root = process.cwd();
-	const schemaPrefix = join("src", "db", "schema") + "/";
-	const pending = new Set(PENDING);
-
-	it("表符号只出现在仓储文件里", () => {
-		const offenders = listSourceFiles(join(root, "src"))
-			.map((file) => relative(root, file))
-			.filter((file) => !file.startsWith(schemaPrefix))
-			.filter((file) => !STRUCTURAL_EXCEPTIONS.has(file))
-			.filter((file) => !pending.has(file))
-			.filter((file) => !basename(file).endsWith("Repository.ts"))
-			.filter((file) => referencesTable(readFileSync(join(root, file), "utf8")));
-
-		expect(offenders).toEqual([]);
+describe("表访问与仓储实例边界", () => {
+	it("只有仓储可以访问数据表，业务从工厂取用仓储", () => {
+		const graph = collectSourceGraph({ root: process.cwd(), directory: "src" });
+		const schema = "src/db/schema/";
+		const tables = graph.files
+			.filter((file) => graph.display(file).startsWith(schema))
+			.flatMap((file) => tablesIn(graph.sourceOf(file)));
+		expect(tables.length).toBeGreaterThan(0);
+		const symbols = new Set(tables.map(([symbol]) => symbol));
+		const names = new Set(tables.map(([, name]) => name.toLowerCase()));
+		const violations: string[] = [];
+		for (const file of graph.files) {
+			const path = graph.display(file);
+			if (path.startsWith(schema) || /^src\/repositories\/.*Repository\.ts$/.test(path)) {
+				continue;
+			}
+			const problems = inspect(file, graph.sourceOf(file), symbols, names);
+			// 自检读取 schema 结构，容器可装配仓储，两者均不能代替对方的职责。
+			if (path === "src/core/db/SchemaPreflight.ts") {
+				problems.delete("table");
+			}
+			if (path === "src/container.ts") {
+				problems.delete("new");
+			}
+			if (problems.size) {
+				violations.push(path + " " + [...problems].join(","));
+			}
+		}
+		expect(violations).toEqual([]);
 	});
-
-	it("业务代码经工厂取用仓储，不自己 new", () => {
-		// 副本是按数据库连接绑定的；`new` 出来的第二个实例虽然指向同一份缓存，
-		// 但一旦有人给某张表换了缓存策略，这里的旁路就会悄悄变成第二份缓存。
-		// 装配处（container）与仓储自身、测试替身除外。
-		const offenders = listSourceFiles(join(root, "src"))
-			.map((file) => relative(root, file))
-			.filter((file) => file !== join("src", "container.ts"))
-			.filter((file) => !basename(file).endsWith("Repository.ts"))
-			.filter((file) => !basename(file).includes(".test."))
-			.filter((file) => /new [A-Z]\w*Repository\(/.test(stripComments(readFileSync(join(root, file), "utf8"))));
-
-		expect(offenders).toEqual([]);
-	});
-
-	it("待收敛清单只减不增，且每一项都仍然违规", () => {
-		const stillOffending = PENDING.filter((file) => referencesTable(readFileSync(join(root, file), "utf8")));
-		// 已经迁移完的文件必须从清单里删掉，否则清单会掩盖新出现的旁路访问。
-		expect(stillOffending).toEqual([...PENDING]);
+	it.each([
+		["import {accounts as a} from './schema'; db.select().from(a)", ["table"]],
+		["db.select().from(schema['accounts'])", ["table"]],
+		["sql('SELECT * FROM public.AccountTable')", ["table"]],
+		["import {UserRepository as User} from './repo'; new User(db)", ["new"]],
+		["// FROM AccountTable\nuserRepositoryFor(db)", []],
+	])("检查 %s", (code, expected) => {
+		expect([...inspect("x.ts", code as string, new Set(["accounts"]), new Set(["accounttable"]))]).toEqual(expected);
 	});
 });

@@ -8,7 +8,7 @@ import { OpenAICompatProvider } from "../providers/OpenAICompatProvider";
 import { buildStreamWithTtft } from "./RouterStreamWrapper";
 import { filterDeploymentsByTags } from "./TagRouting";
 import { getRetryPolicyOverride } from "./RouterRetryPolicy";
-import { NotFoundError, ServiceUnavailableError } from "./RouterErrors";
+import { NotFoundError, ServiceUnavailableError } from "../core/api/RouterErrors";
 import { runWithAppliedFeatures, snapshotAppliedFeatures } from "./AppliedFeatures";
 import { getResultModelResolutionMetadata } from "./ModelResolutionTrace";
 

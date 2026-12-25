@@ -7,6 +7,7 @@
  * - /key/list: 必须是分页形状 { keys, total_count, current_page, total_pages }
  * - login: 必须设置 token cookie
  */
+import { configRepositoryFor } from "../repositories/ConfigRepository";
 import express from "express";
 import request from "supertest";
 import { registerWebUiSupportPublicRoutes, registerWebUiSupportRoutes } from "./WebUiSupportEndpoints";
@@ -18,7 +19,7 @@ import { createKeyManagementRoutes } from "../management/KeyManagementEndpoint";
 import { createTeamRoutes } from "../management/TeamEndpoint";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
 import type { ServiceConfig } from "../core/config";
-import type { RouterDeploymentsAccessor } from "./ModelsPageSupportEndpoints";
+import type { RouterDeploymentsAccessor } from "../router/RouterDeploymentsAccessor";
 import { Router as LiteLLMRouter } from "../router/Router";
 import { RoutingStrategyName } from "../types/router";
 import type { Deployment } from "../types/router";
@@ -348,7 +349,7 @@ describe("WebUiSupport 契约", () => {
 	afterEach(async () => {
 		// dbConfigProvider 为全局单例：配置写路径测试会 initialize 内存 mock db，
 		// 复位为空库避免污染后续读取方（如 /get/config/callbacks 的 DB 优先语义）
-		await dbConfigProvider.initialize(makeMockConfigDb().db as never);
+		dbConfigProvider.initialize(configRepositoryFor(makeMockConfigDb().db as never));
 	});
 
 	describe("公开端点（无鉴权）", () => {
@@ -377,7 +378,7 @@ describe("WebUiSupport 契约", () => {
 					ui_theme_config: { logo_url: "https://example.com/broken-logo.png" },
 				},
 			});
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(
 				new Response("<!doctype html><title>not an image</title>", {
 					status: 200,
@@ -501,7 +502,7 @@ describe("WebUiSupport 契约", () => {
 
 		it("/config/update 保存 Spend Logs Settings 并让 /config/list 可读", async () => {
 			const { db } = makeMockConfigDb();
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const updateRes = await request(app)
@@ -534,7 +535,7 @@ describe("WebUiSupport 契约", () => {
 			const { db, store } = makeMockConfigDb({
 				general_settings: { store_model_in_db: true, alerting: ["slack"], nested: { keep: 1, drop: 1 } },
 			});
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const res = await request(app)
@@ -580,7 +581,7 @@ describe("WebUiSupport 契约", () => {
 					}),
 				}),
 			};
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const rejected = await request(app)
@@ -625,7 +626,7 @@ describe("WebUiSupport 契约", () => {
 					}),
 				}),
 			};
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			// 库里先有一条以 legacy 为键的回退链；保存时把 legacy 这个别名删掉，
@@ -650,7 +651,7 @@ describe("WebUiSupport 契约", () => {
 					model_group_alias: { keep: "model-a", remove: "model-b" },
 				},
 			});
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const res = await request(app)
@@ -743,7 +744,7 @@ describe("WebUiSupport 契约", () => {
 
 		it("/config/update 忽略 model_list，只写入数据库设置段", async () => {
 			const { db, store } = makeMockConfigDb();
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const res = await request(app)
@@ -766,7 +767,7 @@ describe("WebUiSupport 契约", () => {
 			const { db, store } = makeMockConfigDb({
 				general_settings: { store_model_in_db: true },
 			});
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const res = await request(app)
@@ -782,7 +783,7 @@ describe("WebUiSupport 契约", () => {
 
 		it("/config/field/update 非法 field_name 返回 400（对齐 Python）", async () => {
 			const { db } = makeMockConfigDb();
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const res = await request(app)
@@ -794,7 +795,7 @@ describe("WebUiSupport 契约", () => {
 
 		it("/config/field/update 缺 config_type 返回 422（对齐 FastAPI）", async () => {
 			const { db } = makeMockConfigDb();
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const res = await request(app).post("/config/field/update").send({ field_name: "otel", field_value: true });
@@ -806,7 +807,7 @@ describe("WebUiSupport 契约", () => {
 			const { db, store } = makeMockConfigDb({
 				general_settings: { store_model_in_db: true, max_parallel_requests: 5 },
 			});
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const res = await request(app)
@@ -822,7 +823,7 @@ describe("WebUiSupport 契约", () => {
 
 		it("/config/field/delete DB 无 general_settings 时返回 400（对齐 Python）", async () => {
 			const { db } = makeMockConfigDb();
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const res = await request(app).post("/config/field/delete").send({ field_name: "otel", config_type: "general_settings" });
@@ -834,7 +835,7 @@ describe("WebUiSupport 契约", () => {
 			const { db, store } = makeMockConfigDb({
 				litellm_settings: { drop_params: true },
 			});
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db);
 
 			const res = await request(app).patch("/update/ui_theme_settings").send({ logo_url: "https://example.com/logo.png" });
@@ -2924,7 +2925,7 @@ describe("内置能力管理", () => {
 describe("批次 C — DB 配置进运行时", () => {
 	it("/config/update 只写数据库，后续请求快照读取新 fallback", async () => {
 		const { db, store } = makeMockConfigDb();
-		await dbConfigProvider.initialize(db as never);
+		dbConfigProvider.initialize(configRepositoryFor(db as never));
 		const litellmRouter = new LiteLLMRouter({
 			model_list: [{ model_name: "gpt-4o", litellm_params: { model: "openai/gpt-4o" } }],
 			routing_strategy: RoutingStrategyName.SimpleShuffle,
@@ -2944,7 +2945,7 @@ describe("批次 C — DB 配置进运行时", () => {
 
 	it("/config/update 保存 Alias 并发上限后立即唤醒已在等待的请求", async () => {
 		const { db, store } = makeMockConfigDb();
-		await dbConfigProvider.initialize(db as never);
+		dbConfigProvider.initialize(configRepositoryFor(db as never));
 		const litellmRouter = new LiteLLMRouter({
 			model_list: [{ model_name: "gpt-4o", litellm_params: { model: "openai/gpt-4o" } }],
 			routing_strategy: RoutingStrategyName.SimpleShuffle,
@@ -2986,7 +2987,7 @@ describe("批次 C — DB 配置进运行时", () => {
 
 	it("/router/settings current_values 反映 DB router_settings 覆盖（批次 C4）", async () => {
 		const { db } = makeMockConfigDb({ router_settings: { num_retries: 9, routing_strategy: "least-busy" } });
-		await dbConfigProvider.initialize(db as never);
+		dbConfigProvider.initialize(configRepositoryFor(db as never));
 		const app = buildAuthedApp(makeConfig());
 
 		const res = await request(app).get("/router/settings");
@@ -3002,7 +3003,7 @@ describe("批次 C — DB 配置进运行时", () => {
 
 	it("/get/config/callbacks router_settings 反映 DB 覆盖（批次 C4）", async () => {
 		const { db } = makeMockConfigDb({ router_settings: { num_retries: 6 } });
-		await dbConfigProvider.initialize(db as never);
+		dbConfigProvider.initialize(configRepositoryFor(db as never));
 		const app = buildAuthedApp(makeConfig());
 
 		const res = await request(app).get("/get/config/callbacks");
@@ -3110,7 +3111,7 @@ describe("批次 D — /v2/model/info fallbacks 注入", () => {
 			});
 
 		afterEach(async () => {
-			await dbConfigProvider.initialize(makeMockConfigDb().db as never);
+			dbConfigProvider.initialize(configRepositoryFor(makeMockConfigDb().db as never));
 		});
 
 		it("新旧候选接口返回相同的 Router 逻辑模型、alias 和 mode", async () => {
@@ -3131,7 +3132,7 @@ describe("批次 D — /v2/model/info fallbacks 注入", () => {
 
 		it("只持久化候选模型或 alias，拒绝任意文本、provider model、deployment ID 和缺失 Router", async () => {
 			const { db, store } = makeMockConfigDb();
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(makeConfig(), undefined, undefined, db, buildWebSearchRouter());
 
 			for (const validValue of [modelName, aliasName]) {
@@ -3160,7 +3161,7 @@ describe("批次 D — /v2/model/info fallbacks 注入", () => {
 
 		it("显示 YAML 值、持久化 DB 覆盖并在删除后回退 YAML", async () => {
 			const { db, store } = makeMockConfigDb();
-			await dbConfigProvider.initialize(db as never);
+			dbConfigProvider.initialize(configRepositoryFor(db as never));
 			const app = buildAuthedApp(
 				makeConfig({}, { websearch_override_target_model: modelName }),
 				undefined,

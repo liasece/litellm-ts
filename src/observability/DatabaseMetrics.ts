@@ -16,7 +16,7 @@ import { isPromise } from "node:util/types";
 import { createModuleLogger } from "../core/utils/logger";
 import { currentRequestTrace } from "./RequestTrace";
 import { normalizeSql, recordDbStatement, statementTable } from "./DbTrace";
-import { dbPoolConnections, dbPoolWait, dbQueriesTotal, dbQueryDuration, dbSlowQueriesTotal, metricsRegistry } from "./MetricCatalog";
+import { dbPoolConnections, dbPoolWait, dbQueriesTotal, dbQueryDuration, dbSlowQueriesTotal } from "./MetricCatalog";
 
 const logger = createModuleLogger("Observability:Database");
 
@@ -35,9 +35,6 @@ const MAX_FINGERPRINT_LENGTH = 160;
 /** 同一连接会被多次借出，池和物理连接分别只安装一次。 */
 const instrumentedPools = new WeakSet<Pool>();
 const instrumentedClients = new WeakSet<PoolClient>();
-
-/** 抓取回调在进程内只需注册一次。 */
-let scrapeHookInstalled = false;
 
 /** 当前观测的连接池；抓取时读取 totalCount/idleCount/waitingCount。 */
 let observedPool: Pool | null = null;
@@ -226,12 +223,8 @@ function setPoolGauge(value: number | undefined, state: string): void {
 }
 
 /** 在抓取时刷新连接池水位指标。 */
-function installScrapeHook(): void {
-	if (scrapeHookInstalled) {
-		return;
-	}
-	scrapeHookInstalled = true;
-	metricsRegistry.onScrape(() => {
+export function sampleDatabasePool(): void {
+	try {
 		const pool = observedPool as Partial<Pool> | null;
 		if (pool === null || pool === undefined) {
 			return;
@@ -242,7 +235,9 @@ function installScrapeHook(): void {
 		// waiting 持续大于 0 说明池已被打满；上限值同时暴露出来，才能判断是「配置小」还是「泄漏」。
 		setPoolGauge(pool.waitingCount, "waiting");
 		setPoolGauge(pool.options?.max, "max");
-	});
+	} catch {
+		/* 单个采样失败不影响整个指标端点。 */
+	}
 }
 
 /**
@@ -250,7 +245,6 @@ function installScrapeHook(): void {
  * @param pool - pg 连接池实例
  */
 export function instrumentDatabasePool(pool: Pool): void {
-	installScrapeHook();
 	observedPool = pool;
 	if (instrumentedPools.has(pool)) {
 		return;

@@ -237,7 +237,7 @@ function appendAssistantContent(content: unknown, input: Record<string, unknown>
 		input.push({ type: "message", role: "assistant", content: [{ type: "output_text", text: pending }] });
 		pending = "";
 	};
-	const emit = (items: Record<string, unknown>[]): void => {
+	const appendItems = (items: Record<string, unknown>[]): void => {
 		flush();
 		input.push({ type: "message", role: "assistant", content: items });
 	};
@@ -280,7 +280,7 @@ function appendAssistantContent(content: unknown, input: Record<string, unknown>
 				const url = typeof imageUrl === "string" ? imageUrl : (stringAt(image, "url") ?? stringAt(part, "url"));
 				if (url !== undefined && url.length > 0) {
 					const detail = stringAt(image, "detail") ?? stringAt(part, "detail");
-					emit([
+					appendItems([
 						{
 							type: "input_image",
 							image_url: url,
@@ -296,16 +296,16 @@ function appendAssistantContent(content: unknown, input: Record<string, unknown>
 				const fileId = stringAt(file, "file_id");
 				const filename = stringAt(file, "filename", "name");
 				if (data !== undefined) {
-					emit([{ type: "input_file", file_data: data, ...(filename === undefined ? {} : { filename: filename }) }]);
+					appendItems([{ type: "input_file", file_data: data, ...(filename === undefined ? {} : { filename: filename }) }]);
 				} else if (fileId !== undefined) {
-					emit([{ type: "input_file", file_id: fileId, ...(filename === undefined ? {} : { filename: filename }) }]);
+					appendItems([{ type: "input_file", file_id: fileId, ...(filename === undefined ? {} : { filename: filename }) }]);
 				}
 				break;
 			}
 			case "refusal": {
 				const value = stringAt(part, "refusal", "text");
 				if (value !== undefined && value.length > 0) {
-					emit([{ type: "output_text", text: value }]);
+					appendItems([{ type: "output_text", text: value }]);
 				}
 				break;
 			}

@@ -14,7 +14,7 @@ import { Router } from "./Router";
 import { runWithClientSignal } from "./RequestRoutingContext";
 import type { Deployment } from "../types/router";
 import { RoutingStrategyName } from "../types/router";
-import { RateLimitError, AuthenticationError, BadRequestError } from "./RouterErrors";
+import { RateLimitError, AuthenticationError, BadRequestError } from "../core/api/RouterErrors";
 import { installMockFetch, mkDeployment, okResponse, errorResponse } from "./RouterTestHelpers";
 import { logger } from "../core/utils/logger";
 import { getRetryPolicyOverrideDelegate } from "./RouterTestDelegates";
@@ -118,7 +118,7 @@ describe("Router execution chain", () => {
 		});
 
 		it("ContextWindowExceededError → undefined (PY 无 CW 字段)", () => {
-			const { ContextWindowExceededError } = require("./RouterErrors") as typeof import("./RouterErrors");
+			const { ContextWindowExceededError } = require("../core/api/RouterErrors") as typeof import("../core/api/RouterErrors");
 			const router = new Router({
 				model_list: [mkDeployment("gpt-4")],
 				routing_strategy: RoutingStrategyName.SimpleShuffle,
@@ -898,7 +898,7 @@ describe("Router execution chain", () => {
 	});
 	describe("DIFF-015: mock_testing_fallbacks=true + no fallbacks 仍抛 InternalServerError", () => {
 		it("mock_testing_fallbacks=true + 无 fallback chain → 抛 InternalServerError (对齐 PY router.py:5517-5526)", async () => {
-			const { InternalServerError } = require("./RouterErrors") as typeof import("./RouterErrors");
+			const { InternalServerError } = require("../core/api/RouterErrors") as typeof import("../core/api/RouterErrors");
 			const router = new Router({
 				model_list: [mkDeployment("gpt-4")],
 				routing_strategy: RoutingStrategyName.SimpleShuffle,

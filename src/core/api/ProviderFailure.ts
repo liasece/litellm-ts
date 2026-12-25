@@ -17,7 +17,7 @@ import {
 	RateLimitError,
 	ServiceUnavailableError,
 	TimeoutError,
-} from "../../router/RouterErrors";
+} from "./RouterErrors";
 import { classifyProviderHttpError, type ProviderErrorKind, type ProviderErrorResolution } from "./providerErrorPolicy";
 
 /** 失败发生在连接、HTTP 响应还是响应流内部。 */

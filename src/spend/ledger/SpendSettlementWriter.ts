@@ -11,7 +11,7 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { invalidateAuthCacheForSpendSubjects } from "../../auth/AuthRepositoryCache";
+import { invalidateAuthCacheForSpendSubjects } from "../../repositories/AuthRepositoryCache";
 import { ApiError } from "../../core/api/ApiError";
 import { dbConfigProvider } from "../../core/config/DbConfigProvider";
 import { createModuleLogger } from "../../core/utils/logger";
@@ -43,7 +43,7 @@ import {
 } from "../SpendLogBlocks";
 import { projectSpendMetadata, validateSpendMetadataFields } from "../../core/validation/SpendMetadataFields";
 import { buildPriceSnapshot, chargedUnitPrices } from "../PriceSnapshot";
-import { publishSpendLogChange } from "../spendLogChangeFeed";
+import { markSpendLogChanged } from "../spendLogChangeFeed";
 import { normalizeUsageForSpend, reasoningTokensForSpend } from "../UsageNormalization";
 import { resolveFinalModelGroup } from "../log/SpendLogBuilder";
 import { filterColumnText, protectApiKeyForDb, sanitizeSpendLogPayload } from "../log/SpendLogPrivacy";
@@ -552,7 +552,7 @@ async function trackSpendLogMeasured(db: NodePgDatabase<typeof schema>, logEntry
 		throw ApiError.unavailable("花费账务数据库暂不可用");
 	} finally {
 		// 无论落账成功、重复还是失败后清理在途行，列表都可能已经变化；通知只负责提示重查。
-		publishSpendLogChange();
+		markSpendLogChanged();
 	}
 	// 事务已提交：按主体失效鉴权缓存，让下一次鉴权立即读到刚累加的 spend/预算状态。
 	// 不依赖 TTL，避免「刚刚超预算仍被放行」的窗口。

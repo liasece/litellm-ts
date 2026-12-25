@@ -13,6 +13,7 @@ import {
 	createSessionTimelineStreamState,
 	loadSessionTimeline,
 	readSessionTimelineBatch,
+	readSessionTimelineRevision,
 	selectForwardTimelineWindow,
 	selectTimelineWindow,
 	type SessionTimelineBatch,
@@ -1040,4 +1041,29 @@ describe("compactSessionTimelinePayload", () => {
 		const payload = compactSessionTimelinePayload({ data: [event], summary, active_requests: [] });
 		expect(payload.data[0]).toBe(event);
 	});
+});
+
+it("通知版本只跟随当前可见的流、已落库数量及分支，不读取正文", async () => {
+	const localDb = {} as NodePgDatabase<typeof schema>;
+	const repo = sessionTimelineRepositoryFor(localDb);
+	const count = jest.spyOn(spendReportingRepositoryFor(localDb), "countSpendLogs").mockResolvedValue(1);
+	const versions = jest.spyOn(repo, "listActiveVersions").mockResolvedValue([{ requestId: "running", updatedAt: new Date(0) }]);
+	const release = registerLiveResponse("running", () => null);
+	const hidden = registerLiveResponse("hidden", () => null);
+	try {
+		const initial = await readSessionTimelineRevision(localDb, scope);
+		publishLiveResponse("hidden", { text: "private" });
+		expect(await readSessionTimelineRevision(localDb, scope)).toBe(initial);
+		publishLiveResponse("running", { text: "visible" });
+		const changed = await readSessionTimelineRevision(localDb, scope);
+		expect(changed).not.toBe(initial);
+		count.mockResolvedValue(2);
+		expect(await readSessionTimelineRevision(localDb, scope)).not.toBe(changed);
+		versions.mockClear();
+		await readSessionTimelineRevision(localDb, { ...scope, lineageBranchId: "b_child" });
+		expect(versions).not.toHaveBeenCalled();
+	} finally {
+		release();
+		hidden();
+	}
 });

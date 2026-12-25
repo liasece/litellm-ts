@@ -256,6 +256,18 @@ export class SessionTimelineRepository extends BaseRepository {
 	}
 
 	/**
+	 * 通知模式只读取可见在途请求的身份与更新时间，正文由 HTTP 时间线负责。
+	 * @param activeClause - 会话、可见性和租约条件
+	 */
+	async listActiveVersions(activeClause: SQL): Promise<readonly { requestId: string; updatedAt: Date }[]> {
+		return this._db
+			.select({ requestId: liteLLM_ActiveRequests.request_id, updatedAt: liteLLM_ActiveRequests.updated_at })
+			.from(liteLLM_ActiveRequests)
+			.where(activeClause)
+			.orderBy(liteLLM_ActiveRequests.request_id);
+	}
+
+	/**
 	 * 读取进行中行的变化指纹原始值：数量 + 最近更新时间。
 	 *
 	 * checkpoint、心跳续租与一次性字段补写都会推进 `updated_at`，任何内容变化都会让指纹改变；

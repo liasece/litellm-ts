@@ -10,7 +10,7 @@
  */
 
 import type { Deployment } from "../types/router";
-import { ContextWindowExceededError, ContentPolicyViolationError } from "./RouterErrors";
+import { ContextWindowExceededError, ContentPolicyViolationError } from "../core/api/RouterErrors";
 import { logger } from "../core/utils/logger";
 import type { RouterExecContext, ExecutionRequest, ExecutionHelpers } from "./RouterExecutionTypes";
 import { appendRoutingTrace } from "./ModelResolutionTrace";

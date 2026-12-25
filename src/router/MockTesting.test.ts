@@ -8,7 +8,7 @@
  * 现改为标准 litellm 异常类，让 Router._executeWithFallback 通过 instanceof 派发到 fallback 链。
  */
 import { MockTestingFallbacks, MockTestingContextFallbacks, MockTestingContentPolicyFallbacks } from "./MockTesting";
-import { InternalServerError, ContextWindowExceededError, ContentPolicyViolationError, RateLimitError } from "./RouterErrors";
+import { InternalServerError, ContextWindowExceededError, ContentPolicyViolationError, RateLimitError } from "../core/api/RouterErrors";
 
 describe("MockTesting", () => {
 	describe("MockTestingFallbacks (mock_testing_fallbacks)", () => {
@@ -59,7 +59,7 @@ describe("MockTesting", () => {
 			} catch (err) {
 				expect(err).toBeInstanceOf(ContextWindowExceededError);
 				// PY: ContextWindowExceededError 继承自 BadRequestError；TS 同理
-				const { BadRequestError } = require("./RouterErrors") as typeof import("./RouterErrors");
+				const { BadRequestError } = require("../core/api/RouterErrors") as typeof import("../core/api/RouterErrors");
 				expect(err).toBeInstanceOf(BadRequestError);
 			}
 		});

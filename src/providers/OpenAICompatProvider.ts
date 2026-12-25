@@ -1,10 +1,10 @@
-import { stripRoutingMetadata } from "../router/TagRouting";
 /**
  * OpenAI 兼容 Provider 基类
  *
  * 作为 DeepSeek、vLLM、MiMo 等 OpenAI 兼容 API 的基类。
  * 处理标准 OpenAI 格式的请求/响应转换、SSE 流解析。
  */
+import { stripRoutingMetadata } from "../core/api/RoutingMetadata";
 
 import type { ProviderConfig, ProviderRequest } from "../types/provider";
 import type { ModelResponse, ModelResponseStream, ToolCall } from "../types/openai";

@@ -29,7 +29,7 @@ import {
 } from "./SpendLogBlocks";
 import { assignSessionBranch, recoveredSessionInputs } from "../repositories/SessionBranchRepository";
 import { buildSessionPath } from "./sessionBranch";
-import { publishSpendLogChange } from "./spendLogChangeFeed";
+import { markSpendLogChanged } from "./spendLogChangeFeed";
 
 const logger = createModuleLogger("Spend:ActiveRequestRecovery");
 
@@ -185,7 +185,7 @@ async function recover(db: DrizzleDb, at: Date, reason: "server_restart" | "leas
 		if (policy.storeBody && (include ? include.includes("session_group_key") : !exclude?.includes("session_group_key"))) {
 			await linkRecoveredSessions(db, recovered);
 		}
-		publishSpendLogChange();
+		markSpendLogChanged();
 	}
 	return recovered.length;
 }

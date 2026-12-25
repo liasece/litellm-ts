@@ -35,7 +35,7 @@ import { prepareOpenAIVisionRequest } from "../capabilities/VisionCapability";
 import { createVisionImageStore } from "../capabilities/VisionImageStore";
 import { prepareOpenAIWebRequest } from "../capabilities/WebCapability";
 import { runOpenAIBuiltinCapabilityAgentLoop } from "../capabilities/BuiltinCapabilityRunner";
-import { isRecord } from "./NativeResponsesAccumulator";
+import { isRecord } from "../core/stream/NativeResponsesAccumulator";
 import { resolveCodingClientModel } from "./CodingClientModels";
 import { projectHistoricalResponseImages } from "./ResponsesImageHistory";
 import { createNativeResponsesCapabilityCompletion, createPlainWorkerCompletion, prepareResponsesTools } from "./responses/capability";

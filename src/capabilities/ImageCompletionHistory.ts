@@ -1,3 +1,4 @@
+import { imageItemKey } from "../types/ImageItemKey";
 import { createHash, randomUUID } from "node:crypto";
 import type { Request } from "express";
 import { ApiError } from "../core/api/ApiError";
@@ -16,7 +17,6 @@ import {
 	describeImageTranscript,
 	historyDigest,
 	imageCompletionMessage,
-	imageItemKey,
 	type HistoryMessage,
 	type ImageHistoryProtocol,
 } from "./ImageCompletionTranscript";

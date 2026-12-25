@@ -2,10 +2,11 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { NextFunction, Request, Response } from "express";
 import WebSocket from "ws";
+import { bindUpgradeLifecycle } from "../core/http/UpgradeRequest";
 import { ApiError } from "../core/api/ApiError";
 import type { ServiceContainer } from "../container";
 import { registerSpendLogUpdatesWebSocket, SPEND_LOG_UPDATES_PATH } from "./logUpdatesWebSocket";
-import { publishSpendLogChange } from "./spendLogChangeFeed";
+import { markSpendLogChanged } from "./spendLogChangeFeed";
 
 interface ChangeFrame {
 	readonly type?: string;
@@ -75,6 +76,20 @@ function nextFrame(socket: WebSocket, timeoutMs = 2_000): Promise<ChangeFrame> {
 }
 
 describe("spend log list updates stream", () => {
+	it("HTTP 服务退出时不依赖浏览器先行关闭长连接", async () => {
+		const server = http.createServer();
+		const stop = bindUpgradeLifecycle(server, [registerSpendLogUpdatesWebSocket(server, createContainer())]);
+		const socket = await connect(await listen(server));
+		const disconnected = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+		try {
+			await Promise.all([close(server), stop(), disconnected]);
+			await stop();
+			expect(socket.readyState).toBe(WebSocket.CLOSED);
+		} finally {
+			await terminate(socket);
+		}
+	});
+
 	it("pushes only a change notice and never carries log data", async () => {
 		const server = http.createServer();
 		registerSpendLogUpdatesWebSocket(server, createContainer());
@@ -83,7 +98,7 @@ describe("spend log list updates stream", () => {
 
 		try {
 			const first = nextFrame(socket);
-			publishSpendLogChange();
+			markSpendLogChanged();
 			const frame = await first;
 
 			expect(frame).toEqual({ type: "logs_changed" });
@@ -106,9 +121,9 @@ describe("spend log list updates stream", () => {
 			socket.on("message", (data) => {
 				frames.push(JSON.parse(data.toString()) as ChangeFrame);
 			});
-			publishSpendLogChange();
-			publishSpendLogChange();
-			publishSpendLogChange();
+			markSpendLogChanged();
+			markSpendLogChanged();
+			markSpendLogChanged();
 			await new Promise((resolve) => setTimeout(resolve, 250));
 			expect(frames).toEqual([{ type: "logs_changed" }]);
 		} finally {
@@ -127,7 +142,7 @@ describe("spend log list updates stream", () => {
 		try {
 			const firstFrame = nextFrame(first);
 			const secondFrame = nextFrame(second);
-			publishSpendLogChange();
+			markSpendLogChanged();
 
 			expect(await firstFrame).toEqual({ type: "logs_changed" });
 			expect(await secondFrame).toEqual({ type: "logs_changed" });

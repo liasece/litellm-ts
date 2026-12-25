@@ -1,18 +1,8 @@
 /**
- * 源码导入图：给架构门禁共用的文件遍历、说明符解析与强连通分量。
- *
- * 三条门禁（环、事件关键词、同层互调）都要回答「谁 import 了谁」，如果各自写一份
- * 正则与目录遍历，三份实现迟早对「什么算一条边」给出不同答案：一个把类型导入当边、
- * 一个不算，于是环检测说干净而同层检查说违规。这里把口径固定在一处：
- *
- * - 边只由静态 `import ... from "x"` 与动态 `import("x")` 产生，相对说明符才解析。
- * - 类型导入（`import type`、`import("x").T`）单独标记，环检测据此区分运行时真环与编译期环。
- * - 解析按 Node 的 TS 习惯尝试 `x.ts`、`x.tsx`、`x/index.ts`，不猜其它后缀。
- *
- * 测试文件与构建产物不在图里：它们是使用方而不是结构的一部分，`app.ts` 反过来 import
- * 一个 `*.test.ts` 才是要报的错。
+ * 用 TypeScript 语法树区分静态、动态和类型依赖。源码中的注释、测试样例字符串
+ * 不能形成边，别名、转导出与单引号也不能成为绕过架构检查的途径。
  */
-
+import ts from "typescript";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
@@ -26,6 +16,8 @@ export interface SourceEdge {
 	 * 类型边不产生运行时耦合，但仍然是双向耦合，环检测要把两类分开报告。
 	 */
 	readonly typeOnly: boolean;
+	/** 端点组合只允许引入具名注册函数。 */
+	readonly registrationOnly: boolean;
 }
 
 /** 一棵源码树。 */
@@ -57,21 +49,16 @@ export interface CollectOptions {
  * @param name - 文件名
  */
 export function isProductionSource(name: string): boolean {
-	return name.endsWith(".ts") && !name.endsWith(".test.ts") && !name.endsWith(".d.ts");
+	return /\.[cm]?[jt]sx?$/.test(name) && !/\.(test|spec|d)\.[cm]?[jt]sx?$/.test(name);
 }
 
 /**
- * 递归列出目录下的文件；目录不存在时返回空数组，由调用方决定是否算失败。
+ * 递归列出目录下的文件，路径缺失或不可读时让检查失败。
  * @param directory - 起始目录
  * @param include - 文件名过滤
  */
 function walk(directory: string, include: (name: string) => boolean): string[] {
-	let entries;
-	try {
-		entries = readdirSync(directory, { withFileTypes: true });
-	} catch {
-		return [];
-	}
+	const entries = readdirSync(directory, { withFileTypes: true });
 	const files: string[] = [];
 	for (const entry of entries) {
 		const path = join(directory, entry.name);
@@ -84,11 +71,64 @@ function walk(directory: string, include: (name: string) => boolean): string[] {
 	return files;
 }
 
-/** 静态导入：`import ... from "x"`、`import "x"`、`export ... from "x"`。 */
-const STATIC_IMPORT = /(?:^|\n)\s*(?:import|export)\s+(type\s+)?([\s\S]*?)from\s+"([^"]+)"|(?:^|\n)\s*import\s+"([^"]+)"/g;
+const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".cjs", ".mjs"];
 
-/** 动态导入：`import("x")`；带泛型的 `import("x").T` 只是类型位置。 */
-const DYNAMIC_IMPORT = /import\(\s*"([^"]+)"\s*\)(\s*\.)/g;
+/**
+ * 解析所有静态可知的模块依赖，保留类型边。
+ * @param file - 文件名
+ * @param source - 文件正文
+ * @param record - 登记模块说明符与是否仅作类型使用
+ */
+export function visitImports(file: string, source: string, record: (specifier: string, typeOnly: boolean, node: ts.Node) => void): void {
+	const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+	const visit = (node: ts.Node): void => {
+		if (ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)) {
+			const clause = node.importClause;
+			const bindings = clause?.namedBindings;
+			record(
+				node.moduleSpecifier.text,
+				Boolean(
+					clause?.isTypeOnly ||
+					(!clause?.name &&
+						bindings &&
+						ts.isNamedImports(bindings) &&
+						bindings.elements.length > 0 &&
+						bindings.elements.every((e) => e.isTypeOnly)),
+				),
+				node,
+			);
+		} else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
+			const names = node.exportClause;
+			record(
+				node.moduleSpecifier.text,
+				Boolean(
+					node.isTypeOnly ||
+					(names && ts.isNamedExports(names) && names.elements.length > 0 && names.elements.every((e) => e.isTypeOnly)),
+				),
+				node,
+			);
+		} else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteralLike(node.argument.literal)) {
+			record(node.argument.literal.text, true, node);
+		} else if (
+			ts.isImportEqualsDeclaration(node) &&
+			ts.isExternalModuleReference(node.moduleReference) &&
+			ts.isStringLiteralLike(node.moduleReference.expression)
+		) {
+			record(node.moduleReference.expression.text, node.isTypeOnly, node);
+		} else if (
+			ts.isCallExpression(node) &&
+			(node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+				(ts.isIdentifier(node.expression) && node.expression.text === "require"))
+		) {
+			const first = node.arguments[0];
+			if (first && ts.isStringLiteralLike(first)) {
+				record(first.text, false, node);
+			}
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(ast);
+}
 
 /**
  * 解析一个相对说明符到真实文件；不是相对路径或文件不存在时返回 null。
@@ -101,7 +141,8 @@ function resolveSpecifier(fromFile: string, specifier: string, fileSet: Readonly
 		return null;
 	}
 	const base = resolve(dirname(fromFile), specifier);
-	for (const candidate of [base + ".ts", base + ".tsx", join(base, "index.ts")]) {
+	const stem = base.replace(/\.[cm]?jsx?$/, "");
+	for (const candidate of [base, ...SOURCE_EXTENSIONS.flatMap((ext) => [stem + ext, join(base, "index" + ext)])]) {
 		if (fileSet.has(candidate)) {
 			return candidate;
 		}
@@ -116,27 +157,30 @@ function resolveSpecifier(fromFile: string, specifier: string, fileSet: Readonly
  * @param fileSet - 参与分析的全体文件
  */
 function edgesOfFile(file: string, source: string, fileSet: ReadonlySet<string>): SourceEdge[] {
-	const byTarget = new Map<string, boolean>();
-	const record = (specifier: string, typeOnly: boolean) => {
+	const byTarget = new Map<string, SourceEdge>();
+	const record = (specifier: string, typeOnly: boolean, node: ts.Node) => {
 		const target = resolveSpecifier(file, specifier, fileSet);
 		if (target === null) {
 			return;
 		}
-		byTarget.set(target, (byTarget.get(target) ?? true) && typeOnly);
+		const clause = ts.isImportDeclaration(node) ? node.importClause : undefined;
+		const bindings = clause?.namedBindings;
+		const registrationOnly = Boolean(
+			!clause?.name &&
+			bindings &&
+			ts.isNamedImports(bindings) &&
+			bindings.elements.length > 0 &&
+			bindings.elements.every((symbol) => /^register[A-Z]/.test((symbol.propertyName ?? symbol.name).text)),
+		);
+		const previous = byTarget.get(target);
+		byTarget.set(target, {
+			target: target,
+			typeOnly: (previous?.typeOnly ?? true) && typeOnly,
+			registrationOnly: (previous?.registrationOnly ?? true) && registrationOnly,
+		});
 	};
-	for (const match of source.matchAll(STATIC_IMPORT)) {
-		if (match[3] !== undefined) {
-			// `import type {...} from` 是纯类型；`import { type X, y }` 里若有值成员仍是值边。
-			const typeOnly = match[1] !== undefined;
-			record(match[3], typeOnly);
-		} else if (match[4] !== undefined) {
-			record(match[4], false);
-		}
-	}
-	for (const match of source.matchAll(DYNAMIC_IMPORT)) {
-		record(match[1] as string, true);
-	}
-	return [...byTarget.entries()].map(([target, typeOnly]) => ({ target: target, typeOnly: typeOnly }));
+	visitImports(file, source, record);
+	return [...byTarget.values()];
 }
 
 /**

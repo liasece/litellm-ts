@@ -4,7 +4,7 @@
 import type { CooldownCacheBackend, CooldownCacheValue } from "./CooldownCacheTypes";
 import { CooldownManager } from "./CooldownManager";
 import { maskSensitiveData, maskCooldownEntries } from "./CooldownMasking";
-import { RateLimitError, BadRequestError, AuthenticationError, APIConnectionError, TimeoutError } from "./RouterErrors";
+import { RateLimitError, BadRequestError, AuthenticationError, APIConnectionError, TimeoutError } from "../core/api/RouterErrors";
 
 describe("CooldownManager", () => {
 	let cm: CooldownManager;

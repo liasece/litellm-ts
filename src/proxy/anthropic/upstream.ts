@@ -5,11 +5,11 @@
  * /v1/messages、count_tokens、Files 与 Batches 多条路由都要用这些函数，它们本身不持有请求状态。
  * 从端点文件拆出来，是为了让路由注册与主流程保持在一处，转发细节可以单独审阅与复用。
  */
+import { stripRoutingMetadata } from "../../core/api/RoutingMetadata";
 
 import type { Request } from "express";
 import { ApiError } from "../../core/api/ApiError";
 import { cleanSurrogates } from "../../core/utils/text";
-import { stripRoutingMetadata } from "../../router/TagRouting";
 import { applyAnthropicMessagesCompatibility } from "../../providers/compatibility/AnthropicMessagesCompatibility";
 import { applyReasoningEffortOverride } from "../../router/ReasoningEffortOverride";
 import { clampDeploymentOutputLimit } from "../../router/OutputLimitClamp";

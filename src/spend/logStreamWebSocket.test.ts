@@ -152,9 +152,8 @@ describe("spend log detail stream", () => {
 
 	it("实时内容由内存推送，数据库只负责判断结束", async () => {
 		resetLiveResponseRegistry();
-		// 与端点一样：流开始时就登记快照，页面连上后订阅到的是同一份内容。
+		// 首帧送达后才登记快照，模拟认证通过后仍在等待上游响应。
 		let liveText = "he";
-		registerLiveResponse("req-mem", () => ({ response: { text: liveText } }));
 		const server = http.createServer();
 		registerSpendLogStreamWebSocket(server, createContainer(), {
 			pollIntervalMs: 60_000,
@@ -185,6 +184,7 @@ describe("spend log detail stream", () => {
 
 			// 数据库修订号没有任何变化，只有执行流发布到内存的新快照。
 			liveText = "hello";
+			registerLiveResponse("req-mem", () => ({ response: { text: liveText } }));
 			publishLiveResponse("req-mem", { response: { text: "hello" } });
 			const patch = await nextFrame(socket);
 

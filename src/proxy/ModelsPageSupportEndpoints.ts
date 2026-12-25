@@ -23,6 +23,7 @@ import type { ServiceConfig } from "../core/config";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
 import type { Deployment, LitellmParams } from "../types/router";
 import type { ModelInfo } from "../types/config";
+import type { RouterDeploymentsAccessor } from "../router/RouterDeploymentsAccessor";
 import type { DeploymentCooldownSnapshot, Router } from "../router/Router";
 import { getDeploymentKey } from "../router/RouterModelGroupCache";
 import type { UserAPIKeyAuth } from "../types/auth";
@@ -566,19 +567,6 @@ enum ModelInfoSortField {
 }
 
 const DEFAULT_MODEL_INFO_SORT_BY = ModelInfoSortField.MODEL_NAME;
-
-/**
- * Router 部署访问器抽象。
- * 允许测试用最简实现注入；主流程用 container.router.getDeployments()。
- */
-export interface RouterDeploymentsAccessor {
-	/** 返回 Router 当前持有的所有 deployments */
-	getDeployments(): Deployment[];
-	/** 可选：返回当前 fallback 配置（Router.getFallbacks）；缺省时 /v2/model/info 注入空 fallbacks */
-	getFallbacks?(): Record<string, string[]>;
-	/** 可选：返回当前活跃的 deployment 冷却（Router.getActiveCooldownSnapshots）；缺省时不注入冷却 */
-	getActiveCooldownSnapshots?(): Promise<ReadonlyMap<string, DeploymentCooldownSnapshot>>;
-}
 
 /** /v2/model/info 接受的 query 形状。明确列出字段，禁止 Record<string, unknown>。 */
 interface V2ModelInfoQuery {

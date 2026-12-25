@@ -12,7 +12,7 @@
 
 import { mapToApiError } from "./ErrorResponseMapper";
 import { providerFailureOf } from "./ProviderFailure";
-import { ContextWindowExceededError } from "../../router/RouterErrors";
+import { ContextWindowExceededError } from "./RouterErrors";
 
 /** 一次错误的客户端可见分类。 */
 export interface ClientErrorClassification {

@@ -17,7 +17,7 @@ import {
 	TimeoutError,
 	AuthenticationError,
 	BadRequestError,
-} from "./RouterErrors";
+} from "../core/api/RouterErrors";
 
 /** 冷却与 AllowedFailsPolicy 派发所用的错误类别枚举 */
 export enum CooldownErrorCategory {

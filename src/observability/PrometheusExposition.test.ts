@@ -1,3 +1,7 @@
+import { Pool } from "pg";
+import { instrumentDatabasePool } from "./DatabaseMetrics";
+import { metricsRegistry } from "./MetricCatalog";
+import { buildObservabilitySummary } from "./ObservabilityReport";
 import { Counter, Gauge, Histogram, MetricRegistry } from "./Metrics";
 import { escapeLabelValue, formatMetricValue, renderPrometheusText } from "./PrometheusExposition";
 
@@ -37,10 +41,20 @@ describe("Prometheus 文本输出", () => {
 		expect(text.trimEnd().endsWith("# EOF")).toBe(true);
 	});
 
-	it("抓取前先刷新抓取回调，保证连接池这类当前值指标是最新的", () => {
-		const registry = new MetricRegistry();
-		const gauge = registry.register(new Gauge("litellm_pool", "连接池", ["state"]));
-		registry.onScrape(() => gauge.set(7, { state: "total" }));
-		expect(renderPrometheusText(registry)).toContain('litellm_pool{state="total"} 7');
+	it("每次抓取读取当前连接池值，采样失败时仍返回其余指标", async () => {
+		const pool = new Pool({ max: 7 });
+		try {
+			instrumentDatabasePool(pool);
+			buildObservabilitySummary();
+			expect(renderPrometheusText(metricsRegistry)).toContain('litellm_db_pool_connections{state="max"} 7');
+			Object.defineProperty(pool, "totalCount", {
+				get() {
+					throw new Error("sample failed");
+				},
+			});
+			expect(() => buildObservabilitySummary()).not.toThrow();
+		} finally {
+			await pool.end();
+		}
 	});
 });

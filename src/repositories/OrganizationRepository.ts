@@ -14,7 +14,7 @@ import type { DrizzleDb } from "../core/db/Database";
 import { BaseRepository } from "../core/db/BaseRepository";
 import { LiteLLM_OrganizationTable } from "../db/schema/organizations";
 import { LiteLLM_OrganizationMembership } from "../db/schema/organization-memberships";
-import { authCacheKey, authRepositoryCache } from "../auth/AuthRepositoryCache";
+import { authCacheKey, authRepositoryCache } from "./AuthRepositoryCache";
 import { singletonFor } from "./internal/registry";
 
 /** `LiteLLM_OrganizationTable` 行。 */

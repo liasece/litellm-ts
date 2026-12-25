@@ -14,7 +14,7 @@ import { eq, inArray } from "drizzle-orm";
 import type { DrizzleDb } from "../core/db/Database";
 import { BaseRepository } from "../core/db/BaseRepository";
 import { LiteLLM_UserTable } from "../db/schema/users";
-import { authCacheKey, authCacheTag, authRepositoryCache, invalidateAuthCacheForSubject } from "../auth/AuthRepositoryCache";
+import { authCacheKey, authCacheTag, authRepositoryCache, invalidateAuthCacheForSubject } from "./AuthRepositoryCache";
 import { singletonFor } from "./internal/registry";
 
 /** `LiteLLM_UserTable` 行。 */

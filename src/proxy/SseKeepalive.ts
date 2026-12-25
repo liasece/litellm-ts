@@ -1,7 +1,7 @@
 import { hostedProvider } from "../subscriptions/SubscriptionProviders";
 import type { Request, Response, RequestHandler } from "express";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
-import { codexApiTargetFor, isCodexDefaultModel, readCodexApiSettings } from "./codex/CodexApiSettings";
+import { codexApiTargetFor, isCodexDefaultModel, readCodexApiSettings } from "../core/config/CodexApiSettings";
 import type { Router } from "../router/Router";
 import type { Deployment } from "../types/router";
 

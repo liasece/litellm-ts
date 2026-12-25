@@ -1,6 +1,6 @@
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
 import * as privacy from "./log/SpendLogPrivacy";
-import { subscribeSpendLogChanges } from "./spendLogChangeFeed";
+import { spendLogRevision } from "./spendLogChangeFeed";
 import { abortOrphanedActiveRequests, reapExpiredActiveRequests } from "./ActiveRequestRecovery";
 
 /** 拼出 drizzle `sql` 模板的文本形态（参数值不参与断言）。 */
@@ -57,6 +57,7 @@ describe("active request startup recovery", () => {
 	it("中断流水先提交，随后用保留的输入补分支；归并失败不回滚回收", async () => {
 		jest.spyOn(privacy, "shouldStorePromptsAndResponsesInSpendLogs").mockResolvedValue(true);
 		const operations: string[] = [];
+		const initial = spendLogRevision();
 		const execute = jest.fn(async (statement: unknown) => {
 			const text = sqlText(statement);
 			if (text.includes("WITH orphaned")) {
@@ -64,7 +65,7 @@ describe("active request startup recovery", () => {
 				return { rows: [{ request_id: "req-a" }] };
 			}
 			if (text.includes("litellm_assign_snapshot")) {
-				operations.push("link");
+				operations.push(spendLogRevision() === initial ? "link" : "notified before link");
 				throw new Error("simulated failure");
 			}
 			return {
@@ -85,13 +86,9 @@ describe("active request startup recovery", () => {
 			operations.push("committed");
 			return result;
 		};
-		const stop = subscribeSpendLogChanges(() => operations.push("notify"));
-		try {
-			await expect(abortOrphanedActiveRequests({ transaction: transaction } as never)).resolves.toBe(1);
-			expect(operations).toEqual(["recover", "committed", "link", "notify"]);
-		} finally {
-			stop();
-		}
+		await expect(abortOrphanedActiveRequests({ transaction: transaction } as never)).resolves.toBe(1);
+		expect(operations).toEqual(["recover", "committed", "link"]);
+		expect(spendLogRevision()).toBe(initial + 1);
 	});
 
 	it("returns zero when the previous process left no active requests", async () => {

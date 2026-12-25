@@ -15,7 +15,7 @@
 import type { AllowedFailsPolicy, Deployment } from "../types/router";
 import type { FallbackHandler } from "./FallbackHandler";
 import type { CooldownManager } from "./CooldownManager";
-import { ContentPolicyViolationError } from "./RouterErrors";
+import { ContentPolicyViolationError } from "../core/api/RouterErrors";
 import { logger } from "../core/utils/logger";
 import { parseRetryAfterSeconds } from "./RouterRetryPolicy";
 import { getDeploymentKey } from "./RouterModelGroupCache";

@@ -12,7 +12,7 @@ import { eq } from "drizzle-orm";
 import type { DrizzleDb } from "../core/db/Database";
 import { BaseRepository } from "../core/db/BaseRepository";
 import { LiteLLM_ProjectTable } from "../db/schema/projects";
-import { authCacheKey, authRepositoryCache } from "../auth/AuthRepositoryCache";
+import { authCacheKey, authRepositoryCache } from "./AuthRepositoryCache";
 import { singletonFor } from "./internal/registry";
 
 /** `LiteLLM_ProjectTable` 行。 */

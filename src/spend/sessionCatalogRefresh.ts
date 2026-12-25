@@ -1,7 +1,7 @@
 import type { DrizzleDb } from "../core/db/Database";
 import { createModuleLogger } from "../core/utils/logger";
 import { refreshSessionCatalog } from "../repositories/SessionRollupRepository";
-import { publishSpendLogChange } from "./spendLogChangeFeed";
+import { markSpendLogChanged } from "./spendLogChangeFeed";
 
 const logger = createModuleLogger("SessionCatalog");
 
@@ -27,7 +27,7 @@ export function startSessionCatalogRefresh(db: DrizzleDb) {
 		try {
 			const result = await refreshSessionCatalog(db);
 			if ((result.live && result.completed > 0) || (!result.more && backfill)) {
-				publishSpendLogChange();
+				markSpendLogChanged();
 			}
 			backfill = result.more;
 			schedule(result.more ? 20 : 1500);

@@ -7,34 +7,14 @@
 
 import type { NextFunction, Request, RequestHandler, Response, Router } from "express";
 import { httpMetricsMiddleware, isObservabilityEnabled } from "./HttpMetrics";
-import { droppedSeries, metricsRegistry } from "./MetricCatalog";
+import { metricsRegistry } from "./MetricCatalog";
 import { buildObservabilitySummary, DEFAULT_REPORT_WINDOW_SECONDS } from "./ObservabilityReport";
 import { renderPrometheusText } from "./PrometheusExposition";
 import { recentSlowRequests } from "./SlowRequestLog";
-import { Histogram } from "./Metrics";
+import { refreshCurrentMetrics } from "./CurrentMetrics";
 
 /** Prometheus 文本格式的 Content-Type。 */
 const PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
-
-/** 已安装抓取前钩子的标记，避免重复登记。 */
-let scrapeHookInstalled = false;
-
-/** 在抓取前把各指标的序列丢弃数汇总成一个值。 */
-function installDropCounterHook(): void {
-	if (scrapeHookInstalled) {
-		return;
-	}
-	scrapeHookInstalled = true;
-	metricsRegistry.onScrape(() => {
-		let dropped = 0;
-		for (const metric of metricsRegistry.metrics) {
-			if (metric instanceof Histogram) {
-				dropped += metric.dropped;
-			}
-		}
-		droppedSeries.set(dropped);
-	});
-}
 
 /**
  * 解析窗口参数：缺省 5 分钟，限制在 15 秒到 1 小时之间。
@@ -62,7 +42,7 @@ export class ObservabilityController {
 			res.status(404).json({ error: { message: "Observability is disabled", type: "not_found" } });
 			return;
 		}
-		installDropCounterHook();
+		refreshCurrentMetrics();
 		const body = renderPrometheusText(metricsRegistry);
 		res.status(200).type(PROMETHEUS_CONTENT_TYPE).send(body);
 	}
@@ -77,7 +57,6 @@ export class ObservabilityController {
 			res.status(404).json({ error: { message: "Observability is disabled", type: "not_found" } });
 			return;
 		}
-		installDropCounterHook();
 		const windowSeconds = parseWindowSeconds(req.query["window"]);
 		res.status(200).json(buildObservabilitySummary(windowSeconds));
 	}

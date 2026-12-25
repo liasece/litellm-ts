@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DrizzleDb } from "../core/db/Database";
 import { imageCompletionAnchors as anchors, imageCompletions as completions } from "../db/schema/imageCompletions";
-import { imageItemKey } from "../capabilities/ImageCompletionTranscript";
+import { imageItemKey } from "../types/ImageItemKey";
 
 /** Stored state of one image execution, including immutable output references. */
 export type ImageOperation = typeof completions.$inferSelect;

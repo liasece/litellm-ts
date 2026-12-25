@@ -1,6 +1,3 @@
-import { sseKeepaliveMiddleware } from "./proxy/SseKeepalive";
-import { registerEntityPatchRoutes } from "./management/EntityPatchEndpoints";
-import { codingClientModelMiddleware } from "./proxy/CodingClientModels";
 /**
  * LiteLLM TypeScript Gateway — 主入口
  *
@@ -11,6 +8,9 @@ import { codingClientModelMiddleware } from "./proxy/CodingClientModels";
  * 4. 注册所有路由
  * 5. 启动监听
  */
+import { sseKeepaliveMiddleware } from "./proxy/SseKeepalive";
+import { registerEntityPatchRoutes } from "./management/EntityPatchEndpoints";
+import { codingClientModelMiddleware } from "./proxy/CodingClientModels";
 import express from "express";
 import type { Server as HttpServer } from "node:http";
 import { loadConfig, type ServiceConfig } from "./core/config";
@@ -75,8 +75,9 @@ import { registerSubscriptionSpecialRoutes } from "./subscriptions/native/Subscr
 import { registerCodexApiRoutes } from "./proxy/codex/CodexApiEndpoints";
 import { resolveSessionKey } from "./subscriptions/native/session";
 import { registerProviderQuotaRoutes } from "./proxy/ProviderQuotaEndpoints";
+import { bindUpgradeLifecycle } from "./core/http/UpgradeRequest";
 import { registerSpendLogStreamWebSocket } from "./spend/logStreamWebSocket";
-import { authRepositoryCache, logAuthCacheConfiguration } from "./auth/AuthRepositoryCache";
+import { authRepositoryCache, logAuthCacheConfiguration } from "./repositories/AuthRepositoryCache";
 import { shouldInvalidateAuthCacheForWrite } from "./proxy/AuthCacheWriteScope";
 import { healthCheckRepositoryFor } from "./repositories/HealthCheckRepository";
 import { flushSpendSettlementQueue } from "./spend/SpendSettlementQueue";
@@ -124,6 +125,7 @@ export class LiteLLMServer {
 	private readonly _app: express.Express;
 	private _httpServer: HttpServer | null = null;
 	private _stopPromise: Promise<void> | null = null;
+	private _stopUpgrades?: () => Promise<void>;
 	private _stopSessionCatalog?: () => Promise<void>;
 	/** 在途请求租约巡检定时器；unref 后不阻止进程退出。 */
 	private _activeRequestReaper: NodeJS.Timeout | null = null;
@@ -166,10 +168,12 @@ export class LiteLLMServer {
 				logger.info(`LiteLLM TS Gateway 已启动: http://${host}:${port}`, { startupMs: Date.now() - startedAt });
 				resolve();
 			});
-			registerSpendLogStreamWebSocket(server, this._container!);
-			registerSpendLogUpdatesWebSocket(server, this._container!);
-			registerSubscriptionResponsesWebSocket(server, this._container!);
-			registerSpendSessionTimelineStreamWebSocket(server, this._container!);
+			this._stopUpgrades = bindUpgradeLifecycle(server, [
+				registerSpendLogStreamWebSocket(server, this._container!),
+				registerSpendLogUpdatesWebSocket(server, this._container!),
+				registerSubscriptionResponsesWebSocket(server, this._container!),
+				registerSpendSessionTimelineStreamWebSocket(server, this._container!),
+			]);
 			server.once("error", reject);
 			server.keepAliveTimeout = 120_000;
 			server.headersTimeout = 121_000;
@@ -192,7 +196,8 @@ export class LiteLLMServer {
 			const httpServer = this._httpServer;
 			this._httpServer = null;
 			if (httpServer) {
-				await new Promise<void>((resolve, reject) => {
+				// HTTP 关闭完成依赖已升级连接退出，必须并行等待，不能在 close 事件之后才释放连接。
+				const closing = new Promise<void>((resolve, reject) => {
 					httpServer.close((error) => {
 						if (error) {
 							reject(error);
@@ -201,6 +206,7 @@ export class LiteLLMServer {
 						resolve();
 					});
 				});
+				await Promise.all([closing, this._stopUpgrades?.()]);
 			}
 			runtimeMetricsSampler.stop();
 			// 先清空结算队列再关数据库：退出瞬间还在队列里的账目必须落库，否则会随进程消失。

@@ -674,6 +674,20 @@ function sessionActiveClause(db: NodePgDatabase<typeof schema>, scope: SessionTi
 }
 
 /**
+ * 只读时间线版本，不构造事件、加载正文或回填图片。版本只在服务器内比较，不出现在帧中。
+ * 分支只在结算后才有归属；可见在途正文变化还需比较内存序号，因为它不推进 updated_at。
+ * @param db - 数据库实例
+ * @param scope - 与 HTTP 时间线一致的读取范围
+ */
+export async function readSessionTimelineRevision(db: NodePgDatabase<typeof schema>, scope: SessionTimelineScope): Promise<string> {
+	const [count, active] = await Promise.all([
+		readSettledSessionCount(db, scope),
+		scope.lineageBranchId ? [] : sessionTimelineRepositoryFor(db).listActiveVersions(sessionActiveClause(db, scope)),
+	]);
+	return JSON.stringify([count, active.map((row) => [row.requestId, row.updatedAt, readLiveResponseSequence(row.requestId)])]);
+}
+
+/**
  * 读取会话内仍在进行中的请求，转换成时间线行。
  * @param db - 数据库实例
  * @param scope - 读取范围

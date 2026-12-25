@@ -1,6 +1,7 @@
 /**
  * 脱敏设置端点契约：读取回退默认值、写入保留其它键、非法输入 400。
  */
+import { configRepositoryFor } from "../repositories/ConfigRepository";
 import express from "express";
 import request from "supertest";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
@@ -45,7 +46,7 @@ function makeDb(initial: Record<string, unknown> | null): MockDb {
  * @param mockDb - 注入的 mock db
  */
 function makeApp(mockDb: MockDb): express.Express {
-	void dbConfigProvider.initialize(mockDb.db as never);
+	dbConfigProvider.initialize(configRepositoryFor(mockDb.db as never));
 	const app = express();
 	app.use(express.json());
 	const router = express.Router();

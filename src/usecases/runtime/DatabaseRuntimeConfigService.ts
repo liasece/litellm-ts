@@ -7,10 +7,10 @@
  * 快照本身仍按请求重建，保证请求之间互不共享可变状态。
  */
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { ApiError } from "../api/ApiError";
-import type { DrizzleDb } from "../db/Database";
-import { createModuleLogger } from "../utils/logger";
-import type { ServiceConfig } from "./index";
+import { ApiError } from "../../core/api/ApiError";
+import type { DrizzleDb } from "../../core/db/Database";
+import { createModuleLogger } from "../../core/utils/logger";
+import type { ServiceConfig } from "../../core/config/index";
 import { proxyModelRowToDeployment } from "../../router/ProxyModelDeployment";
 import type { Router, RouterRuntimeSnapshot } from "../../router/Router";
 import { RoutingStrategyName } from "../../types/router";

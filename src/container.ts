@@ -1,9 +1,9 @@
-import { validateSpendMetadataFields } from "./core/validation/SpendMetadataFields";
-import { validateKeyAliasSettings } from "./core/validation/KeyAliasPolicy";
 /**
  * 服务容器
  * 集中管理所有运行时服务实例的创建和生命周期
  */
+import { validateSpendMetadataFields } from "./core/validation/SpendMetadataFields";
+import { validateKeyAliasSettings } from "./core/validation/KeyAliasPolicy";
 
 import { Database } from "./core/db/Database";
 import { ProviderRegistry } from "./providers/ProviderRegistry";
@@ -20,7 +20,7 @@ import { costTrackingConfigService } from "./cost/CostTrackingConfig";
 import { CredentialSecretBox } from "./credentials/CredentialSecretBox";
 import { CredentialService } from "./credentials/CredentialService";
 import { credentialRepositoryFor } from "./repositories/CredentialRepository";
-import { DatabaseRuntimeConfigService } from "./core/config/DatabaseRuntimeConfigService";
+import { DatabaseRuntimeConfigService } from "./usecases/runtime/DatabaseRuntimeConfigService";
 import { configRepositoryFor } from "./repositories/ConfigRepository";
 import { modelRepositoryFor } from "./repositories/ModelRepository";
 import { subscriptionAccountStateRepositoryFor } from "./repositories/SubscriptionAccountStateRepository";
@@ -34,7 +34,7 @@ import { UpstreamModelInfoService } from "./subscriptions/native/upstream/servic
 import { upstreamSourceAdapters } from "./subscriptions/native/upstream/registry";
 import { registerUpstreamModelInfoService } from "./types/upstreamModelInfo";
 import { isCliProxyDeploymentParams } from "./cliproxy/CliProxyTypes";
-import { parseSessionDuration } from "./proxy/LoginEndpoints";
+import { parseSessionDuration } from "./core/config/WebUiSessionDuration";
 import { DEFAULT_WEBUI_SESSION_DURATION, WEBUI_SESSION_DURATION_ENV_VAR } from "./types/webUiSession";
 import { createModuleLogger } from "./core/utils/logger";
 import { markTrace } from "./observability/RequestTrace";
@@ -136,7 +136,7 @@ export async function createServiceContainer(config: ServiceConfig): Promise<Ser
 		litellm_settings: config.litellmSettingsRaw ?? {},
 		router_settings: config.routerSettingsRaw ?? {},
 	});
-	await dbConfigProvider.initialize(db.db);
+	dbConfigProvider.initialize(configRepositoryFor(db.db));
 	validateSpendMetadataFields((await dbConfigProvider.getEffectiveParam("general_settings"))["spend_logs_metadata_fields"]);
 	validateKeyAliasSettings(await dbConfigProvider.getEffectiveParam("litellm_settings"));
 

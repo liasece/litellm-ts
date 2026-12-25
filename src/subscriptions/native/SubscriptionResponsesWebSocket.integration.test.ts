@@ -37,6 +37,7 @@ interface Harness {
 	readonly failures: Array<{ deployment: { model_info?: { id?: string } }; error: Error }>;
 	allow: boolean;
 	userId: string;
+	drain: () => Promise<void>;
 	close: () => Promise<void>;
 }
 
@@ -108,7 +109,7 @@ async function buildHarness(db?: DrizzleDb): Promise<Harness> {
 		authorizationGuard: { middleware: () => (_req: unknown, _res: unknown, next: () => void) => next() },
 	};
 	const server = createServer();
-	registerSubscriptionResponsesWebSocket(server, container as never);
+	const route = registerSubscriptionResponsesWebSocket(server, container as never);
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const address = server.address() as AddressInfo;
 	const harness: Harness = {
@@ -118,7 +119,9 @@ async function buildHarness(db?: DrizzleDb): Promise<Harness> {
 		failures: failures,
 		allow: true,
 		userId: "user-1",
+		drain: route.close,
 		close: async () => {
+			await route.close();
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		},
 	};
@@ -508,6 +511,46 @@ it("生成中收到 interrupt 即时停止并按当前线程记一次中断", as
 		expect(settlement.queueSpendLog).toHaveBeenCalledTimes(1);
 	} finally {
 		socket.close();
+		await harness.close();
+	}
+});
+
+it("停服先释放空闲连接，正在结算的轮次完成后才释放数据库", async () => {
+	const harness = await buildHarness({} as DrizzleDb);
+	const idle = await open(harness.url);
+	const socket = await open(harness.url);
+	const idleClosed = new Promise<void>((resolve) => idle.once("close", () => resolve()));
+	const finished = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	try {
+		const writing = new Promise<void>((resolve) => {
+			jest.spyOn(settlement, "queueSpendLog").mockImplementationOnce(async () => {
+				resolve();
+				await gate;
+			});
+		});
+		jest.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+			sse([{ type: "response.completed", response: { id: "resp_drain", output: [] } }]),
+		);
+		socket.send(JSON.stringify({ type: "response.create", model: "client-model", input: [] }));
+		await writing;
+		let stopped = false;
+		const closing = harness.drain().then(() => {
+			stopped = true;
+		});
+		await idleClosed;
+		expect(stopped).toBe(false);
+		expect(socket.readyState).toBe(WebSocket.OPEN);
+		release();
+		await Promise.all([finished, closing]);
+		expect(stopped).toBe(true);
+	} finally {
+		release();
+		idle.terminate();
+		socket.terminate();
 		await harness.close();
 	}
 });

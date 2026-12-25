@@ -7,13 +7,13 @@
  * 3. 未知异常 → 500 + 日志记录
  * 4. handler 已手动调用 res.json() → 通过 headersSent 检测跳过
  */
+import { isClientAbortError } from "../http/ClientAbort";
 
 import type { Router, Request, Response, NextFunction } from "express";
 import { ApiError } from "./ApiError";
 import { mapToApiError } from "./ErrorResponseMapper";
 import { prepareProtocolResponse, sendProtocolError } from "./ProtocolErrorResponse";
 import { stripInternalFields } from "./stripInternalFields";
-import { isClientAbortError } from "../../router/ProviderRequestExecutor";
 import { createModuleLogger, toErrorMessage } from "../utils/logger";
 
 const logger = createModuleLogger("API:Route");

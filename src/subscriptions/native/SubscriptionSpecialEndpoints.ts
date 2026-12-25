@@ -15,7 +15,7 @@ import { requestArrivalTime } from "../../core/api/RequestArrival";
 import { executeProviderRequest } from "../../router/ProviderRequestExecutor";
 import type { Router } from "../../router/Router";
 import { buildDeploymentSpendInfo } from "../../router/RouterSpendInfo";
-import { failureSpendOutcome } from "../../proxy/spendOutcome";
+import { failureSpendOutcome } from "../../spend/log/spendOutcome";
 import { calculateAndSetCost } from "../../spend/log/SpendCost";
 import { SpendUseCase } from "../../usecases/spend/SpendUseCase";
 import { markFirstContentFrame } from "../../spend/FirstContentFrame";
@@ -28,7 +28,7 @@ import { createModuleLogger } from "../../core/utils/logger";
 const logger = createModuleLogger("Subscription:Special");
 import { SUBSCRIPTION_PROVIDER_TO_SOURCE } from "./types";
 import type { SubscriptionOperation, SubscriptionSource } from "./types";
-import { subscriptionBridgeUrl } from "./bridge";
+import { subscriptionBridgeUrl } from "../../types/SubscriptionBridgeUrl";
 import { readSseEvents } from "../../protocol/sse";
 import { asRecordArray, recordAt, stringAt } from "../../protocol/shared/access";
 

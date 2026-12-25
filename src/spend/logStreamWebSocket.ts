@@ -13,12 +13,12 @@
 import type { Server as HttpServer } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 import { ApiError } from "../core/api/ApiError";
-import { expressRequest, guardUpgradeSocket, runMiddleware, writeUpgradeError } from "../core/http/UpgradeRequest";
-import type { ServiceContainer } from "../container";
+import { expressRequest, attachUpgradeRoute, type UpgradeRoute, runMiddleware, writeUpgradeError } from "../core/http/UpgradeRequest";
+import type { DatabaseSocketAccess } from "../auth/SocketAccess";
 import type { DrizzleDb } from "../core/db/Database";
 import { createModuleLogger } from "../core/utils/logger";
 import { applyLiveCheckpointToDetail, buildActiveRequestDetail, buildUiSpendLogDetail, readActiveRequestRevision } from "./UiLogDetail";
-import { subscribeLiveResponse } from "./LiveResponseRegistry";
+import { getLiveResponse, readLiveResponseSequence } from "./LiveResponseRegistry";
 import { LOG_STREAM_SUBPROTOCOL } from "./logStreamProtocol";
 import { filterVisibleSpendRequestIds } from "./spendVisibility";
 
@@ -55,8 +55,6 @@ export interface SpendLogStreamDeps {
 	readonly loadSettledDetail?: typeof buildUiSpendLogDetail;
 	/** 结束检查周期 */
 	readonly pollIntervalMs?: number;
-	/** 订阅进程内实时快照（测试可替换） */
-	readonly subscribeLive?: (requestId: string, listener: (snapshot: unknown | null) => void) => () => void;
 	/** 单个订阅最长存活时间 */
 	readonly maxDurationMs?: number;
 }
@@ -130,14 +128,14 @@ async function streamSpendLogDetail(socket: WebSocket, requestId: string, db: Dr
 	const readRevision = deps.readRevision ?? readActiveRequestRevision;
 	const loadActiveDetail = deps.loadActiveDetail ?? buildActiveRequestDetail;
 	const loadSettledDetail = deps.loadSettledDetail ?? buildUiSpendLogDetail;
-	const subscribeLive = deps.subscribeLive ?? subscribeLiveResponse;
+	let sentSequence = readLiveResponseSequence(requestId);
 	const pollIntervalMs = deps.pollIntervalMs ?? REVISION_POLL_INTERVAL_MS;
 	const deadline = Date.now() + (deps.maxDurationMs ?? MAX_STREAM_DURATION_MS);
 
 	let stopped = false;
 	let busy = false;
 	let lastPayload: Record<string, unknown> | null = null;
-	let unsubscribe: () => void = () => undefined;
+	let snapshotTimer: NodeJS.Timeout | null = null;
 	let timer: NodeJS.Timeout | null = null;
 	let heartbeat: NodeJS.Timeout | null = null;
 	let awaitingPong = false;
@@ -147,8 +145,10 @@ async function streamSpendLogDetail(socket: WebSocket, requestId: string, db: Dr
 			return;
 		}
 		stopped = true;
-		unsubscribe();
-		unsubscribe = () => undefined;
+		if (snapshotTimer !== null) {
+			clearInterval(snapshotTimer);
+			snapshotTimer = null;
+		}
 		if (timer !== null) {
 			clearInterval(timer);
 			timer = null;
@@ -208,7 +208,7 @@ async function streamSpendLogDetail(socket: WebSocket, requestId: string, db: Dr
 				return;
 			}
 			const revision = await readRevision(db, requestId);
-			if (!revision.present) {
+			if (!stopped && !revision.present) {
 				await settle();
 			}
 		} catch (error) {
@@ -220,19 +220,7 @@ async function streamSpendLogDetail(socket: WebSocket, requestId: string, db: Dr
 		}
 	};
 
-	socket.on("close", () => {
-		stopped = true;
-		unsubscribe();
-		unsubscribe = () => undefined;
-		if (timer !== null) {
-			clearInterval(timer);
-			timer = null;
-		}
-		if (heartbeat !== null) {
-			clearInterval(heartbeat);
-			heartbeat = null;
-		}
-	});
+	socket.on("close", () => stop(1000, "closed"));
 	socket.on("error", () => stop(1011, "socket error"));
 	socket.on("pong", () => {
 		awaitingPong = false;
@@ -269,7 +257,19 @@ async function streamSpendLogDetail(socket: WebSocket, requestId: string, db: Dr
 	sendFrame(socket, { type: "snapshot", request_id: requestId, data: detail });
 	lastPayload = detail;
 	// 之后的内容变更只从内存推送；数据库只用来判断这条请求是否已经结束。
-	unsubscribe = subscribeLive(requestId, (snapshot) => push(snapshot as Record<string, unknown> | null));
+	// 只比较内存序号。首帧等待期间的更新也会送达，每个连接最多保留一个未发送的最新版本。
+	snapshotTimer = setInterval(
+		() => {
+			const entry = getLiveResponse(requestId);
+			if (!entry || entry.publishSequence === 0 || entry.publishSequence === sentSequence) {
+				return;
+			}
+			sentSequence = entry.publishSequence;
+			push(entry.latest as Record<string, unknown> | null);
+		},
+		Math.min(100, pollIntervalMs),
+	);
+	snapshotTimer.unref?.();
 	await poll();
 	if (stopped) {
 		return;
@@ -287,19 +287,18 @@ async function streamSpendLogDetail(socket: WebSocket, requestId: string, db: Dr
  * @param container - 服务容器
  * @param deps - 可注入的数据面（测试用）
  */
-export function registerSpendLogStreamWebSocket(server: HttpServer, container: ServiceContainer, deps: SpendLogStreamDeps = {}): void {
+export function registerSpendLogStreamWebSocket(
+	server: HttpServer,
+	container: DatabaseSocketAccess,
+	deps: SpendLogStreamDeps = {},
+): UpgradeRoute {
 	const webSocketServer = new WebSocketServer({
 		noServer: true,
 		perMessageDeflate: false,
 		handleProtocols: (protocols) => (protocols.has(LOG_STREAM_SUBPROTOCOL) ? LOG_STREAM_SUBPROTOCOL : false),
 	});
 
-	server.on("upgrade", (incoming, socket, head) => {
-		const url = new URL(incoming.url ?? "/", "http://127.0.0.1");
-		if (url.pathname !== SPEND_LOG_STREAM_PATH) {
-			return;
-		}
-		guardUpgradeSocket(socket);
+	return attachUpgradeRoute(server, webSocketServer, new Set([SPEND_LOG_STREAM_PATH]), (incoming, socket, head, url) => {
 		void (async () => {
 			const requestId = (url.searchParams.get("request_id") ?? "").trim();
 			if (!REQUEST_ID_PATTERN.test(requestId)) {
@@ -327,6 +326,4 @@ export function registerSpendLogStreamWebSocket(server: HttpServer, container: S
 			writeUpgradeError(socket, error, "日志流连接失败");
 		});
 	});
-
-	server.once("close", () => webSocketServer.close());
 }

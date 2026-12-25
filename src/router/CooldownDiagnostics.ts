@@ -11,7 +11,7 @@
  */
 
 import type { CooldownCacheValue } from "./CooldownCacheTypes";
-import type { CooldownDiagnostic } from "./RouterErrors";
+import type { CooldownDiagnostic } from "../core/api/RouterErrors";
 
 /**
  * 把 `getActiveCooldowns()` 的结果投影成诊断快照。

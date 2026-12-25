@@ -21,7 +21,7 @@ import {
 	ServiceUnavailableError,
 	TimeoutError,
 	UnprocessableEntityError,
-} from "../../router/RouterErrors";
+} from "./RouterErrors";
 
 describe("mapToApiError", () => {
 	it("ApiError 原样透传", () => {

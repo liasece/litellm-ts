@@ -17,7 +17,7 @@
  */
 
 import { logger } from "../core/utils/logger";
-import { ContentPolicyViolationError, ContextWindowExceededError, InternalServerError } from "./RouterErrors";
+import { ContentPolicyViolationError, ContextWindowExceededError, InternalServerError } from "../core/api/RouterErrors";
 
 /** 模拟 mock_testing_fallbacks 钩子（PY router.py:5517-5526） */
 export class MockTestingFallbacks {

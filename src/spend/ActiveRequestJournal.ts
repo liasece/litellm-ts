@@ -62,7 +62,7 @@ import {
 	shouldDeduplicateSpendLogBlocks,
 	spendLogBlockBytes,
 } from "./SpendLogBlocks";
-import { publishSpendLogChange } from "./spendLogChangeFeed";
+import { markSpendLogChanged } from "./spendLogChangeFeed";
 
 const logger = createModuleLogger("ActiveRequestJournal");
 
@@ -295,7 +295,7 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 			updatedAt: new Date(),
 		});
 		if (written) {
-			publishSpendLogChange();
+			markSpendLogChanged();
 		}
 	};
 
@@ -342,7 +342,7 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 		}
 		const written = await spendRepositoryFor(db).appendActiveRequestUpstreamExchange(db, requestId, update);
 		if (written) {
-			publishSpendLogChange();
+			markSpendLogChanged();
 		}
 	};
 
@@ -427,7 +427,7 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 			updatedAt: new Date(),
 		});
 		if (written) {
-			publishSpendLogChange();
+			markSpendLogChanged();
 		}
 	};
 
@@ -443,14 +443,14 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 			completionStartRequested = true;
 			enqueue(async (): Promise<void> => {
 				await spendRepositoryFor(db).markActiveRequestCompletionStart(db, requestId, at);
-				publishSpendLogChange();
+				markSpendLogChanged();
 			});
 		},
 		setConcurrencyState: (state: "queued" | "in_progress"): Promise<void> =>
 			enqueue(async (): Promise<void> => {
 				const written = await spendRepositoryFor(db).setActiveRequestConcurrencyState(db, requestId, state, new Date());
 				if (written) {
-					publishSpendLogChange();
+					markSpendLogChanged();
 				}
 			}),
 		flush: (): Promise<void> => queue,

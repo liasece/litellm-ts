@@ -6,11 +6,11 @@
  * 因此任何时刻请求都很快，也不会给数据库增加负担。
  */
 
+import { refreshCurrentMetrics } from "./CurrentMetrics";
 import { quantileFromBuckets } from "./Metrics";
 import type { HistogramWindowSnapshot, MetricLabels } from "./Metrics";
 import type { Histogram as HistogramType } from "./Metrics";
 import {
-	metricsRegistry,
 	dbPoolConnections,
 	dbPoolWait,
 	dbQueriesTotal,
@@ -241,7 +241,7 @@ function gaugeValue(gauge: { value: (labels?: MetricLabels) => number }, labelNa
 export function buildObservabilitySummary(windowSeconds: number = DEFAULT_REPORT_WINDOW_SECONDS) {
 	// 连接池水位、被丢弃序列这类「当前值」只在抓取回调里刷新；报表要看到同一份现场，
 	// 否则尚未被抓取过的进程会报出 0 连接、0 上限。
-	metricsRegistry.runScrapeHooks();
+	refreshCurrentMetrics();
 	const windowMs = Math.max(15, Math.min(3_600, windowSeconds)) * 1000;
 	const http = summarizeHttp(windowMs);
 	const llm = summarizeLlm(windowMs);

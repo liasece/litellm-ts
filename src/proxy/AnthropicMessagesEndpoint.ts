@@ -1,3 +1,4 @@
+import { isClientAbortError } from "../core/http/ClientAbort";
 import { createImageCompletionHistory } from "../capabilities/ImageCompletionHistory";
 import { applyPrivacyMaskingToUpstream } from "../privacy/PrivacyDispatch";
 import { privacyScopeTargetOf } from "../privacy/PrivacyScope";
@@ -9,7 +10,7 @@ import { buildThinkingDowngradedAnthropicBody, isThinkingReplayRejection } from 
 import { llmThinkingReplayDowngradesTotal } from "../observability/MetricCatalog";
 import { startSseKeepalive } from "./SseKeepalive";
 import { AnthropicCapabilityStream } from "./AnthropicCapabilityStream";
-import { failureSpendOutcome } from "./spendOutcome";
+import { failureSpendOutcome } from "../spend/log/spendOutcome";
 import { StreamSessionState } from "../core/stream/StreamSemantics";
 import {
 	attachStreamFallbackDecision,
@@ -67,8 +68,8 @@ import { providerErrorStatus } from "../core/api/ProviderErrorPriority";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
 import { copyModelResolutionChain, copyRoutingTrace } from "../router/ModelResolutionTrace";
 import { createPublishedModelResolutionTrace, recordUpstreamStreamError } from "../router/UpstreamExchange";
-import { describeUpstreamErrorBody, executeProviderRequest, isClientAbortError } from "../router/ProviderRequestExecutor";
-import { isSubscriptionBridgeUrl } from "../subscriptions/native/bridge";
+import { describeUpstreamErrorBody, executeProviderRequest } from "../router/ProviderRequestExecutor";
+import { isSubscriptionBridgeUrl } from "../types/SubscriptionBridgeUrl";
 import {
 	buildAnthropicSearchContinuation,
 	mergeAgenticLoopUsage,

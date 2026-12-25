@@ -23,7 +23,7 @@ import { WEBUI_LOGIN_TEAM_ID } from "../types/webUiSession";
 import { createModuleLogger } from "../core/utils/logger";
 import { firstQueryString, parsePositiveInt } from "../core/api/queryParams";
 import { generateApiKey, hashApiKey } from "../core/utils/crypto";
-import { resolveExpiresFromDuration } from "./KeyManagementEndpoint";
+import { resolveExpiresFromDuration } from "../core/api/KeyExpiration";
 import {
 	buildGenerateKeyResponse,
 	toPythonInternalUserRow,

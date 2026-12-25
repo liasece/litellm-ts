@@ -13,15 +13,15 @@
  *   - 手工善后：POST /model/rename（行已被别处改名时只重写引用）；
  *   - 悬空审计：GET /model/references/audit 与 /model/delete 的删除守卫。
  */
-import type { DrizzleDb } from "../core/db/Database";
-import { configRepositoryFor } from "../repositories/ConfigRepository";
-import { keyRepositoryFor } from "../repositories/KeyRepository";
-import { modelRepositoryFor } from "../repositories/ModelRepository";
-import { objectPermissionRepositoryFor } from "../repositories/ObjectPermissionRepository";
-import { teamRepositoryFor } from "../repositories/TeamRepository";
-import { BUILTIN_CAPABILITIES_CONFIG_PARAM } from "../capabilities/BuiltinCapabilitiesConfig";
-import { expandModelGroupAliases, getModelGroupAliasExtraNames } from "../shared/ModelGroupAlias";
-import type { ModelGroupAliases, ModelGroupAliasValue } from "../shared/ModelGroupAlias";
+import type { DrizzleDb } from "../../core/db/Database";
+import { configRepositoryFor } from "../../repositories/ConfigRepository";
+import { keyRepositoryFor } from "../../repositories/KeyRepository";
+import { modelRepositoryFor } from "../../repositories/ModelRepository";
+import { objectPermissionRepositoryFor } from "../../repositories/ObjectPermissionRepository";
+import { teamRepositoryFor } from "../../repositories/TeamRepository";
+import { BUILTIN_CAPABILITIES_CONFIG_PARAM } from "../../capabilities/BuiltinCapabilitiesConfig";
+import { expandModelGroupAliases, getModelGroupAliasExtraNames } from "../../shared/ModelGroupAlias";
+import type { ModelGroupAliases, ModelGroupAliasValue } from "../../shared/ModelGroupAlias";
 
 /**
  * Python LiteLLM 的哨兵值：出现在密钥 models 白名单时表示「继承团队全部模型」，

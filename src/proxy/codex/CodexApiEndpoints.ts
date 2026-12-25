@@ -32,7 +32,7 @@ import {
 	readCodexApiSettings,
 	resolveCodexRequestModel,
 	type CodexApiSettings,
-} from "./CodexApiSettings";
+} from "../../core/config/CodexApiSettings";
 import type { Deployment } from "../../types/router";
 
 /** `/codex-api/v1` 的模型目录响应。 */

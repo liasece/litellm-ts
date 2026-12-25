@@ -16,7 +16,7 @@ import { unwrapCustomToolInput } from "../../protocol/shared/responsesCustomTool
 import type { BuiltinGeneratedImage } from "../../capabilities/ImageGenerationCapability";
 import type { Usage } from "../../types/openai";
 import type { UpstreamLogContext } from "../../types/upstreamLog";
-import { hasNativeResponsesContent, isRecord } from "../NativeResponsesAccumulator";
+import { hasNativeResponsesContent, isRecord } from "../../core/stream/NativeResponsesAccumulator";
 import { logger } from "./logging";
 import { buildMessageItem, buildReasoningItem, buildResponseObject, mapResponseUsage } from "./responseConversion";
 import type { ResponseError, ResponseOutputItem, ResponsesCreateRequest, ResponsesStreamState, StandardResponseObject } from "./types";

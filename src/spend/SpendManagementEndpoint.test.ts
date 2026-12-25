@@ -19,7 +19,7 @@ import express from "express";
 import request from "supertest";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { Pool } from "pg";
-import { authRepositoryCache } from "../auth/AuthRepositoryCache";
+import { authRepositoryCache } from "../repositories/AuthRepositoryCache";
 import { registerSpendManagementEndpoints } from "./SpendManagementEndpoint";
 import type { UserAPIKeyAuth } from "../types/auth";
 import { SPEND_LOG_SAME_AS_MESSAGES, collectSpendLogBlocks } from "./SpendLogBlocks";

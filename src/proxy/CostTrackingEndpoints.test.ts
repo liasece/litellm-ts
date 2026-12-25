@@ -7,6 +7,7 @@
  * - /cost/estimate 用与 /model_group/info 相同的 deployment 价格计算，并按当前保证金配置加价；
  * - 未知模型不返回 200/0 假成功。
  */
+import { configRepositoryFor } from "../repositories/ConfigRepository";
 import express from "express";
 import request from "supertest";
 import { costTrackingConfigService } from "../cost/CostTrackingConfig";
@@ -69,7 +70,7 @@ function makeDeployments(): Deployment[] {
  */
 function makeApp(mockDb: MockDb, role = "proxy_admin"): express.Express {
 	// GET 端点在运行时读 dbConfigProvider（DB 覆盖 + yaml 默认），测试注入同一个 mock db
-	void dbConfigProvider.initialize(mockDb.db as never);
+	dbConfigProvider.initialize(configRepositoryFor(mockDb.db as never));
 	const app = express();
 	app.use(express.json());
 	app.use((req, _res, next) => {

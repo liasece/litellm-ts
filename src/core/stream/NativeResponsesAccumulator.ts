@@ -5,7 +5,7 @@
  * "最终落库的形状"一致，日志详情页不必为两条路径各写一套渲染。
  */
 
-import { hasSemanticStreamOutput } from "../core/stream/StreamSemantics";
+import { hasSemanticStreamOutput } from "./StreamSemantics";
 
 /**
  * 判断值是否为非数组对象。

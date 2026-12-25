@@ -172,6 +172,40 @@ function collectFrames(socket: WebSocket): {
 }
 
 describe("session timeline stream", () => {
+	it("通知模式首帧和变化时只发提示，重连重新同步，空闲不反复发帧", async () => {
+		const server = http.createServer();
+		const create = jest.fn(() => createState({ snapshot, updates: [update] }));
+		let version = "present";
+		const readRevision = jest.fn(async () => version);
+		registerSpendSessionTimelineStreamWebSocket(server, createContainer(), {
+			createState: create,
+			readRevision: readRevision,
+			refreshIntervalMs: 8,
+		});
+		const port = await listen(server);
+		const query = "session_id=session-1&lineage_branch_id=b_child&notifications=1";
+		let socket = openSocket(port, query);
+		try {
+			const stream = collectFrames(socket);
+			await stream.waitFor(1);
+			await new Promise((resolve) => setTimeout(resolve, 40));
+			expect(readRevision).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ groupKey: "s:session-1", lineageBranchId: "b_child" }),
+			);
+			expect(stream.frames).toEqual([{ type: "timeline_changed" }]);
+			version = "settled";
+			expect(await stream.waitFor(2)).toEqual([{ type: "timeline_changed" }, { type: "timeline_changed" }]);
+			await terminate(socket);
+			socket = openSocket(port, query);
+			expect(await collectFrames(socket).waitFor(1)).toEqual([{ type: "timeline_changed" }]);
+			expect(create).not.toHaveBeenCalled();
+		} finally {
+			await terminate(socket);
+			await close(server);
+		}
+	});
+
 	it("sends a snapshot and then only incremental updates", async () => {
 		const server = http.createServer();
 		let receivedScope: SessionTimelineScope | null = null;

@@ -20,7 +20,7 @@ import {
 	readCodexApiSettings,
 	validateCodexApiSettings,
 	type CodexApiSettings,
-} from "../proxy/codex/CodexApiSettings";
+} from "../core/config/CodexApiSettings";
 
 /** 页面与接口共用的配置视图。 */
 export interface CodexApiConfigView {

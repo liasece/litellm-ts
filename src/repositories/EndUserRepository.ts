@@ -10,7 +10,7 @@ import { and, eq, ilike, inArray } from "drizzle-orm";
 import type { DrizzleDb } from "../core/db/Database";
 import { BaseRepository } from "../core/db/BaseRepository";
 import { LiteLLM_EndUserTable } from "../db/schema/end-users";
-import { authCacheKey, authRepositoryCache } from "../auth/AuthRepositoryCache";
+import { authCacheKey, authRepositoryCache } from "./AuthRepositoryCache";
 import { singletonFor } from "./internal/registry";
 
 /**

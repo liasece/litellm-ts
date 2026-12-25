@@ -20,7 +20,7 @@ describe("DbConfigProvider", () => {
 	it("读取复用 repo 层副本，副本失效后重新装载", async () => {
 		const state: ConfigRow[] = [{ param_name: "general_settings", param_value: { store_prompts_in_spend_logs: false } }];
 		const { db, calls } = createDb(state);
-		await dbConfigProvider.initialize(db);
+		dbConfigProvider.initialize(configRepositoryFor(db));
 
 		expect(await dbConfigProvider.getParam("general_settings")).toEqual({ store_prompts_in_spend_logs: false });
 		expect(await dbConfigProvider.getParam("general_settings")).toEqual({ store_prompts_in_spend_logs: false });
@@ -40,7 +40,7 @@ describe("DbConfigProvider", () => {
 
 		const state: ConfigRow[] = [{ param_name: "litellm_settings", param_value: { enabled: false, keepalive_seconds: 0 } }];
 		const { db } = createDb(state);
-		await dbConfigProvider.initialize(db);
+		dbConfigProvider.initialize(configRepositoryFor(db));
 
 		expect(await dbConfigProvider.getEffectiveParam("litellm_settings")).toEqual({ enabled: false, keepalive_seconds: 0 });
 

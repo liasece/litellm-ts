@@ -7,7 +7,7 @@ import { CallType } from "../types/spend";
 import { checkpointActiveRequest, registerActiveRequest, startActiveRequestHeartbeat } from "./ledger/ActiveRequestStore";
 import { trackSpendLog } from "./ledger/SpendSettlementWriter";
 import { SPEND_LOG_MESSAGE_REF_KEY, restoreSpendLogPayload } from "./SpendLogBlocks";
-import { subscribeSpendLogChanges } from "./spendLogChangeFeed";
+import { spendLogRevision } from "./spendLogChangeFeed";
 
 /**
  * 在途登记把「已结算判存 + 过期行接管 + 登记」合并成一条语句：这里按 SELECT 列顺序
@@ -624,67 +624,62 @@ describe("Active request tracking", () => {
 	});
 
 	it("publishes a list change when an in-progress row appears, but not for a detail-only checkpoint", async () => {
-		const changes: string[] = [];
-		const unsubscribe = subscribeSpendLogChanges(() => changes.push("changed"));
-		try {
-			let registered: Record<string, unknown> | undefined;
-			let db: Record<string, unknown>;
-			db = {
-				transaction: jest.fn((callback: (tx: unknown) => Promise<unknown>) => callback(db)),
-				select: jest.fn(() => ({
-					from: jest.fn(() => ({
-						where: jest.fn(() => ({
-							limit: jest.fn(() => Promise.resolve([])),
-						})),
+		const initial = spendLogRevision();
+		let registered: Record<string, unknown> | undefined;
+		let db: Record<string, unknown>;
+		db = {
+			transaction: jest.fn((callback: (tx: unknown) => Promise<unknown>) => callback(db)),
+			select: jest.fn(() => ({
+				from: jest.fn(() => ({
+					where: jest.fn(() => ({
+						limit: jest.fn(() => Promise.resolve([])),
 					})),
 				})),
-				delete: jest.fn(() => ({
-					where: jest.fn(() => Promise.resolve()),
-				})),
-				execute: jest.fn((statement: unknown) => {
-					registered = capturedActiveRequestRow(statement);
-					return Promise.resolve({ rows: [{ request_id: String(registered["request_id"]) }] });
-				}),
-				insert: jest.fn(() => ({
-					values: jest.fn(() => ({
-						onConflictDoNothing: jest.fn(() => ({
-							returning: jest.fn(() => Promise.resolve([{ requestId: "req-notify" }])),
-						})),
+			})),
+			delete: jest.fn(() => ({
+				where: jest.fn(() => Promise.resolve()),
+			})),
+			execute: jest.fn((statement: unknown) => {
+				registered = capturedActiveRequestRow(statement);
+				return Promise.resolve({ rows: [{ request_id: String(registered["request_id"]) }] });
+			}),
+			insert: jest.fn(() => ({
+				values: jest.fn(() => ({
+					onConflictDoNothing: jest.fn(() => ({
+						returning: jest.fn(() => Promise.resolve([{ requestId: "req-notify" }])),
 					})),
 				})),
-			};
-			await registerActiveRequest(db as never, {
-				req: {
-					auth: { api_key: "raw-key", token: "hashed-key", user_id: "user-1" },
-					body: {},
-					method: "POST",
-					originalUrl: "/v1/chat/completions",
-					headers: {},
-					socket: {},
-				} as unknown as Request,
-				requestId: "req-notify",
-				model: "model-a",
-				callType: CallType.ACompletion,
-				startTime: new Date("2026-07-27T00:00:00Z"),
-				requestBody: { model: "model-a" },
-			});
+			})),
+		};
+		await registerActiveRequest(db as never, {
+			req: {
+				auth: { api_key: "raw-key", token: "hashed-key", user_id: "user-1" },
+				body: {},
+				method: "POST",
+				originalUrl: "/v1/chat/completions",
+				headers: {},
+				socket: {},
+			} as unknown as Request,
+			requestId: "req-notify",
+			model: "model-a",
+			callType: CallType.ACompletion,
+			startTime: new Date("2026-07-27T00:00:00Z"),
+			requestBody: { model: "model-a" },
+		});
 
-			const checkpointDb = {
-				update: jest.fn(() => ({
-					set: jest.fn(() => ({
-						where: jest.fn(() => ({
-							returning: jest.fn(() => Promise.resolve([{ requestId: "req-notify" }])),
-						})),
+		const checkpointDb = {
+			update: jest.fn(() => ({
+				set: jest.fn(() => ({
+					where: jest.fn(() => ({
+						returning: jest.fn(() => Promise.resolve([{ requestId: "req-notify" }])),
 					})),
 				})),
-			};
-			await checkpointActiveRequest(checkpointDb as never, "req-notify", { usage: { total_tokens: 3 } }, "streaming_execution");
+			})),
+		};
+		await checkpointActiveRequest(checkpointDb as never, "req-notify", { usage: { total_tokens: 3 } }, "streaming_execution");
 
-			// checkpoint 内容只进详情页，列表行不变；持续流式时不应把列表刷新压到 500ms 下限。
-			expect(changes).toEqual(["changed"]);
-		} finally {
-			unsubscribe();
-		}
+		// checkpoint 内容只进详情页，列表行不变；持续流式时不应把列表刷新压到 500ms 下限。
+		expect(spendLogRevision()).toBe(initial + 1);
 	});
 
 	it("登记语句同时承担已结算判存与过期行接管，未命中时仍按重复 request_id 拒绝", async () => {

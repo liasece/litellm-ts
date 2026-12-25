@@ -8,7 +8,7 @@ import * as WebCapability from "../capabilities/WebCapability";
 import * as SpendReservationLedger from "../spend/ledger/SpendReservationLedger";
 import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { SpendLogStatus } from "../types/spend";
-import { RateLimitError } from "../router/RouterErrors";
+import { RateLimitError } from "../core/api/RouterErrors";
 
 const auth = { api_key: "sk-test", user_id: "user-1" };
 

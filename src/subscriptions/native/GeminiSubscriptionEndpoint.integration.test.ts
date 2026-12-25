@@ -9,7 +9,7 @@ import * as settlement from "../../spend/SpendSettlementQueue";
 import type { SpendLog } from "../../types/spend";
 import { readSseEvents } from "../../protocol/sse";
 import { registerSubscriptionSpecialRoutes } from "./SubscriptionSpecialEndpoints";
-import { SubscriptionBridge, subscriptionBridgeUrl } from "./bridge";
+import { SubscriptionBridge } from "./bridge";
 import { SubscriptionAccountScheduler } from "./scheduler";
 import { setSubscriptionRequestHandler } from "../../router/SubscriptionDispatch";
 import type { SubscriptionAccount, SubscriptionProviderAdapter } from "./types";

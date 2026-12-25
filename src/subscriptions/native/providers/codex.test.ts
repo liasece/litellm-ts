@@ -6,7 +6,8 @@
  */
 
 import { SubscriptionAccountScheduler } from "../scheduler";
-import { SubscriptionBridge, subscriptionBridgeUrl } from "../bridge";
+import { subscriptionBridgeUrl } from "../../../types/SubscriptionBridgeUrl";
+import { SubscriptionBridge } from "../bridge";
 import type { SubscriptionAccountStore } from "../accountStore";
 import type { SubscriptionAccount, SubscriptionOperation, SubscriptionRequestContext, SubscriptionUpstreamContext } from "../types";
 import { CODEX_DEFAULT_BASE_URL, createCodexProvider } from "./codex";

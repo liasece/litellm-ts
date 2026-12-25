@@ -1,10 +1,8 @@
 /**
  * Session 时间线实时流（WebSocket）。
  *
- * Session 模拟面板过去一次性读取 `/spend/logs/session/timeline`，进行中的请求只能看到连上
- * 那一刻的内容。这里提供同源的订阅通道：连上后先收到完整快照，之后只收到变化的事件；
- * 进行中的请求作为 `active_requests` 叠加层随 checkpoint 更新。空闲时每个周期只有两个计数
- * 查询，读取与去重全部复用 `sessionTimelineLive`，推送帧与一次性拉取同形。
+ * notifications=1 仅发送初次同步和变化提示。服务端比较读取范围内的版本，
+ * 浏览器按当前窗口取时间线。未带参数的旧客户端沿用快照和增量协议。
  *
  * 连接有最长存活时间（默认 15 分钟）与并发上限；到期发送 timeout 帧后正常关闭，前端据此
  * 重连并重新取快照，避免长连接一直占着服务端状态。
@@ -13,8 +11,8 @@
 import type { Server as HttpServer } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 import { ApiError } from "../core/api/ApiError";
-import { expressRequest, guardUpgradeSocket, runMiddleware, writeUpgradeError } from "../core/http/UpgradeRequest";
-import type { ServiceContainer } from "../container";
+import { expressRequest, attachUpgradeRoute, type UpgradeRoute, runMiddleware, writeUpgradeError } from "../core/http/UpgradeRequest";
+import type { DatabaseSocketAccess } from "../auth/SocketAccess";
 import type { DrizzleDb } from "../core/db/Database";
 import { createModuleLogger } from "../core/utils/logger";
 import { LOG_STREAM_SUBPROTOCOL } from "./logStreamProtocol";
@@ -23,6 +21,7 @@ import {
 	DEFAULT_SESSION_TIMELINE_WINDOW,
 	createSessionImageLookup,
 	createSessionTimelineStreamState,
+	readSessionTimelineRevision,
 	type SessionTimelinePayload,
 	type SessionTimelineScope,
 	type SessionTimelineStreamState,
@@ -35,7 +34,7 @@ const logger = createModuleLogger("Spend:SessionTimelineStream");
 /** 订阅 Session 时间线流的路径。 */
 export const SPEND_SESSION_TIMELINE_STREAM_PATH = "/spend/logs/session/timeline/stream";
 
-/** 刷新周期：时间线一次读取比单条日志贵，1 秒足以覆盖 400ms 的 checkpoint 落库节奏。 */
+/** 刷新周期：时间线一次读取比单条日志贵，1 秒足以覆盖 400ms 的内存快照刷新节奏。 */
 const REFRESH_INTERVAL_MS = 1_000;
 
 /** 单个订阅的最长存活时间，避免浏览器异常退出后连接长期占用。 */
@@ -49,6 +48,8 @@ const MAX_CONCURRENT_STREAMS = 50;
 
 /** 订阅可注入的依赖，便于测试替换数据面与节奏。 */
 export interface SessionTimelineStreamWebSocketDeps {
+	/** 通知模式只检查可见版本。 */
+	readonly readRevision?: typeof readSessionTimelineRevision;
 	/** 构造时间线状态；缺省走数据库实现 */
 	readonly createState?: (db: DrizzleDb, scope: SessionTimelineScope) => SessionTimelineStreamState;
 	/** 刷新周期 */
@@ -57,8 +58,9 @@ export interface SessionTimelineStreamWebSocketDeps {
 	readonly maxDurationMs?: number;
 }
 
-/** 推送到客户端的一帧；每帧都带订阅目标，客户端据此丢弃不属于当前会话的事件。 */
+/** 订阅目标在握手时已绑定，通知只含类型。 */
 type StreamFrame =
+	| { readonly type: "timeline_changed" }
 	| { readonly type: "snapshot"; readonly group: SessionGroupRef; readonly data: SessionTimelinePayload }
 	| { readonly type: "update"; readonly group: SessionGroupRef; readonly data: SessionTimelineUpdate }
 	| { readonly type: "timeout"; readonly group: SessionGroupRef }
@@ -81,6 +83,7 @@ function sendFrame(socket: WebSocket, frame: StreamFrame): void {
  * @param socket - 已建立的 WebSocket
  * @param group - 会话分组目标
  * @param scope - 已鉴权的读取范围
+ * @param notificationsOnly - 新客户端仅订阅版本变化提示
  * @param db - 数据库实例
  * @param deps - 可注入的数据面与节奏
  */
@@ -88,18 +91,29 @@ async function streamSessionTimeline(
 	socket: WebSocket,
 	group: SessionGroupRef,
 	scope: SessionTimelineScope,
+	notificationsOnly: boolean,
 	db: DrizzleDb,
 	deps: SessionTimelineStreamWebSocketDeps,
 ): Promise<void> {
 	// 快照与 HTTP 一样只取最近窗口，长会话的首帧才不会退化成整段读取。
-	const state =
-		deps.createState?.(db, scope) ??
-		createSessionTimelineStreamState(
-			db,
-			scope,
-			{ findImages: createSessionImageLookup(db, scope.visibilityClause) },
-			{ limit: DEFAULT_SESSION_TIMELINE_WINDOW },
-		);
+	const state = notificationsOnly
+		? null
+		: (deps.createState?.(db, scope) ??
+			createSessionTimelineStreamState(
+				db,
+				scope,
+				{ findImages: createSessionImageLookup(db, scope.visibilityClause) },
+				{ limit: DEFAULT_SESSION_TIMELINE_WINDOW },
+			));
+	const readRevision = deps.readRevision ?? readSessionTimelineRevision;
+	let previousRevision: string | undefined;
+	const notify = async (): Promise<void> => {
+		const revision = await readRevision(db, scope);
+		if (!stopped && revision !== previousRevision) {
+			previousRevision = revision;
+			sendFrame(socket, { type: "timeline_changed" });
+		}
+	};
 	const refreshIntervalMs = deps.refreshIntervalMs ?? REFRESH_INTERVAL_MS;
 	const deadline = Date.now() + (deps.maxDurationMs ?? MAX_STREAM_DURATION_MS);
 
@@ -144,6 +158,10 @@ async function streamSessionTimeline(
 				stop(1000, "timeout");
 				return;
 			}
+			if (!state) {
+				await notify();
+				return;
+			}
 			const update = await state.refresh();
 			if (update !== null) {
 				sendFrame(socket, { type: "update", group: group, data: update });
@@ -155,17 +173,7 @@ async function streamSessionTimeline(
 		}
 	};
 
-	socket.on("close", () => {
-		stopped = true;
-		if (timer !== null) {
-			clearInterval(timer);
-			timer = null;
-		}
-		if (heartbeat !== null) {
-			clearInterval(heartbeat);
-			heartbeat = null;
-		}
-	});
+	socket.on("close", () => stop(1000, "closed"));
 	socket.on("error", () => stop(1011, "socket error"));
 	socket.on("pong", () => {
 		awaitingPong = false;
@@ -184,11 +192,18 @@ async function streamSessionTimeline(
 	heartbeat.unref?.();
 
 	try {
-		const snapshot = await state.snapshot();
+		if (state) {
+			const snapshot = await state.snapshot();
+			if (!stopped) {
+				sendFrame(socket, { type: "snapshot", group: group, data: snapshot });
+			}
+		} else {
+			// 首帧与重连都触发一次 HTTP 同步，覆盖握手期间可能漏掉的更新。
+			await notify();
+		}
 		if (stopped) {
 			return;
 		}
-		sendFrame(socket, { type: "snapshot", group: group, data: snapshot });
 	} catch (error) {
 		fail("读取会话时间线失败", `会话时间线快照读取失败: ${(error as Error).message}`);
 		return;
@@ -209,22 +224,21 @@ async function streamSessionTimeline(
  */
 export function registerSpendSessionTimelineStreamWebSocket(
 	server: HttpServer,
-	container: ServiceContainer,
+	container: DatabaseSocketAccess,
 	deps: SessionTimelineStreamWebSocketDeps = {},
-): void {
+): UpgradeRoute {
 	const webSocketServer = new WebSocketServer({
 		noServer: true,
 		perMessageDeflate: false,
 		handleProtocols: (protocols) => (protocols.has(LOG_STREAM_SUBPROTOCOL) ? LOG_STREAM_SUBPROTOCOL : false),
 	});
 
-	server.on("upgrade", (incoming, socket, head) => {
-		const url = new URL(incoming.url ?? "/", "http://127.0.0.1");
-		if (url.pathname !== SPEND_SESSION_TIMELINE_STREAM_PATH) {
-			return;
-		}
-		guardUpgradeSocket(socket);
+	return attachUpgradeRoute(server, webSocketServer, new Set([SPEND_SESSION_TIMELINE_STREAM_PATH]), (incoming, socket, head, url) => {
 		void (async () => {
+			const modes = url.searchParams.getAll("notifications");
+			if (modes.length > 1 || (modes.length === 1 && modes[0] !== "1")) {
+				throw ApiError.badRequest("invalid notifications mode");
+			}
 			const group = parseSessionGroupQuery(Object.fromEntries(url.searchParams));
 			const lineageIds = url.searchParams.getAll("lineage_branch_id");
 			if (lineageIds.length > 1 || (lineageIds.length === 1 && !lineageIds[0]?.trim())) {
@@ -254,7 +268,7 @@ export function registerSpendSessionTimelineStreamWebSocket(
 				throw ApiError.unavailable("会话时间线流并发连接已达上限");
 			}
 			webSocketServer.handleUpgrade(incoming, socket, head, (downstream) => {
-				void streamSessionTimeline(downstream, group, scope, container.db.db, deps).catch((error: unknown) => {
+				void streamSessionTimeline(downstream, group, scope, modes.length === 1, container.db.db, deps).catch((error: unknown) => {
 					logger.warn(`会话时间线流异常结束: ${(error as Error).message}`);
 					downstream.terminate();
 				});
@@ -263,6 +277,4 @@ export function registerSpendSessionTimelineStreamWebSocket(
 			writeUpgradeError(socket, error, "会话时间线连接失败");
 		});
 	});
-
-	server.once("close", () => webSocketServer.close());
 }

@@ -6,7 +6,8 @@
  * 使 WebSocket 端点的安全边界与同一前缀的 HTTP 端点完全一致。
  */
 
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
+import type { WebSocketServer } from "ws";
 import type { Duplex } from "node:stream";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { ApiError } from "../api/ApiError";
@@ -76,4 +77,81 @@ export function writeUpgradeError(socket: Duplex, error: unknown, fallbackMessag
 			`Content-Length: ${body.length}\r\n\r\n`,
 	);
 	socket.end(body);
+}
+
+/** 一条长连接路由持有的连接只由其装配方关闭。 */
+export interface UpgradeRoute {
+	/** 允许升级的 URL 路径。 */
+	readonly paths: ReadonlySet<string>;
+	/** 在等待 HTTP server.close 之前停止升级并释放长连接。 */
+	close(): Promise<void>;
+}
+
+/**
+ * 将 Node 的升级事件绑定到一条路由。握手可能正在等待认证，退出时必须同时停止新的升级。
+ * @param server - HTTP 服务
+ * @param sockets - 独立的长连接服务
+ * @param paths - 支持的路径
+ * @param handle - 匹配后的握手
+ * @param drain - 需要等待正在进行的请求时，自行决定每条连接的结束时机
+ */
+export function attachUpgradeRoute(
+	server: Server,
+	sockets: WebSocketServer,
+	paths: ReadonlySet<string>,
+	handle: (incoming: IncomingMessage, socket: Duplex, head: Buffer, url: URL) => void,
+	drain?: () => Promise<void>,
+): UpgradeRoute {
+	let closed: Promise<void> | undefined;
+	const upgrade = (incoming: IncomingMessage, socket: Duplex, head: Buffer): void => {
+		const url = URL.parse(incoming.url ?? "/", "http://127.0.0.1");
+		if (!url) {
+			socket.destroy();
+			return;
+		}
+		if (!paths.has(url.pathname)) {
+			return;
+		}
+		guardUpgradeSocket(socket);
+		handle(incoming, socket, head, url);
+	};
+	const close = (): Promise<void> => {
+		if (!closed) {
+			server.off("upgrade", upgrade);
+			server.off("close", close);
+			// ws 的 noServer 模式不会自行断开现有连接，先停止升级再释放，防止新连接混入。
+			sockets.close();
+			if (drain) {
+				closed = drain();
+			} else {
+				for (const client of sockets.clients) {
+					client.terminate();
+				}
+				closed = Promise.resolve();
+			}
+		}
+		return closed;
+	};
+	server.on("upgrade", upgrade);
+	server.once("close", close);
+	return { paths: paths, close: close };
+}
+
+/**
+ * 已接管 upgrade 的 HTTP 服务不再由 Node 自动关闭未匹配连接，必须拒绝未知路径。
+ * @param server - HTTP 服务
+ * @param routes - 全部已注册路由
+ */
+export function bindUpgradeLifecycle(server: Server, routes: readonly UpgradeRoute[]): () => Promise<void> {
+	let stopping = false;
+	server.on("upgrade", (request, socket) => {
+		const url = URL.parse(request.url ?? "/", "http://127.0.0.1");
+		if (stopping || !url || !routes.some((route) => route.paths.has(url.pathname))) {
+			socket.destroy();
+		}
+	});
+	return async () => {
+		stopping = true;
+		await Promise.all(routes.map((route) => route.close()));
+	};
 }

@@ -18,7 +18,7 @@ import {
 	NotFoundError,
 	ContextWindowExceededError,
 	ContentPolicyViolationError,
-} from "./RouterErrors";
+} from "../core/api/RouterErrors";
 import { installMockFetch, mkDeployment } from "./RouterTestHelpers";
 import { shouldRetryThisErrorDelegate, countSameGroupDeploymentsDelegate, getDeploymentKeyDelegate } from "./RouterTestDelegates";
 

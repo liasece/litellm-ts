@@ -63,7 +63,6 @@ function renderLabelsWith(labels: MetricLabels, extra: ReadonlyArray<readonly [s
  * @param registry - 指标注册表
  */
 export function renderPrometheusText(registry: MetricRegistry): string {
-	registry.runScrapeHooks();
 	const lines: string[] = [];
 	for (const metric of registry.metrics) {
 		if (metric instanceof Counter) {

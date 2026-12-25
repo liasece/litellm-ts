@@ -26,7 +26,7 @@
  */
 
 import { createModuleLogger } from "../core/utils/logger";
-import { DEFAULT_ENTRY_CACHE_MAX_CONCURRENT_REFRESHES, EntryCache } from "../repositories/internal/EntryCache";
+import { DEFAULT_ENTRY_CACHE_MAX_CONCURRENT_REFRESHES, EntryCache } from "./internal/EntryCache";
 
 const logger = createModuleLogger("AuthRepositoryCache");
 

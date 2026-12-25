@@ -1,5 +1,3 @@
-import { countInputTokens, countInputTokenUpperBound } from "../core/utils/inputTokens";
-import { filterDeploymentsByTags, stripRoutingMetadata } from "./TagRouting";
 /**
  * LiteLLM Router — 主类。
  * 持有 deployments / cooldown / tpmRpmLimiter / fallbackHandler / providerRegistry；
@@ -9,6 +7,9 @@ import { filterDeploymentsByTags, stripRoutingMetadata } from "./TagRouting";
  * DIFF-T18: 7 个内部 helper（shouldRetryThisError / timeToSleepBeforeRetry / ...）
  * 抽到 RouterTestDelegates.ts；Router.ts 只保留公共 API 与 execute 主循环编排。
  */
+import { stripRoutingMetadata } from "../core/api/RoutingMetadata";
+import { countInputTokens, countInputTokenUpperBound } from "../core/utils/inputTokens";
+import { filterDeploymentsByTags } from "./TagRouting";
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
@@ -52,7 +53,7 @@ import {
 	buildThinkingDowngradedResponsesBody,
 	isThinkingReplayRejection,
 } from "../providers/compatibility/DeepSeekReasoningReplay";
-import { RouterCompletionSyncRemovedError } from "./RouterErrors";
+import { RouterCompletionSyncRemovedError } from "../core/api/RouterErrors";
 import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
 import {
 	RECOVERY_PROBE_MAX_OUTPUT_TOKENS,

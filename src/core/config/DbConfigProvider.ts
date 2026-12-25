@@ -6,16 +6,17 @@
  * 优先级高于 yaml 配置文件。读取统一经 `ConfigRepository`：进程内副本由该仓库维护，
  * 写入成功后同步，因此数据库仍是应用内的唯一动态真源且无需每次查询。
  */
-import type { DrizzleDb } from "../db/Database";
-import { configRepositoryFor } from "../../repositories/ConfigRepository";
+/** 装配点提供已绑定的配置副本，核心层不打开数据库或取得仓储。 */
+interface ConfigReader {
+	/** 按名称读取当前配置。 */
+	getParam(name: string): Promise<Record<string, unknown> | null>;
+}
 
-/**
- *
- */
+/** 运行时接受扩展配置名称。 */
 export type DbConfigParamName = "general_settings" | "litellm_settings" | "router_settings" | "environment_variables" | string;
 
 class DbConfigProvider {
-	private _db: DrizzleDb | null = null;
+	private _reader: ConfigReader | null = null;
 	private _defaults: Record<string, Record<string, unknown>> = {};
 
 	setDefaults(defaults: Record<string, Record<string, unknown>>): void {
@@ -28,10 +29,10 @@ class DbConfigProvider {
 
 	/**
 	 * 初始化（启动时调用一次）。
-	 * @param db
+	 * @param reader - 容器绑定的配置读取端口
 	 */
-	async initialize(db: DrizzleDb): Promise<void> {
-		this._db = db;
+	initialize(reader: ConfigReader): void {
+		this._reader = reader;
 	}
 
 	/**
@@ -39,10 +40,10 @@ class DbConfigProvider {
 	 * @param paramName - LiteLLM_Config.param_name（general_settings / litellm_settings / ...）
 	 */
 	async getParam(paramName: DbConfigParamName): Promise<Record<string, unknown>> {
-		if (this._db === null) {
+		if (this._reader === null) {
 			return {};
 		}
-		return (await configRepositoryFor(this._db).getParam(paramName)) ?? {};
+		return (await this._reader.getParam(paramName)) ?? {};
 	}
 
 	/**

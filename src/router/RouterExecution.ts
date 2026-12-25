@@ -1,6 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
-import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
-import { PrivacyBlockedError } from "../privacy/PrivacyDispatch";
 /**
  * RouterExecution — _executeWithFallback 主循环
  *
@@ -15,8 +12,16 @@ import { PrivacyBlockedError } from "../privacy/PrivacyDispatch";
  *   - RouterExecutionFallbackDispatch.ts —— CW/CP/general fallback 派发
  *   - RouterExecutionBackoff.ts          —— 重试前 sleep 秒数计算
  */
+import { setTimeout as delay } from "node:timers/promises";
+import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
+import { PrivacyBlockedError } from "../privacy/PrivacyDispatch";
 
-import { ContextWindowExceededError, ContentPolicyViolationError, InternalServerError, RouterRateLimitErrorBasic } from "./RouterErrors";
+import {
+	ContextWindowExceededError,
+	ContentPolicyViolationError,
+	InternalServerError,
+	RouterRateLimitErrorBasic,
+} from "../core/api/RouterErrors";
 import { ApiError, HTTP_STATUS, formatNoDeploymentsAvailableMessage } from "../core/api/ApiError";
 import { categorizeProviderError } from "../core/api/ProviderFailure";
 import { logger } from "../core/utils/logger";

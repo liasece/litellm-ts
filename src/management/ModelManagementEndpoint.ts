@@ -1,4 +1,3 @@
-import { subscriptionModelInfo, subscriptionModelParams } from "../subscriptions/SubscriptionProviders";
 /**
  * 代理模型管理端点 — CRUD 操作
  *
@@ -6,6 +5,7 @@ import { subscriptionModelInfo, subscriptionModelParams } from "../subscriptions
  * 注册所有 /model/* 路由；模型行统一经 ModelRepository 读写。
  * 写操作响应逐字段对齐 Python 版实测结构（litellm/proxy/management_endpoints/model_management_endpoints.py）。
  */
+import { subscriptionModelInfo, subscriptionModelParams } from "../subscriptions/SubscriptionProviders";
 
 import { randomUUID } from "crypto";
 import type { Router, Request, RequestHandler } from "express";
@@ -21,7 +21,7 @@ import {
 	persistModelReferenceChanges,
 	planModelReferenceRename,
 	type ModelReferenceState,
-} from "./ModelReferences";
+} from "../usecases/model/ModelReferences";
 import type { Router as LiteLLMRouter } from "../router/Router";
 import { proxyModelRowToDeployment } from "../router/ProxyModelDeployment";
 import { buildModelGroupOverrides } from "../router/ModelOverrides";

@@ -1,4 +1,4 @@
-import { validateAndTransform } from "./index";
+import { validateAndTransform } from "../../core/config/index";
 import { DatabaseRuntimeConfigService } from "./DatabaseRuntimeConfigService";
 import { Router } from "../../router/Router";
 import { RoutingStrategyName } from "../../types/router";

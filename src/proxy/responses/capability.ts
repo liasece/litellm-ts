@@ -11,7 +11,7 @@ import { ApiError } from "../../core/api/ApiError";
 import { ROUTER_CALL_TYPE_PARAM, ROUTER_RESPONSES_BODY_PARAM, type Router as LiteLLMRouter } from "../../router/Router";
 import { clientWebToolKind, hostedWebToolKind, webFunctionDefinition } from "../../capabilities/ClientWebTools";
 import { resolveWebCapability } from "../../capabilities/WebCapability";
-import { isRecord } from "../NativeResponsesAccumulator";
+import { isRecord } from "../../core/stream/NativeResponsesAccumulator";
 import { buildPreservedNativeResponsesInput, collectResponsesToolDeclarations } from "./requestConversion";
 import { mapNativeResponsesToChatCompletion } from "./responseConversion";
 import { chatToolsToPrivateResponsesTools } from "./toolRegistry";

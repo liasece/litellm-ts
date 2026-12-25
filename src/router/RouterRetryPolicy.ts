@@ -22,7 +22,7 @@ import {
 	NotFoundError,
 	InternalServerError,
 	ServiceUnavailableError,
-} from "./RouterErrors";
+} from "../core/api/RouterErrors";
 import type { FallbackHandler } from "./FallbackHandler";
 
 /**

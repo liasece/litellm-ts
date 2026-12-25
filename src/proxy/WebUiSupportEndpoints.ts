@@ -32,7 +32,7 @@ import {
 	isModelReferenceValidationPossible,
 	loadModelReferenceState,
 	type ModelReferenceState,
-} from "../management/ModelReferences";
+} from "../usecases/model/ModelReferences";
 import { validateFallbackEntries } from "../shared/FallbackEntry";
 import { PROXY_ADMIN_USER_ID } from "../types/webUiSession";
 import { modelCostMapService, type ModelCostMapService } from "../cost/ModelCostMapService";

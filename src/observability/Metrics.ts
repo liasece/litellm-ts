@@ -750,7 +750,6 @@ export function quantileFromBuckets(buckets: readonly number[], cumulative: read
 /** 指标注册表：统一遍历、抓取与序列上限告警。 */
 export class MetricRegistry {
 	private readonly _metrics: MetricLike[] = [];
-	private readonly _scrapeHooks: Array<() => void> = [];
 
 	/**
 	 * 登记指标并返回自身，便于在同一处定义与导出。
@@ -759,25 +758,6 @@ export class MetricRegistry {
 	register<T extends MetricLike>(metric: T): T {
 		this._metrics.push(metric);
 		return metric;
-	}
-
-	/**
-	 * 注册抓取前回调：读取连接池、内存这类「当前值」型数据。
-	 * @param hook - 回调
-	 */
-	onScrape(hook: () => void): void {
-		this._scrapeHooks.push(hook);
-	}
-
-	/** 执行所有抓取前回调。 */
-	runScrapeHooks(): void {
-		for (const hook of this._scrapeHooks) {
-			try {
-				hook();
-			} catch {
-				// 抓取回调只影响观测自身，任何异常都不能让指标端点失败。
-			}
-		}
 	}
 
 	/** 全部指标。 */

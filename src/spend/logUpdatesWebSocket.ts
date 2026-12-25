@@ -12,11 +12,11 @@
 import type { Server as HttpServer } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 import { ApiError } from "../core/api/ApiError";
-import { expressRequest, guardUpgradeSocket, runMiddleware, writeUpgradeError } from "../core/http/UpgradeRequest";
-import type { ServiceContainer } from "../container";
+import { expressRequest, attachUpgradeRoute, type UpgradeRoute, runMiddleware, writeUpgradeError } from "../core/http/UpgradeRequest";
+import type { SocketAccess } from "../auth/SocketAccess";
 import { createModuleLogger } from "../core/utils/logger";
 import { LOG_STREAM_SUBPROTOCOL } from "./logStreamProtocol";
-import { subscribeSpendLogChanges } from "./spendLogChangeFeed";
+import { spendLogRevision } from "./spendLogChangeFeed";
 
 const logger = createModuleLogger("Spend:LogUpdates");
 
@@ -43,17 +43,28 @@ const CHANGED_FRAME = JSON.stringify({ type: "logs_changed" });
  * @param server - HTTP 服务器
  * @param container - 服务容器
  */
-export function registerSpendLogUpdatesWebSocket(server: HttpServer, container: ServiceContainer): void {
+export function registerSpendLogUpdatesWebSocket(server: HttpServer, container: SocketAccess): UpgradeRoute {
 	const webSocketServer = new WebSocketServer({
 		noServer: true,
 		perMessageDeflate: false,
 		handleProtocols: (protocols) => (protocols.has(LOG_STREAM_SUBPROTOCOL) ? LOG_STREAM_SUBPROTOCOL : false),
 	});
-	const clients = new Set<WebSocket>();
+	const clients = webSocketServer.clients;
 	let coalesceTimer: NodeJS.Timeout | null = null;
+	let sentRevision = 0;
+	const stopPolling = (): void => {
+		if (coalesceTimer !== null) {
+			clearInterval(coalesceTimer);
+			coalesceTimer = null;
+		}
+	};
 
 	const broadcast = (): void => {
-		coalesceTimer = null;
+		const current = spendLogRevision();
+		if (current === sentRevision) {
+			return;
+		}
+		sentRevision = current;
 		for (const client of clients) {
 			if (client.readyState !== WebSocket.OPEN) {
 				continue;
@@ -66,68 +77,60 @@ export function registerSpendLogUpdatesWebSocket(server: HttpServer, container: 
 		}
 	};
 
-	const unsubscribe = subscribeSpendLogChanges(() => {
-		if (clients.size === 0 || coalesceTimer !== null) {
-			return;
-		}
-		coalesceTimer = setTimeout(broadcast, CHANGE_COALESCE_MS);
-		coalesceTimer.unref?.();
-	});
-
-	server.on("upgrade", (incoming, socket, head) => {
-		const url = new URL(incoming.url ?? "/", "http://127.0.0.1");
-		if (url.pathname !== SPEND_LOG_UPDATES_PATH) {
-			return;
-		}
-		guardUpgradeSocket(socket);
-		void (async () => {
-			const req = expressRequest(incoming, url.pathname, url.searchParams);
-			await runMiddleware(container.authMiddleware, req);
-			await runMiddleware(container.authorizationGuard.middleware("spend"), req);
-			if (clients.size >= MAX_CONCURRENT_UPDATES) {
-				throw ApiError.unavailable("日志列表订阅连接已达上限");
-			}
-			webSocketServer.handleUpgrade(incoming, socket, head, (downstream) => {
-				clients.add(downstream);
-				let awaitingPong = false;
-				const heartbeat = setInterval(() => {
-					if (awaitingPong) {
+	return attachUpgradeRoute(
+		server,
+		webSocketServer,
+		new Set([SPEND_LOG_UPDATES_PATH]),
+		(incoming, socket, head, url) => {
+			void (async () => {
+				const req = expressRequest(incoming, url.pathname, url.searchParams);
+				await runMiddleware(container.authMiddleware, req);
+				await runMiddleware(container.authorizationGuard.middleware("spend"), req);
+				if (clients.size >= MAX_CONCURRENT_UPDATES) {
+					throw ApiError.unavailable("日志列表订阅连接已达上限");
+				}
+				webSocketServer.handleUpgrade(incoming, socket, head, (downstream) => {
+					// 第一条连接开始观察，最后一条连接离开就释放计时器。空闲时不查询数据库。
+					if (coalesceTimer === null) {
+						sentRevision = spendLogRevision();
+						coalesceTimer = setInterval(broadcast, CHANGE_COALESCE_MS);
+						coalesceTimer.unref?.();
+					}
+					let awaitingPong = false;
+					const heartbeat = setInterval(() => {
+						if (awaitingPong) {
+							downstream.terminate();
+							return;
+						}
+						awaitingPong = true;
+						if (downstream.readyState === WebSocket.OPEN) {
+							downstream.ping();
+						}
+					}, HEARTBEAT_INTERVAL_MS);
+					heartbeat.unref?.();
+					downstream.on("pong", () => {
+						awaitingPong = false;
+					});
+					downstream.on("close", () => {
+						clearInterval(heartbeat);
+						if (clients.size === 0) {
+							stopPolling();
+						}
+					});
+					downstream.on("error", () => {
 						downstream.terminate();
-						return;
-					}
-					awaitingPong = true;
-					if (downstream.readyState === WebSocket.OPEN) {
-						downstream.ping();
-					}
-				}, HEARTBEAT_INTERVAL_MS);
-				heartbeat.unref?.();
-				downstream.on("pong", () => {
-					awaitingPong = false;
+					});
 				});
-				downstream.on("close", () => {
-					clearInterval(heartbeat);
-					clients.delete(downstream);
-				});
-				downstream.on("error", () => {
-					downstream.terminate();
-				});
+			})().catch((error: unknown) => {
+				logger.warn(`日志列表订阅连接失败: ${(error as Error).message}`);
+				writeUpgradeError(socket, error, "日志列表订阅连接失败");
 			});
-		})().catch((error: unknown) => {
-			logger.warn(`日志列表订阅连接失败: ${(error as Error).message}`);
-			writeUpgradeError(socket, error, "日志列表订阅连接失败");
-		});
-	});
-
-	server.once("close", () => {
-		unsubscribe();
-		if (coalesceTimer !== null) {
-			clearTimeout(coalesceTimer);
-			coalesceTimer = null;
-		}
-		for (const client of clients) {
-			client.terminate();
-		}
-		clients.clear();
-		webSocketServer.close();
-	});
+		},
+		async () => {
+			stopPolling();
+			for (const client of clients) {
+				client.terminate();
+			}
+		},
+	);
 }

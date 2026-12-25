@@ -27,7 +27,7 @@ import {
 	authRepositoryCache,
 	invalidateAuthCacheForSubject,
 	invalidateAuthCacheForTokenHash,
-} from "../auth/AuthRepositoryCache";
+} from "./AuthRepositoryCache";
 import { WEBUI_LOGIN_TEAM_ID } from "../types/webUiSession";
 import { singletonFor } from "./internal/registry";
 

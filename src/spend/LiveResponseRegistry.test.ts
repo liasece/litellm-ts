@@ -1,13 +1,11 @@
 import {
 	getLiveResponse,
 	liveResponseCount,
-	pendingLiveResponseCount,
 	publishLiveResponse,
 	readLiveResponseSequence,
 	readLiveResponseSnapshot,
 	registerLiveResponse,
 	resetLiveResponseRegistry,
-	subscribeLiveResponse,
 	unregisterLiveResponse,
 } from "./LiveResponseRegistry";
 
@@ -27,17 +25,12 @@ describe("LiveResponseRegistry", () => {
 		expect(getLiveResponse("req-1")?.snapshot()).toEqual({ response: { text: "hello" } });
 	});
 
-	it("publish 把最新快照推给订阅者", () => {
+	it("连续发布只保留最后一份完整快照，读取不消耗内容", () => {
 		registerLiveResponse("req-1", () => null);
-		const seen: unknown[] = [];
-		const unsubscribe = subscribeLiveResponse("req-1", (snapshot) => seen.push(snapshot));
-
 		publishLiveResponse("req-1", { response: { text: "a" } });
 		publishLiveResponse("req-1", { response: { text: "ab" } });
-		unsubscribe();
-		publishLiveResponse("req-1", { response: { text: "abc" } });
-
-		expect(seen).toEqual([{ response: { text: "a" } }, { response: { text: "ab" } }]);
+		expect(getLiveResponse("req-1")?.latest).toEqual({ response: { text: "ab" } });
+		expect(getLiveResponse("req-1")?.latest).toEqual({ response: { text: "ab" } });
 	});
 
 	it("发布序号单调递增，未登记时为 0", () => {
@@ -54,58 +47,14 @@ describe("LiveResponseRegistry", () => {
 		expect(second).toBeGreaterThan(first);
 	});
 
-	it("注销时通知订阅者实时数据结束，并清掉条目", () => {
-		registerLiveResponse("req-1", () => null);
-		const seen: unknown[] = [];
-		subscribeLiveResponse("req-1", (snapshot) => seen.push(snapshot));
-
-		unregisterLiveResponse("req-1");
-
-		expect(seen).toEqual([null]);
-		expect(getLiveResponse("req-1")).toBeUndefined();
+	it("未登记和注销后的发布均不创建新条目", () => {
+		publishLiveResponse("req-late", { response: {} });
 		expect(liveResponseCount()).toBe(0);
-	});
-
-	it("单个订阅者抛错不影响其他订阅者与后续发布", () => {
-		registerLiveResponse("req-1", () => null);
-		const seen: unknown[] = [];
-		subscribeLiveResponse("req-1", () => {
-			throw new Error("boom");
-		});
-		subscribeLiveResponse("req-1", (snapshot) => seen.push(snapshot));
-
-		expect(() => publishLiveResponse("req-1", { response: { text: "a" } })).not.toThrow();
-		expect(seen).toEqual([{ response: { text: "a" } }]);
-	});
-
-	it("没有登记的请求：发布是空操作，订阅先暂存、登记后自动接到推送", () => {
-		const listener = jest.fn();
-		expect(() => publishLiveResponse("req-late", { response: {} })).not.toThrow();
-		const unsubscribe = subscribeLiveResponse("req-late", listener);
-		expect(pendingLiveResponseCount()).toBe(1);
-
-		// 执行流稍后才登记（真实时序：上游响应返回才开始流式）。
-		registerLiveResponse("req-late", () => ({ response: { text: "a" } }));
-
-		expect(pendingLiveResponseCount()).toBe(0);
-		publishLiveResponse("req-late", { response: { text: "ab" } });
-		expect(listener).toHaveBeenCalledWith({ response: { text: "ab" } });
-		unsubscribe();
-		publishLiveResponse("req-late", { response: { text: "abc" } });
-		expect(listener).toHaveBeenCalledTimes(1);
-		expect(readLiveResponseSnapshot("missing")).toBeNull();
-	});
-
-	it("取消暂存订阅后不再被登记采纳", () => {
-		const listener = jest.fn();
-		const unsubscribe = subscribeLiveResponse("req-cancel", listener);
-		unsubscribe();
-
-		registerLiveResponse("req-cancel", () => null);
-		publishLiveResponse("req-cancel", { response: { text: "a" } });
-
-		expect(listener).not.toHaveBeenCalled();
-		expect(pendingLiveResponseCount()).toBe(0);
+		registerLiveResponse("req-late", () => null);
+		unregisterLiveResponse("req-late");
+		publishLiveResponse("req-late", { response: {} });
+		expect(readLiveResponseSnapshot("req-late")).toBeNull();
+		expect(liveResponseCount()).toBe(0);
 	});
 
 	it("条目数超过上限时淘汰最早登记的请求，避免漏注销累积内存", () => {

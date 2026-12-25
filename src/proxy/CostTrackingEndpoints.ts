@@ -32,7 +32,7 @@ import { configRepositoryFor } from "../repositories/ConfigRepository";
 import type { UserAPIKeyAuth } from "../types/auth";
 import type { Deployment } from "../types/router";
 import { PROXY_ADMIN_ROLE } from "../types/webUiSession";
-import type { RouterDeploymentsAccessor } from "./ModelsPageSupportEndpoints";
+import type { RouterDeploymentsAccessor } from "../router/RouterDeploymentsAccessor";
 import { buildModelGroupInfoResponse } from "./modelGroupBuilder";
 
 const LITELLM_SETTINGS_PARAM = "litellm_settings";

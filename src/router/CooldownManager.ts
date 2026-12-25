@@ -4,7 +4,7 @@
  */
 
 import type { AllowedFailsPolicy } from "../types/router";
-import { APIConnectionError, TimeoutError } from "./RouterErrors";
+import { APIConnectionError, TimeoutError } from "../core/api/RouterErrors";
 import { createModuleLogger } from "../core/utils/logger";
 import { readActiveFromBackend, hydrateActiveFromBackend } from "./CooldownRedisSync";
 import { CooldownErrorCategory, categorizeErrorForCooldown, getAllowedFailsForCategory } from "./CooldownErrorCategory";

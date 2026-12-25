@@ -12,7 +12,7 @@
  */
 import { Router } from "./Router";
 import { RoutingStrategyName } from "../types/router";
-import { RateLimitError, AuthenticationError, BadRequestError, NotFoundError, ContextWindowExceededError } from "./RouterErrors";
+import { RateLimitError, AuthenticationError, BadRequestError, NotFoundError, ContextWindowExceededError } from "../core/api/RouterErrors";
 import { installMockFetch, mkDeployment } from "./RouterTestHelpers";
 import {
 	shouldRetryThisErrorDelegate,

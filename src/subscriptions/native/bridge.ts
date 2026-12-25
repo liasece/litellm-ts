@@ -8,6 +8,7 @@
  * 这样 Router/端点的 fallback、SpendLog、隐私脱敏、超时与取消逻辑保持不变，
  * 同时不再需要独立的 Go HTTP 子进程。
  */
+import { isClientAbortError } from "../../core/http/ClientAbort";
 
 import { redactConfiguredSecrets } from "../../core/api/redactConfiguredSecrets";
 import { ApiError } from "../../core/api/ApiError";
@@ -20,7 +21,7 @@ import { llmOutputLimitClampedTotal, llmRecoveryProbesTotal } from "../../observ
 import { logger } from "../../core/utils/logger";
 import type { ProviderRequest } from "../../types/provider";
 import type { ProviderRequestExecutionOptions, ProviderRequestExecutionResult } from "../../router/ProviderRequestExecutionTypes";
-import { executeProviderRequest, isClientAbortError } from "../../router/ProviderRequestExecutor";
+import { executeProviderRequest } from "../../router/ProviderRequestExecutor";
 import { recordUpstreamStreamError, recordUpstreamIdentity, runWithUpstreamExchangeScope } from "../../router/UpstreamExchange";
 import { createUpstreamLogContext as createRecordedUpstreamLogContext } from "../../router/UpstreamLogContext";
 import { currentRequestAliasAllocation } from "../../router/RequestRoutingContext";
@@ -67,8 +68,7 @@ import type {
 	SubscriptionWireProtocol,
 } from "./types";
 
-/** URL scheme 前缀。 */
-const BRIDGE_SCHEME = "litellm-subscription://";
+import { BRIDGE_SCHEME } from "../../types/SubscriptionBridgeUrl";
 
 /** 公开的 Provider 注册表视图。 */
 export interface SubscriptionProviderLookup {
@@ -117,23 +117,6 @@ interface ExecutionContext {
 	readonly context: SubscriptionRequestContext;
 	/** 适配器。 */
 	readonly adapter: SubscriptionProviderAdapter;
-}
-
-/**
- * 判断 URL 是否由订阅桥承接。
- * @param url - Provider 生成的 URL
- */
-export function isSubscriptionBridgeUrl(url: string): boolean {
-	return url.startsWith(BRIDGE_SCHEME);
-}
-
-/**
- * 生成 Provider 使用的桥接 URL。
- * @param source - 账号来源
- * @param operation - 操作路径
- */
-export function subscriptionBridgeUrl(source: SubscriptionSource, operation: string): string {
-	return `${BRIDGE_SCHEME}${source}/${operation}`;
 }
 
 /**
@@ -1567,7 +1550,7 @@ export class SubscriptionBridge {
 		const stream = new ReadableStream<Uint8Array>({
 			start: async (controller) => {
 				const encoder = new TextEncoder();
-				const emit = (event: ProtocolEvent): void => {
+				const writeEvent = (event: ProtocolEvent): void => {
 					const payload = asRecord(event.data);
 					if (patchEvent !== undefined && payload) {
 						const transformed = patchEvent(context, payload);
@@ -1612,10 +1595,10 @@ export class SubscriptionBridge {
 						restoreToolNames(plan.toolNames, event.data);
 						if (translator) {
 							for (const translated of translator.push(event)) {
-								emit(translated);
+								writeEvent(translated);
 							}
 						} else {
-							emit(event);
+							writeEvent(event);
 						}
 					}
 					if (!sawResponsesTerminal) {
@@ -1624,7 +1607,7 @@ export class SubscriptionBridge {
 					}
 					if (translator) {
 						for (const translated of translator.flush()) {
-							emit(translated);
+							writeEvent(translated);
 						}
 					}
 					controller.close();

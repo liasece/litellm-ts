@@ -345,7 +345,7 @@ export class GeminiProvider implements ProviderConfig {
 		const options = { model: "", upstreamModel: "" };
 		const translator = createStreamTranslator("chat", "gemini", options);
 
-		const emit = (events: ProtocolEvent[]): ModelResponseStream[] => {
+		const translateChunks = (events: ProtocolEvent[]): ModelResponseStream[] => {
 			const chunks: ModelResponseStream[] = [];
 			for (const event of events) {
 				if (typeof event.data === "string") {
@@ -385,12 +385,12 @@ export class GeminiProvider implements ProviderConfig {
 						options.model = payload["modelVersion"];
 						options.upstreamModel = payload["modelVersion"];
 					}
-					for (const chunk of emit(translator.push({ data: payload }))) {
+					for (const chunk of translateChunks(translator.push({ data: payload }))) {
 						yield chunk;
 					}
 				}
 			}
-			for (const chunk of emit(translator.flush())) {
+			for (const chunk of translateChunks(translator.flush())) {
 				yield chunk;
 			}
 		} finally {

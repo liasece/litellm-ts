@@ -1,5 +1,5 @@
-import { isClientAbortError } from "../router/ProviderRequestExecutor";
-import { SpendLogStatus } from "../types/spend";
+import { isClientAbortError } from "../../core/http/ClientAbort";
+import { SpendLogStatus } from "../../types/spend";
 
 /** 失败请求落账时要写的状态与元数据；直接展开进 settle / fail 的参数。 */
 export interface FailureSpendOutcome {

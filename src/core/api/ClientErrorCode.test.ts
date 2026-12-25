@@ -6,7 +6,7 @@ import {
 	InternalServerError,
 	RateLimitError,
 	RouterRateLimitErrorBasic,
-} from "../../router/RouterErrors";
+} from "./RouterErrors";
 
 describe("classifyClientError 客户端可见错误分类", () => {
 	it("路由限流异常归类为可重试的 rate_limit_exceeded", () => {

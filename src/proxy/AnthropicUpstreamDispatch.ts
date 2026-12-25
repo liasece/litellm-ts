@@ -1,7 +1,3 @@
-import { hostedProvider } from "../subscriptions/SubscriptionProviders";
-import { trackIteratorLifetime } from "../router/TrackedStream";
-import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
-import { ForwardedAnthropicStreamError } from "./anthropic/nativeStream";
 /**
  * AnthropicUpstreamDispatch — Anthropic Messages 端点的上游派发与 fallback 链执行
  *
@@ -24,9 +20,13 @@ import { ForwardedAnthropicStreamError } from "./anthropic/nativeStream";
  *     本地 4xx 请求构造错误在 execute 之前抛出，天然不 fallback。
  *     与 Python 实测一致：GLM 400（1211 模型不存在 / 1309 套餐到期）也 fallback。
  */
+import { hostedProvider } from "../subscriptions/SubscriptionProviders";
+import { trackIteratorLifetime } from "../router/TrackedStream";
+import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
+import { ForwardedAnthropicStreamError } from "./anthropic/nativeStream";
 import { ApiError, type NoDeploymentsErrorInfo } from "../core/api/ApiError";
 import { createModuleLogger } from "../core/utils/logger";
-import { APIConnectionError } from "../router/RouterErrors";
+import { APIConnectionError } from "../core/api/RouterErrors";
 import { buildInvalidModelError, formatInvalidModelMessage } from "../router/RouterExecution";
 import { chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
 import { carryProviderFailure, providerFailureOf } from "../core/api/ProviderFailure";

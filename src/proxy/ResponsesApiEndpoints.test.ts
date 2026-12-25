@@ -6,7 +6,7 @@ import { ApiError } from "../core/api/ApiError";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
 import { Router } from "../router/Router";
 import type { Router as LiteLLMRouter } from "../router/Router";
-import { RouterRateLimitErrorBasic } from "../router/RouterErrors";
+import { RouterRateLimitErrorBasic } from "../core/api/RouterErrors";
 import { recordUpstreamExchange } from "../router/UpstreamExchange";
 import { RoutingStrategyName, type Deployment } from "../types/router";
 import { createEndpointSpendLifecycle } from "../spend/SpendReservation";

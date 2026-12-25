@@ -1,5 +1,5 @@
 import type { DrizzleDb } from "../core/db/Database";
-import { AuthRepository } from "./AuthRepository";
+import { AuthRepository } from "../auth/AuthRepository";
 import {
 	AuthRepositoryCache,
 	authCacheKey,

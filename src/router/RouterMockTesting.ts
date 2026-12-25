@@ -9,7 +9,7 @@
  */
 
 import type { FallbackHandler } from "./FallbackHandler";
-import { RateLimitError } from "./RouterErrors";
+import { RateLimitError } from "../core/api/RouterErrors";
 import { MockTestingFallbacks, MockTestingContextFallbacks, MockTestingContentPolicyFallbacks } from "./MockTesting";
 
 /**

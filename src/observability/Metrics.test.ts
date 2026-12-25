@@ -75,17 +75,10 @@ describe("MetricRegistry 基座", () => {
 		expect(value).toBeLessThanOrEqual(2);
 	});
 
-	it("注册表按登记顺序暴露指标并执行抓取回调", () => {
+	it("注册表按登记顺序暴露指标", () => {
 		const registry = new MetricRegistry();
 		const counter = registry.register(new Counter("a_total", "a"));
 		registry.register(new Gauge("b", "b"));
-		let hooked = false;
-		registry.onScrape(() => {
-			hooked = true;
-			throw new Error("抓取回调异常不能影响指标端点");
-		});
-		registry.runScrapeHooks();
-		expect(hooked).toBe(true);
 		expect(registry.metrics.map((metric) => metric.name)).toEqual(["a_total", "b"]);
 		expect(counter.labelNames).toEqual([]);
 	});

@@ -13,14 +13,15 @@ import WebSocket, { WebSocketServer } from "ws";
 import type { Request as ExpressRequest } from "express";
 import { ApiError } from "../../core/api/ApiError";
 import { runCommonChecks } from "../../auth/AuthChecks";
-import { expressRequest, guardUpgradeSocket, runMiddleware, writeUpgradeError } from "../../core/http/UpgradeRequest";
-import type { ServiceContainer } from "../../container";
+import { expressRequest, attachUpgradeRoute, type UpgradeRoute, runMiddleware, writeUpgradeError } from "../../core/http/UpgradeRequest";
+import type { DatabaseSocketAccess } from "../../auth/SocketAccess";
+import type { DatabaseRuntimeConfigService } from "../../usecases/runtime/DatabaseRuntimeConfigService";
 import { executeProviderRequest } from "../../router/ProviderRequestExecutor";
 import { getRecordedUpstreamIdentity, runWithUpstreamExchangeScope } from "../../router/UpstreamExchange";
 import type { UpstreamIdentity } from "../../router/UpstreamKeyIdentity";
 import type { Router } from "../../router/Router";
 import { buildDeploymentSpendInfo } from "../../router/RouterSpendInfo";
-import { hasNativeResponsesContent } from "../../proxy/NativeResponsesAccumulator";
+import { hasNativeResponsesContent } from "../../core/stream/NativeResponsesAccumulator";
 import { protectApiKeyForDb } from "../../spend/log/SpendLogPrivacy";
 import { resolveRequestSessionGroupKey } from "../../spend/sessionIdentity";
 import { markFirstContentFrame } from "../../spend/FirstContentFrame";
@@ -31,10 +32,15 @@ import type { Deployment } from "../../types/router";
 import type { ModelResponse } from "../../types/openai";
 import { CallType, SpendLogStatus } from "../../types/spend";
 import { createModuleLogger } from "../../core/utils/logger";
-import { subscriptionBridgeUrl } from "./bridge";
+import { subscriptionBridgeUrl } from "../../types/SubscriptionBridgeUrl";
 import { readSseEvents } from "../../protocol/sse";
 import { SUBSCRIPTION_PROVIDER_TO_SOURCE } from "./types";
 import type { SubscriptionSource } from "./types";
+
+interface ResponseSocketAccess extends DatabaseSocketAccess {
+	readonly router: Router;
+	readonly runtimeConfigService: Pick<DatabaseRuntimeConfigService, "runWithSnapshot">;
+}
 
 const logger = createModuleLogger("Subscription:ResponsesWS");
 
@@ -464,7 +470,11 @@ async function recordTurnFailureSpend(
  * @param base - 握手请求
  * @param body - 本轮 Responses 请求
  */
-async function authenticateTurn(container: ServiceContainer, base: ExpressRequest, body: Record<string, unknown>): Promise<ExpressRequest> {
+async function authenticateTurn(
+	container: ResponseSocketAccess,
+	base: ExpressRequest,
+	body: Record<string, unknown>,
+): Promise<ExpressRequest> {
 	const headers = { ...base.headers };
 	delete headers["upgrade"];
 	delete headers["connection"];
@@ -551,13 +561,24 @@ async function* receiveTurns(socket: WebSocket, interrupt: (frame: Record<string
 	}
 }
 
+interface SessionLifecycle {
+	readonly busy: Set<WebSocket>;
+	draining: boolean;
+}
+
 /**
  * 处理一条客户端的 Responses WebSocket 会话。
  * @param socket - 客户端连接
  * @param container - 服务容器
  * @param req - 握手请求
+ * @param lifecycle - 关闭期间只等待已经开始的推理轮次和结算
  */
-async function runSession(socket: WebSocket, container: ServiceContainer, req: ExpressRequest): Promise<void> {
+async function runSession(
+	socket: WebSocket,
+	container: ResponseSocketAccess,
+	req: ExpressRequest,
+	lifecycle: SessionLifecycle,
+): Promise<void> {
 	const router = container.router;
 	let previous:
 		| {
@@ -649,6 +670,9 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
 				send(socket, errorFrame(apiError.statusCode, apiError.message));
 				continue;
 			}
+			if (lifecycle.draining || socket.readyState !== WebSocket.OPEN) {
+				break;
+			}
 			// 握手可跨多轮，鉴权结果却可能变化。先核对本轮身份和会话声明，再接入上一轮输入；
 			// 独立 create 不继承上轮的客户端元数据，也不向上游补造请求字段。
 			const auth = turnReq.auth;
@@ -722,6 +746,7 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
 			const logRequest =
 				instructions !== undefined && request.instructions === undefined ? { ...request, instructions: instructions } : request;
 			const controller = new AbortController();
+			lifecycle.busy.add(socket);
 			active = controller;
 			interrupted = false;
 			const timeout = setTimeout(() => controller.abort(), TURN_TIMEOUT_MS);
@@ -769,6 +794,10 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
 			} finally {
 				clearTimeout(timeout);
 				active = undefined;
+				lifecycle.busy.delete(socket);
+				if (lifecycle.draining) {
+					socket.close(1001, "shutdown");
+				}
 			}
 		}
 	} finally {
@@ -781,7 +810,7 @@ async function runSession(socket: WebSocket, container: ServiceContainer, req: E
  * @param server - HTTP 服务器
  * @param container - 服务容器
  */
-export function registerSubscriptionResponsesWebSocket(server: HttpServer, container: ServiceContainer): void {
+export function registerSubscriptionResponsesWebSocket(server: HttpServer, container: ResponseSocketAccess): UpgradeRoute {
 	const webSocketServer = new WebSocketServer({
 		noServer: true,
 		perMessageDeflate: false,
@@ -791,37 +820,52 @@ export function registerSubscriptionResponsesWebSocket(server: HttpServer, conta
 		},
 	});
 	const paths = SUBSCRIPTION_RESPONSES_WS_PATHS;
-	let openConnections = 0;
+	const sessions = new Set<Promise<void>>();
+	const lifecycle: SessionLifecycle = { busy: new Set(), draining: false };
 
-	server.on("upgrade", (incoming, socket, head) => {
-		const url = new URL(incoming.url ?? "/", "http://127.0.0.1");
-		if (!paths.has(url.pathname)) {
-			return;
-		}
-		guardUpgradeSocket(socket);
-		void (async () => {
-			if (openConnections >= MAX_CONNECTIONS) {
-				throw ApiError.unavailable("Responses WebSocket 并发连接已达上限");
-			}
-			const req = expressRequest(incoming, url.pathname, url.searchParams);
-			await runMiddleware(container.authMiddleware, req);
-			await runMiddleware(container.authorizationGuard.middleware("inference"), req);
-			webSocketServer.handleUpgrade(incoming, socket, head, (downstream) => {
-				openConnections += 1;
-				void runSession(downstream, container, req)
-					.catch((error: unknown) => {
-						logger.warn("Responses WebSocket 会话异常结束", {
-							error: error instanceof Error ? error.message : String(error),
+	return attachUpgradeRoute(
+		server,
+		webSocketServer,
+		paths,
+		(incoming, socket, head, url) => {
+			void (async () => {
+				if (sessions.size >= MAX_CONNECTIONS) {
+					throw ApiError.unavailable("Responses WebSocket 并发连接已达上限");
+				}
+				const req = expressRequest(incoming, url.pathname, url.searchParams);
+				await runMiddleware(container.authMiddleware, req);
+				await runMiddleware(container.authorizationGuard.middleware("inference"), req);
+				// 并发鉴权完成时连接数可能已变；此处和登记之间没有异步间隙。
+				if (lifecycle.draining || sessions.size >= MAX_CONNECTIONS) {
+					throw ApiError.unavailable("Responses WebSocket 暂不可用");
+				}
+				webSocketServer.handleUpgrade(incoming, socket, head, (downstream) => {
+					const session = runSession(downstream, container, req, lifecycle)
+						.catch((error: unknown) => {
+							logger.warn("Responses WebSocket 会话异常结束", {
+								error: error instanceof Error ? error.message : String(error),
+							});
+						})
+						.finally(() => {
+							sessions.delete(session);
+							if (downstream.readyState === WebSocket.OPEN) {
+								downstream.close();
+							}
 						});
-					})
-					.finally(() => {
-						openConnections -= 1;
-					});
+					sessions.add(session);
+				});
+			})().catch((error: unknown) => {
+				writeUpgradeError(socket, error, "Responses WebSocket 连接失败");
 			});
-		})().catch((error: unknown) => {
-			writeUpgradeError(socket, error, "Responses WebSocket 连接失败");
-		});
-	});
-
-	server.once("close", () => webSocketServer.close());
+		},
+		async () => {
+			lifecycle.draining = true;
+			for (const client of webSocketServer.clients) {
+				if (!lifecycle.busy.has(client)) {
+					client.close(1001, "shutdown");
+				}
+			}
+			await Promise.all(sessions);
+		},
+	);
 }

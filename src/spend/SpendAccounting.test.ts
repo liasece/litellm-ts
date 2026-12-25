@@ -40,7 +40,7 @@ import { estimateRouterSpendReservation } from "./SpendReservation";
 import { costTrackingConfigService } from "../cost/CostTrackingConfig";
 import { logger } from "../core/utils/logger";
 import { CallType, SpendLogStatus } from "../types/spend";
-import { BadRequestError } from "../router/RouterErrors";
+import { BadRequestError } from "../core/api/RouterErrors";
 import { noteAppliedFeature, runWithAppliedFeatures } from "../router/AppliedFeatures";
 import { recordUpstreamExchange, runWithUpstreamExchangeScope } from "../router/UpstreamExchange";
 

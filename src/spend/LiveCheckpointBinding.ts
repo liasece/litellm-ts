@@ -10,7 +10,7 @@
  * `new StreamingCheckpointScheduler(bindLiveCheckpoint(...))`。
  */
 
-import { publishLiveResponse, registerLiveResponse, unregisterLiveResponse } from "./LiveResponseRegistry";
+import { publishLiveResponse, registerLiveResponse, getLiveResponse } from "./LiveResponseRegistry";
 import type { StreamingCheckpointWriteOptions } from "./StreamingCheckpointScheduler";
 
 /**
@@ -29,19 +29,25 @@ export function bindLiveCheckpoint<T>(
 	write: (checkpoint: T, options: StreamingCheckpointWriteOptions) => void | Promise<unknown>;
 	onDispose: () => void;
 } {
-	registerLiveResponse(requestId, serialize);
+	const release = registerLiveResponse(requestId, serialize);
+	const entry = getLiveResponse(requestId);
 	return {
 		serialize: serialize,
 		write: (checkpoint: T, options: StreamingCheckpointWriteOptions): void | Promise<unknown> => {
-			// 先发布到内存：订阅中的详情页在 400ms 窗口结束时立刻拿到新内容，不经过数据库。
-			publishLiveResponse(requestId, checkpoint);
+			// 重试替换执行流后，旧流的迟到写入不得覆盖新流的快照。
+			const current = getLiveResponse(requestId);
+			if (current && current !== entry) {
+				return undefined;
+			}
+			// 快照被内存上限淘汰时仍应保留最终落库。
+			if (current) {
+				publishLiveResponse(requestId, checkpoint);
+			}
 			if (!options.final) {
 				return undefined;
 			}
 			return persistFinal(checkpoint);
 		},
-		onDispose: (): void => {
-			unregisterLiveResponse(requestId);
-		},
+		onDispose: release,
 	};
 }
