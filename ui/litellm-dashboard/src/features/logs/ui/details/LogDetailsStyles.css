@@ -127,7 +127,7 @@
  * 列内单列排布。
  *
  * 拆成三列之后每列只有抽屉的一半宽，列内再分两栏会把「标签: 值」挤成断字，所以字段在列内
- * 竖着排。用量列的三段进度条要横向空间，例外地保留两栏，费用明细仍然横跨整列。
+ * 竖着排。用量字段也按实际可用宽度分栏，避免缓存、输入、输出三组数字互相挤压。
  */
 .ld-request-details__column .ld-descriptions {
 	grid-template-columns: minmax(0, 1fr);
@@ -150,6 +150,22 @@
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	column-gap: 16px;
+}
+.ld-usage-fields {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+}
+.ld-usage-fields > div {
+	flex-wrap: wrap;
+	row-gap: 2px;
+}
+.ld-usage-fields .logs-tokens {
+	display: flex;
+	flex-wrap: wrap;
+	row-gap: 4px;
+}
+.ld-usage-fields .logs-metric {
+	width: auto;
+	flex: 1 0 max-content;
 }
 .ld-descriptions > div,
 .ld-usage-fields > div {
@@ -174,6 +190,37 @@
 .ld-usage-fields > div > :nth-child(2) {
 	min-width: 0;
 	overflow-wrap: break-word;
+}
+/* 详情抽屉的跟踪栏在平板上仍占用 224px。表头独立于滚动区，详情按可读宽度换行。 */
+@media (max-width: 1199px) {
+	.ld-request-details__columns {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+	}
+	.ld-request-details__column + .ld-request-details__column {
+		border-left: 0;
+		padding-left: 0;
+		border-top: 1px solid var(--ui-border-subtle);
+		padding-top: 12px;
+	}
+}
+@media (max-width: 575px) {
+	.ld-content {
+		padding: 12px 10px 0;
+	}
+	.ld-descriptions > div,
+	.ld-usage-fields > div {
+		flex-wrap: wrap;
+		row-gap: 2px;
+	}
+	.ld-descriptions > div > :nth-child(2),
+	.ld-usage-fields > div > :nth-child(2) {
+		overflow-wrap: anywhere;
+		max-width: 100%;
+	}
+}
+.ld-model-value.model-name {
+	flex-wrap: nowrap;
 }
 .ld-model-value {
 	display: inline-flex;
@@ -229,10 +276,11 @@
  */
 .ld-descriptions__usage {
 	display: inline-flex;
-	flex: 1 1 auto;
+	flex: 1 1 180px;
 	min-width: 0;
 	align-items: center;
 	gap: 8px;
+	flex-wrap: wrap;
 }
 /* 气泡的锚点是 inline-flex，不会自己撑满字段行；不撑满时三段格子只按内容宽排，
    同一个字段的 TPS 行却铺满整行，两行读起来就不是一套东西。 */
@@ -241,7 +289,7 @@
 	min-width: 0;
 }
 /* 费用区自己是一整块明细，横跨用量列两列，不跟着字段行分栏。 */
-.ld-usage-fields > .ld-usage-fields__costs {
+.ld-usage-fields__costs {
 	grid-column: 1 / -1;
 	display: block;
 	border-top: 1px solid #f3f4f6;
@@ -312,7 +360,7 @@
 	max-width: 672px;
 }
 .ld-costs__row > span:first-child {
-	width: 33.333333%;
+	width: max(36%, 8em);
 	flex: none;
 	color: #4b5563;
 }

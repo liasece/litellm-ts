@@ -125,21 +125,13 @@ export function parseSpendLogDate(raw: unknown, mode: "ui" | "v2"): Date {
 			throw new Error(`Invalid date format: ${JSON.stringify(value)}. Expected: 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'`);
 		}
 	}
-	const dateOnly = V2_DATE_REGEX.test(value);
-	const [datePart, timePart = "00:00:00"] = value.split(" ");
-	const [yearStr, monthStr, dayStr] = datePart!.split("-");
-	const [hourStr = "00", minuteStr = "00", secondStr = "00"] = timePart.split(":");
-	const year = Number(yearStr);
-	const month = Number(monthStr);
-	const day = Number(dayStr);
-	const hour = Number(hourStr);
-	const minute = Number(minuteStr);
-	const second = Number(secondStr);
-	// 仅 v2 的 date-only 模式按日期 00:00:00 UTC 构造；其余按时间精确构造。
-	if (dateOnly) {
-		return new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
+	// 原生解析会把不存在的月末日期顺延到下个月，回读 UTC 时间以拒绝这种隐式修正。
+	const iso = (V2_DATE_REGEX.test(value) ? value + "T00:00:00" : value.replace(" ", "T")) + ".000Z";
+	const date = new Date(iso);
+	if (!Number.isFinite(date.getTime()) || date.toISOString() !== iso || value.startsWith("0000-")) {
+		throw new Error("Invalid date format: " + JSON.stringify(value));
 	}
-	return new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+	return date;
 }
 
 /**

@@ -29,6 +29,7 @@ import LogsProviderWarningsComponent from "./LogsProviderWarningsComponent.vue";
 import LogsSettingsDialogComponent from "./LogsSettingsDialogComponent.vue";
 import KeyDetailDrawerComponent from "../../virtual-keys/ui/KeyDetailDrawerComponent.vue";
 import { keyInfo } from "../../virtual-keys/api/VirtualKeysApi";
+import { safeKeySearch } from "../../virtual-keys/logic/KeySearchLogic";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import type { VirtualKey } from "../../virtual-keys/support/VirtualKeyModels";
 const auth = useAuthenticationStore(),
@@ -271,8 +272,17 @@ const activeFilters = computed<UiTableActiveFilter[]>(() => {
 	}
 	return entries;
 });
-function applyLogFilters(entries: readonly UiTableActiveFilter[]): void {
+async function applyLogFilters(entries: readonly UiTableActiveFilter[]): Promise<void> {
 	const patch = logColumnPatch(entries);
+	const hash = patch[FILTER_KEYS.KEY_HASH];
+	if (hash && /^sk-/i.test(hash.trim())) {
+		try {
+			patch[FILTER_KEYS.KEY_HASH] = await safeKeySearch(hash);
+		} catch {
+			notificationManager.error(t("Use an alias or a key ID. This browser cannot hash keys locally."));
+			return;
+		}
+	}
 	if (patch[FILTER_KEYS.MODEL]) {
 		modelSelections.value = new Map(
 			entries.filter((entry) => entry.key === FILTER_KEYS.MODEL && entry.value).map((entry) => [entry.value, entry]),

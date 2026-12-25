@@ -188,7 +188,7 @@ export class SpendReportingRepository extends BaseRepository {
 			conditions.push(eq(liteLLM_SpendLogs.request_id, args.requestId));
 		}
 		if (args.model !== undefined) {
-			conditions.push(eq(spendLogExecutionModelSql(), args.model));
+			conditions.push(or(eq(spendLogExecutionModelSql(), args.model), eq(liteLLM_SpendLogs.model_group, args.model)) as SQL);
 		}
 		if (args.modelId !== undefined) {
 			if (typeof args.modelId === "string") {

@@ -15,6 +15,37 @@ const failure = [
 ];
 
 describe("日志列表表头筛选", () => {
+	it("跨页请求失败保留当前页和详情，再次导航可成功", async () => {
+		let failed = true;
+		const list = createLogsListStore({
+			scope,
+			api: {
+				list: async (params) => {
+					const page = Number(params.get("page"));
+					if (page === 2 && failed) throw new Error("offline");
+					return {
+						page,
+						page_size: 2,
+						total_pages: 2,
+						total: 3,
+						data: (page === 1 ? ["a", "b"] : ["c"]).map((request_id) => ({ request_id, startTime: "2026-01-01T00:00:00Z" })),
+					};
+				},
+			},
+		});
+		try {
+			await list.refresh();
+			list.setSelectedRequestId("b");
+			expect(await list.navigateLog(1)).toBeNull();
+			expect(list.state.currentPage).toBe(1);
+			expect(list.state.selectedRequestId).toBe("b");
+			failed = false;
+			expect((await list.navigateLog(1))?.request_id).toBe("c");
+			expect(list.state.currentPage).toBe(2);
+		} finally {
+			list.dispose();
+		}
+	});
 	it("跨列组合与顺序无关，清除模型不影响失败条件", () => {
 		for (const columns of [
 			[models, failure],

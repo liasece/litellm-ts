@@ -98,6 +98,9 @@ export function createLogsListStore(options: LogsListOptions) {
 		queued = null;
 	}
 	async function refresh(manual = true): Promise<void> {
+		await fetchPage(manual);
+	}
+	async function fetchPage(manual: boolean, step?: { page: number; id: string; offset: number }): Promise<LogEntry | undefined> {
 		clearQueued();
 		if (disposed || state.activeTab !== "request logs") return;
 		const current = ++generation;
@@ -112,9 +115,19 @@ export function createLogsListStore(options: LogsListOptions) {
 		state.fetching = manual;
 		state.error = null;
 		try {
-			const next = await api.list(logsQuery(state, options.scope()), controller.signal);
-			if (disposed || generation !== current) return;
+			const next = await api.list(logsQuery(step ? { ...state, currentPage: step.page } : state, options.scope()), controller.signal);
+			if (disposed || generation !== current || controller.signal.aborted) return;
+			// 跨页导航只在目标行可用时提交页码、选中项和实时订阅。失败后仍可从原行重试。
+			let target: LogEntry | undefined;
+			if (step) {
+				target = step.offset > 0 ? next.data[0] : next.data[next.data.length - 1];
+				if (!target || state.selectedRequestId !== step.id || next.page !== step.page) return;
+				state.currentPage = step.page;
+				setSelectedRequestId(target.request_id);
+				reconcileLiveTail();
+			}
 			page.value = shareLogRows(page.value, next);
+			return target;
 		} catch (error: unknown) {
 			if (!disposed && generation === current) {
 				// 被更新的一次刷新 abort 属于正常替换，只在超时与真实失败时提示。
@@ -131,6 +144,8 @@ export function createLogsListStore(options: LogsListOptions) {
 		}
 	}
 	function schedule(delay = 0): void {
+		generation++;
+		request?.abort();
 		syncUrl();
 		clearQueued();
 		queued = setTimeout(() => {
@@ -235,14 +250,8 @@ export function createLogsListStore(options: LogsListOptions) {
 			setSelectedRequestId(plan.row.request_id);
 			return plan.row;
 		}
-		state.currentPage = plan.page as number;
-		syncUrl();
-		await refresh(false);
-		// 目标行是新页的首行或末行；翻页途中列表可能被实时通知重排，所以按翻页方向取。
-		const landed = offset > 0 ? page.value.data[0] : page.value.data[page.value.data.length - 1];
-		if (!landed) return null;
-		setSelectedRequestId(landed.request_id);
-		return landed;
+		if (plan.page === null) return null;
+		return (await fetchPage(false, { page: plan.page, id: currentId, offset })) ?? null;
 	}
 	/**
 	 * 通过 request ID 找回当前页之外的日志，供 URL 深链接恢复详情抽屉。

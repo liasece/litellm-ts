@@ -877,6 +877,24 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				expect(res.status).toBe(200);
 			});
 
+			it("结算后仍可按请求别名筛选并统计总数", async () => {
+				const { db, calls } = makeMockDb({ data: [], count: [{ count: 0 }] });
+				await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH)).get("/spend/logs/ui?model=demo-alias").expect(200);
+				const count = calls.find((call) => call.hasCount);
+				expect(count?.whereSql).toContain("model_group");
+				expect(count?.whereSql?.match(/demo-alias/g)?.length).toBeGreaterThanOrEqual(2);
+			});
+
+			it.each(["ui?start_date=2025-02-29 00:00:00", "v2?start_date=2025-01-01 25:60:00&end_date=2025-02-01"])(
+				"拒绝溢出的日志日期 %s",
+				async (path) => {
+					const { db } = makeMockDb({ data: [], count: [{ count: 0 }] });
+					await request(makeAppWithAuth(db, PROXY_ADMIN_AUTH))
+						.get("/spend/logs/" + path)
+						.expect(400);
+				},
+			);
+
 			it("model_id 重复传多个部署 ID 时按 IN 过滤", async () => {
 				// Logs 的 Model 列多选后，URL/查询用重复的 model_id 表达多个部署 ID。
 				// 单值仍是等值；两个及以上必须走 IN，否则「任一命中」会被错误地当成 AND。

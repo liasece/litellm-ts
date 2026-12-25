@@ -78,6 +78,7 @@ export function logColumnPatch(entries: readonly { key: string; value: string }[
 
 /** 所有入口共用同一个约束，避免工具栏、移除标签或恢复链接后留下不可编辑的条件。 */
 export function normalizeLogFilters(filters: LogFilterState): LogFilterState {
+	if (/^sk-/i.test(filters[FILTER_KEYS.KEY_HASH].trim())) filters = { ...filters, [FILTER_KEYS.KEY_HASH]: "" };
 	if (LOG_ERROR_STATUSES.includes(filters[FILTER_KEYS.STATUS])) return filters;
 	return { ...filters, [FILTER_KEYS.ERROR_CODE]: "", [FILTER_KEYS.ERROR_MESSAGE]: "" };
 }

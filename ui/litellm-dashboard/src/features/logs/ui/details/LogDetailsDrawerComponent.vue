@@ -332,6 +332,8 @@ onBeforeUnmount(() => {
 									><ModelName
 										v-if="isModelRow(row)"
 										:model="row.model"
+										:truncate="true"
+										:title="eventDisplayName(row)"
 										:name="eventDisplayName(row)"
 										:provider="row.custom_llm_provider"
 										:size="12"

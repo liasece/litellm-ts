@@ -35,61 +35,64 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 		<UiAlert v-if="store.state.error" type="error" style="margin-bottom: 16px">{{ store.state.error }}</UiAlert>
 		<div v-if="store.state.loading" style="text-align: center; padding: 24px"><UiSpinner /></div>
 		<template v-else>
-			<UiFormField horizontal>
-				<template #label
-					><span class="logs-settings-label"
-						><span>{{ t("Store Prompts in Spend Logs") }}</span
-						><UiTooltip
-							:content="
-								description(
-									'store_prompts_in_spend_logs',
-									t('When enabled, prompts will be stored in spend logs for tracking and analysis purposes.'),
-								)
-							"
-							><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
-				></template>
-				<div class="logs-settings-switch">
-					<UiSwitch
-						:model-value="store.state.storePrompts"
-						@update:model-value="store.setPrompts"
-						:label="t('Store Prompts in Spend Logs')"
-					/>
-				</div>
-			</UiFormField>
-			<UiFormField horizontal>
-				<template #label
-					><span class="logs-settings-label"
-						><span>{{ t("Store Upstream Logs in Spend Logs") }}</span
-						><UiTooltip
-							:content="
-								description(
-									'store_upstream_logs_in_spend_logs',
-									t(
-										'When enabled, the transformed request sent to the provider and the provider response will be stored in spend logs.',
-									),
-								)
-							"
-							><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
-				></template>
-				<div class="logs-settings-switch">
-					<UiSwitch
-						:model-value="store.state.storeUpstream"
-						@update:model-value="store.setUpstream"
-						:label="t('Store Upstream Logs in Spend Logs')"
-					/>
-				</div>
-			</UiFormField>
-			<UiFormField horizontal>
-				<template #label
-					><span class="logs-settings-label"
-						><span>{{ t("Maximum Spend Logs Retention Period (Optional)") }}</span
-						><UiTooltip :content="description('maximum_spend_logs_retention_period', retentionHelp())"
-							><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
-				></template>
-				<UiInput :model-value="store.state.retention" @update:model-value="store.setRetention" placeholder="e.g., 7d, 30d"
-					><template #prefix><UiIcon name="ClockCircleOutlined" /></template
-				></UiInput>
-			</UiFormField>
+			<UiButton v-if="!store.state.loaded" @click="store.load">{{ t("Retry") }}</UiButton>
+			<template v-else>
+				<UiFormField horizontal>
+					<template #label
+						><span class="logs-settings-label"
+							><span>{{ t("Store Prompts in Spend Logs") }}</span
+							><UiTooltip
+								:content="
+									description(
+										'store_prompts_in_spend_logs',
+										t('When enabled, prompts will be stored in spend logs for tracking and analysis purposes.'),
+									)
+								"
+								><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
+					></template>
+					<div class="logs-settings-switch">
+						<UiSwitch
+							:model-value="store.state.storePrompts"
+							@update:model-value="store.setPrompts"
+							:label="t('Store Prompts in Spend Logs')"
+						/>
+					</div>
+				</UiFormField>
+				<UiFormField horizontal>
+					<template #label
+						><span class="logs-settings-label"
+							><span>{{ t("Store Upstream Logs in Spend Logs") }}</span
+							><UiTooltip
+								:content="
+									description(
+										'store_upstream_logs_in_spend_logs',
+										t(
+											'When enabled, the transformed request sent to the provider and the provider response will be stored in spend logs.',
+										),
+									)
+								"
+								><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
+					></template>
+					<div class="logs-settings-switch">
+						<UiSwitch
+							:model-value="store.state.storeUpstream"
+							@update:model-value="store.setUpstream"
+							:label="t('Store Upstream Logs in Spend Logs')"
+						/>
+					</div>
+				</UiFormField>
+				<UiFormField horizontal>
+					<template #label
+						><span class="logs-settings-label"
+							><span>{{ t("Maximum Spend Logs Retention Period (Optional)") }}</span
+							><UiTooltip :content="description('maximum_spend_logs_retention_period', retentionHelp())"
+								><UiIcon name="QuestionCircleOutlined" /></UiTooltip></span
+					></template>
+					<UiInput :model-value="store.state.retention" @update:model-value="store.setRetention" placeholder="e.g., 7d, 30d"
+						><template #prefix><UiIcon name="ClockCircleOutlined" /></template
+					></UiInput>
+				</UiFormField>
+			</template>
 			<div class="logs-extra-columns-title">{{ t("Additional columns") }}</div>
 			<UiFormField :label="t('Show extra columns')" horizontal>
 				<template #label
@@ -116,9 +119,13 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 		</template>
 		<template #footer
 			><UiButton :disabled="store.state.loading || store.state.saving" @click="store.setOpen(false)">{{ t("Cancel") }}</UiButton
-			><UiButton variant="primary" :loading="store.state.saving" :disabled="store.state.loading" @click="store.save">{{
-				store.state.saving ? "Saving..." : t("Save Settings")
-			}}</UiButton></template
+			><UiButton
+				variant="primary"
+				:loading="store.state.saving"
+				:disabled="!store.state.loaded || store.state.loading"
+				@click="store.save"
+				>{{ store.state.saving ? t("Saving...") : t("Save Settings") }}</UiButton
+			></template
 		>
 	</UiDialog>
 </template>

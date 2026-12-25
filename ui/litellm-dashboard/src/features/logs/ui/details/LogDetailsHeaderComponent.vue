@@ -56,6 +56,8 @@ const errorCode = computed(() => {
 				:provider="model.provider"
 				:size="28"
 				:show-icon="!model.toolLogo"
+				:truncate="true"
+				:title="log.model || model.executed"
 				variant="strong"
 			/><span v-if="providerName" class="ld-secondary"
 				><ProviderLogo v-if="provider?.logo" :provider="providerName" :logo="provider.logo" />{{ providerName }}</span
@@ -63,7 +65,8 @@ const errorCode = computed(() => {
 		</div>
 		<div class="ld-header__request">
 			<span class="ld-header__request-id" :title="log.request_id"
-				>{{ log.request_id }}<LogDetailsCopyComponent :text="log.request_id" :label="t('Copy Request ID')"
+				><span>{{ log.request_id }}</span
+				><LogDetailsCopyComponent :text="log.request_id" :label="t('Copy Request ID')"
 			/></span>
 			<div class="ld-header__navigation">
 				<span v-if="position" class="ld-header__position" :aria-label="t('Position in filtered results')"

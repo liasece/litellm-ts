@@ -117,7 +117,12 @@ export const LOGS_OPTIONAL_COLUMNS: readonly { id: LogsOptionalColumnId; label: 
 			return t("Key Hash");
 		},
 	},
-	{ id: "user", label: "Internal User" },
+	{
+		id: "user",
+		get label() {
+			return t("Internal User");
+		},
+	},
 	{
 		id: "end_user",
 		get label() {

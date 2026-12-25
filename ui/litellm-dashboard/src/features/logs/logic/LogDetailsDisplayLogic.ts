@@ -1,4 +1,4 @@
-import { t } from "@/features/platform/i18n/Locale";
+import { locale, t } from "@/features/platform/i18n/Locale";
 import type { LogEntry } from "../support/LogsModels";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import notificationManager from "../../notifications/logic/NotificationManager";
@@ -137,71 +137,26 @@ export function upstreamRequest(proxy: unknown, messages: unknown): { request: u
 		response: formatData(record.upstream_response),
 	};
 }
-const pad = (value: number, length = 2) => String(value).padStart(length, "0");
 export function detailDate(value: unknown, iso = false): string {
 	if (typeof value !== "string" && !(value instanceof Date)) return t("Invalid date");
 	const date = new Date(value);
 	if (!Number.isFinite(date.getTime())) return t("Invalid date");
-	if (iso)
-		return (
-			date.getFullYear() +
-			"-" +
-			pad(date.getMonth() + 1) +
-			"-" +
-			pad(date.getDate()) +
-			"T" +
-			pad(date.getHours()) +
-			":" +
-			pad(date.getMinutes()) +
-			":" +
-			pad(date.getSeconds()) +
-			"." +
-			pad(date.getMilliseconds(), 3) +
-			"Z"
-		);
-	const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-	return (
-		months[date.getMonth()] +
-		" " +
-		date.getDate() +
-		", " +
-		date.getFullYear() +
-		" " +
-		(date.getHours() % 12 || 12) +
-		":" +
-		pad(date.getMinutes()) +
-		":" +
-		pad(date.getSeconds()) +
-		" " +
-		(date.getHours() < 12 ? "AM" : "PM")
-	);
+	if (iso) return date.toISOString();
+	return date.toLocaleString(locale.value, { dateStyle: "medium", timeStyle: "medium" });
 }
 export function relativeDetailDate(value: string, now = Date.now()): string {
-	const seconds = Math.round(Math.abs(now - new Date(value).getTime()) / 1000);
-	if (!Number.isFinite(seconds)) return t("Invalid date");
-	const phrase =
-		seconds < 45
-			? "a few seconds"
-			: seconds < 90
-				? "a minute"
-				: seconds < 2700
-					? Math.round(seconds / 60) + " minutes"
-					: seconds < 5400
-						? "an hour"
-						: seconds < 79200
-							? Math.round(seconds / 3600) + " hours"
-							: seconds < 129600
-								? "a day"
-								: seconds < 2246400
-									? Math.round(seconds / 86400) + " days"
-									: seconds < 3888000
-										? "a month"
-										: seconds < 29808000
-											? Math.round(seconds / 2592000) + " months"
-											: seconds < 47088000
-												? "a year"
-												: Math.round(seconds / 31536000) + " years";
-	return new Date(value).getTime() > now ? "in " + phrase : phrase + " ago";
+	const delta = (new Date(value).getTime() - now) / 1000;
+	if (!Number.isFinite(delta)) return t("Invalid date");
+	const units = [
+		["year", 31536000],
+		["month", 2592000],
+		["day", 86400],
+		["hour", 3600],
+		["minute", 60],
+		["second", 1],
+	] as const;
+	const [unit, size] = units.find(([, seconds]) => Math.abs(delta) >= seconds) ?? ["second", 1];
+	return new Intl.RelativeTimeFormat(locale.value, { numeric: "auto" }).format(Math.round(delta / size), unit);
 }
 export function sessionStats(logs: LogEntry[]) {
 	const starts = logs.map((log) => new Date(log.startTime).getTime()).filter(Number.isFinite),

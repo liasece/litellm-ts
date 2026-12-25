@@ -253,7 +253,11 @@
 .ld-header__request-id {
 	flex: 1;
 	min-width: 0;
-	display: block;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.ld-header__request-id > span {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -305,8 +309,51 @@
 	font-size: 12px;
 }
 
+.ld-sidebar-toggle + .ld-main .ld-header__model {
+	padding-left: 36px;
+}
+.ld-header__status,
+.ld-header__time {
+	flex-wrap: wrap;
+}
+.ld-header__status .ui-tag,
+.ld-header__model > .ld-secondary {
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
 /* 手机：抽屉内先列出 trace/session 再读详情，避免 224px 侧栏把正文压成一列字符。 */
 @media (max-width: 767px) {
+	.ld-header {
+		padding: 10px 12px;
+	}
+	.ld-header__request {
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.ld-header__request-id {
+		flex-basis: 100%;
+	}
+	.ld-header__navigation {
+		width: 100%;
+		justify-content: space-between;
+		gap: 2px;
+		flex-wrap: wrap;
+	}
+	.ld-header__navigation kbd,
+	.ld-header__divider {
+		display: none;
+	}
+	.ld-header__time,
+	.ld-header__status {
+		gap: 4px;
+	}
+	.ld-header__time {
+		color: var(--ui-text-secondary);
+	}
+	.ld-header__status .ui-tag {
+		margin: 0;
+	}
 	.ld-layout {
 		flex-direction: column;
 	}
@@ -324,7 +371,7 @@
 		min-height: 0;
 	}
 	.ld-main__scroll {
-		padding-bottom: 16px;
+		padding-bottom: calc(16px + env(safe-area-inset-bottom));
 	}
 	/* 详情字段在手机上单列排布，避免值被挤成两行单词断字。 */
 	.ld-descriptions {

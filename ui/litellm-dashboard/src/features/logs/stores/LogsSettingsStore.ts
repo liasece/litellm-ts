@@ -25,6 +25,7 @@ export function createLogsSettingsStore(api: Pick<typeof proxyConfigApi, "list" 
 	const columns = ref<LogsOptionalColumnId[]>(readColumns());
 	const state = reactive({
 		open: false,
+		loaded: false,
 		loading: false,
 		saving: false,
 		error: null as string | null,
@@ -37,6 +38,7 @@ export function createLogsSettingsStore(api: Pick<typeof proxyConfigApi, "list" 
 		disposed = false;
 	async function load() {
 		const current = ++generation;
+		state.loaded = false;
 		state.loading = true;
 		state.error = null;
 		try {
@@ -44,8 +46,10 @@ export function createLogsSettingsStore(api: Pick<typeof proxyConfigApi, "list" 
 			if (disposed || current !== generation) return;
 			state.fields = fields;
 			const value = (name: string) => fields.find((field) => field.field_name === name)?.field_value;
-			state.storePrompts = Boolean(value("store_prompts_in_spend_logs"));
-			state.storeUpstream = Boolean(value("store_upstream_logs_in_spend_logs"));
+			const enabled = (name: string) => value(name) === true || value(name) === "true";
+			state.storePrompts = enabled("store_prompts_in_spend_logs");
+			state.storeUpstream = enabled("store_upstream_logs_in_spend_logs");
+			state.loaded = true;
 			state.retention =
 				typeof value("maximum_spend_logs_retention_period") === "string"
 					? String(value("maximum_spend_logs_retention_period"))
@@ -70,12 +74,15 @@ export function createLogsSettingsStore(api: Pick<typeof proxyConfigApi, "list" 
 		}
 	}
 	async function save() {
-		if (state.loading || state.saving) return;
+		if (disposed || !state.loaded || state.loading || state.saving) return;
 		state.saving = true;
 		state.error = null;
 		try {
-			if (!state.retention.trim())
-				await api.deleteField("general_settings", "maximum_spend_logs_retention_period").catch(() => undefined);
+			const retention = state.fields.find((field) => field.field_name === "maximum_spend_logs_retention_period");
+			if (!state.retention.trim() && retention && (retention.stored_in_db ?? Boolean(retention.field_value))) {
+				await api.deleteField("general_settings", "maximum_spend_logs_retention_period");
+				retention.stored_in_db = false;
+			}
 			await api.update({
 				general_settings: {
 					store_prompts_in_spend_logs: state.storePrompts,
