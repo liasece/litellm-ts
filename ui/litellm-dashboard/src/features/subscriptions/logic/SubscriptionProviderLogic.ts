@@ -60,6 +60,36 @@ export function subscriptionProviderConsoleUrl(providerSlug: string): string {
 }
 
 /**
+ * 订阅 Provider 的套餐与定价页面。
+ *
+ * 控制台是「已经买了什么、还剩多少」的地方，定价页是「还能买什么」的地方：同一家的两个
+ * 入口经常不在一个域名下（Claude 的账单在 claude.ai、定价在 claude.com；xAI 的账单在
+ * grok.com、套餐说明在 grok.com/pricing），所以两张表分开维护，不互相推导。
+ *
+ * DevEco Code 没有定价页：它的内置模型走华为开发者账号的免费通道（官方口径是单账号
+ * 每分钟 50 次请求，未公布总量上限），充值、套餐和积分是华为云码道的另一套账号体系。
+ * 指向码道的价格页会让读者以为在这里能买到 DevEco Code 的套餐，所以留空不渲染。
+ */
+export const SUBSCRIPTION_PROVIDER_PRICING_URLS: Readonly<Record<string, string>> = {
+	[subscription_provider_slugs.codex]: "https://chatgpt.com/codex/pricing",
+	[subscription_provider_slugs.commandCode]: "https://commandcode.ai/pricing",
+	[subscription_provider_slugs.openCodeGo]: "https://opencode.ai/pricing",
+	[subscription_provider_slugs.openKodo]: "https://openkodo.ai/pricing",
+	[subscription_provider_slugs.kimi]: "https://www.kimi.com/membership/pricing",
+	[subscription_provider_slugs.claude]: "https://claude.com/pricing",
+	[subscription_provider_slugs.antigravity]: "https://antigravity.google/pricing",
+	[subscription_provider_slugs.xai]: "https://grok.com/pricing",
+};
+
+/**
+ * 取订阅 Provider 的定价页地址；未登记的 slug 返回空串，界面据此不渲染入口。
+ * @param providerSlug - 公开 Provider slug
+ */
+export function subscriptionProviderPricingUrl(providerSlug: string): string {
+	return SUBSCRIPTION_PROVIDER_PRICING_URLS[providerSlug.trim().toLowerCase()] ?? "";
+}
+
+/**
  * 账号行保存的是来源名（例如 codex），名称和图标要回到公开 slug 才能从 Provider 目录查询。
  * 未登记的来源返回空串，由调用方按原始值兜底。
  */

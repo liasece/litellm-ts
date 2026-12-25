@@ -27,6 +27,7 @@ import {
 	SUBSCRIPTION_PROVIDER_SLUGS,
 	providerSlugFromValue,
 	subscriptionProviderConsoleUrl,
+	subscriptionProviderPricingUrl,
 } from "../logic/SubscriptionProviderLogic";
 
 const route = useRoute(),
@@ -46,6 +47,7 @@ const providers = SUBSCRIPTION_PROVIDER_SLUGS.map((slug) => {
 		logo: identity.logo,
 		source: SUBSCRIPTION_PROVIDER_ACCOUNT_SOURCES[slug] ?? "",
 		consoleUrl: subscriptionProviderConsoleUrl(slug),
+		pricingUrl: subscriptionProviderPricingUrl(slug),
 	};
 });
 const accountsBySource = computed(() => {
@@ -227,13 +229,26 @@ onBeforeUnmount(store.dispose);
 								<h2>{{ provider.label }}</h2>
 								<a
 									v-if="provider.consoleUrl"
-									class="subscription-provider-console"
+									class="subscription-provider-link"
 									:href="provider.consoleUrl"
 									target="_blank"
 									rel="noopener noreferrer"
 									:aria-label="t('Open the {provider} console (opens in a new tab)', { provider: provider.label })"
 								>
 									{{ t("Console") }}
+									<UiIcon name="ExportOutlined" :size="12" />
+								</a>
+								<a
+									v-if="provider.pricingUrl"
+									class="subscription-provider-link"
+									:href="provider.pricingUrl"
+									target="_blank"
+									rel="noopener noreferrer"
+									:aria-label="
+										t('Open the {provider} plans and pricing (opens in a new tab)', { provider: provider.label })
+									"
+								>
+									{{ t("Pricing") }}
 									<UiIcon name="ExportOutlined" :size="12" />
 								</a>
 							</div>
@@ -382,7 +397,7 @@ onBeforeUnmount(store.dispose);
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
-.subscription-provider-console {
+.subscription-provider-link {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
@@ -392,11 +407,11 @@ onBeforeUnmount(store.dispose);
 	color: var(--ui-primary);
 	white-space: nowrap;
 }
-.subscription-provider-console:hover {
+.subscription-provider-link:hover {
 	color: var(--ui-primary-hover);
 	text-decoration: underline;
 }
-.subscription-provider-console:focus-visible {
+.subscription-provider-link:focus-visible {
 	outline: 2px solid var(--ui-primary);
 	outline-offset: 2px;
 	border-radius: 2px;

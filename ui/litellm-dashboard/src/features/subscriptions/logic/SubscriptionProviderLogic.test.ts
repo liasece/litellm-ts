@@ -3,6 +3,7 @@ import {
 	SUBSCRIPTION_PROVIDER_ACCOUNT_SOURCES,
 	SUBSCRIPTION_PROVIDER_SLUGS,
 	subscriptionProviderConsoleUrl,
+	subscriptionProviderPricingUrl,
 	subscriptionProviderSlugForSource,
 } from "./SubscriptionProviderLogic";
 
@@ -27,5 +28,28 @@ describe("subscription provider console links", () => {
 
 	it("returns an empty URL for providers without a registered console", () => {
 		expect(subscriptionProviderConsoleUrl("openai")).toBe("");
+	});
+});
+
+describe("subscription provider pricing links", () => {
+	it("links every paid subscription provider to its own plans page on HTTPS", () => {
+		for (const slug of SUBSCRIPTION_PROVIDER_SLUGS) {
+			const url = subscriptionProviderPricingUrl(slug);
+			// DevEco Code 的内置模型是免费通道，套餐与积分属于华为云码道的另一套账号体系。
+			if (slug === "deveco") {
+				expect(url).toBe("");
+				continue;
+			}
+			expect(url, slug).toMatch(/^https:\/\/[^/]+\//);
+		}
+		expect(subscriptionProviderPricingUrl(" KIMI-SUBSCRIPTION ")).toBe("https://www.kimi.com/membership/pricing");
+	});
+
+	it("does not reuse the console page as a stand-in for missing pricing", () => {
+		for (const slug of SUBSCRIPTION_PROVIDER_SLUGS) {
+			const pricing = subscriptionProviderPricingUrl(slug);
+			if (pricing) expect(pricing, slug).not.toBe(subscriptionProviderConsoleUrl(slug));
+		}
+		expect(subscriptionProviderPricingUrl("openai")).toBe("");
 	});
 });
