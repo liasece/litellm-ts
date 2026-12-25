@@ -8,12 +8,26 @@ export function createApplicationStore() {
 		settings: {} as ShellSettings,
 		organizations: [] as ShellOrganization[],
 		teams: [] as ShellTeam[],
+		themePreview: null as ShellTheme | null,
+		themeStatus: "idle" as "idle" | "loading" | "ready" | "error",
 		theme: {} as ShellTheme,
 		proxySettings: {} as Record<string, unknown>,
 		loading: false,
 		errors: [] as string[],
 	});
 	let generation = 0;
+	// 登录页、导航和主题表单共用公开主题。草稿只参与预览，不能成为下一次打开设置时的默认值。
+	const displayedTheme = computed(() => state.themePreview ?? state.theme);
+	async function loadTheme() {
+		if (state.themeStatus === "loading") return;
+		state.themeStatus = "loading";
+		try {
+			state.theme = await applicationApi.theme();
+			state.themeStatus = "ready";
+		} catch {
+			state.themeStatus = "error";
+		}
+	}
 	async function initialize(): Promise<void> {
 		const current = ++generation;
 		state.loading = true;
@@ -21,15 +35,13 @@ export function createApplicationStore() {
 			applicationApi.settings(),
 			applicationApi.organizations(),
 			applicationApi.teams(),
-			applicationApi.theme(),
 			applicationApi.proxySettings(),
 		]);
 		if (generation !== current) return;
-		const [settings, organizations, teams, theme, proxy] = results;
+		const [settings, organizations, teams, proxy] = results;
 		if (settings.status === "fulfilled") state.settings = settings.value;
 		if (organizations.status === "fulfilled") state.organizations = organizations.value;
 		if (teams.status === "fulfilled") state.teams = teams.value;
-		if (theme.status === "fulfilled") state.theme = theme.value;
 		if (proxy.status === "fulfilled") state.proxySettings = proxy.value;
 		state.errors = results
 			.filter((result): result is PromiseRejectedResult => result.status === "rejected")
@@ -45,8 +57,7 @@ export function createApplicationStore() {
 		state.errors = [];
 		state.loading = false;
 	}
-	const logoUrl = computed(() => state.theme.logo_url);
-	return { state, logoUrl, initialize, clear };
+	return { state, displayedTheme, loadTheme, initialize, clear };
 }
 export type ApplicationStore = ReturnType<typeof createApplicationStore>;
 export const applicationStoreKey: InjectionKey<ApplicationStore> = Symbol("application");

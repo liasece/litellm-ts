@@ -1,52 +1,47 @@
 <script setup lang="ts">
 import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import { t } from "@/features/platform/i18n/Locale";
-import { onMounted, ref } from "vue";
+import { onBeforeUnmount, ref, watch } from "vue";
+import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import { useApplicationStore } from "../../application/stores/ApplicationStore";
 import { themeSettingsApi } from "../api/ThemeSettingsApi";
-import { applyThemeFavicon } from "../../application/logic/ThemeFaviconLogic";
 import notification from "../../notifications/logic/NotificationManager";
 import "./UiThemeStyles.css";
 const application = useApplicationStore(),
 	logo = ref(""),
 	favicon = ref(""),
 	pending = ref(false);
-function preview() {
-	application.state.theme = { logo_url: logo.value || null, favicon_url: favicon.value || null };
-	applyThemeFavicon(favicon.value);
-}
+watch(
+	() => application.state.theme,
+	(theme) => {
+		logo.value = theme.logo_url ?? "";
+		favicon.value = theme.favicon_url ?? "";
+	},
+	{ immediate: true },
+);
 function input(type: "logo" | "favicon", value: unknown) {
 	if (type === "logo") logo.value = String(value ?? "");
 	else favicon.value = String(value ?? "");
-	preview();
+	application.state.themePreview = { logo_url: logo.value || null, favicon_url: favicon.value || null };
 }
-onMounted(async () => {
-	try {
-		const settings = await themeSettingsApi.load();
-		logo.value = settings.logo_url || "";
-		favicon.value = settings.favicon_url || "";
-		preview();
-	} catch {
-		/* The legacy page leaves local inputs empty if loading fails. */
-	}
+onBeforeUnmount(() => {
+	application.state.themePreview = null;
 });
 async function save(reset = false) {
-	if (reset) {
-		logo.value = "";
-		favicon.value = "";
-		preview();
-	}
+	if (pending.value || application.state.themeStatus !== "ready") return;
+	const next = { logo_url: reset ? "" : logo.value, favicon_url: reset ? "" : favicon.value };
 	pending.value = true;
 	try {
-		await themeSettingsApi.save(logo.value, favicon.value);
-		preview();
+		await themeSettingsApi.save(next.logo_url, next.favicon_url);
+		application.state.theme = next;
 		notification.success(reset ? t("Theme settings reset to default!") : t("Theme settings updated successfully!"));
 	} catch {
 		notification.fromBackend(reset ? t("Failed to reset theme settings") : t("Failed to update theme settings"));
 	} finally {
+		application.state.themePreview = null;
 		pending.value = false;
 	}
 }
@@ -56,11 +51,18 @@ async function save(reset = false) {
 		<UiPageHeader :title="t('UI Theme Customization')">
 			<template #description>{{ t("Customize your LiteLLM admin dashboard with a custom logo and favicon.") }}</template>
 		</UiPageHeader>
-		<UiCard>
+		<UiAlert v-if="application.state.themeStatus === 'error'" type="error" :title="t('Failed to load dashboard settings')">
+			<template #action
+				><UiButton @click="application.loadTheme">{{ t("Retry") }}</UiButton></template
+			>
+		</UiAlert>
+		<p v-else-if="application.state.themeStatus !== 'ready'" role="status">{{ t("Loading...") }}</p>
+		<UiCard v-else>
 			<div class="theme-settings-fields">
 				<label
 					><strong>{{ t("Custom Logo URL") }}</strong
 					><UiInput
+						:disabled="pending"
 						:model-value="logo"
 						appearance="tremor"
 						placeholder="https://example.com/logo.png"
@@ -70,6 +72,7 @@ async function save(reset = false) {
 				<label
 					><strong>{{ t("Custom Favicon URL") }}</strong
 					><UiInput
+						:disabled="pending"
 						:model-value="favicon"
 						appearance="tremor"
 						placeholder="https://example.com/favicon.ico"

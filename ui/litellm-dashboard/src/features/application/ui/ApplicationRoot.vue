@@ -14,7 +14,7 @@ import ApplicationBrandLogo from "./ApplicationBrandLogo.vue";
 import ApplicationShell from "./ApplicationShell.vue";
 import NotificationLayerComponent from "../../notifications/ui/NotificationLayerComponent.vue";
 import MessageLayerComponent from "../../notifications/ui/MessageLayerComponent.vue";
-import { applyConfiguredThemeFavicon } from "../logic/ThemeFaviconLogic";
+import { applyThemeFavicon } from "../logic/ThemeFaviconLogic";
 import "./ApplicationShellStyles.css";
 
 const auth = createAuthenticationStore();
@@ -75,11 +75,12 @@ watch([() => auth.state.loading, () => auth.isAuthorized.value], ([loading, auth
 	if (destination && normalizeUrlForCompare(destination) !== normalizeUrlForCompare(window.location.href))
 		window.location.replace(destination);
 });
+watch(() => application.displayedTheme.value.favicon_url, applyThemeFavicon);
 onMounted(() => {
 	void auth
 		.initialize()
 		.catch(() => undefined)
-		.then(() => applyConfiguredThemeFavicon());
+		.then(() => application.loadTheme());
 });
 onUnmounted(() => {
 	auth.dispose();

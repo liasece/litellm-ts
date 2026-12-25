@@ -5,7 +5,7 @@ import { useApplicationStore } from "../stores/ApplicationStore";
 
 const application = useApplicationStore();
 const fallback = computed(() => getApiBaseUrl() + "/get_image");
-const source = computed(() => application.state.theme.logo_url || fallback.value);
+const source = computed(() => application.displayedTheme.value.logo_url || fallback.value);
 
 /**
  * Replace a broken custom logo with the logo resolved by the proxy.
