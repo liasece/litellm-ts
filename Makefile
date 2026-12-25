@@ -14,7 +14,7 @@ all: install ci ## 完整构建：安装依赖、运行快速门禁
 .PHONY: help
 help: ## 显示帮助信息（两档：make ci 快速档 / make ci-full 全量档）
 	@echo "快速档 make ci：日常提交前的后端门禁，约 10–30s"
-	@echo "全量档 make ci-full：快速档 + test:types + 前端四项，约 1–2 分钟，发布前跑"
+	@echo "全量档 make ci-full：快速档 + test:types + 前端五项，约 1–2 分钟，发布前跑"
 	@echo
 	@grep -h -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-30s\033[0m %s\n", $$1, $$2}'
 
@@ -32,11 +32,12 @@ ci: ## 快速门禁：lint、typecheck、单测、循环依赖、迁移登记、
 	@$(PARALLEL_MAKE) $(CI_FAST_TARGETS)
 
 .PHONY: ci-full
-ci-full: ## 全量门禁：快速档 + 测试文件类型 + 前端四项（发布前跑）
+ci-full: ## 全量门禁：快速档 + 测试文件类型 + 前端五项（发布前跑）
 	@$(PARALLEL_MAKE) $(CI_FAST_TARGETS) $(CI_FULL_TARGETS)
 
 .PHONY: check-frontend
-check-frontend: ## 检查前端四项：vue-tsc、vitest、eslint、prettier
+check-frontend: ## 检查前端五项：架构、vue-tsc、vitest、eslint、prettier
+	@npm --prefix $(FRONTEND_DIR) run check:architecture
 	@echo 检查前端类型
 	@npm --prefix $(FRONTEND_DIR) run typecheck
 	@echo 检查前端单测

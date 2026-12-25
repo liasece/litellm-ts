@@ -60,6 +60,8 @@ jobs:
           cache: npm
           cache-dependency-path: ui/litellm-dashboard/package-lock.json
       - run: npm ci
+      - run: npm run check:architecture
+      - run: npm test
       - name: 类型检查
         run: npx vue-tsc --noEmit
       - name: ESLint

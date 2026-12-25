@@ -38,7 +38,7 @@ LiteLLM TS 是公司内部的统一模型网关与管理面板。所有 AI 客�
 | `tests/`                | 跨模块集成测试；单元测试与被测文件同目录                |
 | `.agents/skills/`       | 生产运维专用工作流                                      |
 
-目录分层、逻辑入口与新增功能的落点见[开发文档](docs/development.md)；前端目录与页面模型见[前端契约](docs/dashboard-ui-contracts.md)和 `ui/litellm-dashboard/AGENTS.md`。
+分层、功能落点与验证入口见[开发文档的架构边界与验证](docs/development.md#架构边界与验证)；前端目录与页面模型见[前端契约](docs/dashboard-ui-contracts.md)和 `ui/litellm-dashboard/AGENTS.md`。
 
 ## 开发流程
 

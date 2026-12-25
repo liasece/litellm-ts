@@ -17,7 +17,7 @@ Session 模拟面板不是把 `LiteLLM_SpendLogs` 原样铺开，而是由服务
 | 入口                                     | 用途                                                                    |
 | ---------------------------------------- | ----------------------------------------------------------------------- |
 | `GET /spend/logs/session/timeline`       | 快照与前后分页，返回 `data`、`summary`、`window`                        |
-| `WS /spend/logs/session/timeline/stream` | 首帧同快照，之后推 `update` 增量                                        |
+| `WS /spend/logs/session/timeline/stream` | `notifications=1` 首帧和变更只提示回查，旧客户端仍收快照和增量                                        |
 | `GET /spend/logs/session/branches`       | 按消息序列归并出的分支树（`session_key` + `branches`）                  |
 | `GET /spend/cost/session`                | 公司 Key 的账单请求行；内部调用行带分类字段，便于消费方按父请求归集费用 |
 
@@ -196,7 +196,7 @@ npm test -- src/spend/sessionTimeline.test.ts src/spend/sessionTimelineLive.test
 npm run typecheck
 ```
 
-前端对应字段在 `SessionTimelineApi.ts` 的 Zod schema 与 `SessionTimelineModels.ts` 中定义；改协议时两边同步，不能只在组件里做分组。
+前端对应字段在 `SessionTimelineData.ts` 的 Zod schema 与 `SessionTimelineModels.ts` 中定义；改协议时两边同步，不能只在组件里做分组。
 
 ## 富文本输出
 

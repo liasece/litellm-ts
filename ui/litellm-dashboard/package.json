@@ -11,6 +11,7 @@
 		"build": "node scripts/BuildRuntime.mjs",
 		"build:nocheck": "node scripts/BuildRuntime.mjs --skip-typecheck",
 		"preview": "vite preview --host 0.0.0.0",
+		"check:architecture": "node --test scripts/ArchitectureCases.mjs && node scripts/CheckArchitecture.mjs",
 		"typecheck": "vue-tsc --noEmit",
 		"test": "vitest run",
 		"lint": "eslint . --max-warnings=0 --cache --cache-location node_modules/.cache/eslint",

@@ -6,7 +6,7 @@
 
 业务按域放在 `src/features/<业务域>/`，域内按职责分为 `api`、`data`、`logic`、`stores`、`render`、`support`、`ui`。`features/platform` 是与业务无关的界面层，`features/application` 负责外壳、导航与页面装配。跨端共用的页面路径与模型家族标记放在仓库根 `src/shared/`。
 
-各层的职责边界、页面模型和具体视觉约定见[前端契约](../../docs/dashboard-ui-contracts.md)，本文件不复制这些细节。
+远程资源由数据层管理，用户选择与草稿由业务逻辑管理。跨端架构与验证见[开发文档](../../docs/development.md#架构边界与验证)。各层的职责边界、页面模型和具体视觉约定见[前端契约](../../docs/dashboard-ui-contracts.md)，本文件不复制这些细节。
 
 ## 页面模型
 
@@ -21,7 +21,7 @@
 
 ## 验证与交付
 
-- 修改后至少运行相关 Vitest、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build` 和 `git diff --check`；命令以本目录 `package.json` 为准。
+- 修改后至少运行架构检查、相关 Vitest、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build` 和 `git diff --check`；命令以本目录 `package.json` 为准。
 - 构建包含类型检查，但不能代替覆盖源码与测试的独立 typecheck。不得用 `as any`、`@ts-ignore`、放宽 tsconfig 或关闭 ESLint 规则掩盖问题。
 - 浏览器语义（原生模态与焦点、剪贴板降级、图表指针命中、键盘与 aria、滚动分页、流式增量）当前没有自动化入口，按人工验收；将来新增浏览器用例时只覆盖这些语义，不断言像素与样式数值。
 - 截图与视觉证据的规范、`out` 目录和构建指纹的关系见[前端契约](../../docs/dashboard-ui-contracts.md#验证与视觉证据)。

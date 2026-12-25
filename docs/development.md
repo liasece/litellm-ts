@@ -8,6 +8,12 @@
 
 不覆盖：某个功能该不该做（产品），生产拓扑与发布授权（运维与 Skill），上游对齐的逐条状态（[上游对齐记录](upstream-alignment.md)）。
 
+## 架构边界与验证
+
+- 网关由 `src/main.ts` 装配入口和退出流程，`src/container.ts` 组合服务。端点接收请求，跨资源操作归用例，数据库查询和写入归仓储。上层组合平级能力，公共模型与协议放在下层。类型、动态导入与运行时调用都不得形成环。进程内直接调用有类型的能力，观测指标按需读取，避免用事件分发业务动作。日志连接只在有观察者时检查版本，详见[实时通知](realtime-notifications.md)。
+- 浏览器由 `ui/litellm-dashboard/src/runtime/main.ts` 启动。功能按 `src/features/<域>/` 组织，嵌套功能遵守相同规则。仅资源 `data` 能使用请求能力，业务选择、草稿及界面按[前端契约](dashboard-ui-contracts.md#目录与分层)组织。公共组件放在 `features/platform/ui`，应用外壳负责装配，浏览器事实由平台提供。跨端常量在仓库根 `src/shared`。
+- 后端架构检查运行 `npm test -- src/core/architecture src/repositories/TableBoundary.test.ts`。前端运行 `npm --prefix ui/litellm-dashboard run check:architecture`，先验证规则正反例，再遍历脚本、模板、样式、公共入口和共享源码。提交前 `make ci`，发布前 `git diff --check && git diff --cached --check && make ci-full && npm run build && npm --prefix ui/litellm-dashboard run build`。业务与界面复验见[验证与门禁](#验证与门禁)。
+
 ## 运行形态与技术选型
 
 单进程 Node.js 服务，Express 4 承载全部 HTTP 与 WebSocket，PostgreSQL 是唯一持久化。确切版本以 `package.json`、锁文件和 `package.json#engines` 为准，本文不固化补丁版本。
@@ -25,10 +31,10 @@
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/main.ts`               | 进程入口：加载配置、创建容器、装配中间件与路由、启动监听、优雅退出                                                                                                                |
 | `src/container.ts`          | 服务容器：按依赖顺序建 Database / Credential / Router / 订阅运行时，并暴露幂等 `warmUp()`                                                                                         |
-| `src/core/config/`          | 进程级 YAML 加载与校验、DB 配置覆盖（`DbConfigProvider`）、每请求运行时快照（`DatabaseRuntimeConfigService`）                                                                     |
+| `src/core/config/`          | 进程级 YAML 加载与校验、DB 配置覆盖（`DbConfigProvider`）                                                                     |
 | `src/core/db/`              | 连接池、启动重试、迁移与 `ProductionPreflight`（部署契约产物）                                                                                                                    |
 | `src/core/api/`             | 路由注册、错误映射（含流式错误码分类 `ClientErrorCode` 与 `Retry-After` 下发）、请求到达打点、响应头与脱敏辅助                                                                    |
-| `src/auth/`                 | 虚拟密钥、JWT、WebUI 会话、对象授权（`AuthorizationGuard`）、仓库层缓存                                                                                                           |
+| `src/auth/`                 | 虚拟密钥、JWT、WebUI 会话、对象授权（`AuthorizationGuard`）                                                                                                           |
 | `src/router/`               | 路由决策：部署选择、重试策略、冷却、fallback（候选树展开见 [Fallback 与 Alias 候选树](fallback-routing.md)）、流式包装、标签路由、限流                                            |
 | `src/providers/`            | 各上游 Provider 适配器与 `ProviderRegistry`（前缀解析、动态构造、订阅分发）                                                                                                       |
 | `src/subscriptions/native/` | 进程内订阅运行时：账号仓库、调度器、协议桥、九家 Provider 适配器、目录与额度                                                                                                      |
@@ -36,7 +42,7 @@
 | `src/management/`           | 管理面：Key、Team、User、Organization、Customer、Model                                                                                                                            |
 | `src/spend/`                | 记账实现：在途登记、结算队列、块存储、日志查询与会话时间线；对外入口在 `src/usecases/spend/`                                                                                      |
 | `src/protocol/`             | 协议转换：12 组两两直转的请求/响应/流转换器、字段级编解码、共享工具、上游方言与厂商签名规则；不引入中间协议                                                                       |
-| `src/usecases/`             | 用例层：跨仓储的业务编排；`spend/SpendUseCase.ts` 是记账与结算的唯一入口                                                                                                          |
+| `src/usecases/`             | 用例层：`runtime/DatabaseRuntimeConfigService` 提供请求快照，`model/ModelReferences` 维护模型引用，`spend/SpendUseCase.ts` 是记账与结算的唯一入口                                                                                                          |
 | `src/cost/`                 | 价格快照、费用计算、折扣与保证金、成本追踪                                                                                                                                        |
 | `src/capabilities/`         | 内置能力：视觉、Web Search & Fetch、图片生成及其审计                                                                                                                              |
 | `src/privacy/`              | 请求脱敏与响应还原（占位符、SSE 重写、统计）                                                                                                                                      |
@@ -114,7 +120,7 @@ Speed 默认用上下两张图展示输出速度（TPS）和首字延迟（TTFT�
 
 Logs 列宽把 Time、Status、Session ID、Request ID 这类内容稳定的列固定住，其余列只声明最小宽度；容器变宽时只把余量分给 Model、Tokens、TPS 等弹性列，避免固定列跟着膨胀。只有可用宽度低于最小总宽时才横向滚动，不要把弹性列写死回固定像素。
 
-前端把已结算详情当作不可变映射：`LogDetailsStore` 按 `request_id + start_date` 在内存中缓存，已结算负载不设 TTL，在途负载只保留一个轮询周期的短缓存。Session 抽屉切换选中行时，只对当前行前后各两条窗口内缺失的详情做预取，合并为一次 `/spend/logs/ui/batch`（每批最多 100）；单条详情继续承担当前行、实时更新与未命中兜底。批量接口与单条详情共用 compact 组装，冷存储 payload 也会先经过块还原与脱敏，不能把两者混成两种响应形状。
+前端把已结算详情当作不可变映射：`logs/data/LogDetailsCache` 按 `request_id + start_date` 在内存中缓存，已结算负载不设 TTL，在途负载只保留一个轮询周期的短缓存。Session 抽屉切换选中行时，只对当前行前后各两条窗口内缺失的详情做预取，合并为一次 `/spend/logs/ui/batch`（每批最多 100）；单条详情继续承担当前行、实时更新与未命中兜底。批量接口与单条详情共用 compact 组装，冷存储 payload 也会先经过块还原与脱敏，不能把两者混成两种响应形状。
 
 旧 `/spend/logs` 分页默认只返回与 UI 列表同形的轻量行；需要历史正文时显式传 `include_content=true`，该路径单页最多 50 行，避免一次拉回几十 MB 的 messages/proxy/response。新增读侧优化优先复用已有标量列和块缓存，不要为每个 metadata 小字段再加列；块缓存的字节上限与已知 id 上限分别由 `LITELLM_SPEND_LOG_BLOCK_CACHE_BYTES`、`LITELLM_SPEND_LOG_BLOCK_KNOWN_IDS` 控制，默认 128 MiB / 250k。Spend/Logs 的非流式 JSON 响应走 `src/middleware/SpendResponseCompression.ts`，大响应使用 Brotli q1 + gzip level 1；提高 quality 对已去重正文的收益很小，不要用 CPU 换不明显的体积。
 
@@ -143,8 +149,8 @@ Logs 列宽把 Time、Status、Session ID、Request ID 这类内容稳定的列�
 | 内置能力                | `src/capabilities/BuiltinCapabilityRunner.ts`、`BuiltinCapabilitiesConfig.ts`、各自的 `*Capability.ts`                                                                                                                                                                            |
 | 脱敏                    | `src/privacy/PrivacyMiddleware.ts`、`PrivacyDispatch.ts`、`SseRewriter.ts`                                                                                                                                                                                                        |
 | 观测指标                | `src/observability/MetricCatalog.ts`、`HttpMetrics.ts`、`DatabaseMetrics.ts`、`RuntimeMetrics.ts`；指标语义见[观测性专题](observability.md)                                                                                                                                       |
-| 模型/别名改名与引用审计 | `src/management/ModelReferences.ts`（引用清单、改名级联）、`ModelManagementEndpoint.ts`（`/model/rename`、`/model/references/audit`、删除守卫）；规范见「规范与最佳实践」的改名级联条目                                                                                           |
-| Dashboard 页面          | `ui/litellm-dashboard/src/features/<name>/{api,data,logic,stores,render,ui}` + `features/application/data/PageRegistry.ts`、`NavigationData.ts`                                                                                                                                   |
+| 模型/别名改名与引用审计 | `src/usecases/model/ModelReferences.ts`（引用清单、改名级联）、`ModelManagementEndpoint.ts`（`/model/rename`、`/model/references/audit`、删除守卫）；规范见「规范与最佳实践」的改名级联条目                                                                                           |
+| Dashboard 页面          | `ui/litellm-dashboard/src/features/<name>/{api,data,logic,stores,render,ui}` + `features/application/ui/PageRegistry.ts`、`NavigationData.ts`                                                                                                                                   |
 
 ## 新增一个功能应改哪里
 
@@ -165,7 +171,7 @@ Logs 列宽把 Time、Status、Session ID、Request ID 这类内容稳定的列�
   - 「写入后下一个请求生效」是产品级约束（理由见[产品文档](product.md#设计理念与取舍)），由写穿保证；TTL 长短只影响旁路写入的可见延迟，不再是可以换性能的取舍点。
 - **错误分类**：自身逻辑错误才记 `error` + 堆栈；上游 4xx/5xx 属于业务分支，按「能 fallback 就 fallback，否则原样透传」处理，不能算成服务端错误率或触发无意义冷却。这条来自用户对日志语义的要求，见[产品文档](product.md#设计理念与取舍)。跨 provider 的错误信封与「HTTP 等价状态」先统一经 `src/core/api/providerErrorPolicy.ts` 归一，再交给 Router、协议翻译与响应映射；没有官方文档或真实协议样本证明的业务码不猜状态，各 provider 的文档 URL 就维护在该文件。
 - **订阅模型命名**：`custom_llm_provider` 用订阅 slug，`model` 是原始上游模型 ID，新数据不要带 `cliproxy/`、`codex-subscription/` 一类运输前缀；历史日志的旧名只做只读兼容。
-- **模型/别名改名必须级联修复引用方**：一个名字被 fallback 链（键与目标）、alias 目标、`model_info.override_model_name` / `fallbacks`、团队与虚拟密钥的 models 白名单、内置能力执行模型、`websearch_override_target_model`、Codex API 的 `default_model` 与逐 slug 目标共同引用。改名只改一处，其余引用会悬空并在下次路由时静默失效（生产上旧名请求先是弹到别的模型、后来变成 400，见 [上游对齐记录](upstream-alignment.md#2026-11-19-v1messages-订阅桥错误身份与-fallback-配置漂移)）。正确做法：经 `/model/update` 改 `model_name` 会自动级联；行已被别处改名时用 `POST /model/rename` 补齐引用；改完跑 `GET /model/references/audit` 确认悬空为零。删除最后一行部署前 `/model/delete` 会按同一清单判断「删完之后」这些引用会不会悬空，只有会悬空时才拒绝（同名 alias 接管公共名属于不悬空，不拦）；`/config/update` 拦截新引入的悬空引用。清单与改写实现集中在 `src/management/ModelReferences.ts`，新增引用面时必须登记进去，否则审计与级联都会漏。`LiteLLM_ProxyModelTable.model_info.fallbacks` 是历史死存储（展示与路由都读 `router_settings.fallbacks`），改名时会顺带重写但不要当作配置入口。
+- **模型/别名改名必须级联修复引用方**：一个名字被 fallback 链（键与目标）、alias 目标、`model_info.override_model_name` / `fallbacks`、团队与虚拟密钥的 models 白名单、内置能力执行模型、`websearch_override_target_model`、Codex API 的 `default_model` 与逐 slug 目标共同引用。改名只改一处，其余引用会悬空并在下次路由时静默失效（生产上旧名请求先是弹到别的模型、后来变成 400，见 [上游对齐记录](upstream-alignment.md#2026-11-19-v1messages-订阅桥错误身份与-fallback-配置漂移)）。正确做法：经 `/model/update` 改 `model_name` 会自动级联；行已被别处改名时用 `POST /model/rename` 补齐引用；改完跑 `GET /model/references/audit` 确认悬空为零。删除最后一行部署前 `/model/delete` 会按同一清单判断「删完之后」这些引用会不会悬空，只有会悬空时才拒绝（同名 alias 接管公共名属于不悬空，不拦）；`/config/update` 拦截新引入的悬空引用。清单与改写实现集中在 `src/usecases/model/ModelReferences.ts`，新增引用面时必须登记进去，否则审计与级联都会漏。`LiteLLM_ProxyModelTable.model_info.fallbacks` 是历史死存储（展示与路由都读 `router_settings.fallbacks`），改名时会顺带重写但不要当作配置入口。
 - **迁移纪律**：`0000` 基线不变，清理类改动用一个新迁移完成；删除无读取入口的表/列/视图时，在同一迁移里用 `IF EXISTS`，并同步移除代码与 Python 基线，不能留下写一个无人读取的表的路径。`make check-drizzle-journal` 会拦未注册的迁移文件。
 - **前端**：目录分层、页面模型、组件与交互约定、验收方式见[前端契约](dashboard-ui-contracts.md)，`ui/litellm-dashboard/AGENTS.md` 只写这个目录的工作方式。不得用 `as any`、`@ts-ignore`、放宽 tsconfig 或关闭 ESLint 规则掩盖问题。
 - **测试质量**：只测可观察行为、业务契约、重要分支和明确回归风险；不写复述静态配置或实现细节的断言。判据与反例见 `AGENTS.md` 的测试质量一节，不要在这里另建一套标准。
@@ -176,17 +182,17 @@ Logs 列宽把 Time、Status、Session ID、Request ID 这类内容稳定的列�
 
 命令以当前 `package.json`、子目录 `package.json` 与 Makefile 为准，本文只给选择方法。
 
-门禁分两档，本机都要能跑。`make ci` 是快速档，跑 lint、typecheck、单测、循环依赖、迁移登记与格式检查，日常提交前使用；`make ci-full` 是发布档，在快速档之外再加 `test:types` 与前端四项，即 vue-tsc、Vitest、ESLint 与 Prettier。两档的实际目标清单由 `make help` 列出，Makefile 是唯一事实源。
+门禁分两档，本机都要能跑。`make ci` 是快速档，跑 lint、typecheck、单测、循环依赖、迁移登记与格式检查，日常提交前使用；`make ci-full` 是发布档，在快速档之外再加 `test:types` 与前端五项，即架构检查、 vue-tsc、Vitest、ESLint 与 Prettier。两档的实际目标清单由 `make help` 列出，Makefile 是唯一事实源。
 
 除 Makefile 里的命令外，单测里还有三条架构边界用例，它们属于 `npm test` 的一部分：
 
 | 边界       | 用例                                                 | 规则                                                                               |
 | ---------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | 循环依赖   | `src/core/architecture/ImportCycle.test.ts`          | 源码导入图零环，值环与纯类型环分别断言；共享遍历在 `SourceImportGraph.ts`          |
-| 进程内事件 | `src/core/architecture/EventKeywordBoundary.test.ts` | 事件关键词命中必须逐条在白名单里说明理由，白名单只许变短                           |
+| 进程内事件 | `src/core/architecture/EventKeywordBoundary.test.ts` | 按语法树检查事件库、注册表与发布订阅，保留运行平台的连接与背压处理                           |
 | 同层互调   | `src/core/architecture/LayerDirection.test.ts`       | `types`/`shared`/`db` 是叶子，`core` 不依赖业务模块，`router` 不反向依赖订阅运行时 |
 
-前端对应的是 `ui/litellm-dashboard/src/features/application/logic/EventBoundary.test.ts`（Vitest）：页面内不得用 `window.dispatchEvent` 或自建事件总线做业务通信，浏览器自身事件与组件 `$emit` 属于允许的一类。三条规则的理由与判定方法见模块边界与能力装配（公司实践文档，见 OPC `practices/engineering/`）；新增白名单时必须在同一行写清「为什么它属于允许的那一类」，不写「历史遗留」或到期日。
+前端架构检查还覆盖传输能力泄漏、层级反向依赖、跨域 Store 引用、类型环与视口读取。补充检查在 `ui/litellm-dashboard/src/features/application/logic/EventBoundary.test.ts`（Vitest）：页面内不得用 `window.dispatchEvent` 或自建事件总线做业务通信，浏览器自身事件与组件 `$emit` 属于允许的一类。三条规则的理由与判定方法见模块边界与能力装配（公司实践文档，见 OPC `practices/engineering/`）。
 
 后端常用单点命令：`npm run typecheck`、`npm run test:types`（Jest 走 `isolatedModules` 不做类型检查，测试文件的类型靠它覆盖）、`npm test`、`npm run lint`、`npm run build`（只在需要 `dist` 产物时跑，发布构建由 JL3 构建容器执行）。
 
@@ -205,7 +211,7 @@ Jest 的 `setupFiles` 里挂了 `tests/setup/loopbackHttp.ts`。Jest 测试里�
 - 仓储写入后只 `invalidate` 不写穿、或干脆等 TTL → 下一个请求读到旧配置；正解是 `upsert`/`set` 新行（写穿）或按标签失效。
 - 给运行时配置加进程内长缓存「提性能」 → 配置改动延迟生效，违背产品级正确性要求。
 - 把上游超时、配额、鉴权失败记成服务端 `error` 或塞进 cooldown → 污染错误率与路由，正确做法是分类后决定 fallback 或透传。
-- 把客户端断开记成推理失败 → 用户关页面、取消请求会让在途上游以 AbortError 结束，记成 `failure` 会让失败率随用户行为波动，也让日志里堆满待排查的错误。写侧统一经 `src/proxy/spendOutcome.ts` 落 `aborted` 并写 `metadata.termination_reason=client_disconnected`，读侧 `src/spend/spendLogStatus.ts` 按断开消息把历史行还原成 aborted；判据只认「客户端走了」的证据，上游超时与订阅续期超时同样是 AbortError，必须继续算失败。
+- 把客户端断开记成推理失败 → 用户关页面、取消请求会让在途上游以 AbortError 结束，记成 `failure` 会让失败率随用户行为波动，也让日志里堆满待排查的错误。写侧统一经 `src/spend/log/spendOutcome.ts` 落 `aborted` 并写 `metadata.termination_reason=client_disconnected`，读侧 `src/spend/spendLogStatus.ts` 按断开消息把历史行还原成 aborted；判据只认「客户端走了」的证据，上游超时与订阅续期超时同样是 AbortError，必须继续算失败。
 - 新增迁移但不登记 `_journal.json` → CI 的 `check-drizzle-journal` 失败，生产预检也会拒绝。
 - 为了让日志「短一点」重新加回字段截断 → 内容寻址块跨副本命不中，去重收益归零。
 - 在 Dashboard 里前端聚合 session 或自己算费用 → 与后端口径分叉，用户已明确否定这种做法。
