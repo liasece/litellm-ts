@@ -14,9 +14,7 @@ import type { DrizzleDb } from "../core/db/Database";
 import { singletonFor } from "./internal/registry";
 import { LiteLLM_SubscriptionQuotaSnapshot } from "../db/schema/subscriptionQuotaSnapshot";
 import type { CliProxyAccountQuota } from "../cliproxy/CliProxyTypes";
-import type {
-	SubscriptionQuotaSnapshotPersistence,
-} from "../subscriptions/native/quota/quotaSnapshotPersistence";
+import type { SubscriptionQuotaSnapshotPersistence } from "../subscriptions/native/quota/quotaSnapshotPersistence";
 import type { SubscriptionSource } from "../subscriptions/native/types";
 
 /** 快照 payload 的形状校验；与 CliProxyAccountQuota 对应。 */

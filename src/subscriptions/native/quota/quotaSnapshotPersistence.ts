@@ -32,12 +32,20 @@ export interface SubscriptionQuotaSnapshotPersistence {
 export class MemorySubscriptionQuotaSnapshotPersistence implements SubscriptionQuotaSnapshotPersistence {
 	private readonly _rows = new Map<string, CliProxyAccountQuota>();
 
-	/** 读取存量快照。 */
+	/**
+	 * 读取存量快照。
+	 * @param accountId - 稳定账号 ID
+	 */
 	async get(accountId: string): Promise<CliProxyAccountQuota | undefined> {
 		return this._rows.get(accountId);
 	}
 
-	/** 覆盖写入快照。 */
+	/**
+	 * 覆盖写入快照。
+	 * @param accountId - 稳定账号 ID
+	 * @param _source - 内存实现按账号索引，无需单独存储订阅来源
+	 * @param snapshot - 额度接口同形的快照
+	 */
 	async upsert(accountId: string, _source: SubscriptionSource, snapshot: CliProxyAccountQuota): Promise<void> {
 		this._rows.set(accountId, snapshot);
 	}
