@@ -5,12 +5,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import selectorParser from "postcss-selector-parser";
 import postcss from "postcss";
-import { parse } from "@vue/compiler-sfc";
+import { parse, babelParse } from "@vue/compiler-sfc";
 
 const key = (name) =>
 	name
 		.replace(/-/g, "")
-		.replace(/Component$/, "")
+		.replace(/Component$/i, "")
 		.toLowerCase();
 const scope = (file) =>
 	file.match(/^.*?\/features\/[^/]+/)?.[0] ??
@@ -27,6 +27,7 @@ function targets(sel, result = new Set()) {
 	for (const part of [...sel.nodes].reverse()) {
 		if (part.type === "combinator") break;
 		if (part.type === "class") result.add(part.value);
+		if (part.type === "id") result.add("#" + part.value);
 		if (part.type === "pseudo") {
 			if (/^::|^:(before|after)$/.test(part.value)) break;
 			if ([":deep", ":global", ":is", ":where"].includes(part.value)) for (const child of part.nodes ?? []) targets(child, result);
@@ -34,10 +35,32 @@ function targets(sel, result = new Set()) {
 	}
 	return result;
 }
+// 按变量定义取完整的表达式，支持跨行的对象、数组、computed 及局部别名。
 function bindings(script) {
-	const values = new Map();
-	for (const match of script.matchAll(/\b(?:const|let)\s+(\w+)(?:\s*:[^=\n]+)?\s*=\s*([^;\n]+)/g)) values.set(match[1], match[2]);
-	return (expression) => values.get(expression.trim()) ?? expression;
+	let values;
+	return (expression) => {
+		if (!/^\s*[\w$]+\s*$/.test(expression)) return expression;
+		if (!values) {
+			values = new Map();
+			const tree = babelParse(script, {
+				sourceType: "module",
+				plugins: ["typescript", "jsx", "decorators-legacy"],
+				errorRecovery: true,
+			});
+			for (const node of tree.program.body) {
+				if (node.type !== "VariableDeclaration") continue;
+				for (const { id, init } of node.declarations)
+					if (id.type === "Identifier" && init) values.set(id.name, script.slice(init.start, init.end));
+			}
+		}
+		let current = expression.trim();
+		const seen = new Set();
+		while (values.has(current) && !seen.has(current)) {
+			seen.add(current);
+			current = values.get(current).trim();
+		}
+		return current;
+	};
 }
 function classes(value, dynamic) {
 	if (!dynamic) return value.trim().split(/\s+/).filter(Boolean);
@@ -106,13 +129,14 @@ export function audit(files) {
 				const component =
 					tag === "component" ? !nativeChoice : imports.has(tag) || names.has(key(tag)) || /^Ui[A-Z]|^ui-/.test(tag);
 				const group = new Set();
-				if (top && !component) rootNodes.push({ file, group });
+				if (top && !component) rootNodes.push({ file, group, tag });
 				for (const attr of node.props) {
 					const bound = attr.type === 7 && attr.name === "bind";
 					const name = bound ? attr.arg?.content : attr.type === 6 ? attr.name : null;
 					const raw = bound ? attr.exp?.content : attr.value?.content;
 					if (!raw) continue;
 					const value = bound ? resolve(raw) : raw;
+					if (name === "id" && !bound) track({ file, component, top, group }, "#" + value);
 					if (name === "class") {
 						for (const c of classes(value, bound)) {
 							if (c.includes("*")) dynamic.push({ c, file, component, top, group });
@@ -150,6 +174,17 @@ export function audit(files) {
 			for (const sel of selectorParser().astSync(rule.selector).nodes) {
 				const text = sel.toString().trim(),
 					classes = targets(sel);
+				if (rule.parent?.type === "rule" && text.startsWith("&") && !/^&\s/.test(text)) {
+					for (const ancestor of selectorParser().astSync(rule.parent.selector).nodes) targets(ancestor, classes);
+				}
+				if (
+					margin &&
+					scoped &&
+					/^[a-z][\w-]*$/.test(text) &&
+					rootNodes.some((n) => n.file === file && n.tag === text) &&
+					!/^@layout-outer\s+\S.{5,}/.test(rule.prev()?.text ?? "")
+				)
+					issue(file, line + rule.source.start.line, "普通控件自带外边距 " + text);
 				if (padding && /^\.[\w-]+$/.test(text)) add(definitions, text.slice(1), file);
 				if (!padding && !margin) continue;
 				for (const name of classes) {
@@ -219,6 +254,18 @@ function checkExamples() {
 			[child, '<template><span class="' + cls + '"/></template><style>.' + cls + "{padding:4px;" + rule + "}</style>"],
 		]);
 	assert.deepEqual(run('class="place"', ".row{gap:8px;padding:10px}.place{margin-top:1px}"), []);
+	const variable = '<script setup lang="ts">const size = {\n paddingBlock: "1rem"\n};const alias=size;</script>';
+	assert.ok(
+		audit([
+			[parent, variable + "<template><" + tag + ' :style="alias"/></template>'],
+			[child, "<template><button/></template>"],
+		]).some((x) => x.includes("内联留白")),
+	);
+	assert.ok(
+		audit([[child, '<template><button id="fresh"/></template><style scoped>#fresh{ margin-top:8px }</style>']]).some((x) =>
+			x.includes("外边距"),
+		),
+	);
 	for (const errors of [
 		run("", "", "margin-inline:4px"),
 		run('style="padding:0"', ""),
@@ -227,6 +274,9 @@ function checkExamples() {
 		run(':class="{danger: selected}"', ".danger{padding-inline:0}"),
 		run("", ".wrap :deep(." + cls + "){padding:0}"),
 	])
-		assert.ok(errors.length, "未拦截新组件的间距越界");
+		assert.ok(
+			errors.some((x) => /内边距|内联留白|外边距/.test(x)),
+			"未拦截新组件的间距越界",
+		);
 }
 checkExamples();
