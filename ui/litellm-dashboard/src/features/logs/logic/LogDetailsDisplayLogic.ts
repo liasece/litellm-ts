@@ -3,6 +3,7 @@ import type { LogEntry } from "../support/LogsModels";
 import { copyText } from "../../content/logic/ClipboardLogic";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import { asRecord, safeJsonStringify } from "./PrettyMessagesBlocksLogic";
+import { isMeaningful } from "./PrettyMessagesFieldRules";
 export function formatData(input: unknown): unknown {
 	if (typeof input === "string") {
 		try {
@@ -91,6 +92,7 @@ export interface DownstreamView {
 	failed: boolean;
 	response: unknown;
 	errorText: string;
+	separateErrorFrame?: boolean;
 	unverifiedError: string;
 	code: string;
 }
@@ -106,13 +108,17 @@ export function downstreamView(log: LogEntry): DownstreamView {
 	const terminal = asRecord(stored);
 	const frame = proxy?.downstream_error;
 	const unverified = frame == null && terminal?.status !== "failed" && terminal?.error != null;
-	const response = frame ?? (unverified ? undefined : stored);
+	// Chat 和 Messages 的最后一帧只含错误，已发出的增量仍在聚合响应里。
+	// Responses 的失败终态本身就能同时带 output 和 error。
+	const separateErrorFrame = frame != null && [terminal?.choices, terminal?.content, terminal?.output].some(isMeaningful);
+	const response = unverified ? undefined : separateErrorFrame ? stored : (frame ?? stored);
 	const error = frame ?? asRecord(response)?.error;
 	const details = asRecord(asRecord(error)?.error ?? error);
 	const code = details?.code ?? details?.type;
 	return {
 		failed,
 		response,
+		separateErrorFrame,
 		errorText: errorBodyText(error),
 		unverifiedError: unverified ? errorBodyText(stored) : "",
 		code: typeof code === "string" || typeof code === "number" ? String(code) : "",

@@ -34,9 +34,7 @@ export function hasNativeResponsesContent(event: Record<string, unknown>): boole
 export class NativeResponsesAccumulator {
 	private _id?: string;
 	private _model?: string;
-	private _output: Record<string, unknown>[] = [];
-	private _text = "";
-	private _reasoning = "";
+	private readonly _output = new Map<number, Record<string, unknown>>();
 	private _usage: Record<string, unknown> | undefined;
 	/** 上游终态事件里的完整响应；审计行按它保存真实上游响应，而不是下游映射结果。 */
 	private _finalResponse: Record<string, unknown> | undefined;
@@ -53,35 +51,86 @@ export class NativeResponsesAccumulator {
 				this._id ??= typeof response["id"] === "string" ? response["id"] : undefined;
 				this._model ??= typeof response["model"] === "string" ? response["model"] : undefined;
 				if (Array.isArray(response["output"])) {
-					this._output = response["output"].filter(isRecord).map((item) => structuredClone(item));
+					response["output"].forEach((item, index) => {
+						if (isRecord(item)) {
+							mergeOutputItem(this._output, structuredClone(item), index);
+						}
+					});
 				}
 			}
-		} else if (type === "response.output_text.delta" && typeof event["delta"] === "string") {
-			this._text += event["delta"];
-		} else if (type === "response.output_text.done" && typeof event["text"] === "string") {
-			this._text = event["text"];
-		} else if (type === "response.reasoning_text.delta" && typeof event["delta"] === "string") {
-			this._reasoning += event["delta"];
 		} else if (type === "response.output_item.done") {
 			const item = asResponseRecord(event["item"]);
 			if (item) {
-				this._output.push(structuredClone(item));
+				mergeOutputItem(this._output, structuredClone(item), event["output_index"]);
 			}
+		} else if (type === "response.output_text.delta" || type === "response.output_text.done") {
+			this._accumulateText(event, "output_text");
+		} else if (type === "response.reasoning_text.delta" || type === "response.reasoning_text.done") {
+			this._accumulateText(event, "reasoning_text");
+		} else if (type === "response.reasoning_summary_text.delta" || type === "response.reasoning_summary_text.done") {
+			this._accumulateText(event, "summary_text");
 		} else if (type === "response.completed" || type === "response.incomplete" || type === "response.failed") {
 			const response = asResponseRecord(event["response"]);
 			if (response) {
+				// 失败帧常常只带占位项。流中实际输出独立保留，供失败详情与终态合并。
 				this._finalResponse = structuredClone(response);
 				this._id = typeof response["id"] === "string" ? response["id"] : this._id;
 				this._model = typeof response["model"] === "string" ? response["model"] : this._model;
-				if (Array.isArray(response["output"])) {
-					this._output = response["output"].filter(isRecord).map((item) => structuredClone(item));
-				}
 				const usage = asResponseRecord(response["usage"]);
 				if (usage) {
 					this._usage = structuredClone(usage);
 				}
 			}
 		}
+	}
+
+	/**
+	 * 同一条流可以先后输出多段推理与正文。按 item 和分段定位，不让先完成的项掩盖后续增量。
+	 * @param event - 增量或对应的完成事件
+	 * @param partType - Responses 输出分段类型
+	 */
+	private _accumulateText(event: Record<string, unknown>, partType: "output_text" | "reasoning_text" | "summary_text"): void {
+		const text = event["delta"] ?? event["text"];
+		if (typeof text !== "string" || !text) {
+			return;
+		}
+		const type = partType === "output_text" ? "message" : "reasoning";
+		const id = event["item_id"];
+		const index = outputIndex(this._output, type, id, event["output_index"]);
+		const item = this._output.get(index) ?? {
+			type: type,
+			status: "in_progress",
+			...(typeof id === "string" ? { id: id } : {}),
+			...(type === "message" ? { role: "assistant" } : {}),
+		};
+		const field = partType === "summary_text" ? "summary" : "content";
+		const parts = Array.isArray(item[field]) ? [...item[field]] : [];
+		const position = event[partType === "summary_text" ? "summary_index" : "content_index"];
+		const partIndex =
+			typeof position === "number" && Number.isSafeInteger(position) && position >= 0 ? Math.min(position, parts.length) : 0;
+		const part = asResponseRecord(parts[partIndex]);
+		const previous = typeof part?.["text"] === "string" ? part["text"] : "";
+		parts[partIndex] = { ...part, type: partType, text: event["delta"] === undefined ? text : previous + text };
+		this._output.set(index, { ...item, [field]: parts });
+	}
+
+	/**
+	 * 失败详情同时保留终态错误和流里已写出的内容。原始终态单独留给审计。
+	 * @param terminal - 上游失败终态或网关为中断生成的失败响应
+	 */
+	failureSnapshot(terminal: Record<string, unknown>): Record<string, unknown> {
+		if (this._output.size === 0) {
+			return terminal;
+		}
+		const output = new Map(this._output);
+		if (Array.isArray(terminal["output"])) {
+			terminal["output"].forEach((item, index) => {
+				if (isRecord(item)) {
+					mergeOutputItem(output, item, index);
+				}
+			});
+		}
+		return { ...terminal, output: orderedItems(output) };
 	}
 
 	/**
@@ -98,69 +147,117 @@ export class NativeResponsesAccumulator {
 	 * 产出当前可展示的部分响应；尚无任何内容时返回 null。
 	 */
 	snapshot(): Record<string, unknown> | null {
-		if (
-			this._id === undefined &&
-			this._model === undefined &&
-			this._output.length === 0 &&
-			this._text === "" &&
-			this._reasoning === ""
-		) {
+		const terminalOutput = this._finalResponse?.["output"];
+		let items = this._output;
+		if (Array.isArray(terminalOutput)) {
+			// 此快照还供能力循环执行工具。终态只允许补回文字，不能补回已被上游省略的工具。
+			const completed = terminalOutput.filter(isRecord).map((item) => structuredClone(item));
+			items = new Map(completed.entries());
+			for (const [index, item] of this._output) {
+				if (item["type"] === "message" || item["type"] === "reasoning") {
+					const position = outputIndex(items, item["type"], item["id"], index);
+					const terminal = items.get(position);
+					items.set(position, terminal ? mergeParts(item, terminal) : item);
+				}
+			}
+		}
+		if (this._id === undefined && this._model === undefined && items.size === 0) {
 			return null;
-		}
-		const output = [...this._output];
-		// 上游通常既发增量、又在 output item/completed 里给出完整内容；两者描述同一段
-		// 文本，只有一个来源时才补合成 item，否则审计与映射结果会把文本拼两遍。
-		if (this._text !== "" && !output.some((item) => messageTextOf(item).length > 0)) {
-			output.push({
-				type: "message",
-				role: "assistant",
-				status: "in_progress",
-				content: [{ type: "output_text", text: this._text }],
-			});
-		}
-		if (this._reasoning !== "" && !output.some((item) => reasoningTextOf(item).length > 0)) {
-			output.push({
-				type: "reasoning",
-				content: [{ type: "reasoning_text", text: this._reasoning }],
-			});
 		}
 		return {
 			id: this._id ?? "",
 			object: "response",
 			status: "in_progress",
 			model: this._model,
-			output: output,
+			output: orderedItems(items),
 			usage: this._usage ?? null,
 		};
 	}
 }
 
 /**
- * 读取 message item 已携带的文本，用于判断增量文本是否已被 item 覆盖。
- * @param item - output item
+ * 没有增量的输出项可能在其他项之后完成。按协议下标排序，避免给跳号的增量填空项。
+ * @param output - 已接收的输出
  */
-function messageTextOf(item: Record<string, unknown>): string {
-	if (item["type"] !== "message" || !Array.isArray(item["content"])) {
-		return "";
-	}
-	return (item["content"] as Array<Record<string, unknown>>)
-		.filter((part) => part !== null && typeof part === "object" && (part["type"] === "output_text" || part["type"] === "text"))
-		.map((part) => (typeof part["text"] === "string" ? part["text"] : ""))
-		.join("");
+function orderedItems(output: Map<number, Record<string, unknown>>): Record<string, unknown>[] {
+	return [...output].sort(([a], [b]) => a - b).map(([, item]) => item);
 }
 
 /**
- * 读取 reasoning item 已携带的文本（content 或 summary）。
- * @param item - output item
+ * 有的失败终态仅包含最后一项，数组下标可能变化，优先匹配稳定的 item id。
+ * @param output - 已接收的输出
+ * @param type - 输出类型
+ * @param id - 输出标识
+ * @param index - 协议中的位置
  */
-function reasoningTextOf(item: Record<string, unknown>): string {
-	if (item["type"] !== "reasoning") {
-		return "";
+function outputIndex(output: Map<number, Record<string, unknown>>, type: unknown, id: unknown, index: unknown): number {
+	const position = typeof index === "number" && Number.isSafeInteger(index) && index >= 0 ? index : undefined;
+	const current = position === undefined ? undefined : output.get(position);
+	if (position !== undefined && current && current["type"] === type && (id === undefined || current["id"] === id)) {
+		return position;
 	}
-	return [...(Array.isArray(item["content"]) ? item["content"] : []), ...(Array.isArray(item["summary"]) ? item["summary"] : [])]
-		.filter((part) => part !== null && typeof part === "object" && typeof (part as Record<string, unknown>)["text"] === "string")
-		.map((part) => (part as Record<string, unknown>)["text"] as string)
-		.join("");
+	let next = 0;
+	for (const [key, item] of output) {
+		if (typeof id === "string" && item["id"] === id) {
+			return key;
+		}
+		if (
+			position === undefined &&
+			item["type"] === type &&
+			item["status"] === "in_progress" &&
+			(id === undefined || item["id"] === undefined)
+		) {
+			return key;
+		}
+		next = Math.max(next, key + 1);
+	}
+	if (position !== undefined && (!current || (current["type"] === type && current["id"] === undefined))) {
+		return position;
+	}
+	return next;
+}
+
+/**
+ * @param output - 已接收的输出
+ * @param item - 完成事件或终态中的输出项
+ * @param index - 协议中的位置
+ */
+function mergeOutputItem(output: Map<number, Record<string, unknown>>, item: Record<string, unknown>, index: unknown): void {
+	const position = outputIndex(output, item["type"], item["id"], index);
+	const previous = output.get(position);
+	output.set(position, previous ? mergeParts(previous, item) : item);
+}
+
+/**
+ * 完成事件可能只有部分分段，空占位或较短的文本前缀不能覆盖已经观察到的增量。
+ * @param previous - 已接收的输出项
+ * @param item - 完成事件或终态中的输出项
+ */
+function mergeParts(previous: Record<string, unknown>, item: Record<string, unknown>): Record<string, unknown> {
+	const merged = { ...previous, ...item };
+	for (const field of ["content", "summary"]) {
+		const before = previous[field];
+		const after = item[field];
+		if (!Array.isArray(before)) {
+			continue;
+		}
+		if (!Array.isArray(after)) {
+			merged[field] = before;
+			continue;
+		}
+		const parts = [...before];
+		after.forEach((part, i) => {
+			const prior = asResponseRecord(before[i]);
+			const text = prior?.["text"];
+			if (typeof text === "string" && isRecord(part) && (typeof part["text"] !== "string" || text.startsWith(part["text"]))) {
+				parts[i] = { ...part, text: text };
+			} else {
+				parts[i] = part;
+			}
+		});
+		merged[field] = parts;
+	}
+	return merged;
 }
 
 /**

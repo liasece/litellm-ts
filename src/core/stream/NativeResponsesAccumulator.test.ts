@@ -117,6 +117,78 @@ describe("NativeResponsesAccumulator", () => {
 		expect(accumulator.snapshot()?.["status"]).toBe("in_progress");
 	});
 
+	it("失败帧的空占位不能清空推理，日志补齐内容而上游审计仍保留原帧", () => {
+		const accumulator = new NativeResponsesAccumulator();
+		accumulator.accumulate({ type: "response.reasoning_text.delta", item_id: "r1", delta: "先" });
+		accumulator.accumulate({ type: "response.reasoning_text.delta", item_id: "r1", delta: "分析" });
+		const terminal = {
+			status: "failed",
+			error: { code: "server_error", message: "中断" },
+			output: [{ id: "r1", type: "reasoning", status: "in_progress", content: [{ type: "reasoning_text", text: "" }] }],
+		};
+		accumulator.accumulate({ type: "response.failed", response: terminal });
+		expect(accumulator.failureSnapshot(terminal)).toEqual({
+			...terminal,
+			output: [{ ...terminal.output[0], content: [{ type: "reasoning_text", text: "先分析" }] }],
+		});
+		expect(accumulator.finalResponse()).toEqual(terminal);
+		expect(terminal.output[0]?.content[0]?.text).toBe("");
+	});
+
+	it("失败终态只重复部分正文时，按顺序保留已完成的推理、整段正文和新一轮未完成的摘要", () => {
+		const accumulator = new NativeResponsesAccumulator();
+		const first = { id: "r1", type: "reasoning", summary: [{ type: "summary_text", text: "第一段" }] };
+		accumulator.accumulate({ type: "response.reasoning_summary_text.delta", item_id: "r1", delta: "第一段" });
+		accumulator.accumulate({ type: "response.output_item.done", item: first });
+		accumulator.accumulate({ type: "response.output_text.delta", item_id: "m1", delta: "已经写出" });
+		accumulator.accumulate({ type: "response.reasoning_summary_text.delta", item_id: "r2", delta: "第二段" });
+		const terminal = {
+			status: "failed",
+			error: { message: "超时" },
+			output: [{ id: "m1", type: "message", content: [{ type: "output_text", text: "已经" }] }],
+		};
+		accumulator.accumulate({ type: "response.failed", response: terminal });
+		expect(accumulator.failureSnapshot(terminal)).toMatchObject({
+			error: terminal.error,
+			output: [
+				first,
+				{ id: "m1", content: [{ text: "已经写出" }] },
+				{ id: "r2", summary: [{ type: "summary_text", text: "第二段" }] },
+			],
+		});
+	});
+
+	it("连接中断时网关的空失败响应保留已经完成的输出项，不伪造上游终态", () => {
+		const accumulator = new NativeResponsesAccumulator();
+		const item = { type: "message", content: [{ type: "output_text", text: "输出" }] };
+		accumulator.accumulate({ type: "response.output_item.done", item });
+		const terminal = { status: "failed", error: { message: "连接中断" }, output: [] };
+		expect(accumulator.failureSnapshot(terminal)).toEqual({ ...terminal, output: [item] });
+		expect(accumulator.finalResponse()).toBeUndefined();
+	});
+
+	it("首个增量下标不为零时，匿名分片仍然归入同一输出，失败时按原序合并", () => {
+		const accumulator = new NativeResponsesAccumulator();
+		accumulator.accumulate({ type: "response.output_text.delta", output_index: 1, delta: "已经" });
+		accumulator.accumulate({ type: "response.output_text.delta", output_index: 1, delta: "写出" });
+		const first = { type: "reasoning", summary: [{ type: "summary_text", text: "第一段" }] };
+		accumulator.accumulate({ type: "response.output_item.done", output_index: 0, item: first });
+		expect(outputItems(accumulator.failureSnapshot({ status: "failed" }))).toMatchObject([
+			first,
+			{ type: "message", content: [{ text: "已经写出" }] },
+		]);
+	});
+
+	it("成功终态保留增量正文，但不会重新执行已被省略的工具调用", () => {
+		const accumulator = new NativeResponsesAccumulator();
+		accumulator.accumulate({ type: "response.output_text.delta", output_index: 0, delta: "已经写出" });
+		accumulator.accumulate({ type: "response.output_item.done", output_index: 1, item: { type: "function_call", name: "search" } });
+		const terminal = { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "" }] }] };
+		accumulator.accumulate({ type: "response.completed", response: terminal });
+		expect(outputItems(accumulator.snapshot())).toMatchObject([{ type: "message", content: [{ text: "已经写出" }] }]);
+		expect(accumulator.finalResponse()).toEqual(terminal);
+	});
+
 	it("没有终态事件时不伪造上游响应", () => {
 		const accumulator = new NativeResponsesAccumulator();
 		accumulator.accumulate({ type: "response.created", response: { id: "resp_5", model: "m", status: "in_progress" } });

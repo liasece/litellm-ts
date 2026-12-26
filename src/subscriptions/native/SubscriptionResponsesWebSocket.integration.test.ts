@@ -342,10 +342,13 @@ it("预热、续接与独立轮次分别使用本轮归属，切换线程或调�
 		);
 		send({ ...create, previous_response_id: "resp_1" });
 		expect((await events.next()).type).toBe("response.output_text.delta");
-		expect((await events.next()).type).toBe("error");
+		const frame = await events.next();
+		expect(frame.type).toBe("error");
 		const failedLog = await failed;
 		expect(failedLog).toMatchObject({
 			status: "failure",
+			response: { output: [{ type: "message", content: [{ text: "partial" }] }] },
+			proxy_server_request: { downstream_error: frame },
 			messages: [first, follow, reply, first],
 			metadata: { session_group_key: "s:" + thread },
 		});

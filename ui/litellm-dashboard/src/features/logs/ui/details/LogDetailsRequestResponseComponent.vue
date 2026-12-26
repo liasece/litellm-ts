@@ -94,13 +94,20 @@ const metrics = computed(() => {
 				:meta-request="upstream.request"
 				:response="downstream.response"
 				:error-text="downstream.errorText"
-				:metrics="metrics" /><LogDetailsJsonTabsComponent
+				:metrics="metrics"
+			/>
+			<LogDetailsJsonTabsComponent
 				v-else
 				v-model="activeTab"
 				:request="raw.raw"
 				:response="downstream.response"
 				:has-response="responsePresent"
-		/></template>
+			/>
+			<div v-if="view === 'json' && activeTab === 'response' && downstream.separateErrorFrame" class="ld-error-raw">
+				<strong>{{ t("Downstream error") }}</strong>
+				<pre>{{ downstream.errorText }}</pre>
+			</div>
+		</template>
 		<template v-else-if="source === 'upstream'">
 			<LogDetailsUpstreamBodiesComponent class="ld-error-raw-slot" :bodies="upstreamBodies" expanded />
 			<template v-if="hasUpstream || !upstreamBodies.length">

@@ -431,6 +431,37 @@ function consumeToolDelta(delta: Record<string, unknown>, state: ResponsesStream
 	}
 }
 
+// 增量一经发出就属于这条响应。中途失败和在途快照不能依赖仅在正常收尾时发送的 done 事件。
+function snapshotOutput(state: ResponsesStreamState): ResponseOutputItem[] {
+	const output = state.output.map((item) => {
+		if (item.status !== "in_progress") {
+			return item;
+		}
+		if (item.type === "reasoning") {
+			return { ...item, content: [{ type: "reasoning_text", text: state.reasoning }] };
+		}
+		if (item.type === "message") {
+			const content: Record<string, unknown>[] = [];
+			if (state.textContentIndex !== undefined) {
+				content[state.textContentIndex] = { type: "output_text", annotations: [], logprobs: [], text: state.text };
+			}
+			if (state.refusalContentIndex !== undefined) {
+				content[state.refusalContentIndex] = { type: "refusal", refusal: state.refusal };
+			}
+			return { ...item, content: content };
+		}
+		return item;
+	});
+	for (const tool of state.tools.values()) {
+		const item = output[tool.outputIndex];
+		// custom 工具的 JSON 包装没有作为公开增量下发。
+		if (item?.type === "function_call" && item.status === "in_progress") {
+			output[tool.outputIndex] = { ...item, arguments: tool.arguments };
+		}
+	}
+	return output;
+}
+
 /**
  * 为已下发的 output item 补齐完成事件。
  *
@@ -445,11 +476,11 @@ export function writeCompletedEvents(res: Response, state: ResponsesStreamState)
 		state.output = state.output.filter((entry) => entry !== state.reasoningItem);
 		state.reasoningItem = undefined;
 	}
+	state.output = snapshotOutput(state);
 	for (let outputIndex = 0; outputIndex < state.output.length; outputIndex++) {
 		const item = state.output[outputIndex]!;
 		item.status = "completed";
 		if (item.type === "reasoning") {
-			item.content = [{ type: "reasoning_text", text: state.reasoning }];
 			writeEvent(res, state, "response.reasoning_text.done", {
 				item_id: item.id,
 				output_index: outputIndex,
@@ -457,10 +488,7 @@ export function writeCompletedEvents(res: Response, state: ResponsesStreamState)
 				text: state.reasoning,
 			});
 		} else if (item.type === "message") {
-			const parts: Array<{ index: number; part: Record<string, unknown> }> = [];
 			if (state.textContentIndex !== undefined) {
-				const part = { type: "output_text", annotations: [], logprobs: [], text: state.text };
-				parts.push({ index: state.textContentIndex, part: part });
 				writeEvent(res, state, "response.output_text.done", {
 					item_id: item.id,
 					output_index: outputIndex,
@@ -470,8 +498,6 @@ export function writeCompletedEvents(res: Response, state: ResponsesStreamState)
 				});
 			}
 			if (state.refusalContentIndex !== undefined) {
-				const part = { type: "refusal", refusal: state.refusal };
-				parts.push({ index: state.refusalContentIndex, part: part });
 				writeEvent(res, state, "response.refusal.done", {
 					item_id: item.id,
 					output_index: outputIndex,
@@ -479,8 +505,7 @@ export function writeCompletedEvents(res: Response, state: ResponsesStreamState)
 					refusal: state.refusal,
 				});
 			}
-			item.content = parts.sort((left, right) => left.index - right.index).map(({ part }) => part);
-			for (const { index, part } of parts) {
+			for (const [index, part] of (item.content as Record<string, unknown>[]).entries()) {
 				writeEvent(res, state, "response.content_part.done", {
 					item_id: item.id,
 					output_index: outputIndex,
@@ -567,7 +592,7 @@ export function buildStreamResponse(
 		error: error,
 		instructions: state.instructions,
 		model: state.model,
-		output: state.output,
+		output: status === "in_progress" || status === "failed" ? snapshotOutput(state) : state.output,
 		usage: mapResponseUsage(state.usage as unknown as Record<string, unknown> | undefined),
 		request: request,
 		incompleteDetails: status === "incomplete" ? { reason: "max_output_tokens" } : null,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LogEntry } from "../support/LogsModels";
 import { downstreamRequest, downstreamView } from "./LogDetailsDisplayLogic";
 import { upstreamErrorBodies, upstreamErrorViews } from "./LogDetailsUpstreamErrorsLogic";
+import { parseResponseMessage } from "./PrettyMessagesParseLogic";
 
 const failed: LogEntry = {
 	request_id: "failed",
@@ -10,19 +11,42 @@ const failed: LogEntry = {
 };
 
 describe("request failure evidence", () => {
-	it("preserves the Responses terminal object and its downstream code, even when gateway diagnostics differ", () => {
+	it.each([
+		{ summary: [], content: [{ type: "reasoning_text", text: "partial thought" }] },
+		{ summary: [{ type: "summary_text", text: "partial thought" }] },
+	])("preserves Responses reasoning and the terminal error when gateway diagnostics differ", (reasoning) => {
 		const response = {
 			status: "failed",
 			error: { code: "rate_limit_exceeded", message: "try later" },
-			output: [{ type: "message", content: [] }],
+			output: [{ type: "reasoning", status: "in_progress", ...reasoning }],
 		};
 		const view = downstreamView({ ...failed, stream: true, response });
 		expect(view.response).toEqual(response);
+		expect(parseResponseMessage(view.response)?.content).toContain("partial thought");
 		expect(JSON.parse(view.errorText)).toEqual(response.error);
 		expect(view.code).toBe("rate_limit_exceeded");
 	});
 
-	it("shows the recorded error frame instead of an aggregate or the internal exception, without mixing log fields into the request", () => {
+	it.each([
+		{ choices: [{ message: { reasoning_content: "partial thought", content: "partial answer" } }] },
+		{
+			type: "message",
+			content: [
+				{ type: "thinking", thinking: "partial thought" },
+				{ type: "text", text: "partial answer" },
+			],
+		},
+	])("keeps streamed reasoning and text alongside a separate downstream error frame", (response) => {
+		const frame = { error: { code: "rate_limit_exceeded", message: "try later" } };
+		const view = downstreamView({ ...failed, stream: true, response, proxy_server_request: { downstream_error: frame } });
+		expect(parseResponseMessage(view.response)?.parts).toMatchObject([
+			{ kind: "thinking", text: "partial thought" },
+			{ kind: "text", text: "partial answer" },
+		]);
+		expect(JSON.parse(view.errorText)).toEqual(frame);
+	});
+
+	it("shows the recorded error frame alone for an empty aggregate, without mixing log fields into the request", () => {
 		const frame = { type: "error", error: { type: "rate_limit_error", message: "too many requests" } };
 		const proxy = {
 			body: { stream: true },

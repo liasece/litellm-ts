@@ -544,11 +544,9 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 		const status = signal.aborted && error === signal.reason ? SpendLogStatus.Aborted : SpendLogStatus.Failure;
 		const errorCode = status === SpendLogStatus.Aborted ? "client_aborted" : streamErrorCode(error);
 		await streamingCheckpointScheduler?.dispose();
+		const failureBody = buildStreamResponse(state, requestBody, "failed", { code: errorCode, message: errorMessage(error) });
 		if (!signal.aborted) {
-			const responseError = { code: errorCode, message: errorMessage(error) };
-			writeTerminalEvent(res, state, "response.failed", {
-				response: buildStreamResponse(state, requestBody, "failed", responseError),
-			});
+			writeTerminalEvent(res, state, "response.failed", { response: failureBody });
 			if (!res.writableEnded) {
 				res.end();
 			}
@@ -556,10 +554,7 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 		await commitResponsesSpend(spend, {
 			model: model,
 			requestBody: requestBody,
-			response: buildStreamResponse(state, requestBody, "failed", {
-				code: errorCode,
-				message: errorMessage(error),
-			}),
+			response: failureBody,
 			usage: state.usage as unknown as Record<string, unknown> | undefined,
 			error: error,
 			upstreamLogContext: getUpstreamLogContext(streamResult),
@@ -640,6 +635,10 @@ async function relayNativeResponsesStream(
 						: undefined;
 			}
 			restoreNativeResponsesPayload(event, requestBody, toolRegistry);
+			// 上游失败终态可能只有错误。只补齐已经转发的增量，原始上游终态仍独立留存。
+			if (type === "response.failed" && isRecord(event["response"])) {
+				event["response"] = nativeAccumulator.failureSnapshot(event["response"]);
+			}
 			if (typeof event["sequence_number"] === "number") {
 				lastSequence = Math.max(lastSequence, event["sequence_number"] as number);
 			}
@@ -724,20 +723,19 @@ async function relayNativeResponsesStream(
 		const status = signal.aborted && error === signal.reason ? SpendLogStatus.Aborted : SpendLogStatus.Failure;
 		const errorCode = status === SpendLogStatus.Aborted ? "client_aborted" : streamErrorCode(error);
 		await streamingCheckpointScheduler?.dispose();
-		let failedResponse: Record<string, unknown> | undefined;
+		const partial = nativeAccumulator.snapshot();
+		const failedResponse = {
+			id: partial?.["id"] || `resp_${randomUUID()}`,
+			object: "response",
+			created_at: Math.floor(Date.now() / 1000),
+			status: "failed",
+			error: { code: errorCode, message: errorMessage(error) },
+			incomplete_details: null,
+			model: model,
+			output: partial?.["output"] ?? [],
+			usage: null,
+		};
 		if (!signal.aborted && !res.writableEnded) {
-			const responseError = { code: errorCode, message: errorMessage(error) };
-			failedResponse = {
-				id: `resp_${randomUUID()}`,
-				object: "response",
-				created_at: Math.floor(Date.now() / 1000),
-				status: "failed",
-				error: responseError,
-				incomplete_details: null,
-				model: model,
-				output: [],
-				usage: null,
-			};
 			const failedEvent = {
 				type: "response.failed",
 				sequence_number: lastSequence + 1,
@@ -749,7 +747,7 @@ async function relayNativeResponsesStream(
 		await commitResponsesSpend(spend, {
 			model: model,
 			requestBody: requestBody,
-			response: failedResponse,
+			response: signal.aborted ? (partial ?? undefined) : failedResponse,
 			error: error,
 			completionStartTime: firstSemanticDeltaAt ?? null,
 			upstreamLogContext: getUpstreamLogContext(error) ?? getUpstreamLogContext(streamResult),

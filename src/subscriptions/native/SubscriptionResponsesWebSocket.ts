@@ -21,7 +21,7 @@ import { getRecordedUpstreamIdentity, runWithUpstreamExchangeScope } from "../..
 import type { UpstreamIdentity } from "../../router/UpstreamKeyIdentity";
 import type { Router } from "../../router/Router";
 import { buildDeploymentSpendInfo } from "../../router/RouterSpendInfo";
-import { hasNativeResponsesContent } from "../../core/stream/NativeResponsesAccumulator";
+import { hasNativeResponsesContent, NativeResponsesAccumulator } from "../../core/stream/NativeResponsesAccumulator";
 import { protectApiKeyForDb } from "../../spend/log/SpendLogPrivacy";
 import { resolveRequestSessionGroupKey } from "../../spend/sessionIdentity";
 import { markFirstContentFrame } from "../../spend/FirstContentFrame";
@@ -90,8 +90,9 @@ interface TurnResult {
 interface TurnState {
 	/** 在途请求完成前不能把它的会话归属发布给后续轮次。 */
 	readonly groupKey?: string;
-	/** 已向客户端发出错误帧，落账时不能重复发帧。 */
-	failureSent?: boolean;
+	/** 失败不更新续接历史，但已发出的增量和错误帧仍属于这一轮日志。 */
+	readonly accumulator: NativeResponsesAccumulator;
+	downstreamError?: Record<string, unknown>;
 	/** 本轮已经选中的 deployment */
 	deployment?: Deployment;
 	/** 本轮桥接层实际写入的 key/账号；作用域结束前捕获，供随后落账使用。 */
@@ -310,7 +311,12 @@ async function streamTurn(
 				outputByIndex.set(index, item);
 			}
 		}
-		if (send(socket, event) && !turnReq.litellmFirstContentFrameAt && hasNativeResponsesContent(event)) {
+		const terminal = asRecord(event["response"]);
+		if (type === "response.failed" && terminal) {
+			event["response"] = state.accumulator.failureSnapshot({ status: "failed", ...terminal });
+		}
+		const sent = send(socket, event);
+		if (sent && !turnReq.litellmFirstContentFrameAt && hasNativeResponsesContent(event)) {
 			markFirstContentFrame(turnReq);
 		}
 		const completed = turnResult(event, outputByIndex);
@@ -319,9 +325,14 @@ async function streamTurn(
 			break;
 		}
 		if (type === "response.failed" || type === "error") {
-			state.failureSent = true;
+			if (sent) {
+				state.downstreamError = event;
+			}
 			const cause = asRecord(asRecord(event["response"])?.["error"] ?? event["error"]);
 			throw ApiError.unavailable(typeof cause?.["message"] === "string" ? cause["message"] : "Responses 上游流返回失败事件");
+		}
+		if (sent) {
+			state.accumulator.accumulate(event);
 		}
 	}
 	if (!result) {
@@ -420,7 +431,7 @@ async function recordTurnFailureSpend(
 	startedAt: Date,
 	failure: TurnState & { readonly error: unknown; readonly disconnected: boolean; readonly interrupted: boolean },
 ): Promise<void> {
-	const { error, identity } = failure;
+	const { error, identity, accumulator, downstreamError } = failure;
 	if (!db || !req.auth) {
 		return;
 	}
@@ -429,6 +440,7 @@ async function recordTurnFailureSpend(
 		return;
 	}
 	const source = deployment ? deploymentSource(deployment) : undefined;
+	const terminal = downstreamError?.["type"] === "response.failed" ? asRecord(downstreamError["response"]) : undefined;
 	const spendInfo = deployment && source ? buildDeploymentSpendInfo(deployment, subscriptionBridgeUrl(source, "responses")) : undefined;
 	try {
 		await new SpendUseCase(db).record(req, {
@@ -448,6 +460,8 @@ async function recordTurnFailureSpend(
 			completionStartTime: req.litellmFirstContentFrameAt ?? null,
 			messages: request["input"],
 			proxyServerRequestBody: request,
+			response: terminal ?? accumulator.snapshot() ?? undefined,
+			downstreamError: terminal ? undefined : downstreamError,
 			metadataOverrides: {
 				...(failure.groupKey ? { session_group_key: failure.groupKey } : {}),
 				...(failure.interrupted
@@ -750,7 +764,7 @@ async function runSession(
 			active = controller;
 			interrupted = false;
 			const timeout = setTimeout(() => controller.abort(), TURN_TIMEOUT_MS);
-			const turnState: TurnState = { groupKey: groupKey };
+			const turnState: TurnState = { groupKey: groupKey, accumulator: new NativeResponsesAccumulator() };
 			try {
 				const result = await container.runtimeConfigService.runWithSnapshot(container.router, async () => {
 					// WS upgrade 不经过 Express 的 upstreamExchangeScope 中间件；每轮单独开作用域，
@@ -772,8 +786,11 @@ async function runSession(
 				const apiError =
 					error instanceof ApiError ? error : new ApiError(500, error instanceof Error ? error.message : String(error));
 				const disconnected = socket.readyState !== WebSocket.OPEN;
-				if (!disconnected && !interrupted && !turnState.failureSent) {
-					send(socket, errorFrame(apiError.statusCode, apiError.message));
+				if (!disconnected && !interrupted && !turnState.downstreamError) {
+					const frame = errorFrame(apiError.statusCode, apiError.message);
+					if (send(socket, frame)) {
+						turnState.downstreamError = frame;
+					}
 				}
 				// 失败轮次同样要落账：WebSocket 入口此前只记成功，上游 429 在 SpendLogs 上
 				// 完全不可见，冷却原因也就无从追查。

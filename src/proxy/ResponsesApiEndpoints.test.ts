@@ -2918,6 +2918,65 @@ describe("Responses API contract matrix", () => {
 		expect(trackSpy.mock.calls[0]?.[1]).toMatchObject({ status: "failure" });
 	});
 
+	test.each(["chat", "native", "native-terminal"])("流式 %s 中途失败，终态和结算都保留已交付的输出及错误", async (source) => {
+		jest.spyOn(dbConfigProvider, "getParam").mockImplementation(async (param) =>
+			param === "general_settings" ? { store_prompts_in_spend_logs: true } : {},
+		);
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+			status: "reserved",
+			requestId: "partial",
+			reserved: 1,
+			actual: null,
+		});
+		const track = jest.spyOn(SpendSettlementWriter, "trackSpendLog").mockResolvedValue({
+			status: "committed",
+			requestId: "partial",
+			spend: 0,
+		});
+		const reason = "上游模型持续重复思考";
+		async function* stream() {
+			if (source === "chat") {
+				yield { choices: [{ delta: { reasoning_content: "思考" } }] };
+				yield { choices: [{ delta: { reasoning_content: "中" } }] };
+			} else {
+				yield { type: "response.reasoning_text.delta", output_index: 0, content_index: 0, delta: "思考中" };
+				yield { type: "response.output_text.delta", output_index: 1, content_index: 0, delta: "部分回答" };
+				if (source === "native-terminal") {
+					yield {
+						type: "response.failed",
+						response: { status: "failed", error: { code: "server_error", message: reason }, output: [] },
+					};
+					return;
+				}
+			}
+			throw new Error(reason);
+		}
+		const completion = jest.fn().mockResolvedValue({
+			_stream: true,
+			_responseProtocol: source === "chat" ? "chat_completions" : "responses",
+			stream: stream(),
+		});
+		const response = await request(buildApp(buildRouter(completion), true))
+			.post("/v1/responses")
+			.send({ model: "responses-model", input: "hello", stream: true })
+			.expect(200);
+		const events = parseSseEvents(response.text);
+		expect(
+			events.filter((event) => ["response.completed", "response.failed", "response.output_item.done"].includes(String(event.type))),
+		).toEqual([expect.objectContaining({ type: "response.failed" })]);
+		const terminal = events.at(-1)?.response;
+		expect(terminal).toMatchObject({
+			status: "failed",
+			error: { message: reason },
+			output: [
+				{ type: "reasoning", content: [{ text: "思考中" }] },
+				...(source === "chat" ? [] : [{ type: "message", content: [{ text: "部分回答" }] }]),
+			],
+		});
+		expect(track).toHaveBeenCalledTimes(1);
+		expect(track.mock.calls[0]?.[1]).toMatchObject({ status: "failure", response: terminal });
+	});
+
 	test("stream provider timeout emits one failed terminal and records failure once", async () => {
 		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",

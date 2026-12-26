@@ -30,6 +30,12 @@ const history = computed(() => conversation.value.slice(0, -1)),
 	last = computed(() => conversation.value.at(-1));
 const inputCollapsed = ref(false),
 	outputCollapsed = ref(false);
+function copyOutput() {
+	const content = responseMessage.value?.content;
+	const error = props.errorText;
+	const text = content && error ? `${content}\n\n${t("Downstream error")}\n${error}` : content || error;
+	if (text) void copyDetail(text, "Output copied");
+}
 const hasMeta = computed(
 	() =>
 		meta.value.reasoningEffort !== undefined ||
@@ -121,7 +127,7 @@ const hasMeta = computed(
 				:cost="metrics?.output_cost"
 				:collapsed="outputCollapsed"
 				@toggle="outputCollapsed = !outputCollapsed"
-				@copy="(errorText || responseMessage) && copyDetail(errorText || responseMessage?.content || '', 'Output copied')"
+				@copy="copyOutput"
 			/>
 			<div class="pretty-card__animation" :class="{ 'pretty-card__animation--collapsed': outputCollapsed }">
 				<div class="pretty-card__body">

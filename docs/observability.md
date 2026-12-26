@@ -259,7 +259,7 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
 
 HTTP 200 只说明流已建立。订阅桥在协议翻译前读取错误帧，路由器在答案发出前可继续尝试备用模型，已交付答案内容后不再重放。网关发出的终态与上游尝试分别记录，缺少用量或响应侧估价失败不会改写已发出的终态。
 
-- 下游正文开关控制 `response` 和 `proxy_server_request.downstream_error`。Responses 的失败终态保留在 `response`，Chat 和 Messages 的流内错误单独保存，避免覆盖已输出的部分答案。日志能核对网关发出的数据，客户端是否读完仍需客户端证据。
+- 下游正文开关控制 `response` 和 `proxy_server_request.downstream_error`。Responses 的失败终态在 `response` 中同时保留已发出的推理、正文和错误。遇到空的终态输出，网关按输出项补齐流中的增量，不额外发送完成事件，也不改写上游原始记录。Chat、Messages 和 WebSocket 的独立错误帧存入 `downstream_error`，与此前的输出分开保存。日志能核对网关发出的数据，客户端是否读完仍需客户端证据。
 - 上游详情开关控制 `proxy_server_request.upstream_error_events`，保留每次错误的传输状态、可用的模型名及脱敏后的错误体。最后一次交换仍由 `upstream_response` 表示。列表的 `metadata.upstream_errors` 仅用于摘要，`error_information` 用于诊断。
 - 流内上游错误的最终状态与原始码同时写入 `error_information`（`provider`、`error_kind`、`upstream_status`、`provider_error_code`、`provider_error_type`）；客户端 Responses 终态在下游码无法表达具体语义时保留 `provider_error_code`（例如 `model_unavailable`），429 等可重试状态仍映射为标准客户端错误码。
 - 历史记录无法从内部异常还原丢失的错误帧。使用请求标识和时间对照客户端日志，避免将结算异常误判为供应商返回的错误。
