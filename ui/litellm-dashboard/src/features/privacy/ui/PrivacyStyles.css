@@ -251,7 +251,6 @@
 	max-width: 100%;
 	white-space: normal;
 	overflow-wrap: anywhere;
-	margin: 0;
 }
 .privacy-words__list .ui-tag__close {
 	flex: none;
@@ -307,7 +306,7 @@
 .privacy-settings-dialog .ui-dialog__body {
 	max-height: min(72vh, 760px);
 	overflow-y: auto;
-	padding-right: 6px;
+	scrollbar-gutter: stable;
 }
 
 .privacy-tag {
@@ -333,7 +332,6 @@
 	.privacy-header__controls > .ui-button {
 		grid-area: 1 / 2;
 		min-height: 40px;
-		padding-inline: 16px;
 	}
 	.privacy-header__controls .ui-select {
 		grid-area: 2 / 1 / 3 / 3;
@@ -443,7 +441,6 @@
 		position: sticky;
 		bottom: 0;
 		background: #fff;
-		padding-top: 8px;
 	}
 	.privacy-filter-panel .ui-filter-panel__clear,
 	.privacy-filter-panel .ui-filter-panel__apply {
@@ -478,6 +475,5 @@
 	}
 	.privacy-more .ui-button {
 		min-height: 40px;
-		padding-inline: 20px;
 	}
 }

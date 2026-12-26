@@ -40,7 +40,7 @@ watch(
 			<UiAlert v-if="alertMessage" :title="alertMessage" type="warning" :show-icon="false" /><UiCard
 				appearance="antd"
 				:title="informationTitle"
-				:padding="16"
+				inset="compact"
 				class="resource-delete__information"
 				><dl>
 					<template v-for="entry in information" :key="entry.label"

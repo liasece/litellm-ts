@@ -5,10 +5,6 @@
 	width: 100%;
 	min-width: 0;
 }
-.logs-table .ui-table th,
-.logs-table .ui-table td {
-	padding-inline: 8px;
-}
 .logs-time-cell {
 	font-family: var(--ui-font-mono);
 	width: 148px;
@@ -140,8 +136,4 @@
 	line-height: 16px;
 }
 
-.logs-card .ui-active-filters {
-	padding-top: 0;
-	padding-bottom: 10px;
-}
 /* Feature 徽标与它的气泡在 LogsCellStyles.css 里定义，日志列表与详情顶部共用同一份。 */

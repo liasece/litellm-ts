@@ -259,26 +259,6 @@
 	color: #4b5563;
 }
 
-.usage-ai-panel > footer .ui-input-wrapper {
-	padding: 0;
-	border: 0;
-	border-radius: 0;
-	box-shadow: none;
-	background: transparent;
-}
-.usage-ai-panel > footer textarea.ui-input {
-	padding: 4px 11px;
-	border: 1px solid var(--ui-border);
-	border-radius: 6px;
-	background: white;
-}
-.usage-ai-panel > footer textarea.ui-input:hover {
-	border-color: var(--ui-primary-hover);
-}
-.usage-ai-panel > footer textarea.ui-input:focus {
-	border-color: var(--ui-primary);
-	box-shadow: var(--ui-focus-ring);
-}
 .usage-ai-panel > footer textarea.ui-input:disabled {
 	background: rgb(0 0 0 / 4%);
 	color: var(--ui-text-disabled);

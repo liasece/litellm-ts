@@ -233,6 +233,7 @@ function clearFilters(): void {
 			:loading-text="t('🚅 Loading users...')"
 			fixed-layout
 			mobile-cards
+			card-layout="grid"
 			:sort-by="sortBy || undefined"
 			:sort-order="sortOrder"
 			:sort-clearable="false"

@@ -1,31 +1,14 @@
 @import "./SettingsStyles.css";
 @import "./ResourceFormsStyles.css";
-.access-list-card > .ui-card__body {
-	padding: 0;
-}
-.access-pagination > .ui-pagination {
-	margin: 0;
-	gap: 0;
-	line-height: 22px;
+.access-team-keys {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
 }
 .access-list-pagination {
 	padding: 10px 16px;
 	border-top: 1px solid var(--ui-border-subtle);
 	justify-content: space-between;
-}
-.access-pagination .ui-pagination__item {
-	min-width: 24px;
-	height: 24px;
-	padding: 0 4px;
-	border-radius: 6px;
-	line-height: 22px;
-}
-.access-pagination .ui-pagination__item--active {
-	font-weight: 400;
-}
-.access-pagination .ui-pagination__size {
-	height: 32px;
-	margin-left: 8px;
 }
 .access-team-toolbar {
 	flex-wrap: wrap;
@@ -179,15 +162,6 @@
 	gap: 8px;
 	z-index: 10;
 }
-.access-team-create-form > .ui-form-field:nth-child(2) {
-	margin-top: 32px;
-}
-.access-team-create-form > .access-tremor-accordion {
-	margin: 32px 0;
-}
-.access-team-create-form > .access-team-additional {
-	margin-top: 80px;
-}
 .access-team-logging > label {
 	font: 14px/22px var(--ui-font-antd);
 	color: rgba(0, 0, 0, 0.88);
@@ -204,12 +178,13 @@
 	margin-bottom: 12px;
 	display: inline-flex;
 }
-.access-member-form .ui-form-field {
-	margin-bottom: 16px;
+.access-member-form {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
 }
 .access-member-or {
 	text-align: center;
-	margin: 0 0 16px;
 }
 .access-members {
 	display: flex;
@@ -341,31 +316,11 @@
 	}
 }
 
-.access-member-edit-dialog .access-member-form .ui-form-field--horizontal {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-	column-gap: 0;
-}
-.access-member-edit-dialog .ui-form-field--horizontal .ui-form-field__label {
-	text-align: left;
-	padding: 5px 0;
-	align-self: start;
-}
 .access-member-edit-dialog .ui-form-field__label::after {
 	content: ":";
 	margin-left: 2px;
 }
 
-.access-member-add-dialog .access-member-form .ui-form-field--horizontal {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-	column-gap: 0;
-}
-.access-member-add-dialog .ui-form-field--horizontal .ui-form-field__label {
-	text-align: left;
-	padding: 5px 0;
-	align-self: start;
-}
 .access-member-add-dialog .ui-form-field__label::after {
 	content: ":";
 	margin-left: 2px;
@@ -388,21 +343,7 @@
 	font: 12.4px/18.4px var(--ui-font-sans);
 	color: #6b7280;
 }
-.access-member-edit-dialog .access-form-footer {
-	margin-top: 24px;
-}
 @media (max-width: 575px) {
-	.access-member-edit-dialog .access-member-form .ui-form-field--horizontal,
-	.access-member-add-dialog .access-member-form .ui-form-field--horizontal {
-		display: block;
-	}
-	.access-member-edit-dialog .ui-form-field--horizontal .ui-form-field__label,
-	.access-member-add-dialog .ui-form-field--horizontal .ui-form-field__label {
-		padding: 0 0 8px;
-		min-height: 40px;
-		display: flex;
-		align-items: center;
-	}
 	.access-member-edit-dialog .ui-form-field__label::after,
 	.access-member-add-dialog .ui-form-field__label::after {
 		display: none;
@@ -421,9 +362,6 @@
 	font-weight: 500;
 	color: #111827;
 	margin: 0;
-}
-.access-team-overview > .ui-card {
-	padding: 24px;
 }
 .access-team-overview p {
 	font-size: 12.4px;

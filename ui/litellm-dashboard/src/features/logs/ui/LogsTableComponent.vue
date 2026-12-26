@@ -108,6 +108,8 @@ function changeSort(sort: UiTableSort): void {
 	<div ref="host" class="logs-table-host">
 		<UiTable
 			class="logs-table"
+			compact
+			filter-layout="inset"
 			:columns="tableColumns"
 			:rows="data"
 			row-key="request_id"

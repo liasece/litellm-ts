@@ -81,11 +81,7 @@
 .routing-strategy .ui-select {
 	margin-top: 2px;
 }
-.routing-strategy .ui-select--large {
-	padding-block: 0;
-}
 .routing-strategy .ui-select--large .ui-select__values {
-	min-height: 38px;
 	align-items: center;
 }
 .routing-strategy .ui-select--large .ui-select__single {
@@ -137,7 +133,6 @@
 }
 .routing-actions .ui-button {
 	height: auto;
-	padding: 8px 16px;
 	font-size: 13px;
 	font-weight: 500;
 }
@@ -182,27 +177,9 @@
 .router-general-card .ui-select {
 	min-width: 0;
 	width: auto;
-	padding-block: 0;
 }
 .router-general-card .ui-select__values {
 	align-items: stretch;
-	height: 30px;
-}
-.router-general-card .ui-select--antd:not(.ui-select--small) .ui-select__single {
-	position: static;
-	inset: auto;
-	overflow: visible;
-	text-overflow: clip;
-	height: 30px;
-	line-height: 30px;
-	padding-right: 10px;
-}
-.router-general-card .ui-select--antd .ui-select__arrow {
-	position: absolute;
-	top: 50%;
-	right: 10px;
-	margin: 0;
-	transform: translateY(-50%);
 }
 .router-general-card .ui-input-number__input {
 	font-family: var(--ui-font-antd);
@@ -272,14 +249,11 @@
 	.router-general-card .ui-select,
 	.router-general-card .ui-select__values,
 	.router-general-card .ui-select--antd:not(.ui-select--small) .ui-select__single {
-		height: auto;
 		min-height: 40px;
 	}
 	.router-general-card .ui-select--antd:not(.ui-select--small) .ui-select__single {
 		display: flex;
 		align-items: center;
-		padding-block: 8px;
-		line-height: 20px;
 		white-space: normal;
 	}
 	.router-general-card .ui-input-number__handlers {

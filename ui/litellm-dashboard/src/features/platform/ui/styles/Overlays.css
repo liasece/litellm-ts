@@ -176,9 +176,15 @@
 	overflow: auto;
 	overscroll-behavior: contain;
 }
+.ui-drawer--flush > .ui-drawer__body {
+	padding: 0;
+}
+.ui-drawer--flush > .ui-drawer__header {
+	padding: 14px min(20px, 5vw);
+}
 .ui-drawer__footer {
 	flex: none;
-	padding: 10px 16px calc(10px + var(--ui-inset-bottom));
+	padding: 12px 24px calc(12px + var(--ui-inset-bottom));
 	border-top: 1px solid rgb(5 5 5 / 6%);
 }
 
@@ -225,14 +231,11 @@
 	.ui-drawer__header {
 		padding: 14px 16px;
 	}
+	.ui-drawer__footer {
+		padding-inline: 16px;
+	}
 	.ui-drawer__body {
 		padding: 16px;
-	}
-	.ui-form-field--horizontal {
-		display: block;
-	}
-	.ui-form-field--horizontal .ui-form-field__label {
-		text-align: left;
 	}
 }
 
@@ -305,4 +308,11 @@
 	clip-path: inset(50%);
 	opacity: 0;
 	pointer-events: none;
+}
+
+@media (max-width: 767px) {
+	/* 底部固定操作区自己消费安全区，不能让面板再露出一段可滚动的正文。 */
+	.ui-dialog--overlay-panel:has(.ui-safe-actions) {
+		padding-bottom: 0;
+	}
 }

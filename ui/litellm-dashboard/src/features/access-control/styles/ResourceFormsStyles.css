@@ -1,11 +1,9 @@
 .access-router {
+	padding: 16px clamp(12px, 3vw, 32px) 0;
 	font: 14px/20px var(--ui-font-sans);
 }
-.access-router > .ui-tabs {
-	padding: 16px 32px 0;
-}
 .access-router-panel {
-	padding: 24px 32px;
+	padding-block: 24px;
 }
 .access-router-panel h3 {
 	font-size: 14px;
@@ -159,22 +157,9 @@
 	cursor: help;
 }
 
-.access-create-horizontal .ui-form-field--horizontal {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-	column-gap: 0;
-}
-.access-create-horizontal .ui-form-field--horizontal .ui-form-field__label {
-	text-align: left;
-	padding: 5px 0;
-	align-self: start;
-}
 .access-create-horizontal .ui-form-field--horizontal .ui-form-field__label::after {
 	content: ":";
 	margin-left: 2px;
-}
-.access-create-horizontal .ui-form-field:has(.ui-form-field__help) {
-	margin-bottom: 0;
 }
 .access-create-horizontal .ui-input-number {
 	width: 100%;
@@ -183,15 +168,6 @@
 	color: inherit;
 }
 @media (max-width: 575px) {
-	.access-create-horizontal .ui-form-field--horizontal {
-		display: block;
-	}
-	.access-create-horizontal .ui-form-field--horizontal .ui-form-field__label {
-		padding: 0 0 8px;
-		min-height: 40px;
-		display: flex;
-		align-items: center;
-	}
 	.access-create-horizontal .ui-form-field--horizontal .ui-form-field__label::after {
 		display: none;
 	}

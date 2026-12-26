@@ -85,7 +85,6 @@
 .chat-conversation-row__actions .ui-button {
 	width: 22px;
 	height: 22px;
-	padding: 0;
 	min-width: 22px;
 	font-size: 12px;
 }
@@ -150,9 +149,6 @@
 }
 .chat-search-dialog .ui-dialog__header {
 	display: none;
-}
-.chat-search-dialog .ui-dialog__body {
-	padding: 16px 16px 8px;
 }
 .chat-search-dialog .ui-input {
 	margin-bottom: 12px;

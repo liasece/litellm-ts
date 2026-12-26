@@ -12,6 +12,7 @@ defineEmits<{ close: []; "open-log": [event: SessionTimelineEvent] }>();
 	<UiDrawer
 		:open="open"
 		width="min(1100px, calc(100vw - 32px))"
+		flush
 		class="session-simulation-drawer"
 		:title="t('Session simulation')"
 		@close="$emit('close')"

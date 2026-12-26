@@ -63,15 +63,6 @@
 	gap: 12px;
 	flex-wrap: nowrap;
 }
-.access-resource-tags .ui-tag {
-	font-size: 14px;
-	line-height: 20px;
-	padding: 2px 8px;
-	margin: 0;
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-}
 .access-icon-action {
 	display: inline-flex;
 	align-items: center;
@@ -169,7 +160,6 @@
 }
 .access-group-back.ui-button {
 	width: 32px;
-	padding: 0;
 	color: rgba(0, 0, 0, 0.88);
 }
 .access-group-id {
@@ -195,22 +185,8 @@
 .access-resource-tabs .ui-tabs__tab {
 	gap: 8px;
 }
-.access-resource-tabs-card .ui-tabs__panel {
-	padding-bottom: 16px;
-}
 .access-resource-tabs .ui-tabs__tab > .ui-lucide-icon {
 	color: currentColor;
-}
-.access-resource-tabs .ui-tabs__count {
-	height: 22px;
-	min-width: 0;
-	padding: 0 7px;
-	border: 1px solid #d9d9d9;
-	border-radius: 4px;
-	background: #fafafa;
-	color: rgba(0, 0, 0, 0.88);
-	font-size: 12px;
-	line-height: 20px;
 }
 .access-member-role {
 	display: flex;
@@ -290,9 +266,6 @@
 	width: auto;
 	max-width: 100%;
 }
-.access-resource-grid > .ui-card > .ui-card__body {
-	padding: 12px;
-}
 .access-resource-grid code {
 	font: 12.4px/24.7px var(--ui-font-mono);
 	color: #374151;
@@ -336,7 +309,6 @@
 .access-form-repeat-row > .ui-form-field {
 	flex: 1;
 	min-width: 0;
-	margin: 0;
 }
 .access-advanced {
 	background: #f9fafb;
@@ -453,9 +425,6 @@
 .access-project-team .access-tags {
 	margin: 0;
 	gap: 4px;
-}
-.access-project-team .ui-tag {
-	margin: 0;
 }
 .access-team-spend-row,
 .access-team-members-row {
@@ -734,12 +703,6 @@
 .access-project-budget .ui-input-number {
 	width: 100%;
 }
-.access-project-budget .ui-input-number__input {
-	padding-left: 23px;
-}
-.access-project-form .ui-form-field:has(.ui-form-field__help) {
-	margin-bottom: 0;
-}
 .access-project-form > .access-form-footer {
 	margin-top: 12px;
 	padding-top: 0;
@@ -790,24 +753,7 @@
 	color: var(--ui-primary);
 }
 
-.ui-dialog:has(.access-group-form) .ui-tabs__list {
-	padding-bottom: 0;
-}
-.ui-dialog:has(.access-group-form) .ui-tabs__tab {
-	padding-bottom: 15px;
-}
-
-.ui-dialog:has(.access-group-form) .ui-dialog__footer {
-	margin-top: 36px;
-}
-
-.ui-dialog:has(.access-delete-information) .ui-dialog__footer {
-	margin-top: 12px;
-}
-
 .access-team-org-alert.ui-alert {
-	margin-bottom: 32px;
-	padding: 16px;
 	border: 1px solid #bfdbfe;
 	border-radius: 6px;
 	background: #eff6ff;
@@ -827,13 +773,11 @@
 	margin-bottom: 0;
 }
 .access-project-block-field .ui-form-field__label {
-	padding-bottom: 0;
 	font-weight: 600;
 }
 .access-project-form .access-advanced-body > .ui-alert {
 	margin-top: 12px;
 	margin-bottom: 0;
-	padding: 8px 12px;
 	border: 0;
 	border-radius: 0;
 	background: #fffbe6;

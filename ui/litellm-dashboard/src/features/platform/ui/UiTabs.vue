@@ -3,11 +3,19 @@ import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, type Fun
 import type { UiAppearance, UiTabItem } from "../support/UiTypes";
 
 const props = withDefaults(
-	defineProps<{ modelValue?: string; items: readonly UiTabItem[]; appearance?: UiAppearance; grouped?: boolean; label?: string }>(),
+	defineProps<{
+		modelValue?: string;
+		items: readonly UiTabItem[];
+		appearance?: UiAppearance;
+		grouped?: boolean;
+		layout?: "default" | "segmented" | "compact";
+		label?: string;
+	}>(),
 	{
 		modelValue: "",
 		appearance: "antd",
 		grouped: false,
+		layout: "default",
 		label: undefined,
 	},
 );
@@ -61,7 +69,7 @@ function keydown(event: KeyboardEvent, index: number) {
 </script>
 
 <template>
-	<div class="ui-tabs" :class="'ui-tabs--' + appearance">
+	<div class="ui-tabs" :class="['ui-tabs--' + appearance, 'ui-tabs--' + layout]">
 		<div ref="list" class="ui-tabs__list" role="tablist" :aria-label="label">
 			<TabGroup :grouped="grouped">
 				<button

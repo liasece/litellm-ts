@@ -1,15 +1,6 @@
 .vk-create-form {
 	width: 100%;
 }
-.vk-create-modal .vk-field.ui-form-field--horizontal {
-	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-	column-gap: 0;
-}
-.vk-create-modal .vk-field .ui-form-field__label {
-	align-self: start;
-	padding: 5px 8px 5px 0;
-	text-align: left;
-}
 .vk-field .ui-form-field__label::after {
 	content: ":";
 	position: relative;
@@ -43,25 +34,19 @@
 	align-items: center;
 	min-height: 32px;
 }
-.vk-create-form > .vk-field:first-child {
-	margin-bottom: 24px;
-}
 .vk-form-section {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 24px;
 	margin-bottom: 32px;
 }
 .vk-form-title {
-	margin: 0 0 16px;
+	margin: 0;
 	color: #374151;
 	font-size: 16.4px;
 	line-height: 26.4px;
 	font-weight: 500;
 	font-family: inherit;
-}
-.vk-form-section .vk-field {
-	margin-bottom: 24px;
-}
-.vk-form-section .vk-field:last-child {
-	margin-bottom: 0;
 }
 .vk-form-submit {
 	display: flex;
@@ -126,9 +111,6 @@
 .vk-owner-radios input:focus-visible {
 	outline: 2px solid #91caff;
 	outline-offset: 2px;
-}
-.vk-owner-radios .ui-tag {
-	margin-left: 0;
 }
 .vk-owner-search {
 	display: flex;
@@ -216,17 +198,13 @@
 	cursor: not-allowed;
 }
 .vk-accordion-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
 	font-size: 12.4px;
 	line-height: 18.4px;
 	color: #6b7280;
 	padding: 0 16px 12px;
-}
-.vk-accordion-body > .vk-field:first-child {
-	margin-top: 16px;
-}
-.vk-accordion-body .vk-field {
-	margin-top: 16px;
-	margin-bottom: 24px;
 }
 .vk-advanced-title {
 	display: flex;
@@ -344,21 +322,7 @@
 .vk-form-error {
 	margin-bottom: 16px;
 }
-.vk-email-invitations {
-	margin-bottom: 24px;
-}
 @media (max-width: 767px) {
-	.vk-create-modal .vk-field.ui-form-field--horizontal {
-		display: block;
-	}
-	.vk-create-modal .vk-field .ui-form-field__label {
-		display: flex;
-		align-items: center;
-		width: 100%;
-		min-height: 40px;
-		padding: 5px 0 13px;
-		white-space: normal;
-	}
 	.vk-create-modal .vk-field .ui-form-field__label::after {
 		content: none;
 	}
@@ -380,10 +344,6 @@
 		font-size: 18px;
 		line-height: 26px;
 		font-weight: 600;
-	}
-	/* 面板自身的下内边距会露出滚动内容，交给贴底操作区承担。 */
-	.vk-create-modal.ui-dialog--overlay-panel {
-		padding-bottom: 0;
 	}
 	.vk-create-form .vk-form-submit {
 		z-index: 2;
@@ -465,11 +425,6 @@
 .vk-accordion:not(.vk-accordion--large) > summary {
 	font-size: 12.4px;
 	line-height: 18.4px;
-}
-
-/* AntD FormItem emits this sibling to cancel the measured explain margin. */
-.vk-create-field-margin-offset {
-	margin-bottom: -24px;
 }
 
 .vk-create-logging-content {

@@ -59,9 +59,6 @@
 	background: var(--ui-surface);
 }
 @media (max-width: 767px) {
-	.ui-page-scroll .ui-card--tremor {
-		padding: 16px;
-	}
 	.ui-safe-scroll-end {
 		padding-bottom: calc(16px + var(--ui-inset-bottom));
 	}

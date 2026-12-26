@@ -70,7 +70,7 @@ defineExpose({ store });
 						</header>
 						<div class="pg-chat__messages">
 							<div v-if="!store.history.state.messages.length" class="pg-chat__empty">
-								<UiIcon name="RobotOutlined" />
+								<span class="pg-chat__empty-icon"><UiIcon name="RobotOutlined" /></span>
 								<template v-if="!store.settings.state.selectedModel">
 									<p>{{ t("Choose a model to start.") }}</p>
 									<UiButton variant="primary" @click="configuration?.chooseModel()"

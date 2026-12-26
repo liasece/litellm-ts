@@ -36,6 +36,7 @@ const props = withDefaults(
 		sortOrder?: "asc" | "desc";
 		/** 已生效的筛选条件；表格负责渲染表头激活态和可关闭的筛选标签。 */
 		activeFilters?: readonly UiTableActiveFilter[];
+		filterLayout?: "default" | "inset";
 		selection?: "single" | "multiple";
 		/** 选择框的无障碍名称；用于保留“Select 名称”这类业务语义。 */
 		selectionLabel?: (row: UiTableRow, index: number) => string;
@@ -58,6 +59,7 @@ const props = withDefaults(
 		 * 自定义 #row 的表格需要自己在单元格上补 data-label。
 		 */
 		mobileCards?: boolean;
+		cardLayout?: "list" | "grid" | "compact-grid";
 		/** 只挂载视口附近的行；使用最近的纵向滚动祖先（没有则 window），适合行高固定的大列表。 */
 		virtual?: boolean;
 		/** 虚拟滚动使用的固定行高（px）。 */
@@ -76,6 +78,8 @@ const props = withDefaults(
 		appearance: "antd",
 		selectedKeys: () => [],
 		activeFilters: () => [],
+		filterLayout: "default",
+		cardLayout: "list",
 		emptyText: undefined,
 		rowClickable: false,
 		fixedLayout: false,
@@ -429,6 +433,7 @@ function resetWidth(column: UiTableColumn) {
 		class="ui-table-wrapper"
 		:class="[
 			'ui-table-wrapper--' + appearance,
+			mobileCards && 'ui-table-wrapper--' + cardLayout,
 			{ 'ui-table-wrapper--compact': compact, 'ui-table-wrapper--mobile-cards': mobileCards },
 		]"
 		:aria-busy="loading || undefined"
@@ -436,6 +441,7 @@ function resetWidth(column: UiTableColumn) {
 		<UiActiveFilters
 			v-if="activeFilters.length"
 			:filters="activeFilters"
+			:layout="filterLayout"
 			@remove="(key, value) => emit('removeFilter', key, value)"
 			@clear="emit('clearFilters')"
 		/>

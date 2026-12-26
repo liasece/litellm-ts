@@ -115,6 +115,7 @@ onBeforeUnmount(store.close);
 <template>
 	<UiDrawer
 		:open="open"
+		flush
 		class="session-simulation-drawer session-detail"
 		width="min(1180px, calc(100vw - 32px))"
 		:title="t('Session details')"

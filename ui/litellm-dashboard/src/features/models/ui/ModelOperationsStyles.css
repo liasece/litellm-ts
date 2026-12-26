@@ -319,7 +319,6 @@
 .model-price-primary {
 	font: 500 14px/20px var(--ui-font-antd);
 	height: auto;
-	padding: 6px 12px;
 	border-radius: 6px;
 }
 .model-price-primary.ui-button--primary {

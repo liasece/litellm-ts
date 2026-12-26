@@ -211,7 +211,6 @@
 	justify-content: flex-end;
 	flex-wrap: wrap;
 	gap: 8px;
-	margin: 16px 0;
 	color: var(--ui-text-antd);
 	font-family: var(--ui-font-antd);
 	font-size: 14px;
@@ -266,7 +265,6 @@
 	.ui-pagination {
 		justify-content: center;
 		row-gap: 8px;
-		margin: 12px 0;
 	}
 	.ui-pagination__total {
 		flex-basis: 100%;
@@ -304,10 +302,14 @@
 	.ui-table--cards thead {
 		display: none;
 	}
+	.ui-table--cards tbody {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 8px;
+	}
 	.ui-table--cards tbody tr {
 		display: block;
-		margin-bottom: 8px;
-		padding: 6px 0;
+		padding: 6px 0 8px;
 		border: 1px solid #e5e7eb;
 		border-radius: 10px;
 		background: #fff;
@@ -336,7 +338,7 @@
 		gap: 4px 10px;
 		height: auto;
 		min-height: 0;
-		padding: 5px 12px;
+		padding: 6px 12px;
 		border: 0;
 		overflow: visible;
 		white-space: normal;
@@ -434,14 +436,33 @@
 	.ui-table__mobile-filter .ui-header-filter {
 		width: 40px;
 		height: 40px;
-		margin: 0;
 		border: 0;
 		background: none;
 	}
 }
 
+.ui-pagination--dense {
+	gap: 4px;
+	line-height: 22px;
+}
+.ui-pagination--dense .ui-pagination__item {
+	min-width: 24px;
+	height: 24px;
+	padding: 0 4px;
+	line-height: 22px;
+}
+@media (max-width: 767px) {
+	.ui-pagination--dense .ui-pagination__item {
+		min-width: 40px;
+		height: 40px;
+		line-height: 38px;
+		font-size: 14px;
+	}
+	.ui-pagination--dense .ui-pagination__size {
+		display: none;
+	}
+}
 .ui-pagination--compact {
-	margin: 0;
 	font-size: 13px;
 	line-height: 20px;
 	color: var(--ui-text-secondary);
@@ -476,5 +497,44 @@
 		order: -2;
 		flex: 1 1 54%;
 		text-align: left;
+	}
+}
+
+@media (max-width: 640px) {
+	.ui-table-wrapper--grid .ui-table--cards tbody tr:not(.ui-table__state),
+	.ui-table-wrapper--compact-grid .ui-table--cards tbody tr:not(.ui-table__state) {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px 12px;
+		padding: 12px;
+	}
+	.ui-table-wrapper--grid .ui-table--cards td[data-label]:where(:not(:empty)),
+	.ui-table-wrapper--compact-grid .ui-table--cards td[data-label]:where(:not(:empty)) {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 2px;
+		min-width: 0;
+		padding: 0;
+	}
+	.ui-table-wrapper--compact-grid .ui-table--cards tbody tr:not(.ui-table__state) {
+		gap: 0;
+		padding: 5px 4px;
+	}
+	.ui-table-wrapper--compact-grid .ui-table--cards .ui-table__row td {
+		padding: 5px 9px;
+	}
+	.ui-table-wrapper--compact-grid .ui-table--cards .ui-table__row td.ui-table__cell--sticky-left {
+		padding-bottom: 9px;
+	}
+	.ui-table-wrapper--compact-grid .ui-table__mobile-filters {
+		flex-wrap: nowrap;
+		overflow: auto;
+		max-width: 100%;
+		padding-bottom: 5px;
+		white-space: nowrap;
+	}
+	.ui-table-wrapper--compact-grid .ui-table__mobile-bar {
+		margin-block: 10px;
 	}
 }

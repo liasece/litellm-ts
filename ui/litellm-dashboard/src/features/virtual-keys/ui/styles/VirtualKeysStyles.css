@@ -24,9 +24,6 @@
 .ui-table td.vk-models-many {
 	padding-inline: 0;
 }
-.vk-table-viewport > .ui-table-wrapper .ui-active-filters {
-	padding-top: 0;
-}
 .vk-mono,
 .vk-key-id {
 	font-family: var(--ui-font-mono);
@@ -198,27 +195,6 @@
 	line-height: 18px;
 	font-weight: 500;
 	color: var(--ui-text-secondary);
-}
-.vk-mobile-controls > .ui-header-filter {
-	width: auto;
-	min-width: 40px;
-	height: 40px;
-	margin-inline: 0;
-	padding-inline: 8px;
-	gap: 6px;
-	border: 0;
-	border-radius: var(--ui-radius);
-	background: none;
-	color: var(--ui-text-secondary);
-}
-.vk-mobile-controls > .ui-header-filter svg {
-	width: 15px;
-	height: 15px;
-}
-.vk-mobile-controls > .ui-header-filter--active {
-	border-color: var(--ui-primary);
-	background: var(--ui-primary);
-	color: #fff;
 }
 .vk-mobile-sort {
 	flex: 1;

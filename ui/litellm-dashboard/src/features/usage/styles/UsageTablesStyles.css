@@ -91,12 +91,9 @@
 	width: 91.666667% !important;
 	max-width: 1152px;
 	max-height: 90vh;
-	min-height: 750px;
 	border-radius: 8px;
-	padding: 0;
 }
 .usage-key-detail .ui-dialog__body {
-	padding: 24px;
 	height: 100%;
 }
 .usage-key-detail-close {

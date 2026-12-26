@@ -34,10 +34,10 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 	>
 		<UiAlert v-if="store.state.error" type="error" style="margin-bottom: 16px">{{ store.state.error }}</UiAlert>
 		<div v-if="store.state.loading" style="text-align: center; padding: 24px"><UiSpinner /></div>
-		<template v-else>
+		<div v-else class="ui-field-stack">
 			<UiButton v-if="!store.state.loaded" @click="store.load">{{ t("Retry") }}</UiButton>
 			<template v-else>
-				<UiFormField horizontal>
+				<UiFormField inline>
 					<template #label
 						><span class="logs-settings-label"
 							><span>{{ t("Store Prompts in Spend Logs") }}</span
@@ -58,7 +58,7 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 						/>
 					</div>
 				</UiFormField>
-				<UiFormField horizontal>
+				<UiFormField inline>
 					<template #label
 						><span class="logs-settings-label"
 							><span>{{ t("Store Upstream Logs in Spend Logs") }}</span
@@ -81,7 +81,7 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 						/>
 					</div>
 				</UiFormField>
-				<UiFormField horizontal>
+				<UiFormField inline>
 					<template #label
 						><span class="logs-settings-label"
 							><span>{{ t("Maximum Spend Logs Retention Period (Optional)") }}</span
@@ -94,7 +94,7 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 				</UiFormField>
 			</template>
 			<div class="logs-extra-columns-title">{{ t("Additional columns") }}</div>
-			<UiFormField :label="t('Show extra columns')" horizontal>
+			<UiFormField :label="t('Show extra columns')" inline>
 				<template #label
 					><span class="logs-settings-label"
 						><span>{{ t("Show extra columns") }}</span
@@ -116,7 +116,7 @@ function toggleColumn(id: LogsOptionalColumnId, on: boolean) {
 					>
 				</div>
 			</UiFormField>
-		</template>
+		</div>
 		<template #footer
 			><UiButton :disabled="store.state.loading || store.state.saving" @click="store.setOpen(false)">{{ t("Cancel") }}</UiButton
 			><UiButton

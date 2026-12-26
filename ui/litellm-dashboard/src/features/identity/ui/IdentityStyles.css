@@ -434,11 +434,7 @@
 	border-color: #d1d5db;
 }
 .identity-login-card .ui-button {
-	padding-block: 0;
 	line-height: 1.5714285714;
-}
-.identity-onboarding-card .ui-button {
-	padding-block: 0;
 }
 
 .identity-alert--compact {

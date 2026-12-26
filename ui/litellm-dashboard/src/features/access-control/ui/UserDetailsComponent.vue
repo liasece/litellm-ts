@@ -270,23 +270,26 @@ onBeforeUnmount(() => {
 				:ok-text="t('Add to Team')"
 				:confirm-loading="state.pending"
 				@ok="store.addTeam"
-				><AccessNoticeComponent :error="state.teamError" /><AccessFieldComponent
-					:disabled="state.pending || state.loadingTeams"
-					v-model="state.selectedTeamId"
-					name="add-user-team"
-					:label="t('Team')"
-					type="select"
-					:options="availableTeams.map((team) => ({ value: team.team_id, label: team.team_alias || team.team_id }))"
-					:placeholder="t('Select a team')" /><AccessFieldComponent
-					:disabled="state.pending"
-					v-model="state.selectedRole"
-					name="add-user-team-role"
-					:label="t('Team Role')"
-					type="select"
-					:options="[
-						{ value: 'user', label: t('User') },
-						{ value: 'admin', label: 'Admin' },
-					]" /></UiDialog
+				><div class="ui-field-stack">
+					<AccessNoticeComponent :error="state.teamError" /><AccessFieldComponent
+						:disabled="state.pending || state.loadingTeams"
+						v-model="state.selectedTeamId"
+						name="add-user-team"
+						:label="t('Team')"
+						type="select"
+						:options="availableTeams.map((team) => ({ value: team.team_id, label: team.team_alias || team.team_id }))"
+						:placeholder="t('Select a team')"
+					/><AccessFieldComponent
+						:disabled="state.pending"
+						v-model="state.selectedRole"
+						name="add-user-team-role"
+						:label="t('Team Role')"
+						type="select"
+						:options="[
+							{ value: 'user', label: t('User') },
+							{ value: 'admin', label: 'Admin' },
+						]"
+					/></div></UiDialog
 			><AccessDeleteDialogComponent
 				:open="Boolean(state.removingTeam)"
 				:title="t('Remove from Team')"

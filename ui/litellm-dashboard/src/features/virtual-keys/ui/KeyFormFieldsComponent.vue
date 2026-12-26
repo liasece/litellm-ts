@@ -99,8 +99,6 @@ const fieldId = useKeyFieldIdentity();
 				:label="field.label"
 				:disabled="field.disabled"
 				@update:model-value="update(field, $event)"
-			/>
-		</KeyFieldComponent>
-		<div v-if="horizontal && !editing && (field.help || errors[field.name])" class="vk-create-field-margin-offset" aria-hidden="true"
-	/></template>
+			/> </KeyFieldComponent
+	></template>
 </template>

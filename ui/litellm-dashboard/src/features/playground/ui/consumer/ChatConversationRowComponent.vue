@@ -58,11 +58,11 @@ const displayTitle = computed(() => conversationTitle(props.conversation));
 			<div class="chat-conversation-row__actions" @click.stop>
 				<UiTooltip :title="t('Rename')"
 					><UiButton variant="text" size="small" :aria-label="t('Rename')" @click="start"
-						><UiIcon name="EditOutlined" /></UiButton></UiTooltip
+						><template #icon><UiIcon name="EditOutlined" /></template></UiButton></UiTooltip
 				><UiPopover ref="confirm" trigger="click" placement="top"
 					><UiTooltip :title="t('Delete')"
 						><UiButton variant="text" size="small" :aria-label="t('Delete conversation')"
-							><UiIcon name="DeleteOutlined" /></UiButton></UiTooltip
+							><template #icon><UiIcon name="DeleteOutlined" /></template></UiButton></UiTooltip
 					><template #content
 						><div class="chat-conversation-row__confirm">
 							<strong><UiIcon name="ExclamationCircleFilled" />{{ t("Delete this conversation?") }}</strong>

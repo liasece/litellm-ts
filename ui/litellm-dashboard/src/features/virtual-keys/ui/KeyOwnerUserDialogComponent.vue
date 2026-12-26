@@ -65,7 +65,7 @@ const fieldId = provideKeyFormIdentity("key-owner-user");
 		class="vk-owner-user-modal"
 		:width="800"
 		:show-footer="false"
-		><form class="vk-create-form" @submit.prevent="submit">
+		><form class="vk-create-form ui-field-stack" @submit.prevent="submit">
 			<UiAlert type="info" :title="t('Email invitations')" class="vk-email-invitations"
 				>{{ t("New users receive an email invite only when an email integration (SMTP, Resend, or SendGrid) is configured.") }}
 				<a href="https://docs.litellm.ai/docs/proxy/email" target="_blank" rel="noopener noreferrer">{{

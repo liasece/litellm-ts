@@ -205,9 +205,6 @@
 	align-items: flex-start;
 	gap: 4px;
 }
-.usage-quota-type .ui-tag {
-	margin-right: 0;
-}
 /* 配额窗口：各维度横向单行排开、均分本列宽度，条因此等长，横向扫一列就能对比各账号的用量。 */
 .usage-quota-windows {
 	display: flex;

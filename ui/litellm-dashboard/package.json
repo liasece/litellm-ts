@@ -39,6 +39,8 @@
 		"@vue/compiler-sfc": "3.4.21",
 		"eslint": "8.57.1",
 		"eslint-plugin-vue": "9.33.0",
+		"postcss": "8.5.32",
+		"postcss-selector-parser": "6.1.5",
 		"prettier": "3.6.2",
 		"typescript": "5.9.3",
 		"typescript-eslint": "8.41.0",

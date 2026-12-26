@@ -100,7 +100,7 @@ async function copy() {
 				}}</UiButton>
 			</div>
 		</div>
-		<form v-else class="vk-regenerate-form" @submit.prevent="regenerate">
+		<form v-else class="vk-regenerate-form ui-field-stack" @submit.prevent="regenerate">
 			<KeyField :label="t('Key Alias')"><UiInput :model-value="draft.key_alias" appearance="tremor" disabled /></KeyField>
 			<KeyField :label="t('Max Budget (USD)')"><UiInputNumber v-model="draft.max_budget" :step="0.01" :precision="2" /></KeyField>
 			<KeyField :label="t('TPM Limit')"><UiInputNumber v-model="draft.tpm_limit" /></KeyField>

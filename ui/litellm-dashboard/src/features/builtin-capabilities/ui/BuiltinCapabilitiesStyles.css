@@ -34,7 +34,7 @@
 	margin-bottom: 20px;
 }
 .builtin-chain-section {
-	margin-bottom: 20px;
+	margin-block: 20px;
 }
 .builtin-chain-title {
 	font-size: 14px;
@@ -130,16 +130,6 @@
 	align-items: center;
 	justify-content: center;
 }
-.builtin-chain-section > .ui-form-field {
-	margin-bottom: 24px;
-}
-/* AntD reserves 24px for the executor error, then cancels its item margin. */
-.builtin-chain-section--error {
-	margin-bottom: 0;
-}
-.builtin-chain-section--error > .ui-form-field--error {
-	margin-bottom: 0;
-}
 .builtin-chain-section--error .ui-form-field__error {
 	min-height: 24px;
 }
@@ -202,9 +192,6 @@
 	}
 	.builtin-add-executor .ui-button {
 		min-height: 40px;
-	}
-	.builtin-chain-section > .ui-form-field {
-		margin-bottom: 16px;
 	}
 	/* 触屏上 21x19 的上下微调按钮几乎点不中，数字键盘足够完成输入。 */
 	.builtin-capabilities-page .ui-input-number__handlers {

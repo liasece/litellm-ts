@@ -121,7 +121,7 @@ onBeforeUnmount(() => hide());
 		:class="
 			$slots.trigger
 				? 'ui-button ui-button--default ui-button--middle'
-				: { 'ui-header-filter': true, 'ui-header-filter--active': activeCount > 0 }
+				: { 'ui-header-filter': true, 'ui-header-filter--labelled': !!buttonText, 'ui-header-filter--active': activeCount > 0 }
 		"
 		:aria-label="label + ' ' + t('filters')"
 		:aria-expanded="open"

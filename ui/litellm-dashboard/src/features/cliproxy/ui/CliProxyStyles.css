@@ -139,7 +139,6 @@
 	background: #fff;
 	border: 1px solid #f0f0f0;
 	border-radius: 8px;
-	padding: 0;
 	box-shadow: none;
 	overflow: hidden;
 }
@@ -152,8 +151,6 @@
 	justify-content: space-between;
 	gap: 16px;
 	min-height: 56px;
-	margin: 0 0 -1px;
-	padding: 0 24px;
 	border-bottom: 1px solid #f0f0f0;
 	background: transparent;
 }
@@ -168,13 +165,8 @@
 .cp-card .ui-card__title .cp-secondary {
 	font-weight: inherit;
 }
-.cp-card-small.ui-card {
-	padding: 0;
-}
 .cp-card-small > .ui-card__header {
 	min-height: 38px;
-	margin: 0 0 -1px;
-	padding: 0 12px;
 }
 .cp-card-small > .ui-card__header > .ui-card__title {
 	font-size: 14px;
@@ -222,9 +214,6 @@
 }
 .cp-quota-heading > div {
 	margin-bottom: 4px;
-}
-.cp-quota-heading .ui-tag {
-	margin-right: 0;
 }
 .cp-quota-heading .provider-identity {
 	flex: none;
@@ -421,10 +410,6 @@
 	outline-offset: 1px;
 }
 
-.cp-account-content > .ui-active-filters {
-	padding-top: 0;
-}
-
 /* 账号表的状态单元格：标签说明问题类别，后面跟倒计时或「几分钟前」。 */
 .cp-account-status {
 	display: flex;
@@ -442,7 +427,6 @@
 	.cp-quota-card > .ui-card__header {
 		flex-wrap: wrap;
 		min-height: 0;
-		padding: 8px 12px;
 		gap: 4px 8px;
 	}
 	.cp-quota-card > .ui-card__header > .ui-card__title {

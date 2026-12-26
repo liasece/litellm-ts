@@ -145,12 +145,13 @@ function source(value: UiValue | UiValue[] | null) {
 							:aria-label="t('Model Settings')"
 							data-testid="model-settings-button"
 							class="pg-config-gear"
-							><UiIcon name="SettingOutlined" /></UiButton
+							><template #icon><UiIcon name="SettingOutlined" /></template></UiButton
 						><template #content
 							><strong class="pg-popover-title">{{ t("Model Settings") }}</strong
 							><PlaygroundAdvancedParametersComponent :settings="settings" /></template></UiPopover
 					><UiTooltip v-else :title="t('Advanced parameters are only supported for chat models currently')"
-						><UiButton variant="text" size="small" disabled><UiIcon name="SettingOutlined" /></UiButton
+						><UiButton variant="text" size="small" disabled
+							><template #icon><UiIcon name="SettingOutlined" /></template></UiButton
 					></UiTooltip>
 				</div>
 				<UiSelect

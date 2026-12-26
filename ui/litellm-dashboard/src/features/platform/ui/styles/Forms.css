@@ -1,5 +1,10 @@
+.ui-field-stack {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 20px;
+}
 .ui-form-field {
-	margin-bottom: 20px;
+	min-width: 0;
 	font-family: var(--ui-font-antd);
 	font-size: 14px;
 	line-height: 22px;
@@ -21,17 +26,29 @@
 .ui-form-field__error {
 	color: var(--ui-danger);
 }
-.ui-form-field--error {
-	margin-bottom: 10px;
-}
 .ui-form-field--horizontal {
 	display: grid;
-	grid-template-columns: 120px minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
 	column-gap: 8px;
 }
 .ui-form-field--horizontal .ui-form-field__label {
 	padding: 5px 0;
-	text-align: right;
+	align-self: start;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.ui-form-field--inline {
+	grid-template-columns: auto minmax(0, 1fr);
+	column-gap: 0;
+}
+.ui-form-field--inline .ui-form-field__label {
+	padding: 0;
+	white-space: normal;
+}
+.ui-form-field--inline .ui-form-field__control {
+	display: flex;
+	align-items: center;
+	min-height: 32px;
 }
 
 .ui-form-field__control {
@@ -43,11 +60,12 @@
 	margin-top: 4px;
 	overflow-wrap: anywhere;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
 	.ui-form-field--horizontal {
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.ui-form-field--horizontal .ui-form-field__label {
-		text-align: left;
+		padding: 0 0 8px;
+		white-space: normal;
 	}
 }

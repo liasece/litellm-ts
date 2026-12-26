@@ -136,6 +136,5 @@ const fieldId = useKeyFieldIdentity();
 				:placeholder="t('Search or select a team')"
 				@update:model-value="changeTeam"
 		/></KeyField>
-		<div v-if="errors.team_id" class="vk-create-field-margin-offset" aria-hidden="true" />
 	</section>
 </template>

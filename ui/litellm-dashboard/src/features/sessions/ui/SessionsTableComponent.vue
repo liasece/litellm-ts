@@ -123,6 +123,7 @@ function directFilter(key: "model_exact" | "client" | "key_alias_exact" | "user_
 			row-clickable
 			fixed-layout
 			mobile-cards
+			card-layout="compact-grid"
 			compact
 			manual-sort
 			:loading="loading"
@@ -131,6 +132,7 @@ function directFilter(key: "model_exact" | "client" | "key_alias_exact" | "user_
 			:column-widths="layout.widths"
 			:min-width="layout.totalWidth"
 			:active-filters="active"
+			filter-layout="inset"
 			@row-click="(row) => emit('select', item(row))"
 			@sort="emit('sort', $event)"
 			@filter-change="emit('apply', $event)"

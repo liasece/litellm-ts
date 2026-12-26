@@ -87,9 +87,7 @@
 }
 
 .cp-alert-with-description.ui-alert {
-	padding: 20px 24px;
 	align-items: flex-start;
-	gap: 12px;
 }
 .cp-alert-with-description .ui-alert__symbol {
 	margin-top: 0;
@@ -209,7 +207,6 @@
 	background: var(--ui-surface-subtle);
 }
 .cp-account-sheet-drawer > .ui-drawer__footer {
-	padding: 12px 24px;
 	background: var(--ui-surface);
 }
 .cp-account-sheet {
@@ -219,9 +216,6 @@
 }
 .cp-account-sheet .ui-section-card__body {
 	gap: 14px;
-}
-.cp-account-sheet .ui-form-field {
-	margin-bottom: 0;
 }
 .cp-account-sheet-title {
 	display: flex;
@@ -410,9 +404,6 @@
 }
 
 @media (max-width: 640px) {
-	.cp-account-sheet-drawer > .ui-drawer__footer {
-		padding: 12px 16px;
-	}
 	.cp-account-sheet__field-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}

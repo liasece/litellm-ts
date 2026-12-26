@@ -215,13 +215,13 @@ const { fadeStyle: tabsFadeStyle } = useTabStripScroll(tabsStrip, () => tab.valu
 			>
 		</div>
 		<div ref="tabsStrip" class="usage-entity-tabs usage-tab-strip" :style="tabsFadeStyle">
-			<UiTabs v-model="tab" :items="tabs" appearance="tremor" class="usage-solid-tabs" />
+			<UiTabs v-model="tab" :items="tabs" appearance="tremor" layout="segmented" />
 		</div>
 		<div v-show="tab === 'cost'" class="usage-entity-cost">
 			<UiCard appearance="tremor" class="usage-entity-wide"
 				><h2>{{ title }} {{ t("Spend Overview") }}</h2>
 				<div class="usage-grid-five">
-					<UiCard v-for="metric in metrics" :key="metric.label" appearance="tremor"
+					<UiCard inset="dense" v-for="metric in metrics" :key="metric.label" appearance="tremor"
 						><h2>{{ metric.label }}</h2>
 						<p :style="{ color: metric.color }">{{ metric.value }}</p></UiCard
 					>

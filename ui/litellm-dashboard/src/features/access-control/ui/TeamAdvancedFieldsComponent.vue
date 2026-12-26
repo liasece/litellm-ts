@@ -24,7 +24,7 @@ const logging = computed({
 });
 </script>
 <template>
-	<div>
+	<div class="ui-field-stack">
 		<AccessFieldComponent
 			v-if="!editing"
 			v-model="draft.team_id"

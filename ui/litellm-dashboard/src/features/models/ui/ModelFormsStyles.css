@@ -162,10 +162,6 @@
 	padding: 8px;
 	border-bottom: 1px solid #f0f0f0;
 }
-.model-mapping-table .ui-empty {
-	min-height: 134px;
-	padding: 24px 0;
-}
 .model-credential-hint {
 	font: 14px/22px var(--ui-font-antd);
 	color: #6b7280;
@@ -341,7 +337,6 @@
 	line-height: 21px;
 }
 .model-connection-error > .ui-button {
-	padding-left: 0;
 	height: auto;
 	margin-top: 12px;
 }
@@ -437,7 +432,6 @@
 
 .ui-popover.model-mapping-help-popup {
 	max-width: calc(100vw - 16px);
-	padding: 8px;
 	border: 0;
 	border-radius: 6px;
 	background: rgb(0 0 0 / 90%);

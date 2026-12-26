@@ -34,18 +34,8 @@
 		gap: 8px;
 	}
 	.access-teams-page .access-pagination > .ui-pagination {
-		margin: 0;
 		flex: 1;
 		justify-content: flex-end;
-	}
-	.access-teams-page .access-pagination .ui-pagination__item {
-		min-width: 40px;
-		height: 40px;
-		line-height: 38px;
-		font-size: 14px;
-	}
-	.access-teams-page .access-pagination .ui-pagination__size {
-		display: none;
 	}
 }
 
@@ -54,14 +44,10 @@
 		border: 0;
 		border-radius: 0;
 	}
-	.access-teams-page .ui-table--cards tbody tr {
-		padding: 6px 0 8px;
-	}
 	.access-teams-page .ui-table--cards td,
 	.access-teams-page .ui-table--cards td.ui-table__cell--ellipsis {
 		grid-template-columns: minmax(84px, 30%) minmax(0, 1fr);
 		align-items: center;
-		padding: 6px 12px;
 		font-size: 13px;
 		line-height: 20px;
 	}
@@ -69,9 +55,7 @@
 		font-size: 12px;
 		line-height: 20px;
 	}
-	.access-teams-page .ui-table--cards td[data-label="Team ID"] {
-		padding-top: 2px;
-	}
+
 	.access-teams-page .access-id {
 		display: inline-flex;
 		align-items: center;
@@ -83,10 +67,6 @@
 	.access-teams-page .access-resource-tags {
 		flex-wrap: wrap;
 		gap: 6px;
-	}
-	.access-teams-page .access-resource-tags .ui-tag {
-		font-size: 12px;
-		padding: 2px 8px;
 	}
 	.access-teams-page .access-resource-unit {
 		display: inline;
@@ -138,27 +118,15 @@
 		border-radius: 0;
 	}
 	.access-users-table-section .ui-table--cards tbody tr {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 10px 12px;
-		margin: 0 0 10px;
-		padding: 12px;
 		border: 1px solid #e5e7eb;
 		border-radius: 12px;
 		background: #fff;
 	}
-	.access-users-table-section .ui-table--cards tbody tr:last-child {
-		margin-bottom: 0;
-	}
 	.access-users-table-section .ui-table--cards td,
 	.access-users-table-section .ui-table--cards td.ui-table__cell--ellipsis {
-		display: flex;
-		flex-direction: column;
 		align-items: flex-start;
-		gap: 2px;
 		min-width: 0;
 		height: auto;
-		padding: 0;
 		border: 0;
 		overflow: visible;
 		white-space: normal;
@@ -263,7 +231,6 @@
 		justify-self: start;
 		max-width: 100%;
 		min-width: 0;
-		padding-block: 2px;
 		overflow: hidden;
 		line-height: 16px;
 		white-space: normal;
@@ -343,14 +310,10 @@
 	.access-organizations-page .access-organization-filters .ui-button {
 		min-height: 40px;
 	}
-	.access-organizations-page .ui-table--cards tbody tr {
-		padding: 6px 0 8px;
-	}
 	.access-organizations-page .ui-table--cards td,
 	.access-organizations-page .ui-table--cards td.ui-table__cell--ellipsis {
 		grid-template-columns: minmax(96px, 32%) minmax(0, 1fr);
 		align-items: center;
-		padding: 6px 12px;
 		font-size: 13px;
 		line-height: 20px;
 	}

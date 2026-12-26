@@ -98,7 +98,7 @@ function submit() {
 const fieldId = provideKeyFormIdentity("key-edit");
 </script>
 <template>
-	<form class="vk-edit-form" @submit.prevent="submit">
+	<form class="vk-edit-form ui-field-stack" @submit.prevent="submit">
 		<UiAlert v-if="error" type="error" class="vk-form-error">{{ error }}</UiAlert>
 		<KeyFieldComponent
 			:label="t('Enabled')"

@@ -3,25 +3,11 @@
 	font-weight: 600;
 	line-height: 24px;
 }
-.logs-settings-dialog .ui-form-field--horizontal {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0;
-}
-.logs-settings-dialog .ui-form-field__label {
-	flex: none;
-	display: inline-block;
-	padding: 0;
-	overflow: hidden;
-	white-space: nowrap;
-	text-align: right;
-	vertical-align: middle;
-}
 .logs-settings-label {
 	position: relative;
 	display: inline-flex;
 	align-items: center;
-	height: 32px;
+	min-height: 32px;
 	max-width: 100%;
 }
 .logs-settings-label::after {
@@ -35,42 +21,23 @@
 	line-height: 0;
 	color: #00000073;
 }
-.logs-settings-dialog .ui-form-field__control {
-	flex: 1;
-	min-width: 0;
-	min-height: 32px;
-	display: flex;
-	align-items: center;
-}
 @media (max-width: 575px) {
-	.logs-settings-dialog .ui-form-field__label {
-		width: 100%;
-		padding: 0 0 8px;
-		white-space: initial;
-		text-align: left;
-	}
 	.logs-settings-label {
 		white-space: normal;
 	}
 	.logs-settings-label::after {
 		visibility: hidden;
 	}
-	.logs-settings-dialog .ui-form-field__control {
-		flex-basis: 100%;
-	}
 }
 .logs-extra-columns-title {
-	margin: 8px 0 12px;
+	margin: 0;
 	font-size: 14px;
 	line-height: 20px;
 	font-weight: 500;
 	color: #111827;
 }
-.logs-extra-columns .ui-checkbox {
-	padding-right: 8px;
-}
 .logs-extra-columns {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 4px;
+	gap: 8px;
 }

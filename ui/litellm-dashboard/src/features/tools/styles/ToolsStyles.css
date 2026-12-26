@@ -333,9 +333,6 @@
 .tools-tag-delete .ui-dialog__header {
 	display: none;
 }
-.tools-tag-delete .ui-dialog__body {
-	padding: 0;
-}
 .tools-tag-delete-body {
 	padding: 24px 24px 16px 40px;
 }

@@ -254,6 +254,7 @@ onBeforeUnmount(() => {
 		:closable="false"
 		width="min(1800px, calc(100vw - 32px))"
 		:aria-label="t('Log details')"
+		flush
 		class="log-details-drawer"
 		@close="emit('close')"
 		><div class="ld-layout">

@@ -10,7 +10,7 @@ const draft = defineModel<AccessRecord>({ required: true });
 defineProps<{ catalog: AccessCatalog; editing?: boolean; errors?: Record<string, string> }>();
 </script>
 <template>
-	<div>
+	<div class="ui-field-stack">
 		<AccessFieldComponent
 			v-for="field in editing ? editableFields : organizationFields"
 			:key="field.name"

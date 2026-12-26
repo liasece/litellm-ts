@@ -579,6 +579,7 @@ async function all() {
 			<UiActiveFilters
 				v-if="activeFilters.length"
 				class="model-mobile-active"
+				layout="inline"
 				:filters="activeFilters"
 				@remove="removeModelFilter"
 				@clear="clearAllFilters"

@@ -236,7 +236,7 @@ onBeforeUnmount(() => {
 					{ key: 'raw', label: t('Raw JSON') },
 				]"
 				><template v-if="tab === 'overview'"
-					><ModelOverview :model="model" /><UiCard :padding="12" class="model-settings-card"
+					><ModelOverview :model="model" /><UiCard inset="dense" class="model-settings-card"
 						><div class="model-inline model-between model-settings-heading">
 							<h3 class="model-title">{{ t("Model Settings") }}</h3>
 							<UiButton
@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
 							:catalog="catalog"
 							:model-names="catalog.models"
 							:editing="false" /></UiCard></template
-				><UiCard v-else :padding="12"
+				><UiCard v-else inset="dense"
 					><details class="model-complete-json">
 						<summary>{{ t("Expand complete model JSON") }}</summary>
 						<pre>{{ JSON.stringify(raw ?? model, null, 2) }}</pre>

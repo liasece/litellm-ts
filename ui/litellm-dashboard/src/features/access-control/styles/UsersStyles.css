@@ -420,9 +420,6 @@
 	border-color: #dc2626;
 	color: #dc2626;
 }
-.access-user-detail > .ui-card {
-	padding: 24px;
-}
 .access-user-edit-form .ui-form-field__label {
 	font-weight: 400;
 }
@@ -580,8 +577,6 @@
 }
 
 .access-user-filters > .ui-button {
-	padding-top: 0;
-	padding-bottom: 0;
 	line-height: 21px;
 	height: 32px;
 }

@@ -10,9 +10,6 @@
 	align-items: center;
 	gap: 6px;
 }
-.ld-diff__legend .ui-tag {
-	margin: 0;
-}
 .ld-diff__identical {
 	padding: 24px 16px;
 	text-align: center;

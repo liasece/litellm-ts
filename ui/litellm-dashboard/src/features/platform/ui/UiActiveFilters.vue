@@ -4,7 +4,10 @@ import { filterLabelKey, type UiTableActiveFilter } from "../support/UiTableFilt
 import { inject } from "vue";
 const FilterLabel = inject(filterLabelKey, null);
 
-withDefaults(defineProps<{ filters: readonly UiTableActiveFilter[]; clearLabel?: string }>(), { clearLabel: undefined });
+withDefaults(defineProps<{ filters: readonly UiTableActiveFilter[]; clearLabel?: string; layout?: "default" | "inset" | "inline" }>(), {
+	clearLabel: undefined,
+	layout: "default",
+});
 const emit = defineEmits<{ remove: [key: string, value?: string]; clear: [] }>();
 
 /**
@@ -17,16 +20,18 @@ function chipKey(filter: UiTableActiveFilter): string {
 </script>
 
 <template>
-	<div v-if="filters.length" class="ui-active-filters" role="list" :aria-label="t('Active filters')">
+	<div
+		v-if="filters.length"
+		class="ui-active-filters"
+		:class="'ui-active-filters--' + layout"
+		role="list"
+		:aria-label="t('Active filters')"
+	>
 		<span v-for="filter in filters" :key="chipKey(filter)" class="ui-active-filters__chip" role="listitem">
-			<span class="ui-active-filters__label">{{ filter.label }}</span>
-			<FilterLabel
-				v-if="filter.iconKey && FilterLabel"
-				class="ui-active-filters__decorated"
-				:title="filter.text"
-				:icon="filter.iconKey"
-				:text="filter.text"
-			/><span v-else class="ui-active-filters__value" :title="filter.text">{{ filter.text }}</span>
+			<span class="ui-active-filters__label" :title="filter.label">{{ filter.label }}</span>
+			<span v-if="filter.iconKey && FilterLabel" class="ui-active-filters__decorated" :title="filter.text"
+				><FilterLabel :icon="filter.iconKey" :text="filter.text" /></span
+			><span v-else class="ui-active-filters__value" :title="filter.text">{{ filter.text }}</span>
 			<button
 				type="button"
 				class="ui-active-filters__remove"

@@ -12,6 +12,7 @@ const props = withDefaults(
 		title?: string;
 		width?: string | number;
 		placement?: "right" | "left";
+		flush?: boolean;
 		closable?: boolean;
 		maskClosable?: boolean;
 		ariaLabel?: string;
@@ -45,7 +46,7 @@ function backdrop(event: MouseEvent) {
 			ref="dialog"
 			v-bind="dialogAttrs()"
 			class="ui-drawer"
-			:class="['ui-drawer--' + placement, attrs.class]"
+			:class="['ui-drawer--' + placement, { 'ui-drawer--flush': flush }, attrs.class]"
 			:style="dialogStyle()"
 			:aria-label="ariaLabel || title"
 			@cancel="cancel"

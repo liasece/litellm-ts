@@ -142,7 +142,7 @@
 	overflow: hidden;
 }
 .logs-controls {
-	padding: 10px 12px;
+	padding: 10px var(--ui-list-inset);
 	border-bottom: 1px solid var(--ui-border-subtle);
 	box-sizing: border-box;
 	width: 100%;
@@ -162,7 +162,7 @@
 	flex: 1 1 auto;
 }
 .logs-pagination {
-	padding: 8px 12px;
+	padding: 8px var(--ui-list-inset);
 	border-top: 1px solid var(--ui-border-subtle);
 }
 .logs-toolbar {
@@ -307,10 +307,6 @@
 	border-radius: 0;
 	box-shadow: none;
 }
-.logs-card .ui-active-filters {
-	padding: 10px 16px;
-	border-bottom: 1px solid var(--ui-border-subtle);
-}
 .logs-empty {
 	display: flex;
 	flex-direction: column;
@@ -363,7 +359,7 @@
 /* 手机控件保持 40px 触控高度，窄列允许时间间隔和较长标签换行。 */
 @media (max-width: 767px) {
 	.logs-controls {
-		padding: 12px;
+		padding-block: 12px;
 	}
 	.logs-toolbar-row {
 		display: grid;
@@ -450,7 +446,6 @@
 	.logs-filter-panel .ui-filter-panel__actions {
 		position: sticky;
 		bottom: 0;
-		padding-top: 8px;
 		background: #fff;
 	}
 	.logs-filter-panel .ui-filter-panel__clear,

@@ -57,7 +57,7 @@ const details = computed(
 				t("This action is irreversible and will immediately revoke access for any applications using this key.")
 			}}</UiAlert>
 			<UiAlert v-if="error" type="error">{{ error }}</UiAlert>
-			<UiCard appearance="antd" :title="t('Key Information')" class="vk-delete-information"
+			<UiCard appearance="antd" :title="t('Key Information')" class="vk-delete-information" inset="compact"
 				><dl>
 					<template v-for="[label, value] in details" :key="label"
 						><dt>{{ t(label) }}</dt>

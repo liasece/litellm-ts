@@ -195,7 +195,7 @@ const costFields = computed(() => [
 	>
 	<div v-else-if="column === 'model'" class="logs-model">
 		<ProviderLogoComponent v-if="model.toolLogo" :provider="model.displayName" :logo="model.toolLogo" />
-		<UiTag v-if="model.builtin" color="purple" style="margin: 0; flex-shrink: 0">{{ t("Built-in ·") }} {{ model.builtin }}</UiTag>
+		<UiTag v-if="model.builtin" color="purple" style="flex-shrink: 0">{{ t("Built-in ·") }} {{ model.builtin }}</UiTag>
 		<UiPopover placement="bottomLeft" popup-class="logs-model-popover-shell">
 			<div class="logs-model-trigger">
 				<ModelName

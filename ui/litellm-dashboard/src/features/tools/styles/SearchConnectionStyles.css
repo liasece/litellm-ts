@@ -90,7 +90,6 @@
 }
 .tools-connection-error > .ui-button {
 	display: block;
-	padding: 0;
 	height: auto;
 	margin-top: 12px;
 }

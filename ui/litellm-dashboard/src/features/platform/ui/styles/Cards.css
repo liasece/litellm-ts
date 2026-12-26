@@ -1,4 +1,5 @@
 .ui-card {
+	--ui-card-inset: var(--ui-page-padding);
 	width: 100%;
 	min-width: 0;
 	max-width: 100%;
@@ -6,7 +7,7 @@
 	text-align: left;
 }
 .ui-card--tremor {
-	padding: var(--ui-page-padding);
+	padding: var(--ui-card-inset);
 	border-radius: var(--ui-panel-radius);
 	box-shadow:
 		0 0 0 0 #fff,
@@ -21,7 +22,7 @@
 	line-height: 22px;
 }
 .ui-card--antd > .ui-card__body {
-	padding: var(--ui-page-padding);
+	padding: var(--ui-card-inset);
 }
 .ui-card__header {
 	display: flex;
@@ -60,8 +61,30 @@
 	min-height: 38px;
 	padding: 0 12px;
 }
-.ui-card--antd.ui-card--small > .ui-card__body {
-	padding: 12px;
+.ui-card--antd.ui-card--small {
+	--ui-card-inset: 12px;
+}
+@media (max-width: 767px) {
+	.ui-card--tremor {
+		--ui-card-inset: 16px;
+	}
+}
+@media (max-width: 640px) {
+	.ui-card--antd > .ui-card__header {
+		padding: 12px;
+	}
+	.ui-card--antd.ui-card--small > .ui-card__header {
+		padding: 8px 12px;
+	}
+}
+.ui-card.ui-card--inset-none {
+	--ui-card-inset: 0px;
+}
+.ui-card.ui-card--inset-dense {
+	--ui-card-inset: 12px;
+}
+.ui-card.ui-card--inset-compact {
+	--ui-card-inset: 16px;
 }
 
 .ui-card--tremor > .ui-card__body {

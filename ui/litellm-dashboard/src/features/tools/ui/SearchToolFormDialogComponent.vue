@@ -76,7 +76,7 @@ function hideImage(event: Event) {
 				<h2>{{ t("Add New Search Tool") }}</h2>
 			</div></template
 		>
-		<form class="tools-search-form" :class="{ 'tools-search-form--create': !tool }" @submit.prevent="submit">
+		<form class="tools-search-form ui-field-stack" :class="{ 'tools-search-form--create': !tool }" @submit.prevent="submit">
 			<UiFormField for="search-tool-name" :label="t('Search Tool Name')" required :error="errors.search_tool_name">
 				<template v-if="!tool" #label
 					>{{ t("Search Tool Name")

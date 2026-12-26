@@ -14,6 +14,7 @@ const props = withDefaults(
 		pageSizeOptions?: readonly number[];
 		showTotal?: boolean;
 		compact?: boolean;
+		dense?: boolean;
 		loading?: boolean;
 		pageCount?: number;
 		disabled?: boolean;
@@ -67,7 +68,7 @@ function resize(event: Event) {
 	<nav
 		v-if="!compact || loading || total || showSizeChanger || modelValue > 1 || cursor"
 		class="ui-pagination"
-		:class="{ 'ui-pagination--compact': compact }"
+		:class="{ 'ui-pagination--compact': compact, 'ui-pagination--dense': dense }"
 		:aria-label="t('Pagination')"
 	>
 		<span v-if="showTotal && (!compact || total || loading || cursor)" class="ui-pagination__total" role="status">

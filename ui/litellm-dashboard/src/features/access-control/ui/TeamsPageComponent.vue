@@ -183,7 +183,7 @@ onBeforeUnmount(directory.dispose);
 					</UiButton>
 				</template>
 			</UiPageHeader>
-			<UiCard appearance="antd" :padding="0">
+			<UiCard appearance="antd" inset="none">
 				<UiTable
 					:columns="columns"
 					:rows="rows"
@@ -243,6 +243,7 @@ onBeforeUnmount(directory.dispose);
 					><template #cell-resources="{ row }"
 						><div class="access-tags access-resource-tags">
 							<UiTag
+								size="large"
 								color="purple"
 								:title="
 									team(row).members_with_roles.length +
@@ -251,11 +252,13 @@ onBeforeUnmount(directory.dispose);
 								><UiLucideIcon name="Users" :size="14" />{{ team(row).members_with_roles.length
 								}}<span class="access-resource-unit">{{ t("members") }}</span></UiTag
 							><UiTag
+								size="large"
 								color="blue"
 								:title="team(row).models.length + (team(row).models.length === 1 ? ' ' + t('model') : ' ' + t('models'))"
 								><UiLucideIcon name="LayersIcon" :size="14" />{{ team(row).models.length
 								}}<span class="access-resource-unit">{{ t("models") }}</span></UiTag
 							><UiTag
+								size="large"
 								color="cyan"
 								:title="team(row).keys.length + (team(row).keys.length === 1 ? ' ' + t('key') : ' ' + t('keys'))"
 								><UiLucideIcon name="KeyIcon" :size="14" />{{ team(row).keys.length
@@ -305,6 +308,7 @@ onBeforeUnmount(directory.dispose);
 				<div class="access-pagination access-list-pagination">
 					<span>{{ state.total }} {{ t("teams") }}</span
 					><UiPagination
+						dense
 						v-model="state.page"
 						v-model:page-size="state.pageSize"
 						:total="state.total"

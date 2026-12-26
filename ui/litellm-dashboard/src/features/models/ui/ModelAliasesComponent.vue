@@ -511,7 +511,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-	<UiCard class="model-alias-card" :padding="16"
+	<UiCard class="model-alias-card" inset="compact"
 		><header class="model-alias-heading">
 			<div>
 				<h3>{{ t("Model Group Aliases") }}</h3>

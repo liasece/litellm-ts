@@ -2,7 +2,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { computed } from "vue";
 import type { UiAppearance } from "../support/UiTypes";
-const props = withDefaults(defineProps<{ color?: string; appearance?: UiAppearance; closable?: boolean; size?: "xs" | "sm" }>(), {
+const props = withDefaults(defineProps<{ color?: string; appearance?: UiAppearance; closable?: boolean; size?: "xs" | "sm" | "large" }>(), {
 	color: "default",
 	appearance: "antd",
 	size: "sm",

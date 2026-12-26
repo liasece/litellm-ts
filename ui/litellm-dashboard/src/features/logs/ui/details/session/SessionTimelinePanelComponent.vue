@@ -424,6 +424,7 @@ function date(value: string) {
 			</div>
 			<UiTabs
 				v-if="branchItems.length > 1"
+				layout="compact"
 				class="session-simulation__branches"
 				data-testid="session-simulation-branches"
 				:model-value="store.activeBranchId.value"

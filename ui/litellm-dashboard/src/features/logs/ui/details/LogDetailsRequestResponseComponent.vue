@@ -122,7 +122,7 @@ const metrics = computed(() => {
 				><UiAlert v-else type="info" :title="t('Upstream request and response details are not available')"
 					><template v-if="upstreamLogsEnabled === false"
 						>{{ t("Enable upstream log details in Spend Logs Settings to record future provider exchanges.") }}
-						<UiButton variant="link" style="padding: 0; margin-left: 4px" @click="$emit('open-settings')">{{
+						<UiButton variant="link" style="margin-left: 4px" @click="$emit('open-settings')">{{
 							t("Open settings")
 						}}</UiButton></template
 					><template v-else>{{

@@ -76,7 +76,7 @@ function change(name: string) {
 }
 </script>
 <template>
-	<div>
+	<div class="ui-field-stack">
 		<AccessFieldComponent
 			v-for="field in fields"
 			:key="field.name"

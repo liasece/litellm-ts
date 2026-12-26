@@ -1,5 +1,6 @@
 :root {
 	--ui-canvas: #f4f6fa;
+	--ui-list-inset: 12px;
 	--ui-selection: #e8efff;
 	--ui-radius: 7px;
 	--ui-panel-radius: 10px;

@@ -89,7 +89,7 @@ function submit() {
 		:width="1000"
 		:show-footer="false"
 		@update:open="emit('update:open', $event)"
-		><form class="access-team-create-form" @submit.prevent="submit">
+		><form class="access-team-create-form ui-field-stack" @submit.prevent="submit">
 			<AccessFieldComponent
 				v-model="draft.team_alias"
 				name="create-team-name"

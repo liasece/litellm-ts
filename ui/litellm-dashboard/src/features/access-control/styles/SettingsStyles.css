@@ -1,9 +1,6 @@
 .access-default-settings {
 	padding: 0;
 }
-.access-default-settings > .ui-card__body {
-	padding: 32px;
-}
 .access-default-settings p {
 	color: #6b7280;
 	margin: 4px 0 0;
@@ -75,9 +72,6 @@
 .access-default-input--limited {
 	max-width: 320px;
 	width: 100%;
-}
-.access-default-row > .ui-form-field {
-	margin: 0;
 }
 .access-default-team {
 	padding: 16px;

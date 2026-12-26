@@ -290,9 +290,6 @@
 	flex-wrap: wrap;
 	gap: 4px;
 }
-.vk-settings-values > .ui-tag {
-	margin-inline-end: 0;
-}
 .vk-settings-divider {
 	padding-top: 16px;
 	border-top: 1px solid #e5e7eb;
@@ -331,12 +328,6 @@
 .vk-regenerate-form .ui-input-number {
 	width: 100%;
 }
-.vk-regenerate-form .vk-field {
-	margin-bottom: 24px;
-}
-.vk-regenerate-form .vk-regenerate-duration {
-	margin-top: 32px;
-}
 .vk-regenerate-help {
 	margin-top: 8px;
 	font-family: inherit;
@@ -370,9 +361,6 @@
 .vk-delete-information .ui-card__header {
 	background: #fff2f0;
 	border-bottom-color: #ffccc7;
-}
-.vk-delete-information .ui-card__body {
-	padding: 16px;
 }
 .vk-delete-information dl {
 	display: grid;
@@ -456,7 +444,6 @@
 }
 
 .vk-detail-content .ui-card--tremor {
-	padding: 24px;
 	border: 0;
 	font-family: inherit;
 	box-shadow:

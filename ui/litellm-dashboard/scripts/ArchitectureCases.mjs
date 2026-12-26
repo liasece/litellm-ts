@@ -62,3 +62,16 @@ test("检查类型反向边、平台引用、视口读取和循环", () => {
 		).some((v) => v.includes("循环依赖")),
 	);
 });
+
+test("业务布局只安排子项，不能越过公共组件边界重写内边距", () => {
+	const css = "src/features/example/ui/Members.css",
+		vue = "src/features/example/ui/Members.vue";
+	assert.deepEqual(check(".row{display:flex;gap:8px;padding:12px}.ui-card .own-label{padding-block:2px}", css), []);
+	assert.deepEqual(check(".ui-tag{padding:2px}", "src/features/platform/ui/styles/Tags.css"), []);
+	for (const rule of [".row .ui-tag", ".own, .row :deep(.ui-card__body)", ".ui-label.field", ".row :is(.item,.ui-input)"]) {
+		assert.ok(check("@media(max-width:600px){" + rule + "{padding-inline:0}}", css).length, rule);
+	}
+	assert.ok(check('<template><UiTag style="padding:0"/></template>', vue).length);
+	assert.ok(check('<template><UiTag :style="{paddingLeft: size}"/></template>', vue).length);
+	assert.deepEqual(check('<template><div style="padding:8px"><UiTag/></div></template>', vue), []);
+});

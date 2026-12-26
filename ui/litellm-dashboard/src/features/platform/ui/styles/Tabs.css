@@ -185,3 +185,61 @@
 		justify-content: flex-end;
 	}
 }
+
+.ui-tabs--segmented .ui-tabs__list {
+	display: inline-flex;
+	gap: 6px;
+	border: 0;
+	border-radius: 8px;
+	background: #f3f4f6;
+	padding: 2px;
+	align-items: normal;
+}
+
+.ui-tabs--segmented .ui-tabs__tab {
+	margin: 0;
+	flex-shrink: 0;
+	white-space: nowrap;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	padding: 4px 10px;
+	font-size: 12.4px;
+	line-height: 18.4px;
+	align-items: normal;
+	color: #6b7280;
+}
+
+.ui-tabs--segmented.ui-tabs--tremor .ui-tabs__tab--active {
+	color: #6366f1;
+	background: #fff;
+	border-color: #e5e7eb;
+	box-shadow: 0 1px 2px 0 #0000000d;
+}
+
+.ui-tabs--segmented .ui-tabs__tab::after {
+	display: none;
+}
+
+.ui-tabs--compact .ui-tabs__list {
+	gap: 20px;
+	margin-bottom: 0;
+	border-bottom: 0;
+}
+.ui-tabs--compact .ui-tabs__tab {
+	max-width: min(320px, 60vw);
+	padding: 4px 0;
+	font-size: 12px;
+	line-height: 18px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ui-tabs--compact .ui-tabs__count {
+	min-width: 18px;
+	line-height: 18px;
+	font-size: 11px;
+}
+
+.ui-tabs--segmented .ui-tabs__tab + .ui-tabs__tab {
+	margin-left: 0;
+}

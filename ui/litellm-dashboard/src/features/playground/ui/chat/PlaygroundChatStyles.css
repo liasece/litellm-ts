@@ -63,7 +63,8 @@
 	text-align: center;
 	color: #6b7280;
 }
-.pg-chat__empty > .ui-icon {
+.pg-chat__empty-icon {
+	display: inline-flex;
 	font-size: 30px;
 	padding: 12px;
 	box-sizing: content-box;
@@ -283,7 +284,8 @@
 	}
 }
 
-.pg-chat__empty > .ui-icon {
+.pg-chat__empty-icon {
+	display: inline-flex;
 	color: var(--ui-primary);
 }
 .pg-chat__empty p {

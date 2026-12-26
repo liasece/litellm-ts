@@ -39,7 +39,7 @@ function submit() {
 }
 </script>
 <template>
-	<form class="access-user-edit-form" @submit.prevent="submit">
+	<form class="access-user-edit-form ui-field-stack" @submit.prevent="submit">
 		<AccessNoticeComponent :error="error" /><AccessFieldComponent
 			input-appearance="tremor"
 			v-model="draft.user_id"

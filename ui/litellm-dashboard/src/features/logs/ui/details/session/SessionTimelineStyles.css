@@ -1,9 +1,4 @@
-.session-simulation-drawer > .ui-drawer__header {
-	padding: 14px 20px;
-	border-bottom: 1px solid #e5e7eb;
-}
 .session-simulation-drawer > .ui-drawer__body {
-	padding: 0;
 	background: #f8fafc;
 	/* 实时事件的上插由组件按锚点补回，交给浏览器自带的滚动锚定会与新事件同时挪动位置。 */
 	overflow-anchor: none;
@@ -74,9 +69,6 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: hidden;
-}
-.session-simulation .ui-tag {
-	margin: 0;
 }
 .session-simulation__explanation {
 	margin-top: 6px;
@@ -397,26 +389,6 @@
 .session-simulation__branches {
 	margin-top: 10px;
 }
-.session-simulation__branches .ui-tabs__list {
-	gap: 20px;
-	margin-bottom: 0;
-	border-bottom: 0;
-}
-.session-simulation__branches .ui-tabs__tab {
-	max-width: min(320px, 60vw);
-	padding: 4px 0;
-	font-size: 12px;
-	line-height: 18px;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.session-simulation__branches .ui-tabs__count {
-	min-width: 18px;
-	line-height: 18px;
-	font-size: 11px;
-}
-
 /* 深层分叉在树内独立滚动，避免把时间线正文挤出固定摘要下方。 */
 .session-simulation__lineage {
 	margin-top: 8px;
