@@ -22,7 +22,12 @@ LiteLLM TS 是公司内部的统一模型网关与管理面板。所有 AI 客�
 | 目录职责与分层、关键逻辑入口、加功能改哪里、规范与门禁、选型理由 | [docs/development.md](docs/development.md) |
 | 外部依赖、发布与回滚判断、日志与监控入口、按现象排查、运维事件   | [docs/operations.md](docs/operations.md)   |
 
-专题细节仍由各专题维护，[docs/README.md](docs/README.md) 是一句话用途的文档地图。常用的有：订阅运行时 [docs/agent-guides/subscription-runtime.md](docs/agent-guides/subscription-runtime.md)、前端契约 [docs/dashboard-ui-contracts.md](docs/dashboard-ui-contracts.md)、实时通道 [docs/realtime-notifications.md](docs/realtime-notifications.md)、观测性与指标语义 [docs/observability.md](docs/observability.md)、隐私脱敏 [docs/privacy-redaction.md](docs/privacy-redaction.md)、上游对齐状态 [docs/upstream-alignment.md](docs/upstream-alignment.md)、功能清理判定 [docs/cleanup-candidates.md](docs/cleanup-candidates.md)。
+按问题选择[专题](docs/README.md#专题文档)。
+
+- 费用与统计先看[开发文档](docs/development.md)的「模型归属」，指标含义看[观测说明](docs/observability.md)。
+- 账号与请求看[订阅运行时](docs/agent-guides/subscription-runtime.md)和[隐私脱敏](docs/privacy-redaction.md)。
+- 界面和数据同步看[前端契约](docs/dashboard-ui-contracts.md)和[实时通知](docs/realtime-notifications.md)。
+- 评估功能取舍看[上游对齐](docs/upstream-alignment.md)和[清理判定](docs/cleanup-candidates.md)。
 
 三份文档与专题不复制本文件的授权与协作规则，需要时引用本文件与公司共同工作约定。生产拓扑、部署命令与诊断阈值只在 `$deploy-litellm-ts` 的 reference 维护。
 
@@ -38,12 +43,20 @@ LiteLLM TS 是公司内部的统一模型网关与管理面板。所有 AI 客�
 | `tests/`                | 跨模块集成测试；单元测试与被测文件同目录                |
 | `.agents/skills/`       | 生产运维专用工作流                                      |
 
-分层、功能落点与验证入口见[开发文档的架构边界与验证](docs/development.md#架构边界与验证)；前端目录与页面模型见[前端契约](docs/dashboard-ui-contracts.md)和 `ui/litellm-dashboard/AGENTS.md`。
+### 服务端从哪里进入
+
+- `src/main.ts` 管进程生命周期，`src/container.ts` 装配服务。端点接入请求，`src/usecases/` 协调跨资源操作。
+- `src/router/` 管选路与回退，`src/providers/` 适配上游，`src/protocol/` 转换协议。
+- 记账从 `src/usecases/spend/` 进入。`src/spend/` 负责结算和日志，`src/cost/` 计算费用。表的读写归 `src/repositories/`。
+
+分层见[架构边界与验证](docs/development.md#架构边界与验证)。第一次改面板前核对[子目录指引](ui/litellm-dashboard/AGENTS.md)。跨端页面路径定义在仓库根 `src/shared/`，拆分与旧准入看[页面与导航](docs/dashboard-ui-contracts.md#页面与导航)。
 
 ## 开发流程
 
-1. 从问题定位到修改入口：按[开发文档](docs/development.md)的「关键逻辑入口」和「新增一个功能应改哪里」找落点，不先从最顺手的文件改起。
-2. 在本机实现并运行门禁：日常提交前跑快速档 `make ci`，发布前、改前端或改测试类型时跑全量档 `make ci-full`。两档包含哪些目标以 Makefile 和 `make help` 为准，本文不复制清单。
+1. 先按[关键逻辑入口](docs/development.md#关键逻辑入口)或[新增功能落点](docs/development.md#新增一个功能应改哪里)定位。
+2. 在本机实现，`make help` 或 [Makefile](Makefile) 可查覆盖。
+   - 日常提交前跑 `make ci`。改前端、改测试类型或发布跑 `make ci-full`，已含快速档。同一输入与环境下不串跑两档。
+   - 发布按部署技能先记输入指纹，再做两种差异检查、全量检查与前后端生产构建。
 3. 先让可观察行为正确，再讨论性能与抽象。判断方案时看完整可观察结果：调用方、上游、费用与日志、Dashboard、数据库和运维各自看到什么。必要约束交给类型、数据库约束或检查保证，不靠口头约定。
 4. 功能实现、调整与修复默认包含生产部署和线上核验，见「完成定义与部署闭环」。
 5. 同步文档、注释与提示词：文档写纲领，注释写前因后果，保持与事实一致。
@@ -54,32 +67,32 @@ LiteLLM TS 是公司内部的统一模型网关与管理面板。所有 AI 客�
 - 公共协议、费用口径、持久化结构与生产变更属于高风险面，要说明影响、验证方式和恢复边界。
 - 已知基线问题必须与本次回归分开说明。不得用 `as any`、`@ts-ignore`、放宽 tsconfig、关闭 ESLint 规则或新建违规基线来掩盖问题。
 - 必需检查失败时先诊断根因。环境阻塞且不在当前授权范围内时，保留现场并报告已验证内容、失败原因和未验证项；未解释的失败或未执行的核验不能描述为通过。
-- 前端改动还要遵守 `ui/litellm-dashboard/AGENTS.md` 与[前端契约](docs/dashboard-ui-contracts.md)。
+- 面板需再核对独立构建和实际交互。发布前按[验证与门禁](docs/development.md#验证与门禁)检查 `git diff --check`、`git diff --cached --check`、`make ci-full`，再运行 `npm run build` 和 `npm --prefix ui/litellm-dashboard run build`。界面见[视觉证据](docs/dashboard-ui-contracts.md#验证与视觉证据)。
 
 ## 完成定义与部署闭环
 
-- 功能实现、调整与修复属于默认部署类改动：代码、相关门禁与生产部署构成同一次交付。只有标准部署成功、并完成该改动的线上可观察行为核验，任务才算完成，不要停在「本地通过、等待另行授权」。
-- 本地或验证容器内的检查通过只是前置条件。单元测试、类型检查、构建成功或压缩产物文本都不能替代生产页面、接口或真实日志上的核验。
-- 部署入口、门禁范围与核验方式以 `$deploy-litellm-ts` 及其 reference 为准。部署失败时沿具体阶段继续定位、修复并复验。
+- 功能实现、调整与修复默认交付到生产。修复已有持续部署授权，按 `$deploy-litellm-ts` 和配套参考完成必要检查与标准发布。
+- 线上核验须看到本次变更在生产页面、接口或真实日志中的结果。本机或容器测试、构建与产物文本都不能替代。
+- 部署失败按实际失败阶段诊断，在授权内修复并复验。
 - 例外只有两种：用户当轮明确限制部署范围，或发布门禁失败且根因修复超出本次授权。出现例外时必须说明已完成的检查、未执行的部署与具体阻塞，不能把未部署或未核验描述为完成。
 - 这条定义同样约束子代理交付：没有部署并核验的功能改动不能报告为已完成。
 
 ## 授权与安全边界
 
-- 回答、解释、审查、规划和诊断请求只授权只读调查与报告，不授权修改代码或改变外部状态；发现问题不自动授权修复或部署。
-- 用户对 LiteLLM TS 问题修复给予持续部署授权：修复完成并通过与风险相称的必要验证后，用 `$deploy-litellm-ts` 执行标准生产部署和本次问题的线上核验，不因缺少本轮重复指令而停在本地。用户明确要求只改代码、暂不部署或限定环境时，遵循当次限制。
+- 回答、解释、审查、规划和诊断只做调查与报告。安全只读的生产核验可直接做，发现问题不自动授权修复或部署。
+- 功能与修复看上面的完成定义。用户要求只改代码、暂不部署或指定环境时遵循当次限制。
 - `git commit` 可以自行完成；push、生产数据写入、基础设施变更和破坏性操作分别需要用户明确授权，一种授权不自动包含另一种。
 - 发布门禁失败，或出现超出授权范围的生产数据、基础设施、破坏性恢复等变化时，先诊断并报告具体阻塞，不绕过检查。交付时明确区分代码修复、实际部署与线上行为核验的结果。
 - 保留工作区中已有的 staged、unstaged 和 untracked 内容。不要擅自 `reset`、`restore`、`clean`、stash 或暂存。
 - 不得在命令输出、日志摘要、截图、补丁或回复中展示密钥、数据库连接串、认证头或其他凭据。
-- 如果任务完成了，可以自行提交任务中的修改。
 
 ## 工作区边界
 
-- 本机 `~/src/liasece/litellm-ts` 是唯一源码：读取、编辑、命令、生成和测试都在本机执行。过渡期 `/Users/jansen/jl3/src/jtllab/litellm-ts` 的 Samba 映射只读保留，不再作为工作目录，也不从它发起同步。
+- 唯一源码在本机 `~/src/liasece/litellm-ts`，读写、命令、生成和测试均在此执行。发布按[工作树脚本](.agents/skills/deploy-litellm-ts/scripts/worktree.sh)核实物理目录和 Git 根。
+- 2026 年 12 月 25 日源码和 JL3 副本从 `jtllab` 迁到 `liasece`。更早的 Samba 映射 `~/jl3/src/jtllab/litellm-ts` 只读，不能当工作目录或同步源。
 - 标准发布以该目录的完整工作树为准。暂存、未暂存、未跟踪的发布输入和本机已删除的文件都按工作树现状处理。未提交的功能也可能已上线；不得用提交记录、临时副本或仅含本次改动的文件集合代替工作树。
 - 门禁、同步、部署与验收必须对应同一份输入。按部署技能核对内容及既有功能；发现并发改动时重新核对并补跑受影响的检查。用户明确限制发布范围时遵守限制，范围与完整发布冲突时先说明差异，不擅自删减或回滚。
-- JL3 的 `/root/var/src/liasece/litellm-ts` 是构建与部署副本，只由本机 `~/bin/jl3-sync <本地仓库路径>` 单向增量进入，永不反向同步。版本库、依赖与构建产物不过网，在远端保留，用于维持增量构建与部署缓存。
+- 本机只经 `~/bin/jl3-sync <本地仓库路径>` 单向更新 JL3 的 `/root/var/src/liasece/litellm-ts`。删除跟随本机，绝不反向同步。版本库、依赖与产物各端保留，用于远端增量构建。
 - 构建、部署与生产核验仍在 JL3 上执行。完成同步是部署的前置条件，但同步本身不等于部署授权，也不等于生产容器。
 - 首次连接或环境变化时核实远端副本与同步目标；容器或挂载不符时报告阻塞，不启动或替换容器。
 - 已授权的开发任务可以在本机完成实现与门禁，并按需连接 JL3 做构建相关验证；只有生产状态查询或已授权部署才使用 `$deploy-litellm-ts`。
@@ -93,10 +106,9 @@ LiteLLM TS 是公司内部的统一模型网关与管理面板。所有 AI 客�
 
 ## 测试质量
 
-- 只新增能够验证可观察行为、业务契约、重要逻辑分支或明确回归风险的测试。
-- 不为了形式上的「修改配测试」添加只重复静态配置或实现细节的断言，例如读取列定义再断言某个已删除的列名不存在。
-- 新增回归测试时要说清它在修复前为什么失败、修复后守住了什么真实行为。简单的展示配置变更如果没有值得自动化的行为，可以只运行现有相关测试、类型检查、构建和必要的页面验证。
-- 不用测试数量或覆盖率数字代替测试价值；测试不应因为无关重构或文案调整而频繁失败。
+- 新增测试验证可观察行为、业务契约、重要分支或真实回归。新增回归测试时，说清修复前怎样失败，修复后守住什么。
+- 例如，直接读列配置再断言某个列名不存在，只能复述实现。测试应能经受无关重构和文案调整，数量或覆盖率不能替代价值。
+- 纯展示配置没有值得自动化的行为时，可用现有相关测试、类型检查、构建和必要的页面验证。
 
 ## 名词概念
 
@@ -116,6 +128,12 @@ LiteLLM TS 是公司内部的统一模型网关与管理面板。所有 AI 客�
 | 冷备份                   | 不再参与运行、只用于回滚或迁移的旧数据，例如启动时导入过的旧账号文件。   |
 | 预热（warm-up）          | 监听开始后异步补齐的缓存与远端快照，失败只降级对应能力，不阻塞服务可用。 |
 
+### 读旧记录时
+
+- 旧日志中的 `cliproxy/` 和 `codex-subscription/` 是历史前缀，只读兼容，新记录使用原始上游模型名。
+- 2026 年 11 月 23 日起，模型统计按实际上游模型归组。旧日汇总可能仍是请求别名，超出原始日志覆盖期的部分无法精确重建。
+- 2026 年 11 月面板从 React/Next 迁到 Vue，清理了无后端支撑的入口和桩接口。旧截图先对照[迁移记录](docs/frontend-vue-migration.md)和[清理记录](docs/cleanup-candidates.md)。
+
 ## 专用工作流
 
 - 生产检查、部署或部署故障：使用 `$deploy-litellm-ts`，先区分只读诊断与已授权部署。
@@ -125,7 +143,7 @@ LiteLLM TS 是公司内部的统一模型网关与管理面板。所有 AI 客�
 
 ## 实现参考
 
-有些开源项目和我们的产品定位一致，当遇到什么问题时，可以看看它们是如何解决类似问题的。
+遇到类似的设计问题，可按需参考以下项目。是否已采纳以[上游对齐记录](docs/upstream-alignment.md)与当前实现为准。
 
 - https://github.com/yetone/magpie
 - https://github.com/BerriAI/litellm

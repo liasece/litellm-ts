@@ -28,7 +28,7 @@
 
 ### 修改后验证
 
-在面板目录运行 `npm run check:architecture` 检查边界，再按[全仓库验证流程](development.md#验证与门禁)执行两端检查。用合成数据验证切换查询、清空和释放、写后刷新、会话切换、断线重连和错误重试，核对窄屏键盘与桌面滚动。
+按[全仓库验证流程](development.md#验证与门禁)执行两端检查。局部定位可在面板运行 `npm run check:architecture`。同一输入和环境已由全量流程执行该项时，沿用结果。用合成数据验证切换查询、清空和释放、写后刷新、会话切换、断线重连和错误重试，核对窄屏键盘与桌面滚动。
 
 ## 语言与界面状态
 
@@ -199,7 +199,7 @@ Model Group Alias 表仍按记录一行，但 Alias 单元格里每个公开名�
 
 ## 验证与视觉证据
 
-本目录的检查命令以 `ui/litellm-dashboard/package.json` 为准。修改后至少运行相关 Vitest、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build` 和 `git diff --check`；构建里包含的类型检查不能代替覆盖源码与测试的独立 typecheck。
+按[面板入口](../ui/litellm-dashboard/AGENTS.md#验证与交付)与[面板脚本](../ui/litellm-dashboard/package.json) 核对检查范围，保留完整的构建和差异检查结果。构建自带的类型检查不能替代覆盖源码与测试的独立 `typecheck`。
 
 表单校验、请求体映射、状态流转和错误码处理放在 Vitest 逻辑测试里（node 环境，`src/**/*.test.ts`）。浏览器语义当前没有自动化入口：2026-11-23 按用户要求移除了前端组件测试与 `test:components`，原生 dialog 的模态与焦点、剪贴板降级、图表指针命中、键盘与 aria 交互、滚动分页、流式增量改由人工验收。将来如果引入浏览器用例，只覆盖这些语义，不断言像素、字号、阴影、渐变等样式数值，也不复制已经由 Vitest 覆盖的 payload 断言。
 
