@@ -13,6 +13,14 @@ const quotaPath = (id: string) => accountPath(id) + "/quota";
 export function querySubscriptionAccounts(includeTrashed: boolean, signal?: AbortSignal) {
 	return requestJson(accountsPath + (includeTrashed ? "?include_trashed=true" : ""), { signal });
 }
+/**
+ * 订阅页之外（例如上游账号配额页）的单字段账号更新。
+ *
+ * 响应只是确认，不包含账号；调用方要自己重取列表或回写本地行，让界面与服务端结论一致。
+ */
+export function updateSubscriptionAccount(id: string, changes: Record<string, unknown>, signal?: AbortSignal) {
+	return requestJson(accountPath(id), { method: "PATCH", body: JSON.stringify(changes), signal });
+}
 export function querySubscriptionQuota(id: string, signal?: AbortSignal) {
 	return requestJson(quotaPath(id), { signal });
 }

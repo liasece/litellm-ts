@@ -21,6 +21,8 @@ export interface QuotaAccountRow {
 	key: string;
 	/** 只在内置 provider key 上设置，保留原有卡片时代的定位锚点。 */
 	testid?: string;
+	/** 订阅账号的稳定 ID，权重编辑按它提交；内置 provider key 没有权重，为 null。 */
+	authIndex: string | null;
 	/** 规范化后的 provider key，用于分组与取品牌样式。 */
 	provider: string;
 	/** provider 展示名，用于分组排序。 */
@@ -32,6 +34,10 @@ export interface QuotaAccountRow {
 	/** 订阅状态：canceling / canceled 在表格里显示为未订阅；内置 key 为 null。 */
 	subscriptionState: "active" | "canceling" | "canceled" | null;
 	expires: string | null;
+	/** 调度权重；null 表示默认权重。只有订阅账号有权重。 */
+	weight: number | null;
+	/** 权重列是否渲染成可编辑输入框：只有订阅账号可以编辑。 */
+	weightEditable: boolean;
 	windows: QuotaWindow[];
 	/** 没有可比较的窗口时为空，表示不给判断，页面上不画点。 */
 	urgency: QuotaUrgency | null;
@@ -114,6 +120,7 @@ export function quotaAccountRows(input: {
 		return {
 			key: "builtin-" + account.id,
 			testid: "builtin-provider-quota-" + account.provider,
+			authIndex: null,
 			provider: brand.key,
 			label: brand.label,
 			name: account.label,
@@ -122,6 +129,9 @@ export function quotaAccountRows(input: {
 			plan: account.plan,
 			subscriptionState: null,
 			expires: account.subscription_expires_at,
+			// 内置 provider key 没有调度权重的概念，权重列显示为空而不是默认值。
+			weight: null,
+			weightEditable: false,
 			windows: account.windows,
 			urgency: quotaUrgency(account.windows),
 			lowestPercent: lowestRemainingPercent(account.windows),
@@ -143,6 +153,7 @@ export function quotaAccountRows(input: {
 		const subscriptionState = effectiveSubscriptionState(account, quota);
 		return {
 			key: "account-" + account.auth_index,
+			authIndex: account.auth_index,
 			provider: brand.key,
 			label: brand.label,
 			// 认证文件只有 slug 时退回账号键，至少能让人对上账号。
@@ -152,6 +163,8 @@ export function quotaAccountRows(input: {
 			plan: quota?.data?.plan ?? null,
 			subscriptionState,
 			expires: quota?.data?.subscription_expires_at ?? null,
+			weight: account.weight,
+			weightEditable: true,
 			windows: quota?.data?.windows ?? [],
 			urgency: quotaUrgency(quota?.data?.windows ?? []),
 			lowestPercent: lowestRemainingPercent(quota?.data?.windows ?? []),

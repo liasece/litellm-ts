@@ -5,6 +5,7 @@ import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiEmptyState from "../../platform/ui/UiEmptyState.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
+import UiInputNumber from "../../platform/ui/UiInputNumber.vue";
 import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import UiTag from "../../platform/ui/UiTag.vue";
@@ -47,6 +48,17 @@ function urgencyLabel(row: QuotaAccountRow): string {
 	if (row.urgency === "warning") return t("Quota low") + lowest;
 	return t("Quota healthy · all windows above 33%");
 }
+/**
+ * 失焦即保存，与订阅账号表的权重列同一套交互：留空表示恢复默认权重（提交 null），
+ * 值没有变化时不发请求。内置 provider key 没有权重，不会走到这里。
+ */
+function saveWeight(row: QuotaAccountRow, event: FocusEvent) {
+	if (row.authIndex === null) return;
+	const raw = (event.target as HTMLInputElement).value;
+	const next = raw === "" ? null : Number(raw);
+	if (next === row.weight) return;
+	void store.updateAccountWeight(row.authIndex, next);
+}
 </script>
 <template>
 	<!-- 独立页面：没有数据时也要留住页头和刷新按钮，否则整页空白看不出是没配置还是没加载。 -->
@@ -80,6 +92,7 @@ function urgencyLabel(row: QuotaAccountRow): string {
 				<colgroup>
 					<col />
 					<col />
+					<col />
 					<!-- 只有 Quota windows 吃剩余宽度，其余列由内容决定。 -->
 					<col class="usage-quota-col--windows" />
 					<col />
@@ -89,6 +102,7 @@ function urgencyLabel(row: QuotaAccountRow): string {
 					<tr>
 						<th scope="col">{{ t("Account") }}</th>
 						<th scope="col">{{ t("Type") }}</th>
+						<th scope="col">{{ t("Weight") }}</th>
 						<th scope="col">{{ t("Quota windows") }}</th>
 						<th scope="col">{{ t("Balances") }}</th>
 						<th scope="col">{{ t("Updated") }}</th>
@@ -97,7 +111,7 @@ function urgencyLabel(row: QuotaAccountRow): string {
 				<tbody>
 					<template v-for="group in groups" :key="group.provider">
 						<tr class="usage-quota-band">
-							<th colspan="5" scope="colgroup">
+							<th colspan="6" scope="colgroup">
 								<span class="usage-quota-band-label"
 									><ProviderIdentityComponent :provider="group.provider" :tag="false" /><span
 										class="usage-quota-band-count"
@@ -149,6 +163,19 @@ function urgencyLabel(row: QuotaAccountRow): string {
 									>
 									<small v-if="row.expires">{{ t("Expires") }} {{ new Date(row.expires).toLocaleDateString() }}</small>
 								</div>
+							</td>
+							<td class="usage-quota-cell--weight">
+								<!-- 与订阅账号表的权重列同一形态：失焦保存，留空恢复默认权重。 -->
+								<UiInputNumber
+									v-if="row.weightEditable"
+									:min="0"
+									:max="1000000"
+									:model-value="row.weight"
+									:placeholder="t('default')"
+									class="usage-quota-weight-input"
+									@blur="saveWeight(row, $event)"
+								/>
+								<span v-else class="usage-quota-muted">—</span>
 							</td>
 							<td class="usage-quota-cell--windows">
 								<UsageQuotaWindows v-if="row.windows.length" :windows="row.windows" />

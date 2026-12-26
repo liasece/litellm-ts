@@ -31,6 +31,13 @@
 .usage-quota-cell--type {
 	min-width: 132px;
 }
+/* 权重列只放一个失焦保存的数字输入框：下限取输入框加单元格内边距，不抢 Quota windows 的宽度。 */
+.usage-quota-cell--weight {
+	min-width: 122px;
+}
+.usage-quota-weight-input {
+	width: 90px;
+}
 .usage-quota-cell--balances {
 	min-width: 170px;
 }

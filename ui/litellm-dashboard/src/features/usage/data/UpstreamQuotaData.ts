@@ -1,4 +1,4 @@
-import { querySubscriptionAccounts, querySubscriptionQuota } from "../../cliproxy/data/CliProxyData";
+import { querySubscriptionAccounts, querySubscriptionQuota, updateSubscriptionAccount } from "../../cliproxy/data/CliProxyData";
 import { z } from "zod";
 import { requestJson } from "../../gateway/data/Requests";
 /* 缓存与接口共用同一份 schema：本地快照解析失败就整条丢弃，不会把半截数据画到页面上。 */
@@ -16,6 +16,8 @@ export const upstreamAccountSchema = z
 		key: z.string(),
 		provider: z.string(),
 		email: z.string().nullable(),
+		/** 调度权重；null 表示未设置，后端按默认权重调度。 */
+		weight: z.number().nullable(),
 		subscription_state: subscriptionStateSchema.nullable().optional(),
 	})
 	.passthrough();
@@ -63,4 +65,6 @@ export const upstreamQuotaApi = {
 			{ signal },
 			(v) => z.object({ data: z.array(builtInQuotaAccountSchema) }).parse(v).data,
 		),
+	/** 权重编辑：服务端校验 0–1000000，null 表示恢复默认权重。 */
+	updateWeight: (id: string, weight: number | null, signal?: AbortSignal) => updateSubscriptionAccount(id, { weight }, signal),
 };

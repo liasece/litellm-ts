@@ -1,4 +1,5 @@
 import { reactive } from "vue";
+import notificationManager from "../../notifications/logic/NotificationManager";
 import { createRefreshScheduler, type RefreshSchedulerEnvironment } from "../../platform/logic/RefreshSchedulerLogic";
 import { upstreamQuotaApi, type UpstreamAccount, type AccountQuota, type BuiltInQuotaAccount } from "../data/UpstreamQuotaData";
 import {
@@ -143,6 +144,32 @@ export function createUpstreamQuotaStore(
 		controller = null;
 		persist(quotasRefreshed, providersRefreshed);
 	}
+	/**
+	 * 配额页编辑订阅账号权重。
+	 *
+	 * 先写 weight 字段，成功后立即把提交值回写本地行（服务端不会改动合法值：越界拒绝、
+	 * null 表示删除字段），再重取账号列表对齐服务端的最终结论；写入失败保留旧值并报告
+	 * 真实原因，列表重取失败则等下一轮轮询对齐，权重已经落库不会丢。
+	 */
+	async function updateAccountWeight(authIndex: string, weight: number | null): Promise<boolean> {
+		try {
+			await api.updateWeight(authIndex, weight);
+		} catch (error: unknown) {
+			if (!disposed) notificationManager.error(describe(error));
+			return false;
+		}
+		if (disposed) return true;
+		const target = state.accounts.find((account) => account.auth_index === authIndex);
+		if (target) target.weight = weight;
+		const current = generation;
+		try {
+			const accounts = await api.accounts();
+			if (!disposed && current === generation) state.accounts = accounts;
+		} catch {
+			/* 列表重取失败时本地行仍是刚写入的权重，下一轮轮询会对齐。 */
+		}
+		return true;
+	}
 	/** 页面可见性恢复时补一次刷新：隐藏期间的轮询被跳过，回来不该继续看旧数字。 */
 	function wake() {
 		scheduler.wake();
@@ -166,5 +193,5 @@ export function createUpstreamQuotaStore(
 		if (typeof document !== "undefined") document.removeEventListener("visibilitychange", wake);
 		controller?.abort();
 	}
-	return { state, load, start, wake, dispose };
+	return { state, load, start, wake, dispose, updateAccountWeight };
 }

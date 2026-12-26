@@ -15,8 +15,8 @@ describe("上游账号配额行", () => {
 		const rows = quotaAccountRows({
 			providers: [],
 			accounts: [
-				{ auth_index: "canceled", key: "canceled.json", provider: "opencode-go", email: null },
-				{ auth_index: "active", key: "active.json", provider: "opencode-go", email: null, subscription_state: "active" },
+				{ auth_index: "canceled", key: "canceled.json", provider: "opencode-go", email: null, weight: 1 },
+				{ auth_index: "active", key: "active.json", provider: "opencode-go", email: null, weight: 1, subscription_state: "active" },
 			],
 			quotas: {
 				canceled: {
@@ -45,9 +45,10 @@ describe("上游账号配额行", () => {
 					key: "canceling.json",
 					provider: "opencode-go",
 					email: null,
+					weight: 1,
 					subscription_state: "canceling",
 				},
-				{ auth_index: "account-active", key: "active.json", provider: "opencode-go", email: null },
+				{ auth_index: "account-active", key: "active.json", provider: "opencode-go", email: null, weight: 1 },
 			],
 			quotas: {
 				"account-canceling": {
@@ -66,5 +67,44 @@ describe("上游账号配额行", () => {
 
 		expect(rows.find((row) => row.key === "account-account-canceling")?.subscriptionState).toBe("canceling");
 		expect(rows.find((row) => row.key === "account-account-active")?.subscriptionState).toBe("active");
+	});
+
+	it("订阅行带出调度权重并可编辑，内置 provider key 没有权重", () => {
+		const rows = quotaAccountRows({
+			providers: [
+				{
+					id: "builtin-1",
+					provider: "opencode-go",
+					label: "Go key",
+					models: [],
+					account_kind: "pay_as_you_go",
+					plan: null,
+					subscription_expires_at: null,
+					windows: [],
+					balances: [],
+					fetched_at: "2026-12-18T00:00:00Z",
+				},
+			],
+			accounts: [
+				{ auth_index: "weighted", key: "weighted.json", provider: "opencode-go", email: null, weight: 5 },
+				{ auth_index: "defaulted", key: "defaulted.json", provider: "opencode-go", email: null, weight: null },
+			],
+			quotas: {},
+			formatUsd: (value) => `$${value}`,
+		});
+
+		const builtin = rows.find((row) => row.key === "builtin-builtin-1");
+		expect(builtin?.authIndex).toBeNull();
+		expect(builtin?.weight).toBeNull();
+		expect(builtin?.weightEditable).toBe(false);
+
+		const weighted = rows.find((row) => row.key === "account-weighted");
+		expect(weighted?.authIndex).toBe("weighted");
+		expect(weighted?.weight).toBe(5);
+		expect(weighted?.weightEditable).toBe(true);
+
+		const defaulted = rows.find((row) => row.key === "account-defaulted");
+		expect(defaulted?.weight).toBeNull();
+		expect(defaulted?.weightEditable).toBe(true);
 	});
 });
