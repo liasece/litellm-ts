@@ -821,6 +821,7 @@ async function all() {
 				/>
 			</div>
 			<ModelListCards
+				class="model-cards-slot"
 				v-else
 				:groups="familyGroups"
 				:health="health"

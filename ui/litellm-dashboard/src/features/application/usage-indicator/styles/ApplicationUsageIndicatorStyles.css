@@ -1,12 +1,14 @@
 .application-usage-indicator {
 	position: static;
 	flex-shrink: 0;
-	margin: 8px 12px 12px;
 	width: auto;
 	font-family: var(--ui-font-antd);
 	font-size: 14px;
 	line-height: 21px;
 	color: var(--ui-text-antd);
+}
+.application-usage-indicator-slot {
+	margin: 8px 12px 12px;
 }
 .application-usage-indicator .ui-lucide-icon {
 	display: block;

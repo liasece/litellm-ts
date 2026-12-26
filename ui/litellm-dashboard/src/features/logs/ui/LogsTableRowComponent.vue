@@ -225,6 +225,7 @@ const costFields = computed(() => [
 				<UiPopover placement="bottomLeft" popup-class="logs-model-popover-shell">
 					<div class="logs-model-trigger">
 						<ModelName
+							badge="narrow"
 							class="logs-model-name"
 							:model="model.executed"
 							:family="model.family"

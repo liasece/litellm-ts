@@ -38,6 +38,8 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: 24px;
+}
+.vk-form-section-slot {
 	margin-bottom: 32px;
 }
 .vk-form-title {
@@ -157,12 +159,14 @@
 	color: #1e40af;
 }
 .vk-accordion {
-	margin-block: 16px;
 	border: 1px solid #e5e7eb;
 	border-radius: 8px;
 	background: white;
 	box-shadow: 0 1px 2px 0 rgb(0 0 0 / 5%);
 	font-family: inherit;
+}
+.vk-accordion-slot {
+	margin-block: 16px;
 }
 .vk-accordion > summary {
 	display: flex;
@@ -225,12 +229,14 @@
 	color: #4b5563;
 }
 .vk-lifecycle {
-	margin-top: 16px;
 	padding: 0;
 	border: 0;
 	border-radius: 0;
 	background: transparent;
 	font-family: inherit;
+}
+.vk-lifecycle-slot {
+	margin-top: 16px;
 }
 .vk-lifecycle-section h3 {
 	display: inline;

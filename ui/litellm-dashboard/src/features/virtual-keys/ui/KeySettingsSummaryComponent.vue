@@ -46,7 +46,7 @@ const metadata = computed(() => Object.fromEntries(Object.entries(props.keyData.
 				<h4>{{ t("Expires") }}</h4>
 				<p>{{ keyData.expires ? keyTimestamp(keyData.expires) : t("Never") }}</p>
 			</div>
-			<KeyOperationalSummary :key-data="keyData" mode="rotation" class="vk-settings-divider" />
+			<div class="vk-settings-divider"><KeyOperationalSummary :key-data="keyData" mode="rotation" /></div>
 			<div>
 				<h4>{{ t("Spend") }}</h4>
 				<p>{{ formatMoney(keyData.spend, 4) }}</p>
@@ -93,7 +93,7 @@ const metadata = computed(() => Object.fromEntries(Object.entries(props.keyData.
 				<h4>{{ t("Metadata") }}</h4>
 				<pre class="vk-settings-metadata">{{ JSON.stringify(metadata, null, 2) }}</pre>
 			</div>
-			<KeyPermissionSummary :key-data="keyData" class="vk-settings-divider" />
-			<KeyOperationalSummary :key-data="keyData" mode="logging" class="vk-settings-divider" /></div
+			<div class="vk-settings-divider"><KeyPermissionSummary :key-data="keyData" /></div>
+			<div class="vk-settings-divider"><KeyOperationalSummary :key-data="keyData" mode="logging" /></div></div
 	></UiCard>
 </template>

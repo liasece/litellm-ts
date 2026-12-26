@@ -152,6 +152,8 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: 16px;
+}
+.usage-activity .usage-cross-charts {
 	margin-top: 16px;
 }
 
@@ -162,9 +164,11 @@
 }
 
 .usage-cross-empty {
-	margin-top: 16px;
 	color: #6b7280;
 	font-size: 13px;
+}
+.usage-activity .usage-cross-empty {
+	margin-top: 16px;
 }
 
 .usage-model-time-charts {

@@ -11,7 +11,7 @@ const props = defineProps<{ log: LogEntry }>();
 const view = computed(() => routingView(props.log));
 </script>
 <template>
-	<LogDetailsCollapseComponent v-if="view.visible" :label="t('Routing')"
+	<LogDetailsCollapseComponent class="ld-collapse-slot" v-if="view.visible" :label="t('Routing')"
 		><template #label
 			><div class="ld-inline">
 				<h3>{{ t("Routing") }}</h3>

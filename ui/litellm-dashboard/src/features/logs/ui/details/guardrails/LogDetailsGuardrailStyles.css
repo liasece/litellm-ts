@@ -6,6 +6,8 @@
 	width: 100%;
 	max-width: 100%;
 	overflow: hidden;
+}
+.ld-guardrail-slot {
 	margin-bottom: 24px;
 }
 .ld-guardrail__header {
@@ -175,6 +177,8 @@
 	border: 1px solid #e5e7eb;
 	border-radius: 8px;
 	background: #fff;
+}
+.ld-evaluation-slot {
 	margin-top: 12px;
 }
 .ld-evaluation {
@@ -361,7 +365,8 @@
 	margin: 12px 0;
 	border-top: 1px solid #e5e7eb;
 }
-.ld-presidio {
+
+.ld-presidio-slot {
 	margin-top: 16px;
 }
 .ld-presidio__heading {

@@ -92,9 +92,10 @@ async function save() {
 			<p class="model-text">
 				{{ t("Edit the auto router configuration including routing logic, default models, and access settings.") }}
 			</p>
-			<ModelField :label="t('Auto Router Name')" vertical required :error="errors.name"
+			<ModelField class="model-field-slot" :label="t('Auto Router Name')" vertical required :error="errors.name"
 				><UiInput v-model="name" appearance="tremor" placeholder="e.g., auto_router_1, smart_routing" /></ModelField
 			><ModelSemanticRoutes v-model="routes" :models="models" :catalog="catalog" /><ModelField
+				class="model-field-slot"
 				:label="t('Default Model')"
 				vertical
 				required
@@ -104,14 +105,19 @@ async function save() {
 					:options="[...modelOptions(models), { value: 'custom', label: t('Enter custom model name') }]"
 					searchable
 					:placeholder="t('Select a default model')" /></ModelField
-			><ModelField :label="t('Embedding Model')" vertical
+			><ModelField class="model-field-slot" :label="t('Embedding Model')" vertical
 				><UiSelect
 					v-model="embedding"
 					:options="[...modelOptions(models), { value: 'custom', label: t('Enter custom model name') }]"
 					searchable
 					clearable
 					:placeholder="t('Select an embedding model (optional)')" /></ModelField
-			><ModelField v-if="admin" :label="t('Model Access Groups')" vertical :tooltip="t('Control who can access this auto router')"
+			><ModelField
+				class="model-field-slot"
+				v-if="admin"
+				:label="t('Model Access Groups')"
+				vertical
+				:tooltip="t('Control who can access this auto router')"
 				><UiSelect
 					v-model="groups"
 					max-tag-count="responsive"

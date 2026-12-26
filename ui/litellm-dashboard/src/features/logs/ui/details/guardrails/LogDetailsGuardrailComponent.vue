@@ -83,6 +83,7 @@ function exportLog() {
 				<h4>{{ t("Evaluation Details") }}</h4>
 				<div class="ld-stack">
 					<LogDetailsGuardrailEvaluationComponent
+						class="ld-evaluation-slot"
 						v-for="(entry, index) in entries"
 						:key="String(entry.guardrail_name || 'guardrail') + '-' + index"
 						:entry="entry"

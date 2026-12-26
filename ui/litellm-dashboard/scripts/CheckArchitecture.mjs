@@ -3,31 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse } from "@vue/compiler-sfc";
 import ts from "typescript";
-import postcss from "postcss";
-import selectorParser from "postcss-selector-parser";
-
-// 只判断声明实际命中的节点。公共容器内的业务子项仍能管理自己的留白。
-function targetsUi(selector, aliases) {
-	for (const node of [...selector.nodes].reverse()) {
-		if (node.type === "combinator") break;
-		if (node.type === "class" && (node.value.startsWith("ui-") || aliases.has(node.value))) return true;
-		if (
-			node.type === "pseudo" &&
-			[":deep", ":is", ":where", ":global"].includes(node.value) &&
-			node.nodes?.some((child) => targetsUi(child, aliases))
-		)
-			return true;
-	}
-	return false;
-}
-function inspectInsets(source, report, aliases) {
-	const root = postcss.parse(source, { from: undefined });
-	root.walkRules((rule) => {
-		if (!rule.nodes.some((n) => n.type === "decl" && /^padding(?:-|$)/i.test(n.prop))) return;
-		const selectors = selectorParser().astSync(rule.selector);
-		if (selectors.nodes.some((selector) => targetsUi(selector, aliases))) report("业务样式越界设置公共组件内边距 " + rule.selector);
-	});
-}
+import { audit as inspectSpacing } from "./ComponentSpacing.mjs";
 
 const filePattern = /\.(?:[cm]?[jt]sx?|vue|css|scss|html)$/;
 const privateEndpoint =
@@ -51,13 +27,7 @@ function collect(dir, files) {
 export function audit(files) {
 	const issues = new Set(),
 		edges = new Map();
-	// 模板与样式可能分文件且读取顺序不固定。按功能收集静态类名，避免把其他功能的同名类误判为控件。
-	const names = new Map(),
-		styles = [];
 	for (const [file, source] of files) {
-		const scope = feature(file);
-		if (!names.has(scope)) names.set(scope, new Set());
-		const aliases = names.get(scope);
 		const deps = new Set();
 		edges.set(file, deps);
 		const report = (message) => issues.add(file + " — " + message);
@@ -243,7 +213,6 @@ export function audit(files) {
 			visit(tree);
 		};
 		const css = function (text) {
-			if (!platform) styles.push({ text, report, aliases });
 			if (!platform && /env\(\s*safe-area-inset-/.test(text)) report("安全区由平台统一分配");
 			for (const m of text.matchAll(/@import\s+["']([^"']+)/g)) link(m[1]);
 		};
@@ -265,18 +234,6 @@ export function audit(files) {
 				if (n.type === 1)
 					for (const attr of n.props) {
 						if (attr.type === 7 && attr.exp) inspect(attr.exp.content);
-						if (!platform && /^(?:Ui[A-Z]|ui-)/.test(n.tag)) {
-							if (attr.type === 6 && attr.name === "class")
-								for (const name of attr.value?.content.split(/\s+/) ?? []) if (name) aliases.add(name);
-							const style =
-								attr.type === 6 && attr.name === "style"
-									? attr.value?.content
-									: attr.type === 7 && attr.name === "bind" && attr.arg?.content === "style"
-										? attr.exp?.content
-										: undefined;
-							if (style && /\bpadding(?:-[a-z-]+|[A-Z][a-zA-Z]*)?['"]?\s*:/.test(style))
-								report("内联样式越界设置公共组件内边距 " + n.tag);
-						}
 					}
 				if (n.type === 5) inspect(n.content.content);
 				for (const child of n.children ?? []) scan(child);
@@ -291,7 +248,7 @@ export function audit(files) {
 		} else if (file.endsWith("css")) css(source);
 		else inspect(source);
 	}
-	for (const { text, report, aliases } of styles) inspectInsets(text, report, aliases);
+	for (const error of inspectSpacing(files)) issues.add(error);
 	const done = new Set(),
 		stack = new Set();
 	function check(file) {

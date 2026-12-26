@@ -116,10 +116,11 @@ async function copyError(): Promise<void> {
 			</template></UiAlert
 		>
 		<LogDetailsUpstreamErrorsComponent
+			class="ld-surface-slot"
 			v-if="upstreamErrors.length || upstreamBodies.length || (downstream.failed && !loading)"
 			:errors="upstreamErrors"
 		>
-			<LogDetailsUpstreamBodiesComponent v-if="upstreamBodies.length" :bodies="upstreamBodies" />
+			<LogDetailsUpstreamBodiesComponent class="ld-error-raw-slot" v-if="upstreamBodies.length" :bodies="upstreamBodies" />
 			<p v-else-if="!loading" class="ld-failure-message">{{ t("This log has no original upstream error body.") }}</p>
 		</LogDetailsUpstreamErrorsComponent>
 		<section v-if="Object.keys(tags).length" class="ld-tags ld-surface">
@@ -254,7 +255,7 @@ async function copyError(): Promise<void> {
 			</div>
 		</section>
 		<LogDetailsRoutingComponent :log="log" />
-		<LogDetailsConfigInfoComponent v-if="missing" @open-settings="$emit('open-settings')" />
+		<LogDetailsConfigInfoComponent class="ld-config-info-slot" v-if="missing" @open-settings="$emit('open-settings')" />
 		<div v-if="loading" class="ld-loading ld-surface">
 			<UiSpinner />
 			<div>{{ t("Loading request & response data...") }}</div>
@@ -268,9 +269,11 @@ async function copyError(): Promise<void> {
 			@open-settings="$emit('open-settings')"
 		/>
 		<LogDetailsPrivacyComponent :log="log" />
-		<div v-if="entries.length" id="guardrail-section"><LogDetailsGuardrailComponent :entries="entries" :log="log" /></div>
+		<div v-if="entries.length" id="guardrail-section">
+			<LogDetailsGuardrailComponent class="ld-guardrail-slot" :entries="entries" :log="log" />
+		</div>
 		<LogDetailsVectorStoreComponent :data="metadata.vector_store_request_metadata" />
-		<LogDetailsCollapseComponent v-if="Object.keys(metadata).length" :label="t('Metadata')"
+		<LogDetailsCollapseComponent class="ld-collapse-slot" v-if="Object.keys(metadata).length" :label="t('Metadata')"
 			><div class="ld-metadata-copy">
 				<LogDetailsCopyComponent :text="safeJsonStringify(metadata, true)" :label="t('Copy Metadata')" />
 			</div>
@@ -279,3 +282,9 @@ async function copyError(): Promise<void> {
 		<div style="height: 24px" />
 	</div>
 </template>
+
+<style scoped>
+.ld-config-info-slot {
+	margin-bottom: 24px;
+}
+</style>

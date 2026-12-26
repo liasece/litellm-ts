@@ -439,7 +439,7 @@ watch(
 				/>
 			</template>
 			<div :hidden="list.state.activeTab !== 'request logs'">
-				<LogsProviderWarningsComponent :logs="list.page.value.data" />
+				<LogsProviderWarningsComponent class="logs-provider-warnings-slot" :logs="list.page.value.data" />
 				<div :hidden="!!selectedKeyInfo">
 					<UiAlert
 						v-if="list.state.error"
@@ -555,3 +555,9 @@ watch(
 		/>
 	</div>
 </template>
+
+<style scoped>
+.logs-provider-warnings-slot {
+	margin-bottom: 16px;
+}
+</style>

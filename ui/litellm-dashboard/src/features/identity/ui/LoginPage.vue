@@ -50,7 +50,7 @@ async function submit() {
 				<div class="identity-login-heading"><ApplicationBrandLogo class="identity-brand-logo" /><UiLanguageSelect /></div>
 				<template v-if="auth.state.config?.admin_ui_disabled">
 					<div class="identity-alert identity-alert--warning">
-						<IdentityInfoIcon tone="warning" filled />
+						<IdentityInfoIcon class="identity-alert-icon-slot" tone="warning" filled />
 						<div>
 							<div class="identity-alert-title">{{ t("Admin UI Disabled") }}</div>
 							<div class="identity-alert-description">
@@ -72,7 +72,7 @@ async function submit() {
 						<p>{{ t("Model gateway dashboard") }}</p>
 					</div>
 					<div v-if="auth.state.error" class="identity-alert identity-alert--error identity-alert--compact" role="alert">
-						<IdentityInfoIcon tone="error" filled />
+						<IdentityInfoIcon class="identity-alert-icon-slot" tone="error" filled />
 						<div>{{ auth.state.error }}</div>
 					</div>
 					<form ref="form" class="identity-form" novalidate @submit.prevent="submit">

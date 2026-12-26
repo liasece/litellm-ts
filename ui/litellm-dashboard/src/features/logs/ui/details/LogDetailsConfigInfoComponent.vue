@@ -48,7 +48,6 @@ general_settings:
 	border: 1px solid #bfdbfe;
 	border-radius: 8px;
 	padding: 16px;
-	margin-bottom: 24px;
 }
 .ld-config-info > svg {
 	flex: none;

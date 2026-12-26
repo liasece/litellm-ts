@@ -57,6 +57,11 @@
 	width: 100%;
 	max-width: 100%;
 	overflow: hidden;
+}
+.ld-collapse-slot {
+	margin-bottom: 12px;
+}
+.ld-surface-slot {
 	margin-bottom: 12px;
 }
 .ld-collapse {
@@ -272,8 +277,10 @@
 	display: block;
 	border-top: 1px solid #f3f4f6;
 	padding-top: 12px;
-	margin-top: 4px;
 	padding-bottom: 0;
+}
+.ld-content .ld-usage-fields__costs {
+	margin-top: 4px;
 }
 .ld-costs {
 	display: flex;
@@ -574,8 +581,10 @@
 	font-weight: 600;
 }
 .ld-error-raw {
-	margin-top: 10px;
 	font-size: 12px;
+}
+.ld-error-raw-slot {
+	margin-top: 10px;
 }
 .ld-error-raw summary {
 	display: inline-flex;

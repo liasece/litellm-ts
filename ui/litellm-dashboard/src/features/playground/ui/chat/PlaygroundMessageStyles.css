@@ -52,7 +52,6 @@
 	align-items: center;
 	gap: 4px;
 	font-size: 12px;
-	padding: 2px 8px;
 	border-radius: 4px;
 	background: #f3f4f6;
 	color: #4b5563;
@@ -95,18 +94,21 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 12px;
-	margin-top: 8px;
 	padding-top: 8px;
 	border-top: 1px solid #f3f4f6;
 	color: #6b7280;
 	font-size: 12px;
+}
+.pg-metrics-slot {
+	margin-top: 8px;
 }
 .pg-metrics > span {
 	display: flex;
 	align-items: center;
 	gap: 4px;
 }
-.pg-search {
+
+.pg-search-slot {
 	margin: 4px 0 8px;
 }
 .pg-search > .ui-button {
@@ -203,7 +205,8 @@
 	color: #6b7280;
 	font-weight: 500;
 }
-.pg-code-output {
+
+.pg-code-output-slot {
 	margin-top: 12px;
 }
 .pg-code-output > details {

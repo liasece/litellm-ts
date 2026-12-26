@@ -59,6 +59,7 @@ defineExpose({ fields });
 <template>
 	<p v-if="catalog.providerError && !fields.length" class="model-error">{{ catalog.providerError }}</p>
 	<ModelField
+		class="model-field-slot"
 		v-for="field in fields"
 		:key="field.key"
 		:label="field.label"

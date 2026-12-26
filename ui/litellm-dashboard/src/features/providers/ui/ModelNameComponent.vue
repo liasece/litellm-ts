@@ -22,6 +22,7 @@ const props = withDefaults(
 		showIcon?: boolean;
 		/** 单行省略，避免长模型名撑破表格或标签。 */
 		truncate?: boolean;
+		/** 背景标记的内容密度。 */ badge?: "regular" | "compact" | "narrow";
 		/** 空模型名时的占位文本。 */
 		placeholder?: string;
 	}>(),
@@ -36,6 +37,7 @@ const props = withDefaults(
 		variant: "plain",
 		showIcon: true,
 		truncate: false,
+		badge: undefined,
 		placeholder: "-",
 	},
 );
@@ -45,7 +47,7 @@ const iconProvider = computed(() => props.provider || modelProviderHint(iconMode
 const iconVisible = computed(() => props.showIcon && Boolean(iconModel.value) && !iconModel.value.startsWith("all-"));
 </script>
 <template>
-	<span class="model-name" :class="{ 'model-name--truncate': truncate }" :style="{ gap: gap + 'px' }">
+	<span class="model-name" :data-badge="badge" :class="{ 'model-name--truncate': truncate }" :style="{ gap: gap + 'px' }">
 		<ModelLogo v-if="iconVisible" :model="iconModel" :provider="iconProvider" :base-model="baseModel" :family="family" :size="size" />
 		<slot
 			><code v-if="variant === 'code'" class="model-name__text">{{ text || placeholder }}</code>
@@ -70,5 +72,14 @@ const iconVisible = computed(() => props.showIcon && Boolean(iconModel.value) &&
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.model-name[data-badge="regular"] {
+	padding: 4px 8px;
+}
+.model-name[data-badge="narrow"] {
+	padding: 2px 6px;
+}
+.model-name[data-badge="compact"] {
+	padding: 2px 8px;
 }
 </style>

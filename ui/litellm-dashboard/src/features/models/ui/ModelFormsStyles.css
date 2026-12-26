@@ -25,11 +25,13 @@
 	display: flex;
 	flex-flow: row nowrap;
 	min-width: 0;
-	margin-bottom: 24px;
 	font-family: var(--ui-font-antd);
 	font-size: 14px;
 	line-height: 22px;
 	color: rgb(0 0 0/0.88);
+}
+.model-field-slot {
+	margin-bottom: 24px;
 }
 .model-field__label {
 	display: flex;
@@ -234,7 +236,8 @@
 	padding: 0 16px 12px;
 	color: #374151;
 }
-.model-advanced {
+
+.model-advanced-slot {
 	margin: 8px 0 16px;
 }
 .model-advanced summary strong,
@@ -403,6 +406,8 @@
 .model-name-help {
 	font: 12.4px/18.4px var(--ui-font-antd);
 	color: #6b7280;
+}
+.model-add .model-name-help {
 	margin: 4px 0 12px 41.666667%;
 }
 .model-mapping-heading {

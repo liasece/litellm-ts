@@ -44,7 +44,6 @@ defineProps<{ description: string }>();
 </template>
 <style>
 .speed-empty {
-	margin: 0 8px;
 	text-align: center;
 	font: 14px/22px var(--ui-font-antd);
 	color: rgba(0, 0, 0, 0.45);

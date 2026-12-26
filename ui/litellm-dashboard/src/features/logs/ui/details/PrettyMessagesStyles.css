@@ -109,7 +109,8 @@
 	font-style: italic;
 	color: rgb(0 0 0 / 45%);
 }
-.pretty-collapsible {
+
+.pretty-collapsible-slot {
 	margin-bottom: 8px;
 }
 .pretty-collapsible__toggle {
@@ -225,10 +226,12 @@
 	border: 1px solid #e9ecef;
 	border-radius: 6px;
 	padding: 10px 14px;
-	margin-top: 8px;
 	font-family: monospace;
 	font-size: 12px;
 	position: relative;
+}
+.pretty-tool-slot {
+	margin-top: 8px;
 }
 .pretty-tool--compact {
 	padding: 6px 10px;

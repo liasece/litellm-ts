@@ -100,11 +100,13 @@
 	margin-bottom: 12px;
 }
 .model-overview {
-	margin-bottom: 16px;
 	overflow: hidden;
 	border: 1px solid #e5e7eb;
 	border-radius: 8px;
 	background: white;
+}
+.model-overview-slot {
+	margin-bottom: 16px;
 }
 .model-overview-grid {
 	display: grid;

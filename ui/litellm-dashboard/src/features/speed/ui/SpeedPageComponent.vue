@@ -217,6 +217,7 @@ onBeforeUnmount(() => {
 				/>
 			</div>
 			<SpeedEmptyStateComponent
+				class="speed-empty-slot"
 				v-else
 				:description="
 					count
@@ -261,3 +262,9 @@ onBeforeUnmount(() => {
 		</template>
 	</div>
 </template>
+
+<style scoped>
+.speed-empty-slot {
+	margin: 0 8px;
+}
+</style>

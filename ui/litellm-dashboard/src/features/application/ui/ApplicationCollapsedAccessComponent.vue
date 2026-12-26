@@ -142,11 +142,13 @@ onBeforeUnmount(hide);
 	color: var(--ui-text-secondary);
 	width: calc(100% - 8px);
 	height: 30px;
-	margin: 4px;
 	border: 0;
 	border-radius: 6px;
 	background: transparent;
 	cursor: pointer;
+}
+.application-sidebar-menu .application-collapsed-access-anchor {
+	margin: 4px;
 }
 .application-collapsed-access-anchor:hover,
 .application-collapsed-access-anchor[aria-expanded="true"] {

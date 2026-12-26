@@ -179,6 +179,7 @@ function navigate(event: MouseEvent, page: string): void {
 			</template>
 		</div>
 		<ApplicationUsageIndicator
+			class="application-usage-indicator-slot"
 			v-if="
 				!collapsed &&
 				!preferences.disableUsageIndicator &&

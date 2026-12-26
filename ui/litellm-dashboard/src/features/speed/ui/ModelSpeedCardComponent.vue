@@ -55,6 +55,7 @@ const title = computed(() => (provider.value ? props.model.model + " · " + prov
 			</div>
 		</div>
 		<ModelSpeedChartComponent
+			class="speed-chart-slot"
 			:rows="rows"
 			:bucket="bucket"
 			:timezone="timezone"

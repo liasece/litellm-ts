@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
 					{ key: 'raw', label: t('Raw JSON') },
 				]"
 				><template v-if="tab === 'overview'"
-					><ModelOverview :model="model" /><UiCard inset="dense" class="model-settings-card"
+					><ModelOverview class="model-overview-slot" :model="model" /><UiCard inset="dense" class="model-settings-card"
 						><div class="model-inline model-between model-settings-heading">
 							<h3 class="model-title">{{ t("Model Settings") }}</h3>
 							<UiButton
@@ -328,7 +328,7 @@ onBeforeUnmount(() => {
 				:show-footer="usingCredential"
 				><p v-if="usingCredential">{{ model.litellm_params.litellm_credential_name }}</p>
 				<form v-else class="model-reuse-credential" @submit.prevent="reuse">
-					<ModelField :label="t('New Credential Name')" vertical required :error="credentialError"
+					<ModelField class="model-field-slot" :label="t('New Credential Name')" vertical required :error="credentialError"
 						><UiInput v-model="credentialName" autocomplete="off"
 					/></ModelField>
 					<p>{{ t("A new credential with this name will be created and bound to the model.") }}</p>

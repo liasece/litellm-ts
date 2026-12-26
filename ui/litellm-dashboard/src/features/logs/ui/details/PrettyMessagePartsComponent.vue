@@ -102,6 +102,7 @@ function operationStyle(part: MessagePart) {
 				<RichTextContent :source="part.text || ''" :image-sources="imageSources" />
 			</div>
 			<PrettySimpleToolCallComponent
+				class="pretty-tool-slot"
 				v-else-if="part.kind === 'tool_call'"
 				:tool="{ id: part.id || '', name: part.name || 'unknown', arguments: asRecord(part.data) || { raw: part.data } }"
 				:compact="compact"

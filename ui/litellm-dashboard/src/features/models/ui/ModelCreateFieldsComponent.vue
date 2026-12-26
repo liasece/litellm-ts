@@ -90,6 +90,7 @@ defineExpose({
 </script>
 <template>
 	<ModelField
+		class="model-field-slot"
 		:label="t('Provider')"
 		:id="prefix + '-provider'"
 		required
@@ -103,7 +104,7 @@ defineExpose({
 	/></ModelField>
 	<ModelField
 		:label="t('LiteLLM Model Name(s)')"
-		class="model-name-field"
+		class="model-field-slot model-name-field"
 		:id="prefix + '-models'"
 		:tooltip="t('The model name LiteLLM will send to the LLM API')"
 		:error="errors.model"
@@ -141,6 +142,7 @@ defineExpose({
 	>
 	<p class="model-name-help">{{ modelHelp }}</p>
 	<ModelField
+		class="model-field-slot"
 		v-if="!selected.includes('all-wildcard')"
 		:label="t('Model Mappings')"
 		required
@@ -184,7 +186,7 @@ defineExpose({
 				</tbody>
 			</table></div
 	></ModelField>
-	<ModelField :label="t('Mode')" :id="prefix + '-mode'" class="model-mode-field"
+	<ModelField :label="t('Mode')" :id="prefix + '-mode'" class="model-field-slot model-mode-field"
 		><UiSelect
 			:id="prefix + '-mode'"
 			:model-value="modelString(values.mode) || null"

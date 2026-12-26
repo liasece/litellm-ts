@@ -97,7 +97,8 @@
 	font-size: 12px;
 	color: #6b7280;
 }
-.pg-session {
+
+.pg-session-slot {
 	margin: 16px 0 0;
 }
 .pg-session__heading {

@@ -45,7 +45,6 @@ function time(date: Date) {
 </template>
 <style>
 .logs-provider-warnings {
-	margin-bottom: 16px;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;

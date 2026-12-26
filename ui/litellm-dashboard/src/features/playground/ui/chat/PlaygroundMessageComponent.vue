@@ -27,7 +27,7 @@ const text = computed(() => (typeof props.message.content === "string" ? props.m
 			<div class="pg-message__heading">
 				<span class="pg-message__avatar"><UiIcon :name="message.role === 'user' ? 'UserOutlined' : 'RobotOutlined'" /></span
 				><strong>{{ message.role }}</strong
-				><ModelName v-if="assistant && message.model" class="pg-message__model" :model="message.model" :size="12" />
+				><ModelName badge="compact" v-if="assistant && message.model" class="pg-message__model" :model="message.model" :size="12" />
 			</div>
 			<div v-if="message.reasoningContent" class="pg-message__reasoning">
 				<UiButton variant="text" @click="reasoning = !reasoning"
@@ -39,9 +39,14 @@ const text = computed(() => (typeof props.message.content === "string" ? props.m
 				</div>
 			</div>
 			<PlaygroundSearchResultsComponent
+				class="pg-search-slot"
 				v-if="message.searchResults?.length"
 				:results="message.searchResults"
-			/><PlaygroundCodeOutputComponent v-if="assistant && last && endpoint === 'responses' && codeResult" :result="codeResult" />
+			/><PlaygroundCodeOutputComponent
+				class="pg-code-output-slot"
+				v-if="assistant && last && endpoint === 'responses' && codeResult"
+				:result="codeResult"
+			/>
 			<div class="pg-message__content">
 				<img v-if="message.isImage" :src="text" :alt="t('Generated image')" class="pg-message__image" />
 				<div v-else-if="message.isAudio" class="pg-message__audio">
@@ -65,6 +70,7 @@ const text = computed(() => (typeof props.message.content === "string" ? props.m
 				/></template>
 			</div>
 			<PlaygroundResponseMetricsComponent
+				class="pg-metrics-slot"
 				v-if="assistant"
 				:model="message.model"
 				:time-to-first-token="message.timeToFirstToken"

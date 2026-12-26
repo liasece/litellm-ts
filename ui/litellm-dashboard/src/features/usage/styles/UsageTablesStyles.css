@@ -27,6 +27,8 @@
 .usage-key-mode {
 	display: flex;
 	justify-content: flex-end;
+}
+.usage-page .usage-key-mode {
 	margin-top: -24px;
 	margin-bottom: 8px;
 }
@@ -115,6 +117,8 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+}
+.usage-entity .usage-model-table-toolbar {
 	margin-bottom: 16px;
 }
 .usage-model-table-toolbar > div:last-child,
@@ -142,7 +146,8 @@
 	max-height: 420px;
 	overflow-y: auto;
 }
-.usage-model-chart {
+
+.usage-entity .usage-model-chart {
 	margin-top: 16px;
 }
 .usage-key-model > .ui-card__body > header {
@@ -182,6 +187,8 @@ dialog[data-usage-key-shell]::backdrop {
 	.usage-model-table-toolbar {
 		flex-wrap: wrap;
 		gap: 8px 12px;
+	}
+	.usage-entity .usage-model-table-toolbar {
 		margin-bottom: 12px;
 	}
 	.usage-model-table-toolbar > div:last-child,
@@ -208,7 +215,8 @@ dialog[data-usage-key-shell]::backdrop {
 		min-height: 32px;
 		max-width: 100%;
 	}
-	.usage-key-mode {
+
+	.usage-page .usage-key-mode {
 		margin-top: 0;
 		margin-bottom: 8px;
 	}

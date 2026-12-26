@@ -155,7 +155,7 @@ const fieldId = provideKeyFormIdentity("key-edit");
 				:rows="10"
 				@update:model-value="draft.metadataText = selectedString($event)"
 		/></KeyFieldComponent>
-		<KeyLifecycleFields v-model="draft" :errors="errors" />
+		<KeyLifecycleFields class="vk-lifecycle-slot" v-model="draft" :errors="errors" />
 		<footer class="vk-edit-footer">
 			<UiButton appearance="tremor" :disabled="pending" @click="emit('cancel')">{{ t("Cancel") }}</UiButton
 			><UiButton type="submit" appearance="tremor" variant="primary" :loading="pending">{{ t("Save Changes") }}</UiButton>

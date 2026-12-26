@@ -194,6 +194,7 @@ provideKeyFormIdentity("key-create");
 				}}</UiSwitch></KeyField
 			>
 			<KeyOwnershipFields
+				class="vk-form-section-slot"
 				v-model="draft"
 				:catalog="catalog"
 				:role="auth.userRole.value"
@@ -214,7 +215,7 @@ provideKeyFormIdentity("key-create");
 					<KeyFormFields v-model="draft" :fields="detailsFields(draft, models, customDisabled)" :errors="errors" horizontal />
 				</section>
 				<section class="vk-form-section">
-					<KeyAccordion v-model:open="optionalOpen" :title="t('Optional Settings')" large>
+					<KeyAccordion class="vk-accordion-slot" v-model:open="optionalOpen" :title="t('Optional Settings')" large>
 						<KeyFormFields v-model="draft" :fields="budgets" :errors="errors" horizontal />
 						<div class="vk-create-logging-tooltip">
 							<UiTooltip
@@ -226,15 +227,15 @@ provideKeyFormIdentity("key-create");
 											)
 								"
 								><div>
-									<KeyAccordion :title="t('Logging Settings')" :disabled="!premium"
+									<KeyAccordion class="vk-accordion-slot" :title="t('Logging Settings')" :disabled="!premium"
 										><div class="vk-create-logging-content"><KeyLoggingFields v-model="draft" :catalog="catalog" /></div
 									></KeyAccordion></div
 							></UiTooltip>
 						</div>
-						<KeyAccordion :title="t('Router Settings')"
-							><KeyRouterFields v-model="draft" :models="catalog.models"
+						<KeyAccordion class="vk-accordion-slot" :title="t('Router Settings')"
+							><KeyRouterFields class="vk-key-router-slot" v-model="draft" :models="catalog.models"
 						/></KeyAccordion>
-						<KeyAccordion :title="t('Model Aliases')"
+						<KeyAccordion class="vk-accordion-slot" :title="t('Model Aliases')"
 							><p class="vk-alias-intro">
 								{{
 									t(
@@ -242,10 +243,10 @@ provideKeyFormIdentity("key-create");
 									)
 								}}
 							</p>
-							<KeyAliasesFields v-model="draft" :models="catalog.models"
+							<KeyAliasesFields class="vk-alias-manager-slot" v-model="draft" :models="catalog.models"
 						/></KeyAccordion>
-						<KeyAccordion :title="t('Key Lifecycle')"
-							><KeyLifecycleFields v-model="draft" creating :errors="errors"
+						<KeyAccordion class="vk-accordion-slot" :title="t('Key Lifecycle')"
+							><KeyLifecycleFields class="vk-lifecycle-slot" v-model="draft" creating :errors="errors"
 						/></KeyAccordion>
 					</KeyAccordion>
 				</section>

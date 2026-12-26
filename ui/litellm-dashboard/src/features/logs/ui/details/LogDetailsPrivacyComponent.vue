@@ -10,7 +10,7 @@ const props = defineProps<{ log: LogEntry }>();
 const view = computed(() => privacyReplacementView(props.log));
 </script>
 <template>
-	<LogDetailsCollapseComponent v-if="view.visible" :label="t('Privacy')">
+	<LogDetailsCollapseComponent class="ld-collapse-slot" v-if="view.visible" :label="t('Privacy')">
 		<template #label>
 			<div class="ld-privacy-heading">
 				<h3>{{ t("Privacy") }}</h3>

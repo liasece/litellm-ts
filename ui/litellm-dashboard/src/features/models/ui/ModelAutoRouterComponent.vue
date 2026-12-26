@@ -83,6 +83,7 @@ async function submit() {
 		><UiCard appearance="antd"
 			><form @submit.prevent="submit">
 				<ModelField
+					class="model-field-slot"
 					:label="t('Auto Router Name')"
 					:id="prefix + '-name'"
 					required
@@ -95,6 +96,7 @@ async function submit() {
 						@update:model-value="values.auto_router_name = $event" /></ModelField
 				><ModelComplexityTiers v-if="type === 'complexity'" v-model="tiers" :models="models" /><template v-else
 					><ModelSemanticRoutes v-model="routes" :models="models" :catalog="catalog" /><ModelField
+						class="model-field-slot"
 						:label="t('Default Model')"
 						:id="prefix + '-default'"
 						required
@@ -107,6 +109,7 @@ async function submit() {
 							:placeholder="t('Select a default model')"
 							@update:model-value="values.auto_router_default_model = $event" /></ModelField
 					><ModelField
+						class="model-field-slot"
 						:label="t('Embedding Model')"
 						:id="prefix + '-embedding'"
 						:tooltip="t('Optional: Embedding model to use for semantic routing decisions')"
@@ -123,6 +126,7 @@ async function submit() {
 					<span>{{ t("Additional Settings") }}</span>
 				</div>
 				<ModelField
+					class="model-field-slot"
 					v-if="admin"
 					:label="t('Model Access Group')"
 					:id="prefix + '-access'"

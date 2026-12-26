@@ -62,7 +62,7 @@ const metrics = computed(() => {
 });
 </script>
 <template>
-	<LogDetailsCollapseComponent :label="t('Request & Response')" default-open
+	<LogDetailsCollapseComponent class="ld-collapse-slot" :label="t('Request & Response')" default-open
 		><template #label
 			><div class="ld-request-heading">
 				<h3>{{ t("Request & Response") }}</h3>
@@ -102,7 +102,7 @@ const metrics = computed(() => {
 				:has-response="responsePresent"
 		/></template>
 		<template v-else-if="source === 'upstream'">
-			<LogDetailsUpstreamBodiesComponent :bodies="upstreamBodies" expanded />
+			<LogDetailsUpstreamBodiesComponent class="ld-error-raw-slot" :bodies="upstreamBodies" expanded />
 			<template v-if="hasUpstream || !upstreamBodies.length">
 				<LogDetailsJsonTabsComponent
 					v-if="hasUpstream"

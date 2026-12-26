@@ -69,7 +69,6 @@ const props = defineProps<{
 	display: flex;
 	flex-wrap: wrap;
 	gap: 12px;
-	margin-top: 8px;
 	padding-top: 8px;
 	border-top: 1px solid #f3f4f6;
 	font-size: 12px;

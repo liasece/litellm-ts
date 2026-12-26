@@ -226,6 +226,7 @@ onBeforeUnmount(() => {
 						<p>{{ t("Personal Models") }}</p>
 						<div class="access-tags">
 							<ModelName
+								badge="regular"
 								v-for="model in data.models"
 								:key="model"
 								class="access-model-label access-model-item"

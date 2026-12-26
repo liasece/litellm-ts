@@ -44,7 +44,7 @@ function remove(index: number) {
 			</svg>
 		</button>
 		<div v-if="open" class="model-accordion-body">
-			<ModelField :label="t('Custom Pricing')" :id="prefix + '-pricing'" class="model-field--mb16 model-switch-field"
+			<ModelField :label="t('Custom Pricing')" :id="prefix + '-pricing'" class="model-field-slot model-field--mb16 model-switch-field"
 				><UiSwitch
 					:id="prefix + '-pricing'"
 					v-model="customPricing"
@@ -52,7 +52,7 @@ function remove(index: number) {
 					@update:model-value="values.custom_pricing = $event"
 			/></ModelField>
 			<div v-if="customPricing" class="model-indented-fields">
-				<ModelField :label="t('Pricing Model')" :id="prefix + '-pricing-mode'" class="model-field--mb16"
+				<ModelField :label="t('Pricing Model')" :id="prefix + '-pricing-mode'" class="model-field-slot model-field--mb16"
 					><UiSelect
 						:id="prefix + '-pricing-mode'"
 						v-model="pricingModel"
@@ -71,7 +71,7 @@ function remove(index: number) {
 						:label="field.label"
 						:id="prefix + '-' + field.key"
 						:error="errors[field.key]"
-						class="model-field--mb16"
+						class="model-field-slot model-field--mb16"
 						><UiInput
 							:id="prefix + '-' + field.key"
 							:model-value="modelInput(values[field.key])"
@@ -82,7 +82,7 @@ function remove(index: number) {
 					:label="t('Cost Per Second (USD)')"
 					:id="prefix + '-seconds'"
 					:error="errors.input_cost_per_second"
-					class="model-field--mb16"
+					class="model-field-slot model-field--mb16"
 					><UiInput
 						:id="prefix + '-seconds'"
 						:model-value="modelInput(values.input_cost_per_second)"
@@ -98,7 +98,7 @@ function remove(index: number) {
 						'Tell litellm where to inject cache control checkpoints. You can specify either by role (to apply to all messages of that role) or by specific message index.',
 					)
 				"
-				class="model-field--mb16"
+				class="model-field-slot model-field--mb16"
 				><UiSwitch :id="prefix + '-cache'" :model-value="cacheControl" @update:model-value="toggleCache"
 			/></ModelField>
 			<div v-if="cacheControl" class="model-indented-fields">
@@ -110,9 +110,12 @@ function remove(index: number) {
 					}}
 				</p>
 				<div v-for="(item, index) in points" :key="index" class="model-cache-point">
-					<ModelField :label="t('Type')"
+					<ModelField class="model-field-slot" :label="t('Type')"
 						><UiSelect model-value="message" :options="[{ value: 'message', label: t('Message') }]" disabled /></ModelField
-					><ModelField :label="t('Role')" :tooltip="t('LiteLLM will mark all messages of this role as cacheable')"
+					><ModelField
+						class="model-field-slot"
+						:label="t('Role')"
+						:tooltip="t('LiteLLM will mark all messages of this role as cacheable')"
 						><UiSelect
 							:model-value="modelString(item.role) || null"
 							:options="[
@@ -124,6 +127,7 @@ function remove(index: number) {
 							:placeholder="t('Select a role')"
 							@update:model-value="point(index, 'role', $event)" /></ModelField
 					><ModelField
+						class="model-field-slot"
 						:label="t('Index')"
 						:tooltip="t('(Optional) If set litellm will mark the message at this index as cacheable')"
 						><UiInputNumber
@@ -154,7 +158,7 @@ function remove(index: number) {
 				:id="prefix + '-extra'"
 				:tooltip="t('Optional litellm params used for making a litellm.completion() call.')"
 				:error="errors.litellm_extra_params"
-				class="model-field--mb16"
+				class="model-field-slot model-field--mb16"
 				><UiInput
 					:id="prefix + '-extra'"
 					:model-value="modelString(values.litellm_extra_params)"
@@ -172,7 +176,7 @@ function remove(index: number) {
 				:id="prefix + '-info'"
 				:tooltip="t('Optional model info params. Returned when calling \'/model/info\' endpoint.')"
 				:error="errors.model_info_params"
-				class="model-field--mb0"
+				class="model-field-slot model-field--mb0"
 				><UiInput
 					:id="prefix + '-info'"
 					:model-value="modelString(values.model_info_params)"

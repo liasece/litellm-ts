@@ -1,4 +1,5 @@
 /* 脱敏占位符的全局样式：任何展示位置都必须一眼看出「这不是原文」。 */
+/* @layout-outer 行内脱敏替代符与相邻字符需要字距，避免被读成同一个词。 */
 .privacy-token {
 	display: inline;
 	padding: 0 0.34em;

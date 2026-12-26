@@ -70,6 +70,7 @@ async function submit() {
 			><form @submit.prevent="submit">
 				<template v-if="teamRequired"
 					><ModelField
+						class="model-field-slot"
 						:label="t('Select Team')"
 						:id="prefix + '-team-required'"
 						required
@@ -98,7 +99,7 @@ async function submit() {
 						><p class="model-credential-hint">
 							{{ t("Either select existing credentials OR enter new provider credentials below") }}
 						</p>
-						<ModelField :label="t('Existing Credentials')" :id="prefix + '-credential'"
+						<ModelField class="model-field-slot" :label="t('Existing Credentials')" :id="prefix + '-credential'"
 							><UiSelect
 								:id="prefix + '-credential'"
 								:model-value="modelString(values.litellm_credential_name) || '__none__'"
@@ -135,7 +136,7 @@ async function submit() {
 								'Only use this model + credential combination for this team. Useful when teams want to onboard their own OpenAI keys.',
 							)
 						"
-						class="model-field--mb16 model-switch-field"
+						class="model-field-slot model-field--mb16 model-switch-field"
 						><UiTooltip
 							:title="
 								!premium
@@ -151,6 +152,7 @@ async function submit() {
 								@update:model-value="teamOnlyChange" /></UiTooltip
 					></ModelField>
 					<ModelField
+						class="model-field-slot"
 						v-if="teamOnly && (admin || !teamAdmin)"
 						:label="t('Select Team')"
 						:id="prefix + '-team'"
@@ -169,7 +171,7 @@ async function submit() {
 						:tooltip="
 							t('Use model access groups to give users access to select models, and add new ones to the group over time.')
 						"
-						class="model-field--mb16"
+						class="model-field-slot model-field--mb16"
 						><UiSelect
 							:id="prefix + '-access-group'"
 							:model-value="modelStrings(values.model_access_group)"
@@ -183,7 +185,13 @@ async function submit() {
 							:placeholder="t('Select existing groups or type to create new ones')"
 							@update:model-value="values.model_access_group = $event"
 					/></ModelField>
-					<ModelAdvancedFields v-model="values" :catalog="catalog" :errors="errors" :prefix="prefix" />
+					<ModelAdvancedFields
+						class="model-advanced-slot"
+						v-model="values"
+						:catalog="catalog"
+						:errors="errors"
+						:prefix="prefix"
+					/>
 				</template>
 				<div class="model-form-footer model-add-footer">
 					<UiTooltip :title="t('Get help on our github')"

@@ -14,7 +14,11 @@ function toggle(index: number) {
 }
 </script>
 <template>
-	<PrettyCollapsibleComponent v-if="tools.length" :label="t('TOOLS (') + tools.length + ')'" lazy class="pretty-tools"
+	<PrettyCollapsibleComponent
+		v-if="tools.length"
+		:label="t('TOOLS (') + tools.length + ')'"
+		lazy
+		class="pretty-collapsible-slot pretty-tools"
 		><div v-for="(tool, index) in tools" :key="tool.name + '-' + index" class="pretty-tools__card">
 			<button type="button" class="pretty-tools__toggle" :aria-expanded="expanded.has(index)" @click="toggle(index)">
 				<UiIcon :name="expanded.has(index) ? 'DownOutlined' : 'RightOutlined'" /><strong>{{ index + 1 }}. {{ tool.name }}</strong

@@ -214,7 +214,7 @@ async function remove() {
 		@update:open="!$event && emit('close')"
 		@ok="save"
 		><template v-if="mode === 'settings'">
-			<ModelField :label="t('Store Model in DB')" :tooltip="storageDescription" inline class="model-switch-field">
+			<ModelField :label="t('Store Model in DB')" :tooltip="storageDescription" inline class="model-field-slot model-switch-field">
 				<UiSwitch v-model="storeInDb" :disabled="loadingSettings" :aria-label="t('Store Model in DB')" />
 			</ModelField>
 		</template>

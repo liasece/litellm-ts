@@ -72,7 +72,10 @@ const hasMeta = computed(
 			/>
 			<div class="pretty-card__animation" :class="{ 'pretty-card__animation--collapsed': inputCollapsed }">
 				<div class="pretty-card__body">
-					<PrettyCollapsibleComponent v-if="system?.content" :default-open="system.content.length < 200"
+					<PrettyCollapsibleComponent
+						class="pretty-collapsible-slot"
+						v-if="system?.content"
+						:default-open="system.content.length < 200"
 						><template #label
 							><span class="pretty-label">{{ t("SYSTEM") }}</span
 							><span class="pretty-label">({{ system.content.length.toLocaleString() }} {{ t("chars)") }}</span></template
@@ -80,6 +83,7 @@ const hasMeta = computed(
 						<div class="pretty-text"><PrivacyPlaceholderText :text="system.content" /></div
 					></PrettyCollapsibleComponent>
 					<PrettyCollapsibleComponent
+						class="pretty-collapsible-slot"
 						v-if="history.length"
 						:label="t('HISTORY (') + history.length + ' ' + t('message') + (history.length === 1 ? '' : 's') + ')'"
 						><template v-for="(message, index) in history" :key="index"
@@ -92,6 +96,7 @@ const hasMeta = computed(
 								:content="message.content"
 								:tool-calls="message.toolCalls"
 								:parts="message.parts"
+								class="pretty-message-slot"
 								compact
 						/></template>
 					</PrettyCollapsibleComponent>
@@ -139,3 +144,9 @@ const hasMeta = computed(
 		</div>
 	</div>
 </template>
+
+<style scoped>
+.pretty-message-slot {
+	margin-bottom: 8px;
+}
+</style>

@@ -23,7 +23,7 @@ function point(index: number, key: string, value: unknown) {
 		<ModelField
 			:label="t('Cache Control Injection Points')"
 			vertical
-			class="model-field--mb16 model-cache-control-field"
+			class="model-field-slot model-field--mb16 model-cache-control-field"
 			:tooltip="
 				t(
 					'Tell litellm where to inject cache control checkpoints. You can specify either by role (to apply to all messages of that role) or by specific message index.',
@@ -46,13 +46,13 @@ function point(index: number, key: string, value: unknown) {
 				}}
 			</p>
 			<div v-for="(item, index) in points" :key="index" class="model-cache-point">
-				<ModelField :label="t('Type')" vertical class="model-field--mb0"
+				<ModelField :label="t('Type')" vertical class="model-field-slot model-field--mb0"
 					><UiSelect model-value="message" :options="[{ value: 'message', label: t('Message') }]" disabled
 				/></ModelField>
 				<ModelField
 					:label="t('Role')"
 					vertical
-					class="model-field--mb0"
+					class="model-field-slot model-field--mb0"
 					:tooltip="t('LiteLLM will mark all messages of this role as cacheable')"
 					><UiSelect
 						:model-value="modelString(item.role) || null"
@@ -68,7 +68,7 @@ function point(index: number, key: string, value: unknown) {
 				<ModelField
 					:label="t('Index')"
 					vertical
-					class="model-field--mb0"
+					class="model-field-slot model-field--mb0"
 					:tooltip="t('(Optional) If set litellm will mark the message at this index as cacheable')"
 					><UiInputNumber
 						:model-value="typeof item.index === 'number' ? item.index : null"

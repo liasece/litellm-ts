@@ -204,9 +204,11 @@
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	margin: 8px 0 0;
 	padding: 0;
 	list-style: none;
+}
+.vk-page .vk-cards {
+	margin: 8px 0 0;
 }
 .vk-card {
 	display: flex;

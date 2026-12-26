@@ -135,7 +135,7 @@ function source(value: UiValue | UiValue[] | null) {
 						@update:model-value="config.voice = String($event || 'alloy')"
 					/>
 				</div>
-				<PlaygroundSessionManagementComponent v-if="config.endpoint === 'responses'" :history="history" />
+				<PlaygroundSessionManagementComponent class="pg-session-slot" v-if="config.endpoint === 'responses'" :history="history" />
 			</div>
 			<div>
 				<div class="pg-between pg-mb-8">

@@ -110,6 +110,7 @@ const expanded = ref(false),
 				</div>
 			</div>
 			<LogDetailsPresidioComponent
+				class="ld-presidio-slot"
 				v-if="provider === 'presidio' && Array.isArray(entry.guardrail_response)"
 				:entities="entry.guardrail_response"
 			/>

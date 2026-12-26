@@ -249,9 +249,11 @@
 .speed-chart {
 	position: relative;
 	width: 100%;
-	margin: 8px 0;
 	font-variant-numeric: tabular-nums;
 	outline-offset: 3px;
+}
+.speed-chart-slot {
+	margin: 8px 0;
 }
 .speed-chart:focus:not(:focus-visible) {
 	outline: none;

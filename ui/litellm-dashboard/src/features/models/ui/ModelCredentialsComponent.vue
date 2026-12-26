@@ -208,7 +208,13 @@ function toggleDelete(key: string, checked: boolean) {
 			scroll-mode="overlay"
 			:show-footer="false"
 			><form class="model-credential-form" @submit.prevent="save">
-				<ModelField :label="t('Credential Name:')" :id="prefix + '-name'" required vertical :error="errors.credential_name"
+				<ModelField
+					class="model-field-slot"
+					:label="t('Credential Name:')"
+					:id="prefix + '-name'"
+					required
+					vertical
+					:error="errors.credential_name"
 					><UiInput
 						:id="prefix + '-name'"
 						:model-value="modelString(values.credential_name)"
@@ -218,6 +224,7 @@ function toggleDelete(key: string, checked: boolean) {
 						@update:model-value="set('credential_name', $event)"
 				/></ModelField>
 				<ModelField
+					class="model-field-slot"
 					:label="t('Provider:')"
 					:id="prefix + '-provider'"
 					required
