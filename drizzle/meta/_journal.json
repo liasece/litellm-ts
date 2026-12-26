@@ -289,6 +289,14 @@
       "tag": "0035_session_catalog",
       "file": "0035_session_catalog.sql",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798251198168,
+      "tag": "0036_subscription_quota_snapshot",
+      "file": "0036_subscription_quota_snapshot.sql",
+      "breakpoints": true
     }
   ]
 }

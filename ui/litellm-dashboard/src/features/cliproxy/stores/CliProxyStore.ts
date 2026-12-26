@@ -128,7 +128,7 @@ export function createCliProxyStore() {
 			if (!disposed) state.busy = null;
 		}
 	};
-	const loadQuota = async (account: Account) => {
+	const loadQuota = async (account: Account, refresh = false) => {
 		if (disposed || state.quotaStates[account.auth_index]?.status === "loading") return;
 		const previous = state.quotaStates[account.auth_index]?.data;
 		const previousSubscriptionState = state.accounts.find(
@@ -136,7 +136,7 @@ export function createCliProxyStore() {
 		)?.subscription_state;
 		state.quotaStates[account.auth_index] = { status: "loading", data: previous };
 		try {
-			const value = await data.quota(account.auth_index);
+			const value = await data.quota(account.auth_index, refresh);
 			if (disposed) return;
 			const email = value.email?.trim();
 			if (email) {
@@ -157,8 +157,8 @@ export function createCliProxyStore() {
 				};
 		}
 	};
-	const refreshAllQuotas = async () => {
-		await Promise.all(state.accounts.filter((account) => !account.trashed).map(loadQuota));
+	const refreshAllQuotas = async (refresh = false) => {
+		await Promise.all(state.accounts.filter((account) => !account.trashed).map((account) => loadQuota(account, refresh)));
 	};
 	const load = async () => {
 		if (disposed) return;

@@ -21,8 +21,8 @@ export function querySubscriptionAccounts(includeTrashed: boolean, signal?: Abor
 export function updateSubscriptionAccount(id: string, changes: Record<string, unknown>, signal?: AbortSignal) {
 	return requestJson(accountPath(id), { method: "PATCH", body: JSON.stringify(changes), signal });
 }
-export function querySubscriptionQuota(id: string, signal?: AbortSignal) {
-	return requestJson(quotaPath(id), { signal });
+export function querySubscriptionQuota(id: string, signal?: AbortSignal, refresh?: boolean) {
+	return requestJson(quotaPath(id) + (refresh ? "?refresh=true" : ""), { signal });
 }
 const oauthPath = (id: string) => "/subscriptions/oauth/" + encodeURIComponent(id);
 const managed = "/subscriptions/commandcode/accounts";
@@ -40,7 +40,8 @@ export function subscriptionData(signal: AbortSignal) {
 				undefined,
 				signal,
 			),
-		quota: async (id: string) => parseCliProxyResponse(quotaPath(id), "GET", await querySubscriptionQuota(id, signal)) as AccountQuota,
+		quota: async (id: string, refresh?: boolean) =>
+			parseCliProxyResponse(quotaPath(id), "GET", await querySubscriptionQuota(id, signal, refresh)) as AccountQuota,
 		oauth: (id: string) => execute<OAuthSession>(oauthPath(id), "GET", undefined, signal),
 		start: (provider: string) => execute<OAuthSession>("/subscriptions/oauth", "POST", { provider }, signal),
 		submit: (id: string, input: string) => execute(oauthPath(id) + "/input", "POST", { input }, signal),

@@ -27,7 +27,7 @@ import { ApiError } from "../../../core/api/ApiError";
 import type { SubscriptionBillingState } from "../../../types/subscriptionSource";
 import { COMMANDCODE_API_BASE, OPENCODE_API_BASE, OPENKODO_API_ORIGIN } from "../catalog/dynamicCatalog";
 import { fetchDevecoQuotaSnapshot } from "../providers/deveco";
-import type { SubscriptionAccount, SubscriptionSource } from "../types";
+import type { SubscriptionAccount, SubscriptionQuotaSnapshot, SubscriptionSource } from "../types";
 
 /** 单次额度接口超时（毫秒）：管理面查询要快速失败，不继承上游请求预算。 */
 export const QUOTA_REQUEST_TIMEOUT_MS = 30_000;
@@ -159,6 +159,32 @@ export function quotaForAccount(
 	fetchImpl: typeof fetch = fetch,
 ): Promise<CliProxyAccountQuota> {
 	return executeQuotaRequests(source, account.raw, credential, fetchImpl);
+}
+
+/**
+ * 把管理面同形的额度结果转成调度用的桥接层快照。
+ *
+ * 周期刷新与手动查询共用同一份额度结果，但调度注册表（额度闸门与消耗优先级）消费的是
+ * 桥接层窗口形状：剩余比例与重置时间。各 Provider 在 quota() 里自带映射；这里只推导
+ * 调度需要的部分，剩余比例与重置时间逐窗口与各 Provider 的映射一致，名称取 label、
+ * 缺省回退 id。余额等调度不读的字段不再构造。
+ * @param quota - 管理面同形的额度结果
+ */
+export function bridgeSnapshotOf(quota: CliProxyAccountQuota): SubscriptionQuotaSnapshot {
+	return {
+		...(quota.plan !== null && quota.plan.length > 0 ? { plan: quota.plan } : {}),
+		...(quota.subscription_expires_at ? { expiresAt: quota.subscription_expires_at } : {}),
+		...(quota.subscription_state ? { subscriptionState: quota.subscription_state } : {}),
+		windows: quota.windows.map((window) => ({
+			name: window.label.length > 0 ? window.label : window.id,
+			...(typeof window.remaining_percent === "number" && Number.isFinite(window.remaining_percent)
+				? { remainingFraction: Math.min(1, Math.max(0, window.remaining_percent / 100)) }
+				: {}),
+			...(window.resets_at ? { resetTime: window.resets_at } : {}),
+		})),
+		...(quota.email ? { email: quota.email } : {}),
+		fetchedAt: quota.fetched_at,
+	};
 }
 
 /**

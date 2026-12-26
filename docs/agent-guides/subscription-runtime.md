@@ -38,6 +38,11 @@
   `consumption_priority`（分数，无数据为 null），账号表据此显示一列。
 - `quota/accountStatePersistence.ts` + `LiteLLM_SubscriptionAccountState`：最近失败时间与额度耗尽
   截止时间落盘，启动时恢复，重启后不必再用真实失败重新探路。
+- `quota/quotaSnapshotPersistence.ts` + `LiteLLM_SubscriptionQuotaSnapshot`：最近一次额度快照
+  （窗口、余额、套餐、订阅状态与抓取时间，与额度接口响应同形）按账号整体落盘。周期刷新的同一份
+  事实写进这张表，`GET /subscriptions/accounts/:id/quota` 缺省读取存量快照立即返回，配额页打开与
+  轮询不再逐账号等上游；只有带 `refresh=true` 的手动刷新穿透上游并覆盖存量。读取时校验 payload
+  形状，损坏当作没有快照回落真实上游；落盘失败只记日志，不影响调度与本次查询。
 - `bridge.ts`：解析 `litellm-subscription://<source>/<operation>`，选择账号、刷新凭据、按入口/上游协议翻译请求与响应；流式响应通过有状态 translator 转换。失败是否换号按语义类别和操作区分：对话类换可恢复失败的账号；图片、视频与语音只换上游在开工前明确拒绝的 `credential`/`quota`/`rate_limit`，因为 `upstream`（5xx 或 408）时生成任务可能已经创建并计费。`permission` 与 `request` 两类不换号。判定集中在 `isAccountRetryable(operation, kind)`，新增操作时先想清楚重试的副作用再决定是否加进 `ACCOUNT_RETRY_OPERATIONS`。
 - `providers/`：九家 Provider 适配器（Codex、Claude、Kimi、Antigravity、xAI、CommandCode、OpenCode Go、DevEco Code、OpenKodo），负责路由、上游 URL/头、协议特化、目录与额度。
 - 协议转换不在这里：桥接只决定「入口协议 → 上游协议」这条边，转换器在 `src/protocol/pairs/<inbound>-to-<wire>/`，每条有向边一份（请求、响应、流各一个文件），派发在 `src/protocol/translate.ts`；同协议直通只改写模型名。这里不设中间协议，读任意一对协议的行为不需要同时理解另外两种协议。以下跨协议语义由转换器负责：字段不保证一一对应，Anthropic 的 `output_config.format` 没有名称，转成 Responses 时由编码器补默认 `text.format.name`（`structured_output`），否则上游按缺参拒绝（Codex 报 `Missing required parameter: 'text.format.name'`）。Chat Completions 的 `response_format.json_schema.name` 同样必填：Anthropic 的 `output_config.format` 与 Gemini 的 `responseSchema` 都没有名称，转成 chat 时由编码器补默认名称 `structured_output`，否则 OpenAI 兼容上游按缺参拒绝（OpenCode Go 报 `missing field \`name\``）。`strict`在 Responses 里省略即视为严格模式，而严格模式要求每个对象节点把属性列全并显式`additionalProperties: false`；调用方多不写 `strict`，所以编码器按 schema 形态判定：可满足就显式 `true`，否则发 `false`并保留原 schema，避免宽松 schema 被上游以`Invalid schema for response_format`拒掉。这里不替调用方改写 schema（那会把可选字段变成必填，改掉语义），显式`strict: true`也照原样保留。另外`user`是 OpenAI 的字段，上限 64 字符：Anthropic 入口把`device_id/account_uuid/session_id`打包进`metadata.user_id`，编码器会截断后才外发，并从其中的 `session_id`取会话标识作`prompt_cache_key`（`user_id` 指人不指会话，直接拿它做缓存键会让同一用户的并行会话互撞）。

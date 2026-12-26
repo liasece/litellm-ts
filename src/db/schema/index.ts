@@ -11,6 +11,7 @@ export { imageCompletions, imageCompletionAnchors } from "./imageCompletions";
 export { LiteLLM_UpstreamModelMeta } from "./upstreamModelMeta";
 export { LiteLLM_SubscriptionAccount } from "./subscriptionAccounts";
 export { LiteLLM_SubscriptionAccountState } from "./subscriptionAccountState";
+export { LiteLLM_SubscriptionQuotaSnapshot } from "./subscriptionQuotaSnapshot";
 export { LiteLLM_UpstreamKeyAccount } from "./upstreamKeyAccount";
 export { LiteLLM_HealthCheckLatest } from "./healthChecks";
 export { liteLLM_Sessions, liteLLM_SessionBranches, liteLLM_SessionPrefixes } from "./sessionBranch";

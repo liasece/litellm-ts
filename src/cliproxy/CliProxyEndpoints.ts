@@ -167,7 +167,8 @@ export function registerCliProxyManagementRoutes(parent: Router, runtime: Subscr
 	}));
 
 	registerRoute(router, { method: "get", path: "/accounts/:authIndex/quota" }, (req) =>
-		runtime.getAccountQuota(routeParam(req, "authIndex")),
+		// refresh=true 才穿透上游：页面打开与轮询读取落库的存量快照，手动刷新要真实数字。
+		runtime.getAccountQuota(routeParam(req, "authIndex"), { refresh: req.query["refresh"] === "true" }),
 	);
 
 	registerRoute(router, { method: "patch", path: "/accounts/:account" }, async (req) => {

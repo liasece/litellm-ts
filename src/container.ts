@@ -24,6 +24,7 @@ import { DatabaseRuntimeConfigService } from "./usecases/runtime/DatabaseRuntime
 import { configRepositoryFor } from "./repositories/ConfigRepository";
 import { modelRepositoryFor } from "./repositories/ModelRepository";
 import { subscriptionAccountStateRepositoryFor } from "./repositories/SubscriptionAccountStateRepository";
+import { subscriptionQuotaSnapshotRepositoryFor } from "./repositories/SubscriptionQuotaSnapshotRepository";
 import { SubscriptionAccountStore, defaultSubscriptionAuthDir } from "./subscriptions/native/accountStore";
 import { subscriptionAccountRepositoryFor } from "./repositories/SubscriptionAccountRepository";
 import { SubscriptionRuntimeManager } from "./subscriptions/native/SubscriptionRuntimeManager";
@@ -150,6 +151,8 @@ export async function createServiceContainer(config: ServiceConfig): Promise<Ser
 		providers: createSubscriptionProviderLookup({ accounts: subscriptionAccounts }),
 		// 调度状态落盘：重启后不必用失败请求重新发现「哪些账号没额度」。
 		schedulerState: subscriptionAccountStateRepositoryFor(db.db),
+		// 额度快照落盘：配额页读取即返回存量快照，刷新不再等上游响应。
+		quotaSnapshot: subscriptionQuotaSnapshotRepositoryFor(db.db),
 	});
 	const providerRegistry = new ProviderRegistry();
 	// 上游模型元信息的持久弱缓存：启动后异步刷新，查询只读内存，刷新失败只影响提示信息。

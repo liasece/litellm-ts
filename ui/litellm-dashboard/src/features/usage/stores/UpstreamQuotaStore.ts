@@ -17,8 +17,8 @@ function describe(error: unknown) {
 	return error instanceof Error ? error.message : String(error);
 }
 /**
- * 自动刷新间隔：订阅账号的额度查询每次都穿透到上游（服务端没有缓存），按日志页那种
- * 秒级频率轮询会持续消耗各家的额度接口，因此按分钟级；切回标签页时调度器会立即补一次。
+ * 自动刷新间隔：服务端已把额度快照落库，页面读取返回存量快照，轮询不再消耗上游额度接口；
+ * 分钟级足以跟上服务端的刷新周期，切回标签页时调度器会立即补一次。手动刷新才穿透上游取真实数字。
  */
 export const UPSTREAM_QUOTA_POLL_INTERVAL_MS = 5 * 60 * 1000;
 export interface UpstreamQuotaStoreOptions {
@@ -31,6 +31,7 @@ export interface UpstreamQuotaStoreOptions {
  * 上游账号额度：先用缓存快照铺满表格，再在后台请求真实数值。
  *
  * - 打开时同步读取上次成功的快照，因此不为空白页等待；刷新过程只体现在 Refresh 按钮的加载态。
+ * - 额度接口缺省返回服务端落库的存量快照，打开页面与轮询不等上游；只有手动 Refresh 穿透上游。
  * - 请求成功就整体覆盖并重写快照；单个账号失败保留它上一次的数值，同时把错误写在
  *   这一行上，避免“有旧数字就当成功”的假象。
  * - 账号列表请求失败同样保留缓存行，并把原因交给页面显示。
@@ -58,7 +59,7 @@ export function createUpstreamQuotaStore(
 	// 轮询和手动刷新走同一条路径：保留先前的数值，只在拿到新数据后整体替换；顺带刷新账号列表，
 	// 长时间开着的页面也能看到新加的账号。
 	const scheduler = createRefreshScheduler(() => load(), options.interval ?? UPSTREAM_QUOTA_POLL_INTERVAL_MS, options.environment);
-	async function quotas(accounts: UpstreamAccount[], signal: AbortSignal, current: number) {
+	async function quotas(accounts: UpstreamAccount[], signal: AbortSignal, current: number, refresh = false) {
 		const previous = state.quotas;
 		let refreshed = false;
 		state.quotas = Object.fromEntries(
@@ -67,7 +68,7 @@ export function createUpstreamQuotaStore(
 		const entries = await Promise.all(
 			accounts.map(async (account) => {
 				try {
-					const data = await api.quota(account.auth_index, signal);
+					const data = await api.quota(account.auth_index, signal, refresh);
 					refreshed = true;
 					return [account.auth_index, { status: "success", data }] as const;
 				} catch (error: unknown) {
@@ -119,7 +120,8 @@ export function createUpstreamQuotaStore(
 		let quotasRefreshed = false;
 		const cli = async () => {
 			if (refresh) {
-				if (state.accounts.length) quotasRefreshed = await quotas(state.accounts, request.signal, current);
+				// 手动刷新要真实数字：穿透上游并让服务端更新存量快照。
+				if (state.accounts.length) quotasRefreshed = await quotas(state.accounts, request.signal, current, true);
 				return;
 			}
 			try {

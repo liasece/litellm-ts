@@ -32,7 +32,8 @@ import { catalogForSource } from "./catalog/catalog";
 import { QuotaAvailability } from "./quota/QuotaAvailability";
 import { ConsumptionPriorityRegistry } from "./quota/consumptionPriority";
 import type { StoredAccountState, SubscriptionAccountStatePersistence } from "./quota/accountStatePersistence";
-import { isQuotaCredentialRejection, quotaForAccount } from "./quota/quota";
+import { bridgeSnapshotOf, isQuotaCredentialRejection, quotaForAccount } from "./quota/quota";
+import type { SubscriptionQuotaSnapshotPersistence } from "./quota/quotaSnapshotPersistence";
 import {
 	commandCodeAccountFilename,
 	extractManagedCommandCodeAccounts,
@@ -69,6 +70,8 @@ export interface SubscriptionRuntimeOptions {
 	readonly affinityTtlMs?: number;
 	/** 调度状态持久化；提供后重启不再用失败请求重新探路。 */
 	readonly schedulerState?: SubscriptionAccountStatePersistence;
+	/** 额度快照持久化；提供后额度接口读取即返回存量快照，新鲜度交给周期刷新。 */
+	readonly quotaSnapshot?: SubscriptionQuotaSnapshotPersistence;
 }
 
 /** 日志环形缓冲条目。 */
@@ -127,6 +130,7 @@ export class SubscriptionRuntimeManager {
 	/** 消耗优先级：由额度快照派生，新会话选号时优先落在分档更高的账号上。 */
 	private readonly _consumption = new ConsumptionPriorityRegistry();
 	private readonly _schedulerState: SubscriptionAccountStatePersistence | undefined;
+	private readonly _quotaSnapshot: SubscriptionQuotaSnapshotPersistence | undefined;
 	/** 待落盘的账号（`provider\0accountId`）；同一批失败合并成一次写入。 */
 	private readonly _dirtyStates = new Set<string>();
 	private _flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -136,6 +140,7 @@ export class SubscriptionRuntimeManager {
 		this._repository = repository;
 		this._accounts = options.accounts ?? new SubscriptionAccountStore({ authDir: options.authDir ?? defaultSubscriptionAuthDir() });
 		this._schedulerState = options.schedulerState;
+		this._quotaSnapshot = options.quotaSnapshot;
 		this._scheduler = new SubscriptionAccountScheduler({
 			affinityTtlMs: options.affinityTtlMs,
 			loadAccounts: (source) => this._accounts.list(source),
@@ -497,12 +502,23 @@ export class SubscriptionRuntimeManager {
 
 	/**
 	 * 查询账号额度。
+	 *
+	 * 缺省返回落库的存量快照：配额页打开与轮询不再逐账号等上游响应，刷新页面也能立刻
+	 * 看到上次的额度。只有显式 refresh（管理面手动刷新）或从未拉取过才穿透上游；
+	 * 穿透成功后落库，供下一次读取。
 	 * @param authIndex - 账号 ID
+	 * @param options - refresh 表示强制走真实上游并更新存量快照
 	 */
-	async getAccountQuota(authIndex: string): Promise<CliProxyAccountQuota> {
+	async getAccountQuota(authIndex: string, options: { refresh?: boolean } = {}): Promise<CliProxyAccountQuota> {
 		const account = (await this._accounts.list()).find((candidate) => candidate.id === authIndex);
 		if (!account) {
 			throw ApiError.notFound("订阅账号不存在");
+		}
+		if (!options.refresh && this._quotaSnapshot !== undefined) {
+			const stored = await this._quotaSnapshot.get(account.id);
+			if (stored !== undefined) {
+				return stored;
+			}
 		}
 		const quota = await this._withQuotaCredentialRetry(account, async (current) => {
 			const credential = await this._adapter(current.source).auth.ensureCredential(current);
@@ -512,7 +528,24 @@ export class SubscriptionRuntimeManager {
 		await this._rememberQuotaEmail(account, quota.email);
 		// 卡片手动查询也刷新消耗优先级：与周期刷新同一口径，谁先拿到事实谁先更新。
 		this._consumption.applyQuota(account.source, account.id, quota);
+		await this._persistQuotaSnapshot(account, quota);
 		return quota;
+	}
+
+	/**
+	 * 额度快照落库；失败只记日志，不影响调度与本次查询结果。
+	 * @param account - 快照归属账号
+	 * @param quota - 管理面同形的额度结果
+	 */
+	private async _persistQuotaSnapshot(account: SubscriptionAccount, quota: CliProxyAccountQuota): Promise<void> {
+		if (this._quotaSnapshot === undefined) {
+			return;
+		}
+		try {
+			await this._quotaSnapshot.upsert(account.id, account.source, quota);
+		} catch (error: unknown) {
+			this.appendSystemLog(`额度快照落盘失败（${account.key}）：${messageOf(error)}`);
+		}
 	}
 
 	/**
@@ -1127,9 +1160,15 @@ export class SubscriptionRuntimeManager {
 						continue;
 					}
 					try {
-						const snapshot = await this._withQuotaCredentialRetry(account, (current) => adapter.quota(current));
-						await this._rememberQuotaEmail(account, snapshot.email);
-						await this._applySubscriptionState(account, snapshot.subscriptionState);
+						// 取管理面同形的额度结果：一份落库供接口读取即返回，一份转桥接层形状喂调度注册表。
+						const quota = await this._withQuotaCredentialRetry(account, async (current) => {
+							const credential = await this._adapter(current.source).auth.ensureCredential(current);
+							return await quotaForAccount(current.source, current, credential);
+						});
+						await this._rememberQuotaEmail(account, quota.email);
+						await this._applySubscriptionState(account, quota.subscription_state);
+						await this._persistQuotaSnapshot(account, quota);
+						const snapshot = bridgeSnapshotOf(quota);
 						this._consumption.applySnapshot(adapter.source, account.id, snapshot);
 						const before = this._quota.state(adapter.source, account.id) !== undefined;
 						const after = this._quota.applySnapshot(adapter.source, account.id, snapshot) !== undefined;

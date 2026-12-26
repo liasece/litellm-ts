@@ -1,6 +1,6 @@
 import { ApiError } from "../../../core/api/ApiError";
 import type { SubscriptionAccount } from "../types";
-import { executeQuotaRequests, quotaForAccount } from "./quota";
+import { bridgeSnapshotOf, executeQuotaRequests, quotaForAccount } from "./quota";
 
 /** 一次被记录的请求。 */
 interface RecordedCall {
@@ -516,5 +516,27 @@ describe("原生订阅额度查询", () => {
 			},
 		]);
 		expect(quota.balances).toEqual([{ label: "Hourly 免费额度", used: 1140, limit: 500000000, unit: "tokens" }]);
+	});
+});
+
+describe("bridgeSnapshotOf", () => {
+	it("把管理面窗口转成调度桥接层形状：名称取 label、缺省回退 id，剩余比例换算成 0..1", () => {
+		const snapshot = bridgeSnapshotOf({
+			provider: "commandcode",
+			plan: "GOAT",
+			subscription_expires_at: null,
+			windows: [
+				{ id: "five_hour", label: "5 小时", used_percent: 90, remaining_percent: 10, resets_at: "2026-12-26T06:00:00Z" },
+				{ id: "weekly", label: "", used_percent: null, remaining_percent: null, resets_at: null },
+			],
+			balances: [],
+			fetched_at: "2026-12-26T02:00:00Z",
+		});
+		expect(snapshot.plan).toBe("GOAT");
+		expect(snapshot.windows?.[0]).toMatchObject({ name: "5 小时", remainingFraction: 0.1, resetTime: "2026-12-26T06:00:00Z" });
+		expect(snapshot.windows?.[1]?.name).toBe("weekly");
+		expect(snapshot.windows?.[1]?.remainingFraction).toBeUndefined();
+		expect(snapshot.windows?.[1]?.resetTime).toBeUndefined();
+		expect(snapshot.fetchedAt).toBe("2026-12-26T02:00:00Z");
 	});
 });

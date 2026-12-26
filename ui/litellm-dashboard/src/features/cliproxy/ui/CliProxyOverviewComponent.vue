@@ -67,9 +67,13 @@ const quotaRefreshing = computed(() => state.accounts.some((account) => state.qu
 					t("Current plan and remaining usage for every managed CLI subscription account.")
 				}}</span>
 			</div>
-			<UiButton size="small" :loading="quotaRefreshing" :disabled="state.accounts.length === 0" @click="store.refreshAllQuotas">{{
-				t("Refresh all")
-			}}</UiButton>
+			<UiButton
+				size="small"
+				:loading="quotaRefreshing"
+				:disabled="state.accounts.length === 0"
+				@click="store.refreshAllQuotas(true)"
+				>{{ t("Refresh all") }}</UiButton
+			>
 		</div>
 		<UiAlert v-if="state.accounts.length === 0" :title="t('No OAuth accounts')" class="cp-alert-with-description">{{
 			t("Add an account in the OAuth accounts tab before querying subscription quota.")
@@ -81,7 +85,7 @@ const quotaRefreshing = computed(() => state.accounts.some((account) => state.qu
 				:account="account"
 				:quota-state="state.quotaStates[account.auth_index] ?? { status: 'idle' }"
 				:active-requests="state.activeRequests"
-				@refresh="store.loadQuota(account)"
+				@refresh="store.loadQuota(account, true)"
 				@open-requests="requestsTarget = $event"
 			/>
 		</div>

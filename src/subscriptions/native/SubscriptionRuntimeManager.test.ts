@@ -4,6 +4,8 @@ import path from "node:path";
 import type { ConfigRepository } from "../../repositories/ConfigRepository";
 import { LEGACY_ACCOUNT_IMPORT_STATE_PARAM, SubscriptionAccountStore } from "./accountStore";
 import { MemorySubscriptionAccountPersistence } from "./accountPersistence";
+import { MemorySubscriptionQuotaSnapshotPersistence } from "./quota/quotaSnapshotPersistence";
+import type { SubscriptionQuotaSnapshotPersistence } from "./quota/quotaSnapshotPersistence";
 import { SubscriptionRuntimeManager } from "./SubscriptionRuntimeManager";
 import { commandCodeAccountFilename } from "./managedAccounts";
 import type { SubscriptionProviderLookup } from "./bridge";
@@ -69,6 +71,7 @@ function createRuntime(options: {
 	params?: Map<string, Record<string, unknown>>;
 	accounts?: SubscriptionAccountStore;
 	providers?: SubscriptionProviderLookup;
+	quotaSnapshot?: SubscriptionQuotaSnapshotPersistence;
 }) {
 	const params = options.params ?? new Map<string, Record<string, unknown>>();
 	const repository = {
@@ -85,7 +88,11 @@ function createRuntime(options: {
 			authDir: options.authDir,
 		});
 	const providers: SubscriptionProviderLookup = options.providers ?? { get: () => undefined, list: () => [] };
-	const runtime = new SubscriptionRuntimeManager(repository, "test-master-key", { accounts: accounts, providers: providers });
+	const runtime = new SubscriptionRuntimeManager(repository, "test-master-key", {
+		accounts: accounts,
+		providers: providers,
+		quotaSnapshot: options.quotaSnapshot,
+	});
 	return { runtime: runtime, accounts: accounts, params: params };
 }
 
@@ -202,8 +209,7 @@ describe("SubscriptionRuntimeManager account purge", () => {
 	it("回写额度接口的 whoami 邮箱，让 Usage 能按真实账号身份归组", async () => {
 		const adapter = {
 			source: "commandcode",
-			auth: { source: "commandcode", ensureCredential: async () => "cc-key" },
-			quota: async () => ({ email: "370561786@qq.com", fetchedAt: new Date().toISOString(), windows: [] }),
+			auth: { source: "commandcode", ensureCredential: async () => "cc-key", refresh: async () => undefined },
 		} as unknown as SubscriptionProviderAdapter;
 		const providers: SubscriptionProviderLookup = {
 			get: (source) => (source === "commandcode" ? adapter : undefined),
@@ -214,7 +220,23 @@ describe("SubscriptionRuntimeManager account purge", () => {
 		const [before] = await accounts.list("commandcode");
 		expect(before?.email).toBeUndefined();
 
-		await (runtime as unknown as { _refreshQuotaSnapshots(): Promise<void> })._refreshQuotaSnapshots();
+		// 周期刷新按 credits / subscription / whoami 的顺序打上游；邮箱来自 whoami。
+		const restore = stubUpstream([
+			{
+				status: 200,
+				body: {
+					credits: { monthlyCredits: 70, purchasedCredits: 0 },
+					windowLimits: { fiveHour: { used: 5, cap: 10, resetAt: Date.parse("2026-11-01T06:00:00Z") } },
+				},
+			},
+			{ status: 200, body: { success: true, data: { planId: "goat" } } },
+			{ status: 200, body: { success: true, user: { email: "370561786@qq.com" }, org: null } },
+		]);
+		try {
+			await (runtime as unknown as { _refreshQuotaSnapshots(): Promise<void> })._refreshQuotaSnapshots();
+		} finally {
+			restore();
+		}
 
 		const [after] = await accounts.list("commandcode");
 		expect(after?.email).toBe("370561786@qq.com");
@@ -314,34 +336,39 @@ describe("SubscriptionRuntimeManager account purge", () => {
 	});
 
 	it("额度刷新识别 CommandCode 订阅已取消并禁用账号，续订恢复后重新启用", async () => {
-		let subscriptionState: "canceled" | "active" = "canceled";
 		const adapter = {
 			source: "commandcode",
 			displayName: "CommandCode",
 			auth: { source: "commandcode", ensureCredential: async () => "cc-cancel-key", refresh: async () => undefined },
-			quota: async () => ({
-				fetchedAt: new Date().toISOString(),
-				windows: [],
-				balances: {},
-				subscriptionState: subscriptionState,
-			}),
 		} as unknown as SubscriptionProviderAdapter;
 		const { runtime } = createRuntime({
 			authDir: root,
 			providers: { get: (source) => (source === "commandcode" ? adapter : undefined), list: () => [adapter] },
 		});
 		await runtime.addCommandCodeAccount("cc-cancel-key", "Canceled");
-		const refreshQuota = () => (runtime as unknown as { _refreshQuotaSnapshots(): Promise<void> })._refreshQuotaSnapshots();
+		const refreshQuota = (subscriptionBody: unknown) => {
+			const restore = stubUpstream([
+				{
+					status: 200,
+					body: {
+						credits: { monthlyCredits: 70, purchasedCredits: 0 },
+						windowLimits: { fiveHour: { used: 5, cap: 10, resetAt: Date.parse("2026-11-01T06:00:00Z") } },
+					},
+				},
+				{ status: 200, body: subscriptionBody },
+				{ status: 200, body: { success: true, user: { email: "ops@example.com" }, org: null } },
+			]);
+			return (runtime as unknown as { _refreshQuotaSnapshots(): Promise<void> })._refreshQuotaSnapshots().finally(restore);
+		};
 
-		await refreshQuota();
+		await refreshQuota({ success: true, data: null });
 		const [canceled] = await runtime.listAccounts();
 		expect(canceled).toMatchObject({ disabled: true, status: "disabled (subscription canceled)" });
 		expect(canceled?.subscription_state).toBe("canceled");
 		expect(runtime.logs().entries.some((entry) => entry.message.includes("订阅已取消"))).toBe(true);
 
 		// 续订成功后供应商状态回到 active；自动禁用的账号要能恢复调度，不能永久停着。
-		subscriptionState = "active";
-		await refreshQuota();
+		await refreshQuota({ success: true, data: { planId: "goat" } });
 		const [renewed] = await runtime.listAccounts();
 		expect(renewed).toMatchObject({ disabled: false, status: null, subscription_state: null });
 		expect(renewed?.health.last_error).toBeNull();
@@ -349,31 +376,30 @@ describe("SubscriptionRuntimeManager account purge", () => {
 	});
 
 	it("OpenCode 取消续订时只显示未订阅（仍可调度），到期结束后才禁用，续订后恢复", async () => {
-		let subscriptionState: "canceling" | "canceled" | "active" = "canceling";
 		const adapter = {
 			source: "opencode-go",
 			displayName: "OpenCode Go",
 			auth: { source: "opencode-go", ensureCredential: async () => "sk-opencode", refresh: async () => undefined },
-			quota: async () => ({
-				fetchedAt: new Date().toISOString(),
-				windows: [],
-				balances: {},
-				subscriptionState: subscriptionState,
-			}),
 		} as unknown as SubscriptionProviderAdapter;
 		const { runtime } = createRuntime({
 			authDir: root,
 			providers: { get: (source) => (source === "opencode-go" ? adapter : undefined), list: () => [adapter] },
 		});
 		await runtime.saveSubscriptionKey("opencode-go", undefined, "Round", "sk-opencode");
-		const refreshQuota = () => (runtime as unknown as { _refreshQuotaSnapshots(): Promise<void> })._refreshQuotaSnapshots();
+		// usage 给出可展示窗口；订阅状态由 go-status 决定（usage 失败会让归一化抛错）。
+		const refreshQuota = (goStatusBody: unknown) => {
+			const restore = stubUpstream([
+				{ status: 200, body: { usage: { rolling: { percent: 50, resetsAt: "2026-12-27T00:00:00Z" }, weekly: { percent: 30 } } } },
+				{ status: 200, body: goStatusBody },
+			]);
+			return (runtime as unknown as { _refreshQuotaSnapshots(): Promise<void> })._refreshQuotaSnapshots().finally(restore);
+		};
 
-		await refreshQuota();
+		await refreshQuota({ product: "go", access: {}, cancelAtPeriodEnd: true });
 		const [canceling] = await runtime.listAccounts();
 		expect(canceling).toMatchObject({ disabled: false, status: null, subscription_state: "canceling" });
 
-		subscriptionState = "canceled";
-		await refreshQuota();
+		await refreshQuota({ product: "go", access: null });
 		const [canceled] = await runtime.listAccounts();
 		expect(canceled).toMatchObject({
 			disabled: true,
@@ -381,8 +407,7 @@ describe("SubscriptionRuntimeManager account purge", () => {
 			subscription_state: "canceled",
 		});
 
-		subscriptionState = "active";
-		await refreshQuota();
+		await refreshQuota({ product: "go", access: {} });
 		const [renewed] = await runtime.listAccounts();
 		expect(renewed).toMatchObject({ disabled: false, status: null, subscription_state: null });
 		runtime.shutdown();
@@ -555,6 +580,57 @@ describe("SubscriptionRuntimeManager account editing", () => {
 			"OAuth 订阅账号的凭据需通过重新登录更新",
 		);
 		expect((await accounts.findById(account!.auth_index))?.raw["api_key"]).toBeUndefined();
+		runtime.shutdown();
+	});
+});
+
+describe("SubscriptionRuntimeManager quota snapshot persistence", () => {
+	/** CommandCode 账户接口的 credits 响应：窗口按 used/cap/resetAt 原始字段给出。 */
+	const creditsBody = (monthlyCredits: number) => ({
+		credits: { monthlyCredits: monthlyCredits, purchasedCredits: 0 },
+		windowLimits: {
+			fiveHour: { used: 5, cap: 10, resetAt: Date.parse("2026-11-01T06:00:00Z") },
+			weekly: { used: 10, cap: 40, resetAt: Date.parse("2026-12-01T00:00:00Z") },
+		},
+	});
+
+	it("额度接口缺省返回落库的存量快照，只有 refresh 才穿透上游并更新快照", async () => {
+		const snapshots = new MemorySubscriptionQuotaSnapshotPersistence();
+		const adapter = commandCodeAdapter();
+		const { runtime, accounts } = createRuntime({
+			authDir: root,
+			providers: { get: () => adapter, list: () => [adapter] },
+			quotaSnapshot: snapshots,
+		});
+		await accounts.writeRaw("quota-account.json", { type: "commandcode", api_key: "test-key" });
+		const account = await accounts.findByKey("quota-account.json", "commandcode");
+		expect(account).toBeDefined();
+
+		// 没有存量：穿透上游一次，成功后落库。
+		let restore = stubUpstream([{ status: 200, body: creditsBody(70) }]);
+		const first = await runtime.getAccountQuota(account!.id);
+		restore();
+		expect(first.windows.length).toBeGreaterThan(0);
+		expect(await snapshots.get(account!.id)).toEqual(first);
+
+		// 有存量：直接返回，不发出上游请求。
+		let upstreamCalls = 0;
+		const original = globalThis.fetch;
+		globalThis.fetch = (async () => {
+			upstreamCalls += 1;
+			return new Response("{}", { status: 500 });
+		}) as unknown as typeof fetch;
+		const second = await runtime.getAccountQuota(account!.id);
+		globalThis.fetch = original;
+		expect(upstreamCalls).toBe(0);
+		expect(second).toEqual(first);
+
+		// refresh：穿透上游取真实数字，并用新结果覆盖存量快照。
+		restore = stubUpstream([{ status: 200, body: creditsBody(10) }]);
+		const third = await runtime.getAccountQuota(account!.id, { refresh: true });
+		restore();
+		expect(third).not.toEqual(first);
+		expect(await snapshots.get(account!.id)).toEqual(third);
 		runtime.shutdown();
 	});
 });

@@ -58,7 +58,9 @@ export type QuotaWindow = z.infer<typeof quotaWindowSchema>;
 export const upstreamQuotaApi = {
 	accounts: (signal?: AbortSignal) =>
 		querySubscriptionAccounts(false, signal).then((v) => z.object({ data: z.array(upstreamAccountSchema) }).parse(v).data),
-	quota: (id: string, signal?: AbortSignal) => querySubscriptionQuota(id, signal).then((v) => accountQuotaSchema.parse(v)),
+	/** 缺省读取服务端落库的存量快照；refresh 才穿透上游取真实数字。 */
+	quota: (id: string, signal?: AbortSignal, refresh?: boolean) =>
+		querySubscriptionQuota(id, signal, refresh).then((v) => accountQuotaSchema.parse(v)),
 	builtIn: (force: boolean, signal?: AbortSignal) =>
 		requestJson(
 			"/provider/quota" + (force ? "?refresh=true" : ""),
