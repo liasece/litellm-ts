@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePageIntent, preloadPage } from "./PageRegistry";
 import { readViewport, useOpenViewport } from "@/features/platform/logic/Viewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { nextTick, onBeforeUnmount, ref } from "vue";
@@ -8,6 +9,7 @@ import { dashboardHref } from "../logic/NavigationLogic";
 import { useBrowserPreferences } from "../stores/BrowserPreferencesStore";
 import type { NavigationItem } from "../support/NavigationModels";
 defineProps<{ items: readonly NavigationItem[]; uiBase: string; selectedPage: string }>();
+const intent = usePageIntent();
 const emit = defineEmits<{ navigate: [event: MouseEvent, page: string] }>();
 const { preferences } = useBrowserPreferences();
 const anchor = ref<HTMLButtonElement>(),
@@ -120,6 +122,11 @@ onBeforeUnmount(hide);
 					role="menuitem"
 					:aria-current="selectedPage === item.page ? 'page' : undefined"
 					:class="{ 'application-navigation-item--selected': selectedPage === item.page }"
+					@mouseenter="intent.schedule(item.page)"
+					@mouseleave="intent.cancel"
+					@focus="intent.schedule(item.page)"
+					@blur="intent.cancel"
+					@pointerdown="preloadPage(item.page)"
 					@click="navigate($event, item.page)"
 					><UiIcon :name="item.icon" :size="15" /><span>{{ t(item.label) }}</span
 					><span v-if="item.badge && !preferences.disableShowNewBadge" class="application-new-badge">{{ item.badge }}</span></a

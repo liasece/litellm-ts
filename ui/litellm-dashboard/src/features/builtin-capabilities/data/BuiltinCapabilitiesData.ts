@@ -36,15 +36,15 @@ const response = z
 	})
 	.passthrough();
 const path = "/builtin-capabilities";
-export function queryCapabilities() {
-	return requestJson(path);
+export function queryCapabilities(signal?: AbortSignal) {
+	return requestJson(path, { signal });
 }
 export const builtinCapabilitiesApi = {
-	load: async () => response.parse(await queryCapabilities()),
+	load: async (signal?: AbortSignal) => response.parse(await queryCapabilities(signal)),
 	save: (capabilities: Capabilities) =>
 		requestJson(path, { method: "PUT", body: JSON.stringify(capabilities) }, (raw) => response.parse(raw)),
-	credentials: async () => {
-		const result = await queryCredentials();
+	credentials: async (signal?: AbortSignal) => {
+		const result = await queryCredentials(signal);
 		return z
 			.object({ credentials: z.array(z.object({ credential_name: z.string() }).passthrough()) })
 			.passthrough()

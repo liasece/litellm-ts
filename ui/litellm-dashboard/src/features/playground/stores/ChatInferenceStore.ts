@@ -180,6 +180,7 @@ export function createChatInferenceStore(navigate: (id: string | null, replace?:
 				});
 		} finally {
 			if (generation === current) {
+				history.persist();
 				state.streaming = false;
 				if (singleController === controller) singleController = undefined;
 			}

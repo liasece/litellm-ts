@@ -1,4 +1,4 @@
-import { reactive } from "vue";
+import { shallowReactive } from "vue";
 import { modelSpeed } from "../data/ModelSpeedData";
 import { normalizeSpeedSaturationTps, resolveSpeedRange, SPEED_FULL_SATURATION_TPS } from "../logic/ModelSpeedLogic";
 import type { ModelSpeedReport, SpeedApi } from "../support/SpeedModels";
@@ -32,7 +32,7 @@ export function createModelSpeedStore(api: SpeedApi = modelSpeed) {
 	} catch {
 		/* UTC fallback */
 	}
-	const state = reactive({
+	const state = shallowReactive({
 		// 默认看最近 24 小时：速度数据时效性强，先给当天概况，用户再按需放宽区间。
 		rangeDays: 1,
 		range: resolveSpeedRange(1, timezone),

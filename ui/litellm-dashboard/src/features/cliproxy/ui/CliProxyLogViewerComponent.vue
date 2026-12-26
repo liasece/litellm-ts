@@ -30,7 +30,8 @@ const levels = ref<Array<string | number>>([]);
 const rawOpen = ref(false);
 const levelOptions = ["info", "debug", "warn", "error"].map((value) => ({ value, label: value.toUpperCase() }));
 const sourceOptions = ["stdout", "stderr", "system", "oauth"].map((value) => ({ value, label: value }));
-const presented = computed(() => props.entries.map(presentLog));
+// 概览没有筛选或级别计数，只解析实际展示的最后八条。原始日志弹窗仍读完整快照。
+const presented = computed(() => (props.compact ? props.entries.slice(-8) : props.entries).map(presentLog));
 const counts = computed(() =>
 	presented.value.reduce(
 		(result, log) => {
@@ -54,7 +55,7 @@ const filtered = computed(() => {
 		);
 	});
 });
-const visible = computed(() => filtered.value.slice(props.compact ? -8 : -500));
+const visible = computed(() => (props.compact ? presented.value : filtered.value.slice(-500)));
 const date = (value: string) => new Date(value).toLocaleString();
 </script>
 <template>

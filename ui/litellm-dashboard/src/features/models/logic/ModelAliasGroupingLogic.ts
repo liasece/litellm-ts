@@ -251,6 +251,7 @@ function isSafeRedirectMerge(
 	targetKey: string,
 	routerSettings: unknown,
 	modelOverrides: Readonly<Record<string, string>> | undefined,
+	lookup = (publicName: string) => aliasRecordFor(aliases, publicName),
 ): boolean {
 	if (routerSettings === undefined || modelOverrides === undefined) {
 		return false;
@@ -260,7 +261,7 @@ function isSafeRedirectMerge(
 	if (hasModelOverride(modelOverrides, name)) {
 		return false;
 	}
-	const source = aliasRecordFor(aliases, name);
+	const source = lookup(name);
 	const target = Object.prototype.hasOwnProperty.call(aliases, targetKey) ? aliases[targetKey] : undefined;
 	if (!source || target === undefined || source.key === targetKey) {
 		return false;
@@ -269,7 +270,7 @@ function isSafeRedirectMerge(
 	if (redirectName === undefined) {
 		return false;
 	}
-	const redirectRecord = aliasRecordFor(aliases, redirectName);
+	const redirectRecord = lookup(redirectName);
 	if (redirectRecord?.key !== targetKey) {
 		return false;
 	}
@@ -373,6 +374,41 @@ export function aliasRecordFor(aliases: ModelGroupAliases, name: string): AliasR
 		}
 	}
 	return undefined;
+}
+
+/**
+ * 列表只需知道哪些名字显示合并入口。等价记录按签名分组，直接跳转只检查真实存在的边。
+ * 反向合并时移动的是指向当前记录的主名，不能把某个无 override 的附加名当成它的主名。
+ * 用户打开弹窗后再由 mergeCandidates 生成具体目标，提交时仍重新校验。
+ */
+export function mergeableAliasNames(aliases: ModelGroupAliases, options: AliasMergeOptions): ReadonlySet<string> {
+	const owners = new Map<string, AliasRecordRef>();
+	const signatures = new Map<string, AliasRecordRef>();
+	const result = new Set<string>();
+	function mark(record: AliasRecordRef) {
+		for (const name of record.publicNames) result.add(name);
+	}
+	for (const [key, value] of Object.entries(aliases)) {
+		const record = { key, value, publicNames: [key, ...getModelGroupAliasExtraNames(value)] };
+		owners.set(key, record);
+		for (const name of record.publicNames) if (!owners.has(name)) owners.set(name, record);
+		const signature = aliasSignature(value);
+		const equivalent = signatures.get(signature);
+		if (equivalent) {
+			mark(record);
+			mark(equivalent);
+		} else signatures.set(signature, record);
+	}
+	if (options.routerSettings === undefined || options.modelOverrides === undefined) return result;
+	const lookup = (name: string) => owners.get(name);
+	for (const [name, source] of owners) {
+		const targetName = singleConfiguredTarget(source.value);
+		const target = targetName === undefined ? undefined : lookup(targetName);
+		if (!target || !isSafeRedirectMerge(aliases, name, target.key, options.routerSettings, options.modelOverrides, lookup)) continue;
+		result.add(name);
+		if (name === source.key) mark(target);
+	}
+	return result;
 }
 
 /**

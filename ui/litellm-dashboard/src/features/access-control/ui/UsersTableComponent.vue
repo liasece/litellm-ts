@@ -178,13 +178,11 @@ function openRow(event: MouseEvent, user: AccessUser): void {
 function changeSort(next: UiTableSort): void {
 	if (next.order) emit("sort", next.key, next.order);
 }
-function userRow(row: Record<string, unknown>): AccessUser {
-	return row as unknown as AccessUser;
-}
-function userTeams(user: AccessUser): AccessTeam[] {
-	return (user.teams ?? [])
-		.map((id) => props.catalog.teams.find((team) => team.team_id === id))
-		.filter((team): team is AccessTeam => Boolean(team));
+const teamsById = computed(() => new Map(props.catalog.teams.map((team) => [team.team_id, team])));
+function userRow(row: Record<string, unknown>) {
+	const user = row as unknown as AccessUser;
+	const teams = (user.teams ?? []).map((id) => teamsById.value.get(id)).filter((team): team is AccessTeam => Boolean(team));
+	return { user, teams };
 }
 function copy(id: string) {
 	void copyText(id).catch(() => undefined);
@@ -298,7 +296,7 @@ function clearFilters(): void {
 			</template>
 			<template #row="{ row }">
 				<tr
-					v-for="user in [userRow(row)]"
+					v-for="{ user, teams } in [userRow(row)]"
 					:key="user.user_id"
 					class="ui-table__row ui-table__row--clickable"
 					@click="openRow($event, user)"
@@ -326,9 +324,9 @@ function clearFilters(): void {
 					</td>
 					<td :data-label="t('User Alias')" class="access-users-cell">{{ user.user_alias || "-" }}</td>
 					<td :data-label="t('Teams')" class="access-users-cell access-users-cell--teams">
-						<div v-if="userTeams(user).length" class="access-tags">
+						<div v-if="teams.length" class="access-tags">
 							<UiTag
-								v-for="team in userTeams(user).slice(0, 2)"
+								v-for="team in teams.slice(0, 2)"
 								:key="team.team_id"
 								appearance="tremor"
 								size="xs"
@@ -336,9 +334,7 @@ function clearFilters(): void {
 								:title="team.team_alias || team.team_id"
 								>{{ team.team_alias || team.team_id }}</UiTag
 							>
-							<UiTag v-if="userTeams(user).length > 2" appearance="tremor" size="xs" color="gray"
-								>+{{ userTeams(user).length - 2 }}</UiTag
-							>
+							<UiTag v-if="teams.length > 2" appearance="tremor" size="xs" color="gray">+{{ teams.length - 2 }}</UiTag>
 						</div>
 						<span v-else>-</span>
 					</td>

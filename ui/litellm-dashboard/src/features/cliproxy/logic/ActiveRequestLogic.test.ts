@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeRequestsForAccount } from "./ActiveRequestLogic";
+import { activeRequestsForAccount, countActiveRequests } from "./ActiveRequestLogic";
 import type { LogEntry } from "../../logs/support/LogsModels";
 
 function request(requestId: string, account: { kind: "subscription" | "credential"; id: string } | null): LogEntry {
@@ -23,6 +23,12 @@ describe("activeRequestsForAccount", () => {
 			request("req-4", null),
 		];
 
+		expect(countActiveRequests(rows)).toEqual(
+			new Map([
+				["acct-a", 1],
+				["acct-b", 1],
+			]),
+		);
 		expect(activeRequestsForAccount(rows, "acct-a").map((row) => row.request_id)).toEqual(["req-1"]);
 	});
 

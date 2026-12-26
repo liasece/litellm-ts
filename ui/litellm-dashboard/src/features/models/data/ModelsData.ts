@@ -82,22 +82,22 @@ export function patchModel(id: string, value: Record<string, unknown>): Promise<
 export function deleteModel(id: string): Promise<Record<string, unknown>> {
 	return write("/model/delete", { id });
 }
-export function fetchModelCosts(): Promise<Record<string, Record<string, unknown>>> {
-	return requestJson("/public/litellm_model_cost_map", {}, (payload) => z.record(z.string(), recordSchema).parse(payload));
+export function fetchModelCosts(signal?: AbortSignal): Promise<Record<string, Record<string, unknown>>> {
+	return requestJson("/public/litellm_model_cost_map", { signal }, (payload) => z.record(z.string(), recordSchema).parse(payload));
 }
-export function fetchModelHub(): Promise<unknown> {
-	return queryModelGroups(false);
+export function fetchModelHub(signal?: AbortSignal): Promise<unknown> {
+	return queryModelGroups(false, signal);
 }
-export function fetchAvailableModels(teamId?: string, onlyGroups = false): Promise<string[]> {
-	return queryAvailableModels(teamId, onlyGroups ? "groups" : "expanded").then((payload) =>
+export function fetchAvailableModels(teamId?: string, onlyGroups = false, signal?: AbortSignal): Promise<string[]> {
+	return queryAvailableModels(teamId, onlyGroups ? "groups" : "expanded", signal).then((payload) =>
 		z
 			.object({ data: z.array(z.object({ id: z.string() }).passthrough()) })
 			.parse(payload)
 			.data.map((model) => model.id),
 	);
 }
-export function fetchCredentials(): Promise<ModelCredential[]> {
-	return queryCredentials().then(
+export function fetchCredentials(signal?: AbortSignal): Promise<ModelCredential[]> {
+	return queryCredentials(signal).then(
 		(payload) =>
 			z
 				.object({ credentials: z.array(credentialSchema).default([]) })
@@ -115,14 +115,14 @@ export function saveCredential(value: Record<string, unknown>): Promise<Record<s
 export function removeCredential(name: string): Promise<unknown> {
 	return requestJson("/credentials/" + encodeURIComponent(name), { method: "DELETE" });
 }
-export function fetchCallbacks(): Promise<Record<string, unknown>> {
-	return proxyConfigApi.callbacks();
+export function fetchCallbacks(signal?: AbortSignal): Promise<Record<string, unknown>> {
+	return proxyConfigApi.callbacks(signal);
 }
 export function saveModelConfiguration(value: Record<string, unknown>): Promise<Record<string, unknown>> {
 	return proxyConfigApi.update(value).then((payload) => recordSchema.parse(payload));
 }
-export function fetchLatestHealth(): Promise<Record<string, unknown>> {
-	return requestJson("/health/latest", {}, (payload) => recordSchema.parse(payload));
+export function fetchLatestHealth(signal?: AbortSignal): Promise<Record<string, unknown>> {
+	return requestJson("/health/latest", { signal }, (payload) => recordSchema.parse(payload));
 }
 function queryHealth(filter?: { model: string } | { model_id: string }) {
 	return requestJson("/health" + (filter ? "?" + new URLSearchParams(filter) : ""));
@@ -140,8 +140,8 @@ export function saveModelStorage(enabled: boolean): Promise<Record<string, unkno
 export function updateCredential(name: string, value: Record<string, unknown>): Promise<Record<string, unknown>> {
 	return write("/credentials/" + encodeURIComponent(name), value, "PATCH");
 }
-export function fetchProviderFields(): Promise<ProviderMetadata[]> {
-	return requestJson("/public/providers/fields", {}, (payload) =>
+export function fetchProviderFields(signal?: AbortSignal): Promise<ProviderMetadata[]> {
+	return requestJson("/public/providers/fields", { signal }, (payload) =>
 		z
 			.array(
 				z
@@ -169,8 +169,8 @@ export function fetchProviderFields(): Promise<ProviderMetadata[]> {
 			.parse(payload),
 	);
 }
-export function fetchRoutableModels(): Promise<{ model_name: string; type: string }[]> {
-	return queryRoutableModels().then(
+export function fetchRoutableModels(signal?: AbortSignal): Promise<{ model_name: string; type: string }[]> {
+	return queryRoutableModels(signal).then(
 		(payload) => z.object({ data: z.array(z.object({ model_name: z.string(), type: z.string() }).passthrough()) }).parse(payload).data,
 	);
 }

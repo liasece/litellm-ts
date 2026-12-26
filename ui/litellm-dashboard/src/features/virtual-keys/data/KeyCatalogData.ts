@@ -1,9 +1,8 @@
 import { sessionSignal } from "../../gateway/data/SessionScope";
-import { queryUsers, queryTeams, queryOrganizations, accessData } from "../../access-control/data/AccessData";
+import { queryAvailableRoles, queryUsers, queryTeams, queryOrganizations, accessData } from "../../access-control/data/AccessData";
 import { z } from "zod";
 import { queryUiSettings } from "../../application/data/ApplicationData";
 import { queryAvailableModels } from "../../models/data/ModelQueries";
-import { requestJson } from "../../gateway/data/Requests";
 import {
 	emptyKeyCatalog,
 	recordValue,
@@ -37,7 +36,7 @@ export async function loadKeyCatalog(teamId?: string, signal?: AbortSignal): Pro
 		queryOrganizations({}, signal).catch(() => []),
 		teamModels(teamId, signal).catch(() => []),
 		queryUiSettings(signal).catch(() => []),
-		requestJson("/user/available_roles", { signal }).catch(() => []),
+		queryAvailableRoles(signal).catch(() => []),
 	]);
 	if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
 	const result = emptyKeyCatalog();

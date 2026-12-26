@@ -1,5 +1,4 @@
-<script setup lang="ts">
-import { computed, h, type VNode } from "vue";
+<script lang="ts">
 import definitions from "./icons/IconDefinitions.json";
 
 interface SvgNode {
@@ -10,7 +9,7 @@ interface SvgNode {
 interface IconDefinition {
 	icon: SvgNode;
 }
-const props = defineProps<{ name?: string; size?: number | string; title?: string; spin?: boolean }>();
+
 const iconDefinitions: Record<string, IconDefinition> = definitions;
 const normalize = (value: string) =>
 	value
@@ -18,6 +17,11 @@ const normalize = (value: string) =>
 		.replace(/[-_\s]/g, "")
 		.toLowerCase();
 const aliases = new Map(Object.keys(iconDefinitions).map((name) => [normalize(name), name]));
+</script>
+
+<script setup lang="ts">
+import { computed, h, type VNode } from "vue";
+const props = defineProps<{ name?: string; size?: number | string; title?: string; spin?: boolean }>();
 const definition = computed(() => iconDefinitions[props.name ?? ""] ?? iconDefinitions[aliases.get(normalize(props.name ?? "")) ?? ""]);
 const fillRule = computed(() => {
 	const value = definition.value?.icon.attrs?.["fill-rule"];

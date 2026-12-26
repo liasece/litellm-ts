@@ -1,4 +1,5 @@
-import { defineAsyncComponent, type Component } from "vue";
+import { defineAsyncComponent, h, onBeforeUnmount, type Component } from "vue";
+import { t } from "../../platform/i18n/Locale";
 
 const modules = import.meta.glob<{ default: Component }>("../../*/ui/*Page*.vue");
 const views: Readonly<Record<string, string>> = {
@@ -36,6 +37,38 @@ const views: Readonly<Record<string, string>> = {
 	"api-reference": "../../api-reference/ui/ApiReferencePageComponent.vue",
 };
 const components = new Map<string, Component>();
+
+// Share Vite's pending stylesheet load as well as the JavaScript module when the click follows a hint.
+const pendingModules = new Map<string, Promise<{ default: Component }>>();
+function loadPage(path: string) {
+	const pending = pendingModules.get(path);
+	if (pending) return pending;
+	const request = modules[path]().finally(() => pendingModules.delete(path));
+	pendingModules.set(path, request);
+	return request;
+}
+
+export function preloadPage(page: string) {
+	const path = views[page];
+	if (!path || !modules[path] || components.has(path)) return;
+	// Dynamic imports share the browser module cache. A speculative failure must not interrupt the active page.
+	void loadPage(path).catch(() => undefined);
+}
+
+export function usePageIntent() {
+	let pending: ReturnType<typeof setTimeout> | undefined;
+	function cancel() {
+		clearTimeout(pending);
+	}
+	function schedule(page: string) {
+		cancel();
+		if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+		pending = setTimeout(() => preloadPage(page), 100);
+	}
+	onBeforeUnmount(cancel);
+	return { schedule, cancel };
+}
+
 /**
  * 同一业务的多个页面（模型管理、用量统计的各分区）共用同一个组件文件，
  * 缓存必须按文件路径而不是页面 id：否则页面 id 变化会换出新的包装组件，
@@ -48,7 +81,16 @@ export function pageComponent(page: string): Component {
 	if (cached) return cached;
 	const module = modules[path];
 	if (!module) throw new Error("Vue migration page is not implemented: " + page);
-	const component = defineAsyncComponent(module);
+	const component = defineAsyncComponent({
+		loader: () => loadPage(path),
+		delay: 120,
+		loadingComponent: () => h("div", { class: "application-page-status", role: "status", "data-page-loading": "" }, t("Loading...")),
+		errorComponent: () =>
+			h("div", { class: "application-page-status", role: "alert" }, [
+				t("Failed to load this page."),
+				h("button", { type: "button", onClick: () => window.location.reload() }, t("Reload page")),
+			]),
+	});
 	components.set(path, component);
 	return component;
 }

@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import PlaygroundChatComponent from "./chat/PlaygroundChatComponent.vue";
 import PlaygroundCompareComponent from "./compare/PlaygroundCompareComponent.vue";
 const tab = ref("chat");
+// 比较页首次打开后保留实例，否则切回对话会中止比较任务并丢失输入。
+const visitedCompare = ref(false);
+watch(tab, (key) => {
+	if (key === "compare") visitedCompare.value = true;
+});
 const tabs = [
 	{
 		key: "chat",
@@ -25,7 +30,7 @@ const tabs = [
 		<UiTabs v-model="tab" :items="tabs" appearance="tremor" /><PlaygroundChatComponent
 			v-show="tab === 'chat'"
 			:active="tab === 'chat'"
-		/><PlaygroundCompareComponent v-show="tab === 'compare'" />
+		/><PlaygroundCompareComponent v-if="visitedCompare" v-show="tab === 'compare'" />
 	</section>
 </template>
 <style>

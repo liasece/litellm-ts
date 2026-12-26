@@ -12,6 +12,8 @@ import ApiReferenceCodeComponent from "./ApiReferenceCodeComponent.vue";
 const application = useApplicationStore(),
 	active = ref("0");
 const examples: readonly ApiReferenceExample[] = examplesData;
+const tabs = examples.map(({ key, label }) => ({ key, label }));
+const selected = computed(() => examples.find((example) => example.key === active.value));
 const baseUrl = computed(() => apiReferenceBaseUrl(application.state.proxySettings));
 </script>
 <template>
@@ -37,10 +39,11 @@ const baseUrl = computed(() => apiReferenceBaseUrl(application.state.proxySettin
 				></template
 			>
 		</UiPageHeader>
-		<UiTabs v-model="active" appearance="tremor" :items="examples.map((example) => ({ key: example.key, label: example.label }))"
-			><div v-for="example in examples" :key="example.key" :hidden="active !== example.key">
-				<ApiReferenceCodeComponent :example="example" :base-url="baseUrl" /></div
-		></UiTabs>
+		<UiTabs v-model="active" appearance="tremor" :items="tabs">
+			<KeepAlive>
+				<ApiReferenceCodeComponent v-if="selected" :key="selected.key" :example="selected" :base-url="baseUrl" />
+			</KeepAlive>
+		</UiTabs>
 	</div>
 </template>
 <style>

@@ -29,7 +29,22 @@ export default defineConfig(({ command }) => ({
 		target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
 		cssTarget: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
 		rolldownOptions: {
-			output: { codeSplitting: { groups: [{ name: "charts", test: /node_modules\/(?:echarts|zrender)\// }] } },
+			output: {
+				codeSplitting: {
+					groups: [
+						{ name: "charts", test: /node_modules\/(?:echarts|zrender)\// },
+						// Bundle the shell and shared table controls independently of page-specific code.
+						{ name: "vendor", test: /node_modules\/(?:@vue|vue|vue-router|zod)\//, priority: 20 },
+						{ name: "shell", test: /(?:src\/runtime\/main\.ts|platform\/ui\/UiButton\.vue)$/, priority: 10 },
+						{ name: "table", test: /platform\/ui\/UiTable\.vue$/ },
+						{
+							name: "controls",
+							priority: 5,
+							test: /platform\/ui\/Ui(?:Card|Dialog|Drawer|FormField|Input|InputNumber|PageHeader|Pagination|Tabs|Tag|Tooltip)\.vue$/,
+						},
+					],
+				},
+			},
 		},
 	},
 }));

@@ -22,6 +22,7 @@ const root = ref<HTMLElement>(),
 const selection = ref<{ index: number; metric?: SpeedMetric; y?: number } | null>(null);
 const pinned = ref(false);
 const metrics = computed<SpeedMetric[]>(() => (props.rows.some((row) => row.ttft !== null) ? ["tps", "ttft"] : ["tps"]));
+const height = computed(() => (width.value < 360 ? 164 : 154));
 const geometry = computed(() =>
 	speedChartGeometry({
 		rows: props.rows,
@@ -30,7 +31,7 @@ const geometry = computed(() =>
 		width: width.value,
 		axisEnd: props.axisEnd,
 		measureLabel: measureSpeedTickText,
-		height: width.value < 360 ? 164 : 154,
+		height: height.value,
 		labelSize: 11,
 	}),
 );
@@ -42,7 +43,7 @@ onMounted(() => {
 	if (!root.value) return;
 	resize = new ResizeObserver(([entry]) => {
 		width.value = Math.round(entry.contentRect.width);
-		void nextTick(completeSpeedTickMeasurement);
+		if (activated.value) void nextTick(completeSpeedTickMeasurement);
 	});
 	resize.observe(root.value);
 	// 只延迟首次绘制。快速缩放或滚动时，同一批通知可能既有离开又有进入。
@@ -55,6 +56,7 @@ onMounted(() => {
 		(entries) => {
 			if (!entries.some((entry) => entry.isIntersecting)) return;
 			activated.value = true;
+			void nextTick(completeSpeedTickMeasurement);
 			intersection?.disconnect();
 		},
 		{ rootMargin: "400px" },
@@ -111,6 +113,7 @@ function keyboard(event: KeyboardEvent) {
 		tabindex="0"
 		role="group"
 		:aria-label="t('Use arrow keys to inspect intervals. Escape clears the selection.')"
+		@focus="activated = true"
 		@keydown="keyboard"
 		@blur="clear"
 		@pointerleave="!pinned && clear()"
@@ -122,7 +125,7 @@ function keyboard(event: KeyboardEvent) {
 				<span v-if="scales[metric].logarithmic" class="speed-log">{{ t("Log scale") }}</span>
 			</div>
 			<SpeedChartAxesComponent
-				v-if="width"
+				v-if="width && activated"
 				:metric="metric"
 				:rows="rows"
 				:geometry="geometry"
@@ -135,7 +138,7 @@ function keyboard(event: KeyboardEvent) {
 				@pointermove="point($event, metric)"
 				@click="point($event, metric, true)"
 			/>
-			<div v-else :style="{ height: geometry.height + 'px' }" />
+			<div v-else :style="{ height: height + 'px' }" />
 		</div>
 		<div
 			v-if="active?.requests"

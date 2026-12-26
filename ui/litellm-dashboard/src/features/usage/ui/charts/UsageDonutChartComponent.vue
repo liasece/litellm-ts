@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import VChart from "vue-echarts";
-import { use, type ComposeOption } from "echarts/core";
-import { PieChart, type PieSeriesOption } from "echarts/charts";
-import { TooltipComponent, type TooltipComponentOption } from "echarts/components";
-import { SVGRenderer } from "echarts/renderers";
+import VChart from "./AsyncChart";
+import type { ComposeOption } from "echarts/core";
+import type { PieSeriesOption } from "echarts/charts";
+import type { TooltipComponentOption } from "echarts/components";
 import type { ChartRow } from "../../logic/UsageChartLogic";
 import { usageDonutGeometry, usageDonutTooltipPosition } from "../../logic/UsageDonutChartLogic";
-use([PieChart, TooltipComponent, SVGRenderer]);
 const props = withDefaults(
 	defineProps<{
 		data: readonly ChartRow[];

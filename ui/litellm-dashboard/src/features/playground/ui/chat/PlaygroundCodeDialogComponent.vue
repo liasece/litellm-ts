@@ -9,6 +9,8 @@ import CodeHighlightComponent from "../../../content/ui/CodeHighlightComponent.v
 import UiDialog from "../../../platform/ui/UiDialog.vue";
 import UiSelect from "../../../platform/ui/UiSelect.vue";
 import UiButton from "../../../platform/ui/UiButton.vue";
+import { useApplicationStore } from "../../../application/stores/ApplicationStore";
+const application = useApplicationStore();
 const props = defineProps<{ open: boolean; store: PlaygroundChatStore }>(),
 	emit = defineEmits<{ "update:open": [boolean] }>(),
 	sdk = ref<"openai" | "azure">("openai"),
@@ -25,7 +27,7 @@ const code = computed(() =>
 		endpointType: config.endpoint,
 		selectedModel: config.selectedModel,
 		selectedSdk: sdk.value,
-		proxySettings: props.store.catalog.state.settings,
+		proxySettings: application.state.proxySettings,
 	}),
 );
 async function copy() {

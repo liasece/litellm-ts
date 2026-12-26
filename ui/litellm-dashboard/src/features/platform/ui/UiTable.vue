@@ -106,7 +106,7 @@ const emit = defineEmits<{
 }>();
 const header = ref<HTMLTableSectionElement>();
 const headerHeight = ref(0);
-const headerOffset = ref(0);
+
 let headerObserver: ResizeObserver | undefined;
 watch(
 	[header, () => props.bodyMaxHeight],
@@ -221,7 +221,9 @@ function scheduleVirtualMeasure(): void {
 		// Reuse the same frame and keep the heading inside the last row of this table.
 		if (header.value && props.bodyMaxHeight == null) {
 			const top = header.value.offsetHeight - geometry.bodyTop;
-			headerOffset.value = Math.max(0, Math.min(top, visibleRows.value.length * virtualRowHeight.value));
+			// Only changing the row window should render cell slots. Keep sticky motion on the header.
+			const offset = Math.max(0, Math.min(top, visibleRows.value.length * virtualRowHeight.value));
+			header.value.style.transform = offset ? "translateY(" + offset + "px)" : "";
 		}
 		const next = computeUiTableVirtualWindow({
 			total: visibleRows.value.length,
@@ -263,16 +265,11 @@ const tableMinWidth = computed(() => {
 const colspan = computed(() => props.columns.length + (props.selection ? 1 : 0));
 const scroller = ref<HTMLElement>();
 const scrollLimit = ref(0);
-const scrollLeft = ref(0);
-function seekColumns(left: number) {
-	if (scroller.value) scroller.value.scrollLeft = left;
-}
 function measureScroll(): void {
 	const element = scroller.value;
 	if (!element) return;
 	frameWidth.value = element.clientWidth;
 	scrollLimit.value = element.scrollWidth - element.clientWidth;
-	scrollLeft.value = Math.max(0, Math.min(scrollLimit.value, element.scrollLeft));
 }
 let scrollObserver: ResizeObserver | undefined;
 onMounted(() => {
@@ -294,8 +291,17 @@ onBeforeUnmount(() => {
 	virtualFrame = null;
 });
 watch(
-	[() => props.rows, () => props.columns, () => props.loading, () => props.virtual, () => props.rowHeight, () => props.overscan],
+	[
+		() => props.rows,
+		() => props.columns,
+		() => props.loading,
+		() => props.bodyMaxHeight,
+		() => props.virtual,
+		() => props.rowHeight,
+		() => props.overscan,
+	],
 	() => {
+		if (header.value && (!props.virtual || props.bodyMaxHeight != null)) header.value.style.transform = "";
 		if (!props.virtual) {
 			unbindVirtualScrollRoot();
 			measureScroll();
@@ -315,8 +321,9 @@ function keyForRow(row: UiTableRow, index: number): string | number {
 	return typeof key === "string" && key.length > 0 ? key : index;
 }
 const rowKeys = computed(() => visibleRows.value.map(keyForRow));
-const allSelected = computed(() => rowKeys.value.length > 0 && rowKeys.value.every((key) => props.selectedKeys.includes(key)));
-const someSelected = computed(() => rowKeys.value.some((key) => props.selectedKeys.includes(key)));
+const selected = computed(() => new Set(props.selectedKeys));
+const allSelected = computed(() => rowKeys.value.length > 0 && rowKeys.value.every((key) => selected.value.has(key)));
+const someSelected = computed(() => rowKeys.value.some((key) => selected.value.has(key)));
 function sortState(column: UiTableColumn): UiSortOrder {
 	return effectiveSort.value.key === column.key ? effectiveSort.value.order : null;
 }
@@ -357,11 +364,10 @@ function selectRow(key: string | number, checked: boolean) {
 		);
 }
 function selectAll(checked: boolean) {
+	const visibleKeys = new Set(rowKeys.value);
 	emit(
 		"update:selectedKeys",
-		checked
-			? [...new Set([...props.selectedKeys, ...rowKeys.value])]
-			: props.selectedKeys.filter((key) => !rowKeys.value.includes(key)),
+		checked ? [...new Set([...props.selectedKeys, ...visibleKeys])] : props.selectedKeys.filter((key) => !visibleKeys.has(key)),
 	);
 }
 function activateRow(event: KeyboardEvent, row: UiTableRow, index: number) {
@@ -473,14 +479,8 @@ function resetWidth(column: UiTableColumn) {
 			</div>
 		</div>
 		<div class="ui-table-frame">
-			<UiColumnScroll
-				v-if="scrollLimit > 4 && frameWidth > 0"
-				:viewport="frameWidth"
-				:limit="scrollLimit"
-				:left="scrollLeft"
-				@scroll-to="seekColumns"
-			/>
-			<div ref="scroller" class="ui-table-scroll" :style="scrollStyle" @scroll.passive="measureScroll">
+			<UiColumnScroll v-if="scrollLimit > 4 && frameWidth > 0" :viewport="frameWidth" :limit="scrollLimit" :scroller="scroller" />
+			<div ref="scroller" class="ui-table-scroll" :style="scrollStyle">
 				<table
 					class="ui-table"
 					:class="{
@@ -490,14 +490,7 @@ function resetWidth(column: UiTableColumn) {
 					}"
 					:style="{ minWidth: typeof tableMinWidth === 'number' ? tableMinWidth + 'px' : tableMinWidth }"
 				>
-					<thead
-						ref="header"
-						:style="
-							virtual && headerOffset
-								? { transform: 'translateY(' + headerOffset + 'px)', position: 'relative', zIndex: 3 }
-								: undefined
-						"
-					>
+					<thead ref="header" :class="{ 'ui-table__virtual-header': virtual && bodyMaxHeight == null }">
 						<tr>
 							<th v-if="selection" scope="col" class="ui-table__selection">
 								<UiCheckbox
@@ -591,7 +584,7 @@ function resetWidth(column: UiTableColumn) {
 									:key="keyForRow(row, renderedIndex(index))"
 									class="ui-table__row"
 									:class="{
-										'ui-table__row--selected': selectedKeys.includes(keyForRow(row, renderedIndex(index))),
+										'ui-table__row--selected': selected.has(keyForRow(row, renderedIndex(index))),
 										'ui-table__row--clickable': rowClickable,
 									}"
 									:tabindex="rowClickable ? 0 : undefined"
@@ -601,7 +594,7 @@ function resetWidth(column: UiTableColumn) {
 								>
 									<td v-if="selection" class="ui-table__selection" :data-label="t('Select')" @click.stop>
 										<UiCheckbox
-											:model-value="selectedKeys.includes(keyForRow(row, renderedIndex(index)))"
+											:model-value="selected.has(keyForRow(row, renderedIndex(index)))"
 											:label="
 												selectionLabel
 													? selectionLabel(row, renderedIndex(index))

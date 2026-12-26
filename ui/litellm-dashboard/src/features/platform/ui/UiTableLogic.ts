@@ -1,7 +1,10 @@
 import type { UiTableColumn, UiTableRow, UiTableSort } from "../support/UiTypes";
 
+const naturalOrder = new Intl.Collator(undefined, { numeric: true });
+
 export function readTableValue(row: UiTableRow, column: UiTableColumn): unknown {
 	const path = column.dataIndex ?? column.key;
+	if (typeof path === "string" && !path.includes(".")) return row[path];
 	const segments = typeof path === "string" ? path.split(".") : path;
 	let value: unknown = row;
 	for (const segment of segments) {
@@ -22,8 +25,7 @@ export function sortTableRows(rows: readonly UiTableRow[], columns: readonly UiT
 		if (a == null && b == null) return 0;
 		if (a == null) return 1;
 		if (b == null) return -1;
-		const difference =
-			typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true });
+		const difference = typeof a === "number" && typeof b === "number" ? a - b : naturalOrder.compare(String(a), String(b));
 		return difference * direction;
 	});
 }

@@ -17,7 +17,7 @@ import ModelFamilyLabel from "../../providers/ui/ModelFamilyLabelComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { modelsApi } from "../data/ModelsData";
 import { modelRecord, type ModelCatalog } from "../support/ModelModels";
-import { objectAlias, resolveAliasPath } from "../logic/AliasResolutionLogic";
+import { objectAlias, resolveExpandedAliasPath } from "../logic/AliasResolutionLogic";
 import { aliasTargetDisplay } from "../logic/AliasTargetDisplayLogic";
 import {
 	aliasDraft,
@@ -42,6 +42,7 @@ import {
 	aliasRecordFor,
 	mergeAliasName,
 	mergeCandidates,
+	mergeableAliasNames,
 	promoteAliasName,
 	splitAliasName,
 	transferAliasName,
@@ -100,7 +101,7 @@ interface ParallelTarget {
 }
 const aliases = ref<ModelGroupAliases>(modelRecord(props.catalog.router.model_group_alias) as ModelGroupAliases),
 	editor = ref<Draft | null>(null),
-	/** 打开编辑器时拉到的实时 router_settings，用于读回退链与保存时合并；目录副本可能已过期。 */
+	/** 进入别名分区时拉取的 router_settings，保存后同步回退链。 */
 	routerSettings = ref<Record<string, unknown>>(props.catalog.router),
 	mergeEditor = ref<{
 		name: string;
@@ -128,6 +129,7 @@ const aliases = ref<ModelGroupAliases>(modelRecord(props.catalog.router.model_gr
 	modelOverridesReady = ref(false),
 	health = ref<Record<string, Health>>({}),
 	now = ref(new Date());
+const lifetime = new AbortController();
 let disposed = false,
 	timer: ReturnType<typeof setTimeout> | undefined;
 const names = computed(() => new Set(modelOptions.value.filter((option) => option.type === "model").map((option) => option.model_name)));
@@ -143,22 +145,8 @@ const mergeOptions = computed<AliasMergeOptions>(() => ({
 	routerSettings: props.catalog.router,
 	...(modelOverridesReady.value ? { modelOverrides: modelOverrides.value } : {}),
 }));
-/** 每个名字当前能合并到的目标数量（等价记录或安全直连目标，任一方向）；合并按钮只在有候选时出现。 */
-const mergeCandidateCounts = computed(() => {
-	const counts: Record<string, number> = {};
-	for (const name of Object.keys(expandedAliases.value)) {
-		counts[name] = mergeCandidates(aliases.value, name, mergeOptions.value).length;
-	}
-	return counts;
-});
-/** 每个名字能转移到的其它记录数量；只要还有别的 alias 就允许转移。 */
-const transferCandidateCounts = computed(() => {
-	const counts: Record<string, number> = {};
-	for (const name of Object.keys(expandedAliases.value)) {
-		counts[name] = transferCandidates(aliases.value, name).length;
-	}
-	return counts;
-});
+const mergeable = computed(() => mergeableAliasNames(aliases.value, mergeOptions.value));
+const canTransfer = computed(() => Object.keys(aliases.value).length > 1);
 /** 别名按品牌家族成组排布：名称认不出品牌时沿目标链识别；仍认不出或多家族的排在最前。 */
 const aliasGroups = computed(() =>
 	groupByModelFamily(
@@ -167,7 +155,9 @@ const aliasGroups = computed(() =>
 	),
 );
 const resolutions = computed(() =>
-	Object.fromEntries(Object.keys(aliases.value).map((name) => [name, resolveAliasPath(name, aliases.value, names.value, now.value)])),
+	Object.fromEntries(
+		Object.keys(aliases.value).map((name) => [name, resolveExpandedAliasPath(name, expandedAliases.value, names.value, now.value)]),
+	),
 );
 /**
  * 并排组里逐个目标的解析结果。
@@ -182,7 +172,7 @@ const parallelResolutions = computed(() => {
 		const display = displayTargets(value);
 		if (!display.parallel) continue;
 		result[name] = display.targets.map((target) => {
-			const resolution = resolveAliasPath(target, aliases.value, names.value, now.value);
+			const resolution = resolveExpandedAliasPath(target, expandedAliases.value, names.value, now.value);
 			return { target: target, path: resolution.path.slice(1), reachable: resolution.reachable, error: resolution.error };
 		});
 	}
@@ -256,7 +246,7 @@ async function persistRouterSettings(body: Record<string, unknown>): Promise<str
 		aliases.value = updated;
 		health.value = {};
 		now.value = new Date();
-		// 父级 catalog 只在页面挂载时取一次；不把新表交回去，切走再切回会读到旧副本。
+		// 同步父级目录，保证同组分区读到已保存的别名。
 		emit("changed", updated);
 		return null;
 	} catch (error) {
@@ -291,7 +281,7 @@ async function saveEditor() {
 	}
 }
 async function run(name: string) {
-	const resolution = resolveAliasPath(name, aliases.value, names.value, new Date()),
+	const resolution = resolveExpandedAliasPath(name, expandedAliases.value, names.value, new Date()),
 		resolvedModel = resolution.resolvedModel;
 	if (!resolution.reachable) {
 		health.value[name] = { status: "unhealthy", resolvedModel, error: resolution.error };
@@ -457,7 +447,7 @@ async function loadModelOverrides(): Promise<Record<string, string>> {
 	// 用无原型对象，避免模型名恰好是 `__proto__` 时把覆盖写成原型属性而漏检。
 	const overrides = Object.create(null) as Record<string, string>;
 	for (let page = 1; page <= 100; page += 1) {
-		const result = await modelsApi.listModels({ page, size: 200 });
+		const result = await modelsApi.listModels({ page, size: 200 }, lifetime.signal);
 		for (const model of result.data) {
 			const override = model.model_info.override_model_name;
 			if (typeof override === "string" && override) overrides[model.model_name] = override;
@@ -478,34 +468,39 @@ watch(scheduled, tick);
 onMounted(async () => {
 	document.addEventListener("visibilitychange", visibility);
 	tick();
-	const results = await Promise.allSettled([
-		modelsApi.fetchRoutableModels(),
-		modelsApi.fetchLatestHealth(),
-		loadModelOverrides(),
-		modelsApi.fetchCallbacks(),
-	]);
-	if (disposed) return;
-	if (results[0].status === "fulfilled") modelOptions.value = results[0].value;
-	else notification.error(results[0].reason instanceof Error ? results[0].reason.message : t("Failed to load models"));
-	if (results[2].status === "fulfilled") {
-		modelOverrides.value = results[2].value;
-		modelOverridesReady.value = true;
+	// 全量部署分页只决定能否跳转合并，不能阻塞可达性与健康状态展示。
+	void loadModelOverrides()
+		.then((overrides) => {
+			if (disposed) return;
+			modelOverrides.value = overrides;
+			modelOverridesReady.value = true;
+		})
+		.catch(() => undefined);
+	const initialHealth = health.value;
+	void modelsApi
+		.fetchLatestHealth(lifetime.signal)
+		.then((latest) => {
+			if (disposed || initialHealth !== health.value) return;
+			for (const [key, value] of Object.entries(modelRecord(latest.latest_health_checks))) {
+				if (!key.startsWith("alias:") || Object.hasOwn(health.value, key.slice(6))) continue;
+				const record = modelRecord(value);
+				health.value[key.slice(6)] = {
+					status: record.status === "healthy" ? "healthy" : record.status === "unhealthy" ? "unhealthy" : "none",
+					error: typeof record.error_message === "string" ? record.error_message : undefined,
+				};
+			}
+		})
+		.catch(() => undefined);
+	try {
+		const options = await modelsApi.fetchRoutableModels(lifetime.signal);
+		if (!disposed) modelOptions.value = options;
+	} catch (error) {
+		if (!disposed) notification.error(error instanceof Error ? error.message : t("Failed to load models"));
 	}
-	// 回退链存在实时 router_settings 里，目录副本可能过期；用回调接口刷新一次，
-	// 编辑器打开时就能读到当前链，保存时也基于这份最新配置合并。
-	if (results[3].status === "fulfilled") routerSettings.value = modelRecord(modelRecord(results[3].value).router_settings);
-	if (results[1].status === "fulfilled")
-		for (const [key, value] of Object.entries(modelRecord(results[1].value.latest_health_checks))) {
-			if (!key.startsWith("alias:")) continue;
-			const record = modelRecord(value);
-			health.value[key.slice(6)] = {
-				status: record.status === "healthy" ? "healthy" : record.status === "unhealthy" ? "unhealthy" : "none",
-				error: typeof record.error_message === "string" ? record.error_message : undefined,
-			};
-		}
 });
 onBeforeUnmount(() => {
 	disposed = true;
+	lifetime.abort();
 	if (timer) clearTimeout(timer);
 	document.removeEventListener("visibilitychange", visibility);
 });
@@ -595,7 +590,7 @@ onBeforeUnmount(() => {
 											</button>
 										</UiTooltip>
 										<UiTooltip
-											v-if="mergeCandidateCounts[aliasName]"
+											v-if="mergeable.has(aliasName)"
 											:title="t('Merge') + ' ' + aliasName + ' ' + t('into another alias')"
 										>
 											<button
@@ -608,7 +603,7 @@ onBeforeUnmount(() => {
 											</button>
 										</UiTooltip>
 										<UiTooltip
-											v-if="transferCandidateCounts[aliasName]"
+											v-if="canTransfer"
 											:title="t('Transfer') + ' ' + aliasName + ' ' + t('to another alias')"
 										>
 											<button

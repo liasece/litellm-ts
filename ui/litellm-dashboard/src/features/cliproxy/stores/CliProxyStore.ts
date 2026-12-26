@@ -1,24 +1,17 @@
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
 import { logsApi } from "../../logs/data/LogsData";
 import notificationManager from "../../notifications/logic/NotificationManager";
 import type { LogEntry } from "../../logs/support/LogsModels";
+import { countActiveRequests } from "../logic/ActiveRequestLogic";
 import { subscriptionData } from "../data/CliProxyData";
 import { subscriptionAccountUpdatePayload } from "../logic/AccountEditLogic";
 import { subscriptionStateNeedsAccountRefresh } from "../logic/AccountSubscriptionLogic";
-import type {
-	Account,
-	AccountQuotaState,
-	CommandCodeAccount,
-	CliProxyLogEntry,
-	OAuthSession,
-	RuntimeStatus,
-} from "../support/CliProxyModels";
+import type { Account, AccountQuotaState, CliProxyLogEntry, OAuthSession, RuntimeStatus } from "../support/CliProxyModels";
 
-export function createCliProxyStore() {
+export function createCliProxyStore(view: "subscriptions" | "runtime") {
 	const state = reactive({
 		status: null as RuntimeStatus | null,
 		accounts: [] as Account[],
-		commandCodeAccounts: [] as CommandCodeAccount[],
 		commandCodeLabel: "",
 		commandCodeKey: "",
 		editingAccount: null as Account | null,
@@ -42,6 +35,7 @@ export function createCliProxyStore() {
 		oauthInput: "",
 		quotaStates: {} as Record<string, AccountQuotaState>,
 	});
+	const activeCounts = computed(() => countActiveRequests(state.activeRequests));
 	const lifetime = new AbortController();
 	const data = subscriptionData(lifetime.signal);
 	let disposed = false;
@@ -51,9 +45,7 @@ export function createCliProxyStore() {
 	let logsFetchInFlight: number | null = null;
 	let quotaLoadedOnce = false;
 	let logsRequestGeneration = 0,
-		loadVersion = 0,
 		accountsVersion = 0,
-		managedVersion = 0,
 		statusVersion = 0;
 	const notify = (type: "error" | "success", message: string) => {
 		if (disposed) return;
@@ -79,11 +71,6 @@ export function createCliProxyStore() {
 			}
 		}
 	};
-	const refreshCommandCodeAccounts = async () => {
-		const current = ++managedVersion;
-		const value = await data.managed();
-		if (!disposed && managedVersion === current) state.commandCodeAccounts = value.data;
-	};
 	/**
 	 * 刷新在途请求快照。
 	 *
@@ -98,13 +85,13 @@ export function createCliProxyStore() {
 			/* 下一轮轮询重试，页面其他部分不受影响。 */
 		}
 	};
-	const refreshLogs = async () => {
+	const refreshLogs = async (initial = false) => {
 		if (logsFetchInFlight !== null && Date.now() - logsFetchInFlight < 10_000) return;
 		const request = Date.now();
 		const generation = ++logsRequestGeneration;
 		logsFetchInFlight = request;
 		try {
-			const value = await data.logs(state.logCursor);
+			const value = await data.logs(initial ? undefined : state.logCursor);
 			if (!disposed && generation === logsRequestGeneration) {
 				state.logCursor = value.cursor;
 				if (value.entries.length) state.logs = [...state.logs, ...value.entries].slice(-2000);
@@ -160,33 +147,17 @@ export function createCliProxyStore() {
 	const refreshAllQuotas = async (refresh = false) => {
 		await Promise.all(state.accounts.filter((account) => !account.trashed).map((account) => loadQuota(account, refresh)));
 	};
+	// 额度依赖账号，运行状态、在途请求和运行日志均不阻塞首屏。普通订阅页不展示运行日志。
 	const load = async () => {
-		if (disposed) return;
-		const latest = ++loadVersion,
-			accountsRead = ++accountsVersion,
-			managedRead = ++managedVersion,
-			statusRead = ++statusVersion;
-		const generation = ++logsRequestGeneration;
-		state.loading = true;
+		void refreshStatus().catch(fail);
+		if (view === "runtime") void refreshLogs(true).catch(fail);
+		void refreshActiveRequests();
 		try {
-			const [status, accounts, managed, logs] = await Promise.all([data.status(), data.accounts(), data.managed(), data.logs()]);
-			if (disposed || latest !== loadVersion) return;
-			if (statusRead === statusVersion) state.status = status;
-			if (accountsRead === accountsVersion) state.accounts = accounts.data;
-			if (managedRead === managedVersion) state.commandCodeAccounts = managed.data;
-			if (generation === logsRequestGeneration) {
-				state.logs = logs.entries;
-				state.logCursor = logs.cursor;
-			}
-			void refreshActiveRequests();
-			if (state.accounts.length && !quotaLoadedOnce) {
-				quotaLoadedOnce = true;
-				void refreshAllQuotas();
-			}
+			await refreshAccounts();
 		} catch (error) {
 			fail(error);
 		} finally {
-			if (!disposed && latest === loadVersion) state.loading = false;
+			if (!disposed) state.loading = false;
 		}
 	};
 	const startOAuth = async (provider: string) => {
@@ -221,7 +192,7 @@ export function createCliProxyStore() {
 				state.commandCodeKey = "";
 				state.commandCodeLabel = "";
 			}
-			await Promise.all([refreshAccounts(), refreshCommandCodeAccounts()]);
+			await refreshAccounts();
 			notify("success", "CommandCode account added");
 		} catch (error) {
 			fail(error);
@@ -276,7 +247,7 @@ export function createCliProxyStore() {
 			await data.edit(state.editingAccount.auth_index, payload);
 			if (disposed) return;
 			if (version === editVersion && draft().every((value, index) => value === before[index])) closeAccountEdit();
-			await Promise.all([refreshAccounts(), refreshCommandCodeAccounts()]);
+			await refreshAccounts();
 			notify("success", "Subscription account updated");
 		} catch (error) {
 			fail(error);
@@ -307,20 +278,22 @@ export function createCliProxyStore() {
 	};
 	/** 彻底删除：只对回收站里的账号开放，连同配置里的来源一起删除，避免下次投影重建。 */
 	const purgeAccount = async (account: Account) => {
-		const managed = state.commandCodeAccounts.some((item) => item.key === account.key);
 		try {
 			await data.purge(account.auth_index);
 			notify("success", "Account " + accountName(account) + " permanently deleted");
-			await Promise.all([refreshAccounts(), managed ? refreshCommandCodeAccounts() : Promise.resolve()]);
+			await refreshAccounts();
 		} catch (error) {
 			fail(error);
 		}
 	};
 	const poll = async () => {
 		if (disposed || state.loading || state.busy === "logs refresh") return;
-		void refreshStatus().catch(() => undefined);
-		void refreshLogs().catch(() => undefined);
-		void refreshActiveRequests();
+		// 用户可能正在另一个标签页完成授权，隐藏时只保留授权会话的进度检查。
+		if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+			void refreshStatus().catch(() => undefined);
+			if (view === "runtime") void refreshLogs().catch(() => undefined);
+			void refreshActiveRequests();
+		}
 		const version = oauthVersion;
 		const session = state.oauthSession;
 		if (session?.state === "running") {
@@ -334,9 +307,13 @@ export function createCliProxyStore() {
 			}
 		}
 	};
+	const wake = () => {
+		if (document.visibilityState === "visible") void poll();
+	};
 	const start = () => {
 		if (disposed || timer !== undefined) return;
 		void load();
+		if (typeof document !== "undefined") document.addEventListener("visibilitychange", wake);
 		timer = setInterval(() => void poll(), 2000);
 	};
 	const dispose = () => {
@@ -349,20 +326,18 @@ export function createCliProxyStore() {
 		state.oauthInput = "";
 		state.activeRequests = [];
 		state.accounts = [];
-		state.commandCodeAccounts = [];
 		state.logs = [];
 		state.commandCodeKey = "";
 		closeAccountEdit();
 		if (timer !== undefined) clearInterval(timer);
+		if (typeof document !== "undefined") document.removeEventListener("visibilitychange", wake);
 	};
 	return {
 		state,
 		start,
 		dispose,
-		load,
+		activeCounts,
 		refreshAccounts,
-		refreshCommandCodeAccounts,
-		refreshLogs,
 		reloadLogs,
 		refreshAllQuotas,
 		loadQuota,

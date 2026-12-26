@@ -33,7 +33,7 @@ import {
 
 const route = useRoute(),
 	router = useRouter(),
-	store = createCliProxyStore(),
+	store = createCliProxyStore("subscriptions"),
 	state = store.state;
 const providers = SUBSCRIPTION_PROVIDER_SLUGS.map((slug) => {
 	const identity = getProviderLogoAndName(slug);
@@ -320,7 +320,7 @@ onBeforeUnmount(store.dispose);
 								:key="account.auth_index"
 								:account="account"
 								:quota-state="state.quotaStates[account.auth_index] ?? { status: 'idle' }"
-								:active-requests="state.activeRequests"
+								:active-count="store.activeCounts.value.get(account.auth_index) ?? 0"
 								@refresh="store.loadQuota(account)"
 								@open-requests="requestsTarget = $event"
 							/>

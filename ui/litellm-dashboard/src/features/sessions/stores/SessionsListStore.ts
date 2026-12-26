@@ -1,5 +1,6 @@
 import { shallowReactive } from "vue";
 import { DEFAULT_LIVE_TAIL_INTERVAL_MS, isLiveTailIntervalMs } from "../../logs/support/LogsConstants";
+import { shareEqualJson } from "../../logs/logic/LogsIdentityLogic";
 import { openLogsSocket } from "../../logs/data/LogsSocketData";
 import { fetchSessions } from "../data/SessionsData";
 import type { SessionsPage } from "../support/SessionsModels";
@@ -60,7 +61,8 @@ export function createSessionsListStore({
 		try {
 			const page = await list(query, controller.signal);
 			if (request !== controller) return;
-			state.page = page;
+			// 全局通知可能只影响别的会话。保留未变化的列表引用，详情仍按 revision 回查。
+			state.page = shareEqualJson(state.page, page) as SessionsPage;
 			state.failed = false;
 			state.updatedAt = Date.now();
 			state.revision++;

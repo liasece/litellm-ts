@@ -34,7 +34,7 @@ const auth = useAuthenticationStore(),
 	userId = computed(() => auth.state.session?.user_id ?? ""),
 	premium = computed(() => auth.state.session?.premium_user ?? false),
 	money = useMoneyFormatter(),
-	directory = accessCatalogData(),
+	directory = accessCatalogData("teams"),
 	{ catalog } = directory;
 const store = createTeamsStore(role.value, userId.value, refreshDirectory),
 	{ state, rows } = store;
@@ -149,12 +149,11 @@ async function refreshDirectory() {
 async function changed() {
 	await Promise.all([store.refresh(), refreshDirectory()]);
 }
+const organizationAliases = computed(
+	() => new Map(catalog.value.organizations.map((org) => [org.organization_id, org.organization_alias])),
+);
 function org(value: AccessTeam) {
-	return (
-		catalog.value.organizations.find((org) => org.organization_id === value.organization_id)?.organization_alias ||
-		value.organization_id ||
-		"—"
-	);
+	return (value.organization_id && organizationAliases.value.get(value.organization_id)) || value.organization_id || "—";
 }
 async function copy(value: AccessTeam) {
 	try {

@@ -319,8 +319,8 @@ export function createPrivacyStore(api: PrivacyApi = privacyApi) {
 	function setTab(key: string): void {
 		if (state.tab === key) return;
 		state.tab = key;
-		const empty = key === "requests" ? state.requests.length === 0 : state.values.length === 0;
-		if (!empty) {
+		// 已经查完的空列表也可以复用。切换区间或修改筛选时会同步清掉该标记。
+		if ((activeRows() > 0 || exhausted()) && state.overview && state.settings) {
 			generation++;
 			controller?.abort();
 			controller = null;

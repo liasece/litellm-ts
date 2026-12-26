@@ -7,23 +7,18 @@ export function chatTitle(text: string) {
 export function trimChatHistory(items: ChatConversation[]) {
 	return items.length <= 100 ? items : [...items].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 100);
 }
-export function chatDateGroup(timestamp: number, now = new Date()) {
-	const date = new Date(timestamp),
-		today = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
-		yesterday = new Date(today);
-	yesterday.setDate(yesterday.getDate() - 1);
-	if (date >= today) return "Today";
-	if (date >= yesterday && date < today) return "Yesterday";
-	const week = new Date(now);
-	week.setDate(week.getDate() - 7);
-	return date > week ? "Last 7 Days" : "Older";
-}
 export function groupedChatHistory(items: ChatConversation[], now = new Date()) {
+	const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(),
+		yesterday = new Date(today).setDate(now.getDate() - 1),
+		week = new Date(now).setDate(now.getDate() - 7);
 	const order = ["Today", "Yesterday", "Last 7 Days", "Older"] as const;
-	return order.flatMap((group) => {
-		const matches = items.filter((item) => chatDateGroup(item.updatedAt, now) === group);
-		return matches.length ? [{ group, items: matches }] : [];
-	});
+	const groups: Record<(typeof order)[number], ChatConversation[]> = { Today: [], Yesterday: [], "Last 7 Days": [], Older: [] };
+	for (const item of items) {
+		const time = item.updatedAt;
+		const group = time >= today ? "Today" : time >= yesterday ? "Yesterday" : time > week ? "Last 7 Days" : "Older";
+		groups[group].push(item);
+	}
+	return order.filter((group) => groups[group].length).map((group) => ({ group, items: groups[group] }));
 }
 export function chatGreeting(now = new Date()) {
 	const hour = now.getHours();

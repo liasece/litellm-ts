@@ -14,6 +14,8 @@ import UiTooltip from "../../../platform/ui/UiTooltip.vue";
 import UiSwitch from "../../../platform/ui/UiSwitch.vue";
 import PlaygroundAdvancedParametersComponent from "./PlaygroundAdvancedParametersComponent.vue";
 import PlaygroundSessionManagementComponent from "./PlaygroundSessionManagementComponent.vue";
+import { useApplicationStore } from "../../../application/stores/ApplicationStore";
+const application = useApplicationStore();
 const props = withDefaults(defineProps<{ store: PlaygroundChatStore; disabledPersonalKeyCreation?: boolean }>(), {
 	disabledPersonalKeyCreation: false,
 });
@@ -99,10 +101,10 @@ function source(value: UiValue | UiValue[] | null) {
 					<label class="pg-field-label pg-field-label--inline"
 						><UiIcon name="SettingOutlined" /> {{ t("Custom Proxy Base URL") }}</label
 					><UiButton
-						v-if="catalog.state.settings.LITELLM_UI_API_DOC_BASE_URL && !config.customBaseUrl"
+						v-if="application.state.proxySettings.LITELLM_UI_API_DOC_BASE_URL && !config.customBaseUrl"
 						variant="link"
 						size="small"
-						@click="config.customBaseUrl = String(catalog.state.settings.LITELLM_UI_API_DOC_BASE_URL)"
+						@click="config.customBaseUrl = String(application.state.proxySettings.LITELLM_UI_API_DOC_BASE_URL)"
 						><template #icon><UiIcon name="LinkOutlined" /></template>{{ t("Fill") }}</UiButton
 					><UiButton v-if="config.customBaseUrl" variant="link" size="small" @click="config.customBaseUrl = ''"
 						><template #icon><UiIcon name="ClearOutlined" /></template>{{ t("Clear") }}</UiButton

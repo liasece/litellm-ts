@@ -58,7 +58,6 @@ const account = z
 		modified_at: z.string(),
 	})
 	.passthrough();
-const managedAccount = z.object({ index: z.number(), label: z.string(), key: z.string() }).passthrough();
 const log = z
 	.object({
 		id: z.number(),
@@ -115,11 +114,6 @@ export function parseCliProxyResponse(path: string, method: string, payload: unk
 		if (pathname === "/subscriptions/accounts")
 			return z
 				.object({ data: z.array(account) })
-				.passthrough()
-				.parse(payload);
-		if (pathname === "/subscriptions/commandcode/accounts")
-			return z
-				.object({ data: z.array(managedAccount) })
 				.passthrough()
 				.parse(payload);
 		if (pathname === "/subscriptions/logs")

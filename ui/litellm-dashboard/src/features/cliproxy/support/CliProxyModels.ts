@@ -89,12 +89,6 @@ export interface Account {
 	modified_at: string;
 }
 
-export interface CommandCodeAccount {
-	index: number;
-	label: string;
-	key: string;
-}
-
 export interface QuotaWindow {
 	id: string;
 	label: string;

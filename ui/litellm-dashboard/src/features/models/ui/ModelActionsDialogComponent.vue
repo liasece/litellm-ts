@@ -17,17 +17,17 @@ import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { deploymentIconProps } from "../logic/ModelDataLogic";
 import { modelsApi } from "../data/ModelsData";
 import { modelFallbackEntry, updateModelFallbacks } from "../logic/ModelFallbackLogic";
-import { modelRecord, modelString, modelStrings, modelOptions, type DisplayProxyModel, type ModelCatalog } from "../support/ModelModels";
+import { modelRecord, modelString, modelStrings, modelOptions, type DisplayProxyModel } from "../support/ModelModels";
 import { getModelGroupAliasExtraNames, type ModelGroupAliasValue } from "../logic/ModelGroupAliasLogic";
 import notification from "../../notifications/logic/NotificationManager";
 const props = defineProps<{
 	mode: "fallback" | "override" | "settings" | "delete" | null;
 	model: DisplayProxyModel | null;
-	catalog: ModelCatalog;
 	modelGroups: string[];
 }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
-const selected = ref<string[]>([]),
+const routerSettings = ref<Record<string, unknown>>({}),
+	selected = ref<string[]>([]),
 	recurse = ref(true),
 	loadingFallbacks = ref(false),
 	override = ref(""),
@@ -38,14 +38,14 @@ const selected = ref<string[]>([]),
 /**
  * 回退链可以指向部署，也可以指向别名：路由按名字精确查找，别名同样是合法落点。
  *
- * 部署名来自 modelGroups；别名名来自 catalog 里的别名表（主名字与附加名字都算）。
+ * 部署名来自 modelGroups；别名名来自加载回退链时读取的同一份路由配置（主名字与附加名字都算）。
  * 自己不能进候选，已经选中的也不重复出现。
  */
 const fallbackCandidates = computed(() => {
 	const excluded = new Set<string>([props.model?.model_name ?? "", ...selected.value]);
 	const values = new Set<string>();
 	for (const name of props.modelGroups) if (!excluded.has(name)) values.add(name);
-	for (const [key, value] of Object.entries(modelRecord(modelRecord(props.catalog.router).model_group_alias))) {
+	for (const [key, value] of Object.entries(modelRecord(routerSettings.value.model_group_alias))) {
 		for (const aliasName of [key, ...getModelGroupAliasExtraNames(value as ModelGroupAliasValue)]) {
 			if (!excluded.has(aliasName)) values.add(aliasName);
 		}
@@ -84,6 +84,7 @@ watch(
 			try {
 				const current = await modelsApi.fetchCallbacks();
 				if (request !== settingsRequest) return;
+				routerSettings.value = modelRecord(current.router_settings);
 				const entry = modelFallbackEntry(current.router_settings, props.model.model_name);
 				if (entry) {
 					selected.value = [...entry.targets];

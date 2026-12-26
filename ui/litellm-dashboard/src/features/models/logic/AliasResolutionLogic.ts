@@ -35,9 +35,18 @@ export function resolveAliasPath(
 	modelNames: ReadonlySet<string>,
 	at = new Date(),
 ): AliasResolution {
+	return resolveExpandedAliasPath(aliasName, expandModelGroupAliases(aliases), modelNames, at);
+}
+
+/** 同一张表内的所有行和并排目标共用一次附加名字展开。 */
+export function resolveExpandedAliasPath(
+	aliasName: string,
+	expanded: ModelGroupAliases,
+	modelNames: ReadonlySet<string>,
+	at: Date,
+): AliasResolution {
 	const path = [aliasName];
 	const seen = new Set(path);
-	const expanded = expandModelGroupAliases(aliases);
 	let current = aliasName;
 	while (Object.prototype.hasOwnProperty.call(expanded, current)) {
 		let target: string | undefined;

@@ -66,3 +66,16 @@ it("换页签中止旧的追加加载，新列表可继续翻页", async () => {
 	expect(store.state.requestsExhausted).toBe(false);
 	store.dispose();
 });
+
+it("切回已查完的空列表不重复请求，切换区间仍会刷新", async () => {
+	const { api, store } = fixture();
+	api.requests = vi.fn(async () => ({ rows: [], hasMore: false }));
+	await store.load();
+	store.setTab("values");
+	store.setTab("requests");
+	expect(api.requests).toHaveBeenCalledOnce();
+	expect(store.state.loading).toBe(false);
+	store.setRange(30);
+	expect(api.requests).toHaveBeenCalledTimes(2);
+	store.dispose();
+});

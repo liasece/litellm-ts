@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePageIntent, preloadPage } from "./PageRegistry";
 import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
@@ -13,6 +14,7 @@ import ApplicationUsageIndicator from "../usage-indicator/ui/ApplicationUsageInd
 import { dashboardHref, filterNavigation } from "../logic/NavigationLogic";
 
 const props = defineProps<{ page: string; collapsed: boolean; uiBase: string; allowed: NavigationGroup[] }>();
+const intent = usePageIntent();
 const emit = defineEmits<{ navigate: [] }>();
 const router = useRouter();
 const auth = useAuthenticationStore();
@@ -32,11 +34,14 @@ function focusCurrent() {
 	else focusSearch();
 }
 defineExpose({ focusSearch, focusCurrent });
+// A late organization or settings response must not discard an in-progress search.
+watch(selectedPage, () => {
+	search.value = "";
+});
 const groups = computed(() => filterNavigation(props.allowed, search.value));
 watch(
 	[selectedPage, () => props.allowed, () => props.collapsed],
 	async () => {
-		search.value = "";
 		const current = groups.value.find((group) => group.items.some((item) => item.page === selectedPage.value));
 		if (current) folded.value.delete(current.label);
 		await nextTick();
@@ -156,6 +161,11 @@ function navigate(event: MouseEvent, page: string): void {
 							:aria-label="t(item.label)"
 							:aria-current="selectedPage === item.page ? 'page' : undefined"
 							:title="collapsed ? t(item.label) : undefined"
+							@mouseenter="intent.schedule(item.page)"
+							@mouseleave="intent.cancel"
+							@focus="intent.schedule(item.page)"
+							@blur="intent.cancel"
+							@pointerdown="preloadPage(item.page)"
 							@click="navigate($event, item.page)"
 						>
 							<UiIcon :name="item.icon" :size="17" />
@@ -169,7 +179,11 @@ function navigate(event: MouseEvent, page: string): void {
 			</template>
 		</div>
 		<ApplicationUsageIndicator
-			v-if="!collapsed && ['Admin', 'Admin Viewer', 'proxy_admin', 'proxy_admin_viewer', 'org_admin'].includes(auth.userRole.value)"
+			v-if="
+				!collapsed &&
+				!preferences.disableUsageIndicator &&
+				['Admin', 'Admin Viewer', 'proxy_admin', 'proxy_admin_viewer', 'org_admin'].includes(auth.userRole.value)
+			"
 		/>
 	</div>
 </template>

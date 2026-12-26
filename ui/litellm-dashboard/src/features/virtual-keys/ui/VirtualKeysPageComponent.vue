@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiPagination from "@/features/platform/ui/UiPagination.vue";
+import { useCompactViewport } from "../../platform/logic/CompactViewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -27,6 +28,7 @@ import KeyDetailDrawer from "./KeyDetailDrawerComponent.vue";
 import VirtualKeysCards from "./VirtualKeysCardsComponent.vue";
 import VirtualKeysTable from "./VirtualKeysTableComponent.vue";
 import "./styles/VirtualKeysStyles.css";
+const compact = useCompactViewport("(max-width: 640px)");
 const auth = useAuthenticationStore();
 const route = useRoute();
 const store = createVirtualKeysStore();
@@ -273,7 +275,7 @@ onBeforeUnmount(() => {
 				><template #prefix><UiIcon name="SearchOutlined" :size="14" /></template
 			></UiInput>
 		</div>
-		<div class="vk-mobile-only">
+		<div v-if="compact" class="vk-mobile-only">
 			<div class="vk-mobile-controls">
 				<div class="vk-mobile-filter">
 					<span class="vk-mobile-filter-label">{{ t("Filters") }}</span>
@@ -310,7 +312,9 @@ onBeforeUnmount(() => {
 				@create="createOpen = true"
 			/>
 		</div>
+		<!-- 桌面时间筛选的草稿由表格维护。切至手机时保留已应用的筛选，直至用户清空。 -->
 		<VirtualKeysTable
+			v-if="!compact || state.timeRange"
 			class="vk-table-desktop"
 			:rows="state.rows"
 			:catalog="state.catalog"

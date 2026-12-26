@@ -13,12 +13,13 @@ const field = z
 	})
 	.passthrough();
 export type ProxyConfigField = z.infer<typeof field>;
-export function queryConfig(type: string) {
-	return requestJson("/config/list?" + new URLSearchParams({ config_type: type }));
+export function queryConfig(type: string, signal?: AbortSignal) {
+	return requestJson("/config/list?" + new URLSearchParams({ config_type: type }), { signal });
 }
 export const proxyConfigApi = {
-	callbacks: () => requestJson("/get/config/callbacks", {}, (value) => z.record(z.string(), z.unknown()).parse(value)),
-	list: (type = "general_settings") => queryConfig(type).then((value) => z.array(field).parse(value)),
+	callbacks: (signal?: AbortSignal) =>
+		requestJson("/get/config/callbacks", { signal }, (value) => z.record(z.string(), z.unknown()).parse(value)),
+	list: (type = "general_settings", signal?: AbortSignal) => queryConfig(type, signal).then((value) => z.array(field).parse(value)),
 	update: (data: Record<string, unknown>) => requestJson("/config/update", { method: "POST", body: JSON.stringify(data) }),
 	updateField: (type: string, name: string, value: unknown) =>
 		requestJson("/config/field/update", {

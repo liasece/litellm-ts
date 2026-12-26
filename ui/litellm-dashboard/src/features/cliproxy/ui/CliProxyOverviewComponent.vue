@@ -84,7 +84,7 @@ const quotaRefreshing = computed(() => state.accounts.some((account) => state.qu
 				:key="account.auth_index"
 				:account="account"
 				:quota-state="state.quotaStates[account.auth_index] ?? { status: 'idle' }"
-				:active-requests="state.activeRequests"
+				:active-count="store.activeCounts.value.get(account.auth_index) ?? 0"
 				@refresh="store.loadQuota(account, true)"
 				@open-requests="requestsTarget = $event"
 			/>

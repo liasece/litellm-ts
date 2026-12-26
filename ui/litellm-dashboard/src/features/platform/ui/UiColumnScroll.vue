@@ -1,16 +1,31 @@
 <script setup lang="ts">
+import { ref, watch } from "vue";
 import { t } from "../i18n/Locale";
 import UiLucideIcon from "./UiLucideIcon.vue";
 
-const props = defineProps<{ viewport: number; limit: number; left: number }>();
-const emit = defineEmits<{ scrollTo: [position: number] }>();
+const props = defineProps<{ viewport: number; limit: number; scroller: HTMLElement | undefined }>();
+// Keep pixel-by-pixel updates local. Rendering the parent also evaluates all body slots.
+const left = ref(0);
+watch(
+	[() => props.scroller, () => props.limit],
+	([element, limit], _, cleanup) => {
+		if (!element) return;
+		function sync() {
+			left.value = Math.max(0, Math.min(limit, element?.scrollLeft ?? 0));
+		}
+		sync();
+		element.addEventListener("scroll", sync, { passive: true });
+		cleanup(() => element.removeEventListener("scroll", sync));
+	},
+	{ immediate: true, flush: "post" },
+);
 
 function step(direction: number) {
 	// Keep part of the previous viewport visible as a reference when comparing adjacent columns.
-	emit("scrollTo", props.left + direction * Math.round(props.viewport * 0.75));
+	props.scroller?.scrollTo({ left: left.value + direction * Math.round(props.viewport * 0.75) });
 }
 function seek(event: Event) {
-	if (event.target instanceof HTMLInputElement) emit("scrollTo", event.target.valueAsNumber);
+	if (event.target instanceof HTMLInputElement) props.scroller?.scrollTo({ left: event.target.valueAsNumber });
 }
 </script>
 

@@ -31,6 +31,7 @@ import {
 	summaryModelRankings,
 	summaryProviderRankings,
 } from "../logic/UsageOverviewLogic";
+import { loadChartEngine } from "./charts/AsyncChart";
 import UsageSeriesCard from "./UsageSeriesCardComponent.vue";
 import UsageMetrics from "./UsageMetricsCardsComponent.vue";
 import UsageTopModels from "./UsageTopModelsComponent.vue";
@@ -70,6 +71,7 @@ const overview = createUsageOverviewStore(),
 const page = inject(currentPageKey, null);
 const section = computed(() => usageSection(page?.value ?? "new_usage"));
 const effectiveUser = computed(() => (admin.value ? selectedUser.value : (auth.state.session?.user_id ?? null)));
+const activityVisible = computed(() => section.value !== "quota" && (section.value !== "accounts" || accountAdmin.value));
 /**
  * 当前页面的查询：Global 视图下的全局用量，普通用户收敛到自己的 user_id。
  *
@@ -79,11 +81,11 @@ const effectiveUser = computed(() => (admin.value ? selectedUser.value : (auth.s
 const query = computed<UsageQuery | null>(() => {
 	const from = date.value.from,
 		to = date.value.to;
-	if (!from || !to || !auth.state.session) return null;
+	if (!from || !to || !auth.state.session || view.value !== "global") return null;
 	return { entity: "global", from, to, selected: effectiveUser.value ? [effectiveUser.value] : [] };
 });
 const detailView = computed<UsageDetailView | null>(() => {
-	if (view.value !== "global") return null;
+	if (!activityVisible.value || view.value !== "global") return null;
 	if (section.value === "models") return "models";
 	if (section.value === "keys") return "api_keys";
 	if (section.value === "endpoints") return "endpoints";
@@ -92,36 +94,26 @@ const detailView = computed<UsageDetailView | null>(() => {
 	if (section.value === "cost") return "models";
 	return null;
 });
-async function loadActiveDetail() {
-	if (section.value === "accounts" && !accountAdmin.value) return;
+function loadActiveSection() {
 	const active = detailView.value,
 		range = query.value;
-	if (!range || !active || !overview.state.summary || overview.state.detailLoading[active] || overview.state.details[active]) return;
-	// 图与折叠列表共用同一份明细；detail 按花费排序，只取第一页会让免费但用量大的模型
-	// 从趋势图里整段消失，所以这里一次把该维度的分页取齐。
-	await overview.loadCompleteDetail(range, active);
+	if (range && active) void overview.loadSection(range, active, section.value === "cost");
 }
 watch(
-	() => [date.value.from?.getTime(), date.value.to?.getTime(), effectiveUser.value, auth.state.session, view.value],
-	async () => {
-		exportData.value = null;
-		const range = query.value;
-		if (!range || view.value !== "global") {
-			overview.reset();
-			dateChanging.value = false;
-			return;
-		}
-		await overview.loadSummary(range);
-		if (!overview.state.loading) dateChanging.value = false;
-		// 日期变化时当前分区的 detail 已被 summary 重置，只有仍停在明细分区才需要补拉第一页。
-		await loadActiveDetail();
+	[query, section, detailView],
+	([range], [previous]) => {
+		if (range !== previous) exportData.value = null;
+		if (!range || !detailView.value) overview.reset();
+		else loadActiveSection();
 	},
 	{ immediate: true },
 );
-watch([section, view], async () => {
-	if (view.value !== "global") return;
-	await loadActiveDetail();
-});
+watch(
+	() => overview.state.loading,
+	(loading) => {
+		if (!loading) dateChanging.value = false;
+	},
+);
 watch(
 	() => [admin.value, auth.state.session?.user_id],
 	() => {
@@ -129,7 +121,19 @@ watch(
 	},
 	{ immediate: true },
 );
-void catalog.initialize(admin.value);
+let catalogStarted = false;
+watch(
+	activityVisible,
+	(visible) => {
+		if (visible && !catalogStarted) {
+			catalogStarted = true;
+			void loadChartEngine().catch(() => undefined);
+			void catalog.initialize(admin.value);
+			void app.ensureTeams();
+		}
+	},
+	{ immediate: true },
+);
 onBeforeUnmount(() => {
 	overview.reset();
 	catalog.dispose();
@@ -186,7 +190,10 @@ const models = computed(() => summaryModelRankings(overview.state.summary)),
 	groups = computed(() => summaryModelRankings(overview.state.summary, true)),
 	providers = computed(() => summaryProviderRankings(overview.state.summary)),
 	keys = computed(() => summaryKeyRankings(overview.state.summary));
-const metadata = computed(() => overview.state.summary?.metadata ?? emptyUsageMetadata());
+const activeData = computed(() =>
+	section.value === "cost" ? overview.state.summary : detailView.value ? overview.state.details[detailView.value] : null,
+);
+const metadata = computed(() => activeData.value?.metadata ?? emptyUsageMetadata());
 /** 所选范围里的每一天；缺数据的日子也要在图上占位，所以先补齐再交给图表。 */
 const dayRange = computed(() => (date.value.from && date.value.to ? usageDayRange(date.value.from, date.value.to) : ([] as string[])));
 /** 用量工作台常用的几档区间；日期选择器仍负责任意自定义区间。 */
@@ -201,43 +208,29 @@ function widenToThirtyDays(): void {
 	if (option) applyPreset(option);
 }
 /** 请求失败时不能只留一张全零的指标卡，读者会把它当成“这段时间没有用量”。 */
-const usageError = computed(() => overview.state.error ?? overview.state.fullError);
+const sectionError = computed(
+	() =>
+		(section.value === "cost" ? overview.state.summaryError : null) ??
+		(detailView.value ? overview.state.detailErrors[detailView.value] : null),
+);
+const usageError = computed(() => sectionError.value ?? overview.state.fullError);
 const hasNoUsage = computed(
 	() =>
-		Boolean(overview.state.summary) &&
-		!overview.state.loading &&
+		Boolean(activeData.value) &&
 		!usageError.value &&
 		(metadata.value.total_api_requests ?? 0) === 0 &&
 		(metadata.value.total_spend ?? 0) === 0,
 );
-async function retry(): Promise<void> {
-	const range = query.value;
-	if (!range || overview.state.loading) return;
-	if (!overview.state.error && overview.state.fullError) {
-		await openExport();
-		return;
-	}
-	await overview.loadSummary(range);
-	await loadActiveDetail();
+function retry() {
+	if (sectionError.value) loadActiveSection();
+	else if (overview.state.fullError) void openExport();
 }
-/** 汇总或分模型明细还没回来时，Cost 页的两张堆叠图先显示骨架而不是“没有用量”。 */
-/**
- * summary 返回后到详情请求真正挂上 loading 之间还有一帧。把这段交接期也视为 pending，
- * 否则组件会以空数组 + loading=false 先显示“暂无数据”，再换成真实内容。
- */
 function detailPending(active: UsageDetailView): boolean {
-	return (
-		overview.state.loading ||
-		Boolean(overview.state.detailLoading[active]) ||
-		Boolean(overview.state.summary && !overview.state.details[active] && !overview.state.error)
-	);
+	return Boolean(overview.state.detailLoading[active]);
 }
 const costSeriesLoading = computed(() => detailPending("models"));
 function detailHasMore(active: UsageDetailView): boolean {
 	return Boolean(overview.state.details[active]?.metadata.has_more);
-}
-function detailLoadingMore(active: UsageDetailView): boolean {
-	return Boolean(overview.state.detailLoading[active]);
 }
 async function loadMore(active: UsageDetailView) {
 	const detail = overview.state.details[active],
@@ -269,7 +262,7 @@ function changeDate(value: DateRangeValue) {
 	// 日期选择器会先发原值、再发一次对齐到当天的值。去重也避免重复点击当前预设后一直停留在加载状态。
 	const normalized = adjustDateRange(value);
 	if (normalized.from?.getTime() === date.value.from?.getTime() && normalized.to?.getTime() === date.value.to?.getTime()) return;
-	dateChanging.value = true;
+	dateChanging.value = section.value === "cost" && view.value === "global";
 	date.value = normalized;
 }
 function icon(value: unknown) {
@@ -297,7 +290,7 @@ function icon(value: unknown) {
 			<template #title>{{ t("Failed to load usage data") }}</template>
 			{{ usageError }}
 			<template #action
-				><UiButton size="small" :loading="overview.state.loading" @click="retry">{{ t("Retry") }}</UiButton></template
+				><UiButton size="small" @click="retry">{{ t("Retry") }}</UiButton></template
 			>
 		</UiAlert>
 		<template v-if="section === 'quota'">
@@ -378,7 +371,7 @@ function icon(value: unknown) {
 							}}</UiButton></template
 						>
 					</UiAlert>
-					<div v-show="section === 'cost'" class="usage-global-cost">
+					<div v-if="section === 'cost'" class="usage-global-cost">
 						<UsageMetrics
 							class="usage-global-wide"
 							:metadata="metadata"
@@ -431,7 +424,7 @@ function icon(value: unknown) {
 						entity-kind="model"
 						:loading="detailPending('models')"
 						:has-more="detailHasMore('models')"
-						:loading-more="detailLoadingMore('models')"
+						:loading-more="detailPending('models')"
 						:series="modelSeries"
 						:dates="dayRange"
 						:query="query"
@@ -444,7 +437,7 @@ function icon(value: unknown) {
 						entity-kind="key"
 						:loading="detailPending('api_keys')"
 						:has-more="detailHasMore('api_keys')"
-						:loading-more="detailLoadingMore('api_keys')"
+						:loading-more="detailPending('api_keys')"
 						:series="keySeries"
 						:dates="dayRange"
 						:query="query"
@@ -464,7 +457,7 @@ function icon(value: unknown) {
 						entity-kind="account"
 						:loading="detailPending('upstream_accounts')"
 						:has-more="detailHasMore('upstream_accounts')"
-						:loading-more="detailLoadingMore('upstream_accounts')"
+						:loading-more="detailPending('upstream_accounts')"
 						:series="accountSeries"
 						:dates="dayRange"
 						:query="query"

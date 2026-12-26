@@ -10,6 +10,20 @@ afterEach(() => {
 });
 
 describe("会话列表生命周期", () => {
+	it("其它会话的变更通知不会重绘未变的列表，详情仍获得刷新信号", async () => {
+		const list = vi
+			.fn()
+			.mockResolvedValueOnce(page)
+			.mockResolvedValue({ ...page, data: [] });
+		const store = createSessionsListStore({ list, socket: () => () => {} });
+		store.select("limit=30");
+		store.start();
+		await Promise.resolve();
+		await store.refresh();
+		expect(store.state.page?.data).toBe(page.data);
+		expect(store.state.revision).toBe(2);
+		store.dispose();
+	});
 	it("切换筛选中止旧请求，迟到的结果既不能覆盖当前游标也不触发详情刷新", async () => {
 		let resolve!: (value: SessionsPage) => void;
 		const delayed = new Promise<SessionsPage>((done) => {

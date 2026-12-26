@@ -120,6 +120,19 @@
 .application-mobile-menu-button {
 	display: none;
 }
+.application-page-status {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	padding: 48px var(--ui-page-padding);
+	color: var(--ui-text-secondary);
+}
+.application-page-status button {
+	color: var(--ui-primary);
+	text-decoration: underline;
+	cursor: pointer;
+}
 .application-main:focus {
 	outline: none;
 }

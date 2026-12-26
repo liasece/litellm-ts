@@ -12,7 +12,7 @@ import { getServerRootPath } from "../../platform/support/ApiEnvironmentSupport"
 import { applicationStoreKey, createApplicationStore } from "../stores/ApplicationStore";
 import { dashboardPageFromUrl, pageTitle } from "../logic/NavigationLogic";
 import { currentPageKey } from "../logic/PageContext";
-import { isRegisteredPage, pageComponent } from "../ui/PageRegistry";
+import { isRegisteredPage, pageComponent, preloadPage } from "../ui/PageRegistry";
 import ApplicationBrandLogo from "./ApplicationBrandLogo.vue";
 import ApplicationShell from "./ApplicationShell.vue";
 import NotificationLayerComponent from "../../notifications/ui/NotificationLayerComponent.vue";
@@ -41,6 +41,14 @@ const page = computed(() => {
 });
 const legacyRoot = computed(() => route.path.replace(/\/+$/, "") === uiBase.value);
 provide(currentPageKey, page);
+// The configured root selects the URL. Load only static code alongside session validation.
+// Auth still gates component setup, data access and the final role-dependent destination.
+watch(
+	() => auth.state.config,
+	(config) => {
+		if (config && !config.admin_ui_disabled) preloadPage(page.value);
+	},
+);
 watch(
 	[locale, page],
 	() => {

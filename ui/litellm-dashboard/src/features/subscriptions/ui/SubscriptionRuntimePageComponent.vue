@@ -11,7 +11,7 @@ import CliProxyAccounts from "../../cliproxy/ui/CliProxyAccountsComponent.vue";
 import CliProxyLogViewer from "../../cliproxy/ui/CliProxyLogViewerComponent.vue";
 import CliProxyDialogs from "../../cliproxy/ui/CliProxyDialogsComponent.vue";
 import "../../cliproxy/ui/CliProxyStyles.css";
-const store = createCliProxyStore();
+const store = createCliProxyStore("runtime");
 const state = store.state;
 const visitedTabs = reactive(new Set(["overview"]));
 watch(
@@ -37,7 +37,7 @@ onBeforeUnmount(store.dispose);
 		<UiAlert v-if="state.status?.last_error" type="warning" :title="state.status.last_error" />
 		<CliProxyTabs v-model="state.activeTab" :items="tabs" />
 		<CliProxyOverview v-show="state.activeTab === 'overview'" :store="store" />
-		<CliProxyAccounts v-show="state.activeTab === 'accounts'" :store="store" />
+		<CliProxyAccounts v-if="visitedTabs.has('accounts')" v-show="state.activeTab === 'accounts'" :store="store" />
 		<CliProxyLogViewer
 			v-if="visitedTabs.has('logs')"
 			v-show="state.activeTab === 'logs'"

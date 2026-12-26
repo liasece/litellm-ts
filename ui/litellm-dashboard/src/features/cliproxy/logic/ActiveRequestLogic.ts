@@ -23,8 +23,20 @@ export interface ActiveRequestsTarget {
  * @param authIndex - 订阅账号 ID（`Account.auth_index`）
  */
 export function activeRequestsForAccount(requests: readonly LogEntry[], authIndex: string): LogEntry[] {
-	return requests.filter((request) => {
-		const account = request.upstream_account;
-		return account !== undefined && account !== null && account.kind === "subscription" && account.id === authIndex;
-	});
+	return requests.filter((request) => subscriptionAccountId(request) === authIndex);
+}
+
+function subscriptionAccountId(request: LogEntry) {
+	const account = request.upstream_account;
+	return account?.kind === "subscription" ? account.id : undefined;
+}
+
+/** 所有额度卡共享一遍统计，打开抽屉才提取对应行。 */
+export function countActiveRequests(requests: readonly LogEntry[]): ReadonlyMap<string, number> {
+	const counts = new Map<string, number>();
+	for (const request of requests) {
+		const id = subscriptionAccountId(request);
+		if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1);
+	}
+	return counts;
 }

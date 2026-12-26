@@ -25,6 +25,9 @@ import UiEmptyState from "../../../../platform/ui/UiEmptyState.vue";
 import UiLucideIcon from "../../../../platform/ui/UiLucideIcon.vue";
 import ModelName from "../../../../providers/ui/ModelNameComponent.vue";
 import SessionTimelineLazyContentComponent from "./SessionTimelineLazyContentComponent.vue";
+// 时间线可从会话页或日志列表直接打开，不能依赖日志详情抽屉先加载。
+import "../LogDetailsStyles.css";
+import "../PrettyMessagesStyles.css";
 import "./SessionTimelineStyles.css";
 import "./SessionContextStyles.css";
 const props = defineProps<{ open: boolean; sessionGroup: SessionGroupRef; teamId?: string; branchId?: string; managedLineage?: boolean }>();

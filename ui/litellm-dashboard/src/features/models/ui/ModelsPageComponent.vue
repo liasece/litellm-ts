@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { pageTitle } from "../../application/logic/NavigationLogic";
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import UiAccessDenied from "../../platform/ui/UiAccessDenied.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDialog from "../../platform/ui/UiDialog.vue";
+import UiAlert from "../../platform/ui/UiAlert.vue";
+import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiPageHeader from "../../platform/ui/UiPageHeader.vue";
 import UiHeroIcon from "../../platform/ui/UiHeroIcon.vue";
@@ -22,8 +24,8 @@ import ModelPriceData from "./ModelPriceDataComponent.vue";
 import ModelActionsDialog from "./ModelActionsDialogComponent.vue";
 import ModelAliasConvertDialog from "./ModelAliasConvertDialogComponent.vue";
 import ModelDetailsDrawer from "./ModelDetailsDrawerComponent.vue";
-import { emptyModelCatalog, type DisplayProxyModel } from "../support/ModelModels";
-import { loadModelCatalog } from "../data/ModelCatalogData";
+import type { DisplayProxyModel } from "../support/ModelModels";
+import { createModelCatalogData } from "../data/ModelCatalogData";
 import { modelsApi } from "../data/ModelsData";
 import { createModelsStore } from "../stores/ModelsStore";
 import { createModelHealthStore } from "../stores/ModelHealthStore";
@@ -37,10 +39,15 @@ import "./ModelOperationsStyles.css";
 const auth = useAuthenticationStore(),
 	route = useRoute(),
 	router = useRouter(),
-	catalog = reactive(emptyModelCatalog()),
+	resources = createModelCatalogData(),
+	catalog = resources.catalog,
 	store = createModelsStore(),
 	health = createModelHealthStore();
-const ready = ref(false),
+const mounted = ref(false),
+	ready = ref(false),
+	routerFailed = ref(false),
+	retry = ref(0),
+	editorReady = ref(false),
 	lastRefreshed = ref(""),
 	selected = ref<string | null>(null),
 	action = ref<"fallback" | "override" | "settings" | "delete" | null>(null),
@@ -115,13 +122,17 @@ async function credentials() {
 function credential() {
 	if (admin.value) void router.push(dashboardHref("models-credentials", uiBase.value));
 }
+function pricesReloaded() {
+	if (initialRows) void refresh();
+}
 function created() {
 	addOpen.value = false;
 	void refresh();
 }
 watch(
-	() => store.state.rows.map((model) => model.model_info.id ?? "").join("|"),
-	() => {
+	() => (section.value === "models" && !denied.value ? store.state.rows.map((model) => model.model_info.id ?? "").join("|") : ""),
+	(ids) => {
+		if (!ids) return;
 		health.initialize(store.state.rows.map((model) => model.model_info.id ?? ""));
 		void health.hydrate();
 	},
@@ -138,6 +149,32 @@ watch(
 	},
 	{ immediate: true },
 );
+let initialRows: Promise<void> | undefined;
+watch([mounted, section, denied, retry], async ([active, current, accessDenied], _, cleanup) => {
+	ready.value = false;
+	routerFailed.value = false;
+	if (!active || accessDenied) return;
+	const controller = new AbortController();
+	cleanup(() => controller.abort());
+	// 重试策略与 Codex 的候选沿用部署列表。价格、凭据和别名分区不使用该分页或健康快照。
+	if (current === "models" || current === "retries" || current === "codex-api") initialRows ??= store.load();
+	try {
+		await Promise.all([
+			resources.load(current, controller.signal),
+			current === "models" || current === "retries" ? initialRows : undefined,
+		]);
+		if (!controller.signal.aborted && !disposed) ready.value = true;
+	} catch {
+		if (!controller.signal.aborted && !disposed) routerFailed.value = true;
+	}
+});
+watch([addOpen, selected], async ([adding, id], _, cleanup) => {
+	if (denied.value || (!adding && !id) || editorReady.value) return;
+	const controller = new AbortController();
+	cleanup(() => controller.abort());
+	await resources.load("editor", controller.signal);
+	if (!disposed && !controller.signal.aborted) editorReady.value = true;
+});
 onMounted(async () => {
 	// 旧的 `?page=models&tab=health` 书签改写到分区路径，地址栏与侧边栏选中项保持一致。
 	const legacyTab = typeof route.query.tab === "string" ? route.query.tab : null;
@@ -146,13 +183,11 @@ onMounted(async () => {
 		if (legacyTab === "add-model") addOpen.value = true;
 		await router.replace(dashboardHref(pageByModelSection[legacySection], uiBase.value));
 	}
-	const result = await Promise.allSettled([loadModelCatalog(), store.load()]);
-	if (disposed) return;
-	if (result[0].status === "fulfilled") Object.assign(catalog, result[0].value);
-	ready.value = true;
+	if (!disposed) mounted.value = true;
 });
 onBeforeUnmount(() => {
 	disposed = true;
+	resources.dispose();
 	store.dispose();
 	health.dispose();
 });
@@ -207,8 +242,12 @@ onBeforeUnmount(() => {
 			<ModelCredentials v-else-if="section === 'credentials' && ready" :catalog="catalog" @changed="credentials" />
 			<ModelRetrySettings v-else-if="section === 'retries' && ready" :catalog="catalog" :model-groups="modelGroups" />
 			<ModelAliases v-else-if="section === 'aliases' && ready" :catalog="catalog" @changed="aliasesChanged" />
-			<ModelCodexApi v-else-if="section === 'codex-api' && ready" :catalog="catalog" :model-groups="modelGroups" />
-			<ModelPriceData v-else-if="section === 'prices'" @reloaded="refresh" />
+			<ModelCodexApi v-else-if="section === 'codex-api'" :catalog="catalog" :model-groups="modelGroups" />
+			<ModelPriceData v-else-if="section === 'prices'" @reloaded="pricesReloaded" />
+			<UiAlert v-else-if="routerFailed" type="error" :title="t('Failed to load router settings')">
+				<UiButton @click="retry++">{{ t("Retry") }}</UiButton>
+			</UiAlert>
+			<UiSpinner v-else />
 		</div>
 		<!-- 表单自带「Add Model」提交按钮；弹窗默认页脚的 OK 没有绑定任何动作，点了不会提交也不会关闭，所以整条页脚关掉。 -->
 		<UiDialog
@@ -220,7 +259,7 @@ onBeforeUnmount(() => {
 			@update:open="addOpen = $event"
 		>
 			<ModelAdd
-				v-if="addOpen && ready"
+				v-if="addOpen && ready && editorReady"
 				:catalog="catalog"
 				:admin="admin"
 				:team-admin="teamAdmin"
@@ -229,12 +268,12 @@ onBeforeUnmount(() => {
 				@created="created"
 				@cancel="addOpen = false"
 			/>
+			<UiSpinner v-else-if="addOpen" />
 		</UiDialog>
 		<ModelActionsDialog
 			v-if="action"
 			:mode="action"
 			:model="actionModel"
-			:catalog="catalog"
 			:model-groups="modelGroups"
 			@close="action = null"
 			@changed="refresh"

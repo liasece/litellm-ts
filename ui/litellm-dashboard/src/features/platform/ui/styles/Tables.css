@@ -538,3 +538,8 @@
 		margin-block: 10px;
 	}
 }
+
+.ui-table__virtual-header {
+	position: relative;
+	z-index: 3;
+}

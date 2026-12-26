@@ -158,10 +158,23 @@ it("shares the catalog while both panels are mounted and releases it with the la
 	const pending = Promise.all([chat.load(), comparison.load()]);
 	chat.dispose();
 	await pending;
-	expect(transport).toHaveBeenCalledTimes(2);
+	expect(transport).toHaveBeenCalledOnce();
 	expect(comparison.state.models.map((item) => item.model_group)).toEqual(["alpha"]);
 	comparison.dispose();
 	expect(comparison.state.models).toEqual([]);
+});
+
+it("opening Compare after Chat reuses the visible model list and picks different defaults", async () => {
+	const transport = vi.fn(async () => Response.json([{ model_name: "alpha" }, { model_name: "beta" }]));
+	vi.stubGlobal("fetch", transport);
+	const chat = createPlaygroundCatalogData();
+	await chat.load();
+	const comparison = createPlaygroundCompareStore();
+	await comparison.load();
+	expect(transport).toHaveBeenCalledOnce();
+	expect(comparison.state.comparisons.map((item) => item.model)).toEqual(["alpha", "beta"]);
+	comparison.dispose();
+	chat.dispose();
 });
 
 it("changing one comparison model cancels only its stream", async () => {

@@ -44,8 +44,7 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 		},
 		{ flush: "sync" },
 	);
-	function create(id: string = crypto.randomUUID()): ComparisonInstance {
-		const index = state.comparisons.length;
+	function create(id: string = crypto.randomUUID(), index = state.comparisons.length): ComparisonInstance {
 		return {
 			id,
 			model: catalog.state.models[index % Math.max(catalog.state.models.length, 1)]?.model_group ?? "",
@@ -58,7 +57,7 @@ export function createPlaygroundCompareStore(disabledPersonalKeyCreation = false
 			applyAcrossModels: false,
 		};
 	}
-	state.comparisons = [create("1"), create("2")];
+	state.comparisons = [create("1", 0), create("2", 1)];
 	function touch() {
 		state.comparisons = [...state.comparisons];
 	}

@@ -15,7 +15,8 @@ interface UsageOverviewState {
 	details: Partial<Record<UsageDetailView, UsageDetailResponse>>;
 	loading: boolean;
 	detailLoading: Partial<Record<UsageDetailView, boolean>>;
-	error: string | null;
+	summaryError: string | null;
+	detailErrors: Partial<Record<UsageDetailView, string | null>>;
 	fullLoading: boolean;
 	fullError: string | null;
 }
@@ -39,10 +40,12 @@ export function createUsageOverviewStore(api: UsageInsightsApi = dailyActivityAp
 		details: {},
 		loading: false,
 		detailLoading: {},
-		error: null,
+		summaryError: null,
+		detailErrors: {},
 		fullLoading: false,
 		fullError: null,
 	});
+	let activeQuery: UsageQuery | null = null;
 	let generation = 0;
 	let summaryController: AbortController | null = null;
 	const detailControllers = new Map<UsageDetailView, AbortController>();
@@ -54,25 +57,15 @@ export function createUsageOverviewStore(api: UsageInsightsApi = dailyActivityAp
 	}
 
 	async function loadSummary(query: UsageQuery) {
-		generation += 1;
 		const current = generation;
-		summaryController?.abort();
 		summaryController = new AbortController();
-		fullController?.abort();
-		fullController = null;
-		state.fullLoading = false;
-		state.fullError = null;
-		abortDetails();
 		state.loading = true;
-		state.error = null;
-		state.summary = null;
-		state.details = {};
-		state.detailLoading = {};
+		state.summaryError = null;
 		try {
 			const summary = await api.summary(query, summaryController.signal);
 			if (current === generation) state.summary = summary;
 		} catch (error: unknown) {
-			if (current === generation && !summaryController.signal.aborted) state.error = messageOf(error);
+			if (current === generation) state.summaryError = messageOf(error);
 		} finally {
 			if (current === generation) state.loading = false;
 		}
@@ -84,6 +77,7 @@ export function createUsageOverviewStore(api: UsageInsightsApi = dailyActivityAp
 		const controller = new AbortController();
 		detailControllers.set(view, controller);
 		state.detailLoading = { ...state.detailLoading, [view]: true };
+		state.detailErrors = { ...state.detailErrors, [view]: null };
 		try {
 			const detail = await api.detail(query, view, page, controller.signal);
 			if (current !== generation || controller.signal.aborted) return null;
@@ -98,7 +92,8 @@ export function createUsageOverviewStore(api: UsageInsightsApi = dailyActivityAp
 			state.details = { ...state.details, [view]: merged };
 			return merged;
 		} catch (error: unknown) {
-			if (current === generation && !controller.signal.aborted) state.error = messageOf(error);
+			if (current === generation && !controller.signal.aborted)
+				state.detailErrors = { ...state.detailErrors, [view]: messageOf(error) };
 			return null;
 		} finally {
 			if (current === generation && detailControllers.get(view) === controller) {
@@ -115,8 +110,9 @@ export function createUsageOverviewStore(api: UsageInsightsApi = dailyActivityAp
 	 * `MAX_DETAIL_PAGES` 只防御后端 has_more 异常，正常维度远小于这个页数。
 	 */
 	async function loadCompleteDetail(query: UsageQuery, view: UsageDetailView): Promise<UsageDetailResponse | null> {
+		const current = generation;
 		let detail = await loadDetail(query, view);
-		for (let page = 2; detail?.metadata.has_more && page <= MAX_DETAIL_PAGES; page += 1) {
+		for (let page = 2; current === generation && detail?.metadata.has_more && page <= MAX_DETAIL_PAGES; page += 1) {
 			detail = await loadDetail(query, view, page, true);
 		}
 		return detail;
@@ -140,6 +136,7 @@ export function createUsageOverviewStore(api: UsageInsightsApi = dailyActivityAp
 	}
 
 	function reset() {
+		activeQuery = null;
 		generation += 1;
 		summaryController?.abort();
 		summaryController = null;
@@ -150,10 +147,24 @@ export function createUsageOverviewStore(api: UsageInsightsApi = dailyActivityAp
 		state.details = {};
 		state.loading = false;
 		state.detailLoading = {};
-		state.error = null;
+		state.summaryError = null;
+		state.detailErrors = {};
 		state.fullLoading = false;
 		state.fullError = null;
 	}
 
-	return { state, loadSummary, loadDetail, loadCompleteDetail, loadFull, reset };
+	// 日期和用户由同一个 computed 生成，切换分区时沿用该查询及已取得的模型明细。
+	async function loadSection(query: UsageQuery, view: UsageDetailView, includeSummary: boolean) {
+		if (query !== activeQuery) {
+			reset();
+			activeQuery = query;
+		}
+		// 明细的 metadata 已含整段用量。只有费用页的排行榜需要另取汇总，且不阻塞趋势图。
+		const tasks: Promise<unknown>[] = [];
+		if (includeSummary && !state.loading && !state.summary) tasks.push(loadSummary(query));
+		if (!state.detailLoading[view] && (!state.details[view] || state.detailErrors[view])) tasks.push(loadCompleteDetail(query, view));
+		await Promise.all(tasks);
+	}
+
+	return { state, loadSection, loadDetail, loadFull, reset };
 }

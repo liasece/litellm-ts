@@ -14,15 +14,25 @@ export function createChatHistoryStore(storage?: PlaygroundStorage) {
 		state.storageUnavailable = true;
 	}
 	const active = computed(() => state.conversations.find((item) => item.id === state.activeId) ?? null);
+	// 流式更新立即显示。完整历史的序列化和同步写入合并到固定时间窗口，避免长回复一直得不到保存。
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	function persist() {
-		if (state.storageUnavailable) return;
+		if (timer === undefined) return;
+		clearTimeout(timer);
+		timer = undefined;
 		try {
 			storage?.setItem(key, JSON.stringify(state.conversations));
 		} catch {
 			state.storageUnavailable = true;
 		}
 	}
-	const stop = watch(() => state.conversations, persist, { flush: "post" });
+	const stop = watch(
+		() => state.conversations,
+		() => {
+			if (!state.storageUnavailable && timer === undefined) timer = setTimeout(persist, 500);
+		},
+		{ flush: "sync" },
+	);
 	function select(id: string | null) {
 		state.activeId = id && state.conversations.some((item) => item.id === id) ? id : null;
 		return state.activeId === id;
@@ -83,9 +93,12 @@ export function createChatHistoryStore(storage?: PlaygroundStorage) {
 	function remove(id: string) {
 		state.conversations = state.conversations.filter((item) => item.id !== id);
 		if (state.activeId === id) state.activeId = null;
+		persist();
 	}
 	function rename(id: string, title: string) {
-		if (title.trim()) update(id, (item) => ({ ...item, title: title.trim(), updatedAt: Date.now() }));
+		if (!title.trim()) return;
+		update(id, (item) => ({ ...item, title: title.trim(), updatedAt: Date.now() }));
+		persist();
 	}
 	function dispose() {
 		persist();

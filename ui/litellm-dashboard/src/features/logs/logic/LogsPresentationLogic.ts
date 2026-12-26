@@ -88,6 +88,8 @@ export function tokenDataPending(log: LogEntry): boolean {
 	const metrics = tokenMetrics(log);
 	return isInProgressLog(log) && metrics.cacheRead === 0 && metrics.input === 0 && metrics.output === 0;
 }
+// 日志与会话表每次刷新都要格式化整页时间，按语言和显示精度共享格式器。
+const timeFormats = new Map<string, Intl.DateTimeFormat>();
 /**
  * 把日志时间转成本地时区的可读时间。
  *
@@ -101,8 +103,10 @@ export function localLogTime(value: string | null | undefined, milliseconds = fa
 	try {
 		const date = new Date(value);
 		if (!Number.isFinite(date.getTime())) return t("Invalid time");
-		return date
-			.toLocaleString(locale.value, {
+		const key = locale.value + (milliseconds ? "-ms" : "");
+		let formatter = timeFormats.get(key);
+		if (!formatter) {
+			formatter = new Intl.DateTimeFormat(locale.value, {
 				year: "numeric",
 				month: "2-digit",
 				day: "2-digit",
@@ -111,8 +115,10 @@ export function localLogTime(value: string | null | undefined, milliseconds = fa
 				second: "2-digit",
 				hour12: false,
 				...(milliseconds ? { fractionalSecondDigits: 3 as const } : {}),
-			})
-			.replace(",", "");
+			});
+			timeFormats.set(key, formatter);
+		}
+		return formatter.format(date).replace(",", "");
 	} catch {
 		return t("Error converting time");
 	}

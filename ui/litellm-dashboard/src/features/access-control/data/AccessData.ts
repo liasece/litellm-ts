@@ -17,6 +17,9 @@ function queryPath(path: string, values: Record<string, string | number | null |
 export function queryUsers(params: URLSearchParams, signal?: AbortSignal): Promise<unknown> {
 	return requestJson("/user/list" + (params.size ? "?" + params : ""), { signal });
 }
+export function queryAvailableRoles(signal?: AbortSignal) {
+	return requestJson("/user/available_roles", { signal }, (value) => recordSchema.parse(value));
+}
 export function queryTeams(signal?: AbortSignal) {
 	return requestJson("/team/list", { signal });
 }

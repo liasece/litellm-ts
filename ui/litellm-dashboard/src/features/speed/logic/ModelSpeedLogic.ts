@@ -183,6 +183,9 @@ export function formatTps(value: number | null): string {
 	return value.toFixed(1);
 }
 
+// 全页的时间桶与横轴刻度共用同一种格式，只保留当前语言、粒度和时区的格式器。
+let lastFormat: { language: string; bucket: SpeedBucket; timezone: string; formatter: Intl.DateTimeFormat } | undefined;
+
 /**
  * 时间桶的本地时间标签。
  * @param timestamp - 桶起点的毫秒时间戳
@@ -194,11 +197,17 @@ export function formatSpeedBucketLabel(timestamp: number, bucket: SpeedBucket, t
 	if (Number.isNaN(date.getTime())) {
 		return "";
 	}
-	const options: Intl.DateTimeFormatOptions =
-		bucket === "hour"
-			? { timeZone: timezone, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }
-			: { timeZone: timezone, month: "2-digit", day: "2-digit" };
-	return new Intl.DateTimeFormat(locale.value, options).format(date);
+	const language = locale.value;
+	if (!lastFormat || lastFormat.language !== language || lastFormat.bucket !== bucket || lastFormat.timezone !== timezone) {
+		const formatter = new Intl.DateTimeFormat(language, {
+			timeZone: timezone,
+			month: "2-digit",
+			day: "2-digit",
+			...(bucket === "hour" ? ({ hour: "2-digit", minute: "2-digit", hour12: false } as const) : {}),
+		});
+		lastFormat = { language, bucket, timezone, formatter };
+	}
+	return lastFormat.formatter.format(date);
 }
 
 /**

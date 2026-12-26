@@ -27,7 +27,6 @@ import LogsPaginationComponent from "./LogsPaginationComponent.vue";
 import LogsTableComponent from "./LogsTableComponent.vue";
 import LogsProviderWarningsComponent from "./LogsProviderWarningsComponent.vue";
 import LogsSettingsDialogComponent from "./LogsSettingsDialogComponent.vue";
-import KeyDetailDrawerComponent from "../../virtual-keys/ui/KeyDetailDrawerComponent.vue";
 import { keyInfo } from "../../virtual-keys/data/VirtualKeysData";
 import { safeKeySearch } from "../../virtual-keys/logic/KeySearchLogic";
 import notificationManager from "../../notifications/logic/NotificationManager";
@@ -59,18 +58,13 @@ const selectedPosition = computed(() => {
 	const requestId = selectedLog.value?.request_id ?? "";
 	return filteredLogPosition(list.page.value.data, requestId, list.state.currentPage, list.state.pageSize, list.page.value.total);
 });
-const auxiliary = import.meta.glob("./auxiliary/*Component.vue") as Record<string, () => Promise<{ default: Component }>>;
-const detailFiles = import.meta.glob("./details/*Component.vue") as Record<string, () => Promise<{ default: Component }>>;
-const details = detailFiles["./details/LogDetailsDrawerComponent.vue"]
-	? defineAsyncComponent(detailFiles["./details/LogDetailsDrawerComponent.vue"])
-	: null;
-// The session drawer lives in details/session, which the details glob above does not match.
+const KeyDetailDrawerComponent = defineAsyncComponent(() => import("../../virtual-keys/ui/KeyDetailDrawerComponent.vue"));
+const LogDetailsDrawerComponent = defineAsyncComponent(() => import("./details/LogDetailsDrawerComponent.vue"));
 const simulationDrawer = defineAsyncComponent(() => import("./details/session/SessionSimulationDrawerComponent.vue"));
-const auxiliaryComponents = Object.fromEntries(Object.entries(auxiliary).map(([name, load]) => [name, defineAsyncComponent(load)]));
-const auxiliaryTabs = [
-	{ key: "deleted-keys", file: "DeletedKeysComponent" },
-	{ key: "deleted-teams", file: "DeletedTeamsComponent" },
-];
+const auxiliaryTabs: Record<string, Component> = {
+	"deleted-keys": defineAsyncComponent(() => import("./auxiliary/DeletedKeysComponent.vue")),
+	"deleted-teams": defineAsyncComponent(() => import("./auxiliary/DeletedTeamsComponent.vue")),
+};
 const selectedKeyInfo = ref<VirtualKey | null>(null),
 	selectedKeyHash = ref<string | null>(null),
 	keyDrawerOpen = ref(false);
@@ -400,10 +394,15 @@ function tab(value: string) {
 watch([() => list.state.selectedRequestId, () => list.page.value.data, () => list.state.loading], () => void restoreSelectedLog(), {
 	immediate: true,
 });
-onMounted(() => {
-	list.start();
-	void settings.load();
-});
+onMounted(list.start);
+onMounted(() => void application.ensureTeams());
+watch(
+	drawerOpen,
+	(open) => {
+		if (open && !settings.state.loaded && !settings.state.loading) void settings.load();
+	},
+	{ immediate: true },
+);
 onBeforeUnmount(() => {
 	list.dispose();
 	settings.dispose();
@@ -513,6 +512,7 @@ watch(
 					></LogsListCardComponent>
 				</div>
 				<KeyDetailDrawerComponent
+					v-if="selectedKeyHash"
 					v-model:open="keyDrawerOpen"
 					:key-data="selectedKeyInfo"
 					:back-button-text="t('Back to Logs')"
@@ -521,17 +521,14 @@ watch(
 					@deleted="closeKey"
 				/>
 			</div>
-			<div v-for="item in auxiliaryTabs" :key="item.key" :hidden="list.state.activeTab !== item.key">
-				<component
-					:is="auxiliaryComponents['./auxiliary/' + item.file + '.vue']"
-					:is-active="list.state.activeTab !== 'request logs'"
-				/>
-			</div>
+			<!-- 删除记录页首次打开才请求数据，切回时保留筛选和分页。 -->
+			<KeepAlive>
+				<component v-if="auxiliaryTabs[list.state.activeTab]" :is="auxiliaryTabs[list.state.activeTab]" />
+			</KeepAlive>
 		</UiTabs>
 		<LogsSettingsDialogComponent :store="settings" />
-		<component
-			:is="details"
-			v-if="details"
+		<LogDetailsDrawerComponent
+			v-if="selectedLog"
 			:open="drawerOpen"
 			:log="selectedLog"
 			:session-group="selectedSession"
@@ -540,7 +537,7 @@ watch(
 			:team-id="list.state.filters['Team ID'] || undefined"
 			:start-time="list.state.startUnbounded ? undefined : utcApiDate(list.state.startTime)"
 			:position="selectedPosition"
-			:upstream-logs-enabled="settings.state.storeUpstream"
+			:upstream-logs-enabled="settings.state.loaded ? settings.state.storeUpstream : undefined"
 			@close="closeDrawer"
 			@select="selectLog"
 			@refresh="list.refresh"

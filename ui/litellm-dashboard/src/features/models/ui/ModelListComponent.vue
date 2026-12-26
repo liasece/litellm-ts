@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import UiPagination from "../../platform/ui/UiPagination.vue";
 import { dashboardHref } from "../../application/logic/NavigationLogic";
+import { useCompactViewport } from "../../platform/logic/CompactViewport";
 import { t } from "@/features/platform/i18n/Locale";
 import { computed, ref, shallowReactive, watch } from "vue";
 import { copyText } from "../../content/logic/ClipboardLogic";
@@ -33,6 +34,7 @@ import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/sup
 import type { UiTableColumn, UiTableRow, UiTableSort } from "../../platform/support/UiTypes";
 import type { ModelsStore } from "../stores/ModelsStore";
 import type { ModelHealthStore } from "../stores/ModelHealthStore";
+const compact = useCompactViewport("(max-width: 640px)");
 const props = defineProps<{
 	store: ModelsStore;
 	catalog: ModelCatalog;
@@ -559,7 +561,7 @@ async function all() {
 			<span v-if="healthFilter !== 'all'" class="ui-text-secondary">{{
 				t("Matches on this page: {count}", { count: rows.length })
 			}}</span>
-			<div class="model-mobile-controls">
+			<div v-if="compact" class="model-mobile-controls">
 				<UiHeaderFilterButton
 					:label="t('Models')"
 					:button-text="t('Filters')"
@@ -577,7 +579,7 @@ async function all() {
 				/>
 			</div>
 			<UiActiveFilters
-				v-if="activeFilters.length"
+				v-if="compact && activeFilters.length"
 				class="model-mobile-active"
 				layout="inline"
 				:filters="activeFilters"
@@ -586,6 +588,7 @@ async function all() {
 			/>
 		</div>
 		<UiTable
+			v-if="!compact"
 			class="model-desktop-table"
 			:columns="tableColumns"
 			:rows="tableRows"
@@ -801,7 +804,7 @@ async function all() {
 				</tr>
 			</template>
 		</UiTable>
-		<div class="model-mobile-only">
+		<div v-else class="model-mobile-only">
 			<div v-if="store.state.loading" class="model-cards-state">{{ t("🚅 Loading models...") }}</div>
 			<div v-else-if="!rows.length" class="model-cards-state">
 				<ModelListEmptyState

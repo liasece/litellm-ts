@@ -22,16 +22,23 @@ watch(
 	},
 	{ immediate: true },
 );
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
 function input(type: "logo" | "favicon", value: unknown) {
 	if (type === "logo") logo.value = String(value ?? "");
 	else favicon.value = String(value ?? "");
-	application.state.themePreview = { logo_url: logo.value || null, favicon_url: favicon.value || null };
+	// 更新地址会立即触发浏览器下载，等用户暂停输入再预览。
+	clearTimeout(previewTimer);
+	previewTimer = setTimeout(() => {
+		application.state.themePreview = { logo_url: logo.value || null, favicon_url: favicon.value || null };
+	}, 250);
 }
 onBeforeUnmount(() => {
+	clearTimeout(previewTimer);
 	application.state.themePreview = null;
 });
 async function save(reset = false) {
 	if (pending.value || application.state.themeStatus !== "ready") return;
+	clearTimeout(previewTimer);
 	const next = { logo_url: reset ? "" : logo.value, favicon_url: reset ? "" : favicon.value };
 	pending.value = true;
 	try {

@@ -34,7 +34,7 @@ const auth = useAuthenticationStore(),
 	deleting = ref<AccessOrganization | null>(null),
 	detailId = ref(""),
 	edit = ref(false),
-	directory = accessCatalogData(),
+	directory = accessCatalogData("organizations"),
 	{ catalog } = directory;
 const store = createOrganizationsStore(() => ({ id: orgId.value, alias: alias.value }), refreshDirectory),
 	{ state, rows } = store;

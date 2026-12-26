@@ -14,24 +14,24 @@ export function createBuiltinCapabilitiesStore(api: BuiltinCapabilitiesApi = bui
 		saving: false,
 		errors: {} as Record<string, string>,
 	});
-	let disposed = false;
+	const lifetime = new AbortController();
 	async function initialize() {
 		void api
-			.credentials()
+			.credentials(lifetime.signal)
 			.then((values) => {
-				if (!disposed) state.credentials = values;
+				if (!lifetime.signal.aborted) state.credentials = values;
 			})
 			.catch(() => undefined);
 		try {
-			const value = await api.load();
-			if (!disposed) {
+			const value = await api.load(lifetime.signal);
+			if (!lifetime.signal.aborted) {
 				state.data = value;
 				state.capabilities = structuredClone(value.capabilities);
 			}
 		} catch {
-			if (!disposed) notificationManager.fromBackend(t("Failed to load built-in capabilities"));
+			if (!lifetime.signal.aborted) notificationManager.fromBackend(t("Failed to load built-in capabilities"));
 		} finally {
-			if (!disposed) state.loading = false;
+			if (!lifetime.signal.aborted) state.loading = false;
 		}
 	}
 	async function save() {
@@ -40,16 +40,16 @@ export function createBuiltinCapabilitiesStore(api: BuiltinCapabilitiesApi = bui
 		state.saving = true;
 		try {
 			const value = await api.save(builtinCapabilitiesFormValues(state.capabilities));
-			if (!disposed) {
+			if (!lifetime.signal.aborted) {
 				state.data = value;
 				state.capabilities = structuredClone(value.capabilities);
 				notificationManager.success("Built-in capabilities updated");
 			}
 		} catch (error: unknown) {
-			if (!disposed)
+			if (!lifetime.signal.aborted)
 				notificationManager.fromBackend(error instanceof Error ? error.message : t("Failed to update built-in capabilities"));
 		} finally {
-			if (!disposed) state.saving = false;
+			if (!lifetime.signal.aborted) state.saving = false;
 		}
 	}
 	return {
@@ -57,7 +57,7 @@ export function createBuiltinCapabilitiesStore(api: BuiltinCapabilitiesApi = bui
 		initialize,
 		save,
 		dispose: () => {
-			disposed = true;
+			lifetime.abort();
 		},
 	};
 }

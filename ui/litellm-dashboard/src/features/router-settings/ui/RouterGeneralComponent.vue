@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { configFieldDescription, configFieldLabel } from "../logic/RouterSettingsLabels";
 import { t } from "@/features/platform/i18n/Locale";
-import { onMounted, reactive, ref } from "vue";
+import { onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiCard from "../../platform/ui/UiCard.vue";
 import UiInput from "../../platform/ui/UiInput.vue";
@@ -18,22 +18,35 @@ const fields = ref<ProxyConfigField[]>([]),
 	candidates = ref<{ value: string; label: string }[]>([]);
 const loading = ref(false),
 	failed = ref(false);
+let request: AbortController | undefined;
+onBeforeUnmount(() => request?.abort());
 async function load() {
 	if (loading.value) return;
+	request?.abort();
+	const current = new AbortController();
+	request = current;
 	loading.value = true;
 	failed.value = false;
-	const results = await Promise.allSettled([routerSettingsData.general(), routerSettingsData.candidates()]);
-	loading.value = false;
-	if (results[0].status === "rejected") {
-		failed.value = true;
-		return;
+	// 只有搜索目标选择器需要模型目录。目录的失败和延迟都不应挡住其他配置项。
+	void routerSettingsData
+		.candidates(current.signal)
+		.then((models) => {
+			if (current.signal.aborted) return;
+			candidates.value = models.map((value) => ({
+				value: value.model_name,
+				label: (value.type === "alias" ? "Alias" : t("Model")) + ": " + value.model_name,
+			}));
+		})
+		.catch(() => undefined);
+	try {
+		const result = await routerSettingsData.general(current.signal);
+		if (!current.signal.aborted) fields.value = result;
+	} catch {
+		if (!current.signal.aborted) failed.value = true;
+		current.abort();
+	} finally {
+		loading.value = false;
 	}
-	fields.value = results[0].value;
-	if (results[1].status === "fulfilled")
-		candidates.value = results[1].value.map((value) => ({
-			value: value.model_name,
-			label: (value.type === "alias" ? "Alias" : t("Model")) + ": " + value.model_name,
-		}));
 }
 onMounted(load);
 const pending = reactive(new Set<string>());

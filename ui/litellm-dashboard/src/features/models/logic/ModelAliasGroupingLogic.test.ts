@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+	type AliasMergeOptions,
 	aliasRecordFor,
 	aliasSignature,
 	aliasValuesEquivalent,
 	mergeAliasName,
 	mergeCandidates,
+	mergeableAliasNames,
 	promoteAliasName,
 	splitAliasName,
 	transferAliasName,
@@ -406,4 +408,26 @@ describe("direct merge in both directions", () => {
 			mergeCandidates({ source: "target", target: { targets: ["final"], future_flag: true } as never }, "source", mergeOptions),
 		).toEqual([]);
 	});
+});
+
+it("offers merge only for names with a valid dialog candidate, including overrides on individual public names", () => {
+	const aliases: ModelGroupAliases = {
+		facade: { targets: ["secondary"], names: ["alternate"] },
+		target: { targets: ["a", "b"], names: ["secondary"] },
+		twin: "upstream",
+		equivalent: ["upstream"],
+		single: "standalone",
+	};
+	const names = [...Object.keys(aliases), "alternate", "secondary"];
+	const cases: AliasMergeOptions[] = [
+		{},
+		{ routerSettings: {}, modelOverrides: {} },
+		{ routerSettings: {}, modelOverrides: { facade: "other" } },
+		{ routerSettings: {}, modelOverrides: { alternate: "other" } },
+		{ routerSettings: { fallbacks: [{ secondary: ["other"] }] }, modelOverrides: {} },
+	];
+	for (const options of cases) {
+		const available = mergeableAliasNames(aliases, options);
+		expect(available).toEqual(new Set(names.filter((name) => mergeCandidates(aliases, name, options).length > 0)));
+	}
 });

@@ -1,6 +1,6 @@
 import { endDataSession } from "../../gateway/data/SessionScope";
 import { queryTeams } from "../../access-control/data/AccessData";
-import { loadModelCatalog } from "./ModelCatalogData";
+import { createModelCatalogData } from "./ModelCatalogData";
 import { afterEach, expect, it, vi } from "vitest";
 import { modelsApi } from "./ModelsData";
 import { fetchChoicePage } from "../../selectors/data/PaginatedChoiceData";
@@ -104,7 +104,8 @@ it("keeps trashed accounts out of usage while sharing the same encoded account q
 it("drops completed parts of a mixed catalog if the session changes while the rest is loading", async () => {
 	const calls = fixture();
 	const keys = loadKeyCatalog();
-	const models = loadModelCatalog();
+	const catalog = createModelCatalogData();
+	const models = catalog.load("models");
 	const firstTeamResult = queryTeams();
 	const matches = calls.filter((item) => item.url.pathname.endsWith("/team/list"));
 	expect(matches).toHaveLength(1);
@@ -113,5 +114,25 @@ it("drops completed parts of a mixed catalog if the session changes while the re
 	endDataSession();
 	for (const call of calls) call.finish({});
 	expect((await keys).teams).toEqual([]);
-	expect((await models).teams).toEqual([]);
+	await models;
+	expect(catalog.catalog.teams).toEqual([]);
+	catalog.dispose();
+});
+
+it("loads only the visible model section and reuses the credentials when opening an editor", async () => {
+	const calls = fixture();
+	const resource = createModelCatalogData();
+	await resource.load("prices");
+	expect(calls).toHaveLength(0);
+	const first = resource.load("credentials");
+	expect(calls).toHaveLength(2);
+	for (const call of calls)
+		call.finish(call.url.pathname.endsWith("/credentials") ? { credentials: [{ credential_name: "synth" }] } : []);
+	await first;
+	const editor = resource.load("editor");
+	expect(calls.filter(({ url }) => url.pathname.endsWith("/credentials"))).toHaveLength(1);
+	for (const call of calls.slice(2)) call.finish({ data: [] });
+	await editor;
+	expect(resource.catalog.credentials[0].credential_name).toBe("synth");
+	resource.dispose();
 });

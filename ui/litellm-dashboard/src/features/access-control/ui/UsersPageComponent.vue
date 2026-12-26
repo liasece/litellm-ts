@@ -22,7 +22,7 @@ import "../styles/AccessStyles.css";
 import "../styles/UsersStyles.css";
 const auth = useAuthenticationStore(),
 	app = useApplicationStore(),
-	directory = accessCatalogData(),
+	directory = accessCatalogData("users"),
 	{ catalog } = directory,
 	role = computed(() => auth.userRole.value),
 	money = useMoneyFormatter();

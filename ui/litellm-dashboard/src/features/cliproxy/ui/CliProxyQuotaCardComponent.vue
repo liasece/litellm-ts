@@ -7,7 +7,6 @@ import ProviderIdentityComponent from "../../providers/ui/ProviderIdentityCompon
 import UiSpinner from "../../platform/ui/UiSpinner.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import type { Account, AccountQuotaState } from "../support/CliProxyModels";
-import type { LogEntry } from "../../logs/support/LogsModels";
 import { accountIdentity } from "../logic/AccountIdentityLogic";
 import {
 	formatResetCountdown,
@@ -19,18 +18,11 @@ import {
 	roundedRemainingPercent,
 } from "../../formatting/logic/QuotaDisplayLogic";
 import { useRelativeTimeClock } from "../../platform/stores/RelativeTimeClock";
-import { activeRequestsForAccount, type ActiveRequestsTarget } from "../logic/ActiveRequestLogic";
+import type { ActiveRequestsTarget } from "../logic/ActiveRequestLogic";
 import { accountHealthBadge } from "../logic/AccountHealthLogic";
 import { effectiveSubscriptionState, subscriptionRenewalLabel } from "../logic/AccountSubscriptionLogic";
-const props = withDefaults(defineProps<{ account: Account; quotaState: AccountQuotaState; activeRequests?: readonly LogEntry[] }>(), {
-	activeRequests: () => [],
-});
+const props = defineProps<{ account: Account; quotaState: AccountQuotaState; activeCount: number }>();
 defineEmits<{ refresh: []; openRequests: [target: ActiveRequestsTarget] }>();
-/**
- * 卡片只数本账号的在途请求，列表交给侧边窗口：归属规则在 ActiveRequestLogic 里，
- * 窗口打开时用同一份快照过滤，两处不会各算一套。
- */
-const inFlightRequests = computed(() => activeRequestsForAccount(props.activeRequests, props.account.auth_index));
 /** 卡片标题与在途请求窗口标题共用同一个显示名：邮箱优先，其次 label，最后 auth 文件名。 */
 const identity = computed(() => accountIdentity(props.account, props.quotaState.data?.email) ?? props.account.label ?? props.account.key);
 const now = useRelativeTimeClock();
@@ -187,14 +179,14 @@ const resetStyle = (window: { label: string; resets_at: string | null; remaining
 			在途请求收进侧边窗口：卡片只留一个入口按钮，没有在途请求时整行不渲染，
 			页面不会因为每张卡片都拖一块表格而变长。
 		-->
-		<div v-if="inFlightRequests.length" class="cp-quota-actions">
+		<div v-if="activeCount" class="cp-quota-actions">
 			<UiButton
 				size="small"
 				class="cp-quota-actions__inflight"
-				:aria-label="t('Show the') + ' ' + inFlightRequests.length + ' ' + t('requests in progress on this account')"
+				:aria-label="t('Show the') + ' ' + activeCount + ' ' + t('requests in progress on this account')"
 				@click="$emit('openRequests', { account: account, identity: identity })"
 			>
-				{{ t("In progress ·") }} {{ inFlightRequests.length }}
+				{{ t("In progress ·") }} {{ activeCount }}
 			</UiButton>
 		</div>
 	</UiCard>

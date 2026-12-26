@@ -2,11 +2,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import "../../styles/UsageChartsStyles.css";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import VChart from "vue-echarts";
-import { use } from "echarts/core";
-import { SVGRenderer } from "echarts/renderers";
-import { CustomChart } from "echarts/charts";
-use([SVGRenderer, CustomChart]);
+import VChart from "./AsyncChart";
 import { chartValue, usageColors, type ChartRow } from "../../logic/UsageChartLogic";
 import { usageMergedGeometry } from "../../logic/UsageMergedGeometryLogic";
 import { measureUsageTickText } from "../../render/UsageTickTextRender";

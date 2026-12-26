@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiTabs from "../../platform/ui/UiTabs.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -33,12 +33,18 @@ function reset() {
 	strategy.value = savedStrategy.value;
 	filtering.value = savedFiltering.value;
 }
+const lifetime = new AbortController();
+onBeforeUnmount(() => lifetime.abort());
 async function load() {
 	if (loading.value) return;
 	loading.value = true;
 	failed.value = false;
 	try {
-		const [config, metadata] = await Promise.all([routerSettingsData.load(), routerSettingsData.metadata()]);
+		const [config, metadata] = await Promise.all([
+			routerSettingsData.load(lifetime.signal),
+			routerSettingsData.metadata(lifetime.signal),
+		]);
+		if (lifetime.signal.aborted) return;
 		values.value = routerSettingsOnly(config);
 		fields.value = Array.isArray(metadata.fields) ? metadata.fields.map(routerRecord) : [];
 		descriptions.value = routerRecord(metadata.routing_strategy_descriptions);
@@ -108,7 +114,7 @@ async function save() {
 					}}</UiButton>
 				</footer>
 			</div>
-			<RouterGeneral v-if="tab === 'general'" />
+			<KeepAlive><RouterGeneral v-if="tab === 'general'" /></KeepAlive>
 		</UiTabs>
 	</div>
 </template>

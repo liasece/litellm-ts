@@ -1,6 +1,6 @@
 import { requestJson } from "../../gateway/data/Requests";
 import { parseCliProxyResponse } from "../api/CliProxyResponseSchemas";
-import type { RuntimeStatus, Account, AccountQuota, CommandCodeAccount, CliProxyLogEntry, OAuthSession } from "../support/CliProxyModels";
+import type { RuntimeStatus, Account, AccountQuota, CliProxyLogEntry, OAuthSession } from "../support/CliProxyModels";
 
 function execute<T = unknown>(path: string, method = "GET", body?: unknown, signal?: AbortSignal) {
 	return requestJson(path, { method, body: JSON.stringify(body), signal }, (value) => parseCliProxyResponse(path, method, value) as T);
@@ -32,7 +32,6 @@ export function subscriptionData(signal: AbortSignal) {
 		status: () => execute<RuntimeStatus>("/subscriptions/status", "GET", undefined, signal),
 		accounts: async () =>
 			parseCliProxyResponse(accountsPath, "GET", await querySubscriptionAccounts(true, signal)) as { data: Account[] },
-		managed: () => execute<{ data: CommandCodeAccount[] }>(managed, "GET", undefined, signal),
 		logs: (cursor?: number) =>
 			execute<{ entries: CliProxyLogEntry[]; cursor: number }>(
 				"/subscriptions/logs" + (cursor === undefined ? "" : "?after=" + cursor),

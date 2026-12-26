@@ -93,8 +93,19 @@ function newChat() {
 	mobileOpen.value = false;
 	store.newChat();
 }
-onMounted(() => void store.load());
-onBeforeUnmount(store.dispose);
+function saveWhenHidden() {
+	if (document.hidden) store.history.persist();
+}
+onMounted(() => {
+	document.addEventListener("visibilitychange", saveWhenHidden);
+	window.addEventListener("pagehide", store.history.persist);
+	void store.load();
+});
+onBeforeUnmount(() => {
+	document.removeEventListener("visibilitychange", saveWhenHidden);
+	window.removeEventListener("pagehide", store.history.persist);
+	store.dispose();
+});
 defineExpose({ store });
 </script>
 <template>
