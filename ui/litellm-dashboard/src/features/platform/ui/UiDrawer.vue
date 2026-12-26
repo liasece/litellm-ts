@@ -32,7 +32,7 @@ function close() {
 	emit("update:open", false);
 	emit("close");
 }
-const { cancel } = useOverlayDialog(dialog, () => props.open, close);
+const { cancel, hasOpened } = useOverlayDialog(dialog, () => props.open, close);
 function backdrop(event: MouseEvent) {
 	if (!props.maskClosable || event.target !== dialog.value) return;
 	const bounds = dialog.value?.getBoundingClientRect();
@@ -41,7 +41,7 @@ function backdrop(event: MouseEvent) {
 </script>
 
 <template>
-	<Teleport to="body"
+	<Teleport v-if="hasOpened" to="body"
 		><dialog
 			ref="dialog"
 			v-bind="dialogAttrs()"

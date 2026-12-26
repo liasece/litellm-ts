@@ -372,6 +372,23 @@ describe("WebUiSupport 契约", () => {
 			expect(res.body).toEqual({ dynamic: { input_cost_per_token: 1, output_cost_per_token: 2 } });
 		});
 
+		it("编辑器只取模型到供应商的映射，默认读取仍保留定价和能力字段", async () => {
+			const data = {
+				"vendor/example": { litellm_provider: "vendor", input_cost_per_token: 0.01, supports_vision: true },
+				other: { max_tokens: 100 },
+			};
+			const app = buildPublicApp(makeConfig(), makeCostMapService(JSON.stringify(data)));
+			const path = "/public/litellm_model_cost_map";
+			expect(
+				(
+					await request(app)
+						.get(path + "?view=providers")
+						.expect(200)
+				).body,
+			).toEqual({ "vendor/example": "vendor" });
+			expect((await request(app).get(path).expect(200)).body).toEqual(data);
+		});
+
 		it("/get_image 自定义地址返回非图片内容时应回退内置 logo", async () => {
 			const { db } = makeMockConfigDb({
 				litellm_settings: {

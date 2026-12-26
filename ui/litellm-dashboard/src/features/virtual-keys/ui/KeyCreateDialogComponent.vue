@@ -30,7 +30,7 @@ import "./styles/VirtualKeyForms.css";
 
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{
-	catalog?: KeyCatalog;
+	directory?: KeyCatalog;
 	teamId?: string;
 	lockTeam?: boolean;
 	rows?: readonly VirtualKey[];
@@ -39,8 +39,7 @@ const props = defineProps<{
 const emit = defineEmits<{ created: [response: Record<string, unknown>] }>();
 const auth = useAuthenticationStore();
 const formatMoney = useMoneyFormatter();
-const catalogData = ref<KeyCatalog>(emptyKeyCatalog());
-const catalog = computed(() => props.catalog ?? catalogData.value);
+const catalog = ref<KeyCatalog>(emptyKeyCatalog());
 const draft = ref(createKeyDraft());
 const errors = ref<Record<string, string>>({});
 const error = ref("");
@@ -98,20 +97,18 @@ watch(
 		errors.value = {};
 		error.value = "";
 		availableModels.value = [];
-		if (!props.catalog) {
-			const controller = new AbortController();
-			cleanup(() => controller.abort());
-			catalogLoading.value = true;
-			try {
-				const next = await loadKeyCatalog(props.teamId, controller.signal);
-				if (controller.signal.aborted) return;
-				catalogData.value = next;
-			} catch (reason) {
-				if (!controller.signal.aborted) error.value = String(reason);
-				return;
-			} finally {
-				if (!controller.signal.aborted) catalogLoading.value = false;
-			}
+		const controller = new AbortController();
+		cleanup(() => controller.abort());
+		catalogLoading.value = true;
+		try {
+			const next = await loadKeyCatalog(props.teamId, controller.signal, props.directory);
+			if (controller.signal.aborted) return;
+			catalog.value = next;
+		} catch (reason) {
+			if (!controller.signal.aborted) error.value = String(reason);
+			return;
+		} finally {
+			if (!controller.signal.aborted) catalogLoading.value = false;
 		}
 		if (!open.value) return;
 		draft.value.team_id = props.teamId || "";

@@ -141,8 +141,23 @@ export const keyColumns: readonly KeyColumn[] = [
 		sortable: true,
 	},
 ];
+const keyDateFormats = new Map<string, Intl.DateTimeFormat>();
+const lastActiveFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
+export function lastActiveTitle(value: string): string {
+	const date = new Date(value);
+	return Number.isNaN(date.getTime()) ? date.toString() : lastActiveFormat.format(date);
+}
 export function keyDate(value: unknown, missing: string): string {
-	return typeof value === "string" && value ? new Date(value).toLocaleDateString(locale.value) : missing;
+	if (typeof value !== "string" || !value) return missing;
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return date.toString();
+	const language = locale.value;
+	let formatter = keyDateFormats.get(language);
+	if (!formatter) {
+		formatter = new Intl.DateTimeFormat(language);
+		keyDateFormats.set(language, formatter);
+	}
+	return formatter.format(date);
 }
 export function keyTimestamp(value: unknown): string {
 	if (!(typeof value === "string" || value instanceof Date) || !value) return "-";

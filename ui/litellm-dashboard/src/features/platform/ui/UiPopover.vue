@@ -132,9 +132,8 @@ onBeforeUnmount(hide);
 		@keydown.esc.stop="hide"
 		><slot
 	/></span>
-	<Teleport :to="target"
+	<Teleport v-if="open" :to="target"
 		><div
-			v-if="open"
 			:id="identity"
 			ref="popup"
 			:role="popupRole"

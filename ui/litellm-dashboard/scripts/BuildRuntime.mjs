@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { gzipSync } from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { sourceFingerprint } from "./SourceFingerprint.mjs";
@@ -44,6 +45,17 @@ try {
 	const shell = await fs.readFile(shellPath, "utf8");
 	const versionedShell = shell.replace(/(<link\b[^>]*\brel="stylesheet"[^>]*\bhref="[^"]+?\.css)"/g, `$1?b=${buildId}"`);
 	if (versionedShell !== shell) await fs.writeFile(shellPath, versionedShell);
+
+	// Compress once at build time. Keep alternate representations private and out of the
+	// retained-client manifest. Older clients can still fetch the original hashed files.
+	const assets = path.join(root, "out/assets");
+	const compressed = path.join(root, "out/.vite/gzip");
+	await fs.mkdir(compressed, { recursive: true });
+	for (const name of await fs.readdir(assets)) {
+		if (!/\.(?:m?js|css)$/.test(name)) continue;
+		const content = await fs.readFile(path.join(assets, name));
+		if (content.length >= 1024) await fs.writeFile(path.join(compressed, name), gzipSync(content));
+	}
 
 	// Keep notices for bundled dependencies and source-ported native assets in the
 	// distributed artifact, including when the host only ships the static output.

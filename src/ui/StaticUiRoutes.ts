@@ -291,8 +291,29 @@ export function registerStaticUiRoutes(app: Express): void {
 	registerPublicFileAliases(app, uiOutDir);
 	app.use(createRootTextFallback(uiOutDir));
 	if (viteOutput) {
+		// Preserve the original MIME type and cache policy. A missing gzip variant, an older
+		// build, or a byte range request falls through to the unencoded resource.
+		const gzipRoot = path.join(uiOutDir, ".vite/gzip");
+		const compressed = express.static(gzipRoot, {
+			index: false,
+			redirect: false,
+			setHeaders: function (res, filePath) {
+				res.setHeader("Content-Encoding", "gzip");
+				setUiCacheHeaders(res, path.join(uiOutDir, "assets", path.relative(gzipRoot, filePath)), uiOutDir, immutableAssets);
+			},
+		});
 		app.use(
 			"/ui/assets",
+			(req: Request, res: Response, next: NextFunction) => {
+				if (!/\.(?:m?js|css)$/.test(req.path)) {
+					return next();
+				}
+				res.vary("Accept-Encoding");
+				if (!req.headers.range && req.acceptsEncodings("gzip", "identity") === "gzip") {
+					return compressed(req, res, next);
+				}
+				next();
+			},
 			express.static(path.join(uiOutDir, "assets"), {
 				fallthrough: true,
 				index: false,
@@ -324,6 +345,7 @@ export function registerStaticUiRoutes(app: Express): void {
 			next();
 		},
 		express.static(uiOutDir, {
+			dotfiles: "ignore",
 			fallthrough: true,
 			index: "index.html",
 			setHeaders: (res, filePath) => setUiCacheHeaders(res, filePath, uiOutDir, immutableAssets),

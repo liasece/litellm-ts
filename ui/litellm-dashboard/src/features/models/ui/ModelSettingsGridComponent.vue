@@ -74,9 +74,8 @@ const efforts = computed(() =>
 const knownModels = computed(() =>
 	subscriptionSlug.value
 		? managedModels.value
-		: Object.entries(props.catalog.costs)
-				.filter(([, entry]) => {
-					const slug = modelString(entry.litellm_provider);
+		: Object.entries(props.catalog.providersByModel)
+				.filter(([, slug]) => {
 					return slug === provider.value || slug.startsWith(provider.value + "_") || slug.startsWith(provider.value + "-");
 				})
 				.map(([name]) => name)

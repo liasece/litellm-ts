@@ -25,7 +25,7 @@ import { LiteLLM_SubscriptionAccount } from "../db/schema/subscriptionAccounts";
 import { LiteLLM_TeamTable } from "../db/schema/teams";
 import { LiteLLM_UserTable } from "../db/schema/users";
 import { LiteLLM_VerificationToken } from "../db/schema/verification-tokens";
-import { localDayRangeUtc, nextCalendarDay, type DailyActivityTimezone } from "../spend/DailyActivityTimezone";
+import type { DailyActivityTimezone } from "../spend/DailyActivityTimezone";
 import { singletonFor } from "./internal/registry";
 import { spendLogUpstreamModelProjection } from "./SpendLogRepository";
 
@@ -427,17 +427,15 @@ export class WebUiSupportRepository extends BaseRepository {
 		const logs = liteLLM_SpendLogs;
 		const entityExpression = this._spendLogEntityExpression(entityField);
 		const upstreamModelExpression = spendLogUpstreamModelProjection();
-		const conditions: SQL[] = [];
-		const range = timezone.name ? null : localDayRangeUtc(startDay, endDay, timezone.offsetMinutes ?? 0);
-		if (timezone.name) {
-			conditions.push(sql`${logs.startTime} >= ((${startDay}::timestamp AT TIME ZONE ${timezone.name}) AT TIME ZONE 'UTC')`);
-			conditions.push(
-				sql`${logs.startTime} < ((${nextCalendarDay(endDay)}::timestamp AT TIME ZONE ${timezone.name}) AT TIME ZONE 'UTC')`,
-			);
-		} else if (range) {
-			conditions.push(gte(logs.startTime, range.start));
-			conditions.push(sql`${logs.startTime} < ${range.endExclusive}`);
-		}
+		// 按日切分索引扫描，避免把整个区间的宽分组键落盘排序。分别转换两个本地零点，
+		// 使夏令时的 23/25 小时以及跨日历变更的日期都沿用原始查询的半开区间。
+		const midnight = (day: SQL) => {
+			return timezone.name
+				? sql`((${day}::timestamp AT TIME ZONE ${timezone.name}) AT TIME ZONE 'UTC')`
+				: sql`(${day}::timestamp + make_interval(mins => ${timezone.offsetMinutes ?? 0}))`;
+		};
+		const day = sql`(${startDay}::date + days.ordinal)`;
+		const conditions: SQL[] = [sql`${logs.startTime} >= window_start`, sql`${logs.startTime} < window_end`];
 
 		const authScope = filters.authScope;
 		if (authScope?.entityId !== undefined) {
@@ -464,9 +462,12 @@ export class WebUiSupportRepository extends BaseRepository {
 			conditions.push(this._keySearchCondition(logs.api_key, filters.keySearchPattern));
 		}
 
+		// 通常只需在两个本地零点换算时区。偏移发生改变的窗口可能重复午夜，
+		// 此时用请求本身的日期分组，最后在外层合并同一天。
 		const localDate = timezone.name
-			? sql`to_char((${logs.startTime} AT TIME ZONE 'UTC') AT TIME ZONE ${timezone.name}, 'YYYY-MM-DD')`
-			: sql`to_char(${logs.startTime} + make_interval(mins => ${-(timezone.offsetMinutes ?? 0)}), 'YYYY-MM-DD')`;
+			? sql`CASE WHEN window_end - window_start = interval '1 day' THEN local_day
+				ELSE ((${logs.startTime} AT TIME ZONE 'UTC') AT TIME ZONE ${timezone.name})::date END`
+			: sql`local_day`;
 		const tagJoin =
 			entityField === "tag"
 				? sql`CROSS JOIN LATERAL (
@@ -474,58 +475,61 @@ export class WebUiSupportRepository extends BaseRepository {
 				FROM jsonb_array_elements_text(COALESCE(${logs.request_tags}, '[]'::jsonb)) AS tag_element
 			) request_tag`
 				: sql``;
-		// 账号维度只在这个视图 join 关联表。JOIN 不放大行数（key_hash 是主键），
-		// 但会让其它维度多读一张表，因此按视图显式开启。
+		const where = sql.join(conditions, sql` AND `);
+		const endpoint = includeEndpoint ? sql`COALESCE(${logs.endpoint}, '')` : sql`NULL::text`;
+		const hash = includeUpstreamAccount ? sql`${logs.upstream_key_hash}` : sql`NULL::text`;
+		// 先在当天按密钥版本汇总。每个版本只需关联一次账号，轮换过的版本在外层归回
+		// 同一账号并保留所有哈希；没有账号维度时不读关联表，也不向调用方暴露哈希。
 		const accountJoin = includeUpstreamAccount
-			? sql`LEFT JOIN "LiteLLM_UpstreamKeyAccount" AS uka ON uka.key_hash = ${logs.upstream_key_hash}`
+			? sql`LEFT JOIN "LiteLLM_UpstreamKeyAccount" AS uka ON uka.key_hash = daily.key_hash`
 			: sql``;
-		const where = conditions.length > 0 ? sql.join(conditions, sql` AND `) : sql`TRUE`;
-		// cache token、resolved model group 和 endpoint 都由写入侧投影成小列；
-		// 本地时区聚合不再为每一行解压 metadata / proxy_server_request。
-		const endpointExpression = includeEndpoint ? sql`COALESCE(${logs.endpoint}, '')` : sql`NULL::text`;
-		const accountKeyExpression = includeUpstreamAccount
-			? sql`COALESCE(uka.account_kind || ':' || uka.account_id, 'key:' || ${logs.upstream_key_hash}, 'unattributed')`
-			: sql`NULL::text`;
-		const accountKindExpression = includeUpstreamAccount ? sql`uka.account_kind` : sql`NULL::text`;
-		const accountIdExpression = includeUpstreamAccount ? sql`uka.account_id` : sql`NULL::text`;
-		// 同一账号可能在一段时间内轮换过多个 key；把所有出现过的 hash 聚合回来，
-		// 明细页才能显示真实 key 版本数，而不是只显示 MAX 那一个。
-		const keyHashesExpression = includeUpstreamAccount
-			? sql`COALESCE(
-				jsonb_agg(DISTINCT ${logs.upstream_key_hash}) FILTER (WHERE ${logs.upstream_key_hash} IS NOT NULL),
-				'[]'::jsonb
-			)`
-			: sql`'[]'::jsonb`;
-		const maxKeyHashExpression = includeUpstreamAccount ? sql`MAX(${logs.upstream_key_hash})` : sql`NULL::text`;
-		const groupBy = includeUpstreamAccount ? sql`1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11` : sql`1, 2, 3, 4, 5, 6, 7, 8`;
+		const accountColumns = includeUpstreamAccount
+			? sql`COALESCE(uka.account_kind || ':' || uka.account_id, 'key:' || daily.key_hash, 'unattributed') AS upstream_account_key,
+				uka.account_kind AS upstream_account_kind, uka.account_id AS upstream_account_id,
+				MAX(daily.key_hash) AS upstream_key_hash,
+				COALESCE(jsonb_agg(DISTINCT daily.key_hash) FILTER (WHERE daily.key_hash IS NOT NULL), '[]'::jsonb) AS upstream_key_hashes`
+			: sql`NULL::text AS upstream_account_key, NULL::text AS upstream_account_kind, NULL::text AS upstream_account_id,
+				NULL::text AS upstream_key_hash, '[]'::jsonb AS upstream_key_hashes`;
 		return sql`
-		SELECT
-			${localDate} AS date,
-			${logs.api_key} AS api_key,
-			${upstreamModelExpression} AS model,
-			COALESCE(NULLIF(${logs.resolved_model_group}, ''), NULLIF(${logs.model_group}, '')) AS model_group,
-			COALESCE(${logs.custom_llm_provider}, '') AS custom_llm_provider,
-			COALESCE(${logs.mcp_namespaced_tool_name}, '') AS mcp_namespaced_tool_name,
-			${endpointExpression} AS endpoint,
-			${entityExpression} AS ${sql.raw(`"${entityField}"`)},
-			${accountKeyExpression} AS upstream_account_key,
-			${accountKindExpression} AS upstream_account_kind,
-			${accountIdExpression} AS upstream_account_id,
-			${maxKeyHashExpression} AS upstream_key_hash,
-			${keyHashesExpression} AS upstream_key_hashes,
-			COALESCE(SUM(${logs.prompt_tokens}), 0)::bigint AS prompt_tokens,
-			COALESCE(SUM(${logs.completion_tokens}), 0)::bigint AS completion_tokens,
-			COALESCE(SUM(${logs.cache_read_input_tokens}), 0)::bigint AS cache_read_input_tokens,
-			COALESCE(SUM(${logs.cache_creation_input_tokens}), 0)::bigint AS cache_creation_input_tokens,
-			COALESCE(SUM(${logs.spend}), 0)::double precision AS spend,
-			COUNT(*)::bigint AS api_requests,
-			COUNT(*) FILTER (WHERE COALESCE(${logs.status}, 'success') = 'success')::bigint AS successful_requests,
-			COUNT(*) FILTER (WHERE COALESCE(${logs.status}, 'success') = 'failure')::bigint AS failed_requests
-		FROM ${logs}
+		WITH windows AS MATERIALIZED (
+			SELECT ${day} AS local_day, ${midnight(day)} AS window_start,
+				${midnight(sql`(${day} + 1)`)} AS window_end
+			FROM generate_series(0, ${endDay}::date - ${startDay}::date) AS days(ordinal)
+		)
+		SELECT to_char(daily.local_date, 'YYYY-MM-DD') AS date,
+			daily.api_key, daily.model, daily.model_group, daily.custom_llm_provider, daily.mcp_namespaced_tool_name,
+			daily.endpoint, daily.entity AS ${sql.raw(`"${entityField}"`)},
+			${accountColumns},
+			SUM(daily.prompt_tokens)::bigint AS prompt_tokens,
+			SUM(daily.completion_tokens)::bigint AS completion_tokens,
+			SUM(daily.cache_read_input_tokens)::bigint AS cache_read_input_tokens,
+			SUM(daily.cache_creation_input_tokens)::bigint AS cache_creation_input_tokens,
+			SUM(daily.spend)::double precision AS spend,
+			SUM(daily.api_requests)::bigint AS api_requests,
+			SUM(daily.successful_requests)::bigint AS successful_requests,
+			SUM(daily.failed_requests)::bigint AS failed_requests
+		FROM windows
+		CROSS JOIN LATERAL (
+			SELECT ${localDate} AS local_date, ${logs.api_key} AS api_key, ${upstreamModelExpression} AS model,
+				COALESCE(NULLIF(${logs.resolved_model_group}, ''), NULLIF(${logs.model_group}, '')) AS model_group,
+				COALESCE(${logs.custom_llm_provider}, '') AS custom_llm_provider,
+				COALESCE(${logs.mcp_namespaced_tool_name}, '') AS mcp_namespaced_tool_name,
+				${endpoint} AS endpoint, ${entityExpression} AS entity, ${hash} AS key_hash,
+				COALESCE(SUM(${logs.prompt_tokens}), 0) AS prompt_tokens,
+				COALESCE(SUM(${logs.completion_tokens}), 0) AS completion_tokens,
+				COALESCE(SUM(${logs.cache_read_input_tokens}), 0) AS cache_read_input_tokens,
+				COALESCE(SUM(${logs.cache_creation_input_tokens}), 0) AS cache_creation_input_tokens,
+				COALESCE(SUM(${logs.spend}), 0) AS spend,
+				COUNT(*) AS api_requests,
+				COUNT(*) FILTER (WHERE COALESCE(${logs.status}, 'success') = 'success') AS successful_requests,
+				COUNT(*) FILTER (WHERE COALESCE(${logs.status}, 'success') = 'failure') AS failed_requests
+			FROM ${logs}
+			${tagJoin}
+			WHERE ${where}
+			GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
+		) daily
 		${accountJoin}
-		${tagJoin}
-		WHERE ${where}
-		GROUP BY ${groupBy}
+		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
 		ORDER BY 1 DESC
 	`;
 	}

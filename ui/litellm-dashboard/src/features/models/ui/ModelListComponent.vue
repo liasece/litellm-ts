@@ -58,7 +58,7 @@ const emit = defineEmits<{
 	add: [];
 }>();
 /** 服务端分页结果；分组、访问组与运行态健康筛选都在这一层之上去看同一份行。 */
-const loadedRows = props.store.displayed(props.catalog);
+const loadedRows = props.store.displayed();
 const healthFilter = ref<ModelHealthFilter>("all");
 const compareIds = ref<string[]>([]);
 const compareOpen = ref(false);

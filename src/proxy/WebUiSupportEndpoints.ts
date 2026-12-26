@@ -14,6 +14,7 @@
  */
 
 import type { Router } from "express";
+import compression from "compression";
 import { registerRoute } from "../core/api/registerRoute";
 import { UsageActivityCache } from "./UsageActivityCache";
 import { ApiError, HTTP_STATUS } from "../core/api/ApiError";
@@ -127,9 +128,28 @@ export function registerWebUiSupportPublicRoutes(router: Router, costMapService:
 
 	// ── 公开端点：model cost map ──
 
-	/** 模型成本映射表，WebUI 用于显示 provider 和定价信息（对齐 Python litellm.model_cost 全量，原始 JSON 透传） */
-	registerRoute(router, { method: "get", path: "/public/litellm_model_cost_map" }, (_req, res) => {
-		res.type("application/json").send(costMapService.getSnapshot().rawJson);
+	// 编辑器只列出候选模型和供应商。投影随不可变价格快照更新，原有全量响应仍按原始 JSON 返回。
+	const providerCatalogs = new WeakMap<ReturnType<ModelCostMapService["getSnapshot"]>, string>();
+	router.get("/public/litellm_model_cost_map", compression({ level: 1 }));
+	registerRoute(router, { method: "get", path: "/public/litellm_model_cost_map" }, (req, res) => {
+		const snapshot = costMapService.getSnapshot();
+		res.type("application/json");
+		if (req.query.view !== "providers") {
+			res.send(snapshot.rawJson);
+			return;
+		}
+		let body = providerCatalogs.get(snapshot);
+		if (body === undefined) {
+			const items: Record<string, string> = Object.create(null);
+			for (const [name, entry] of Object.entries(snapshot.map)) {
+				if (typeof entry.litellm_provider === "string") {
+					items[name] = entry.litellm_provider;
+				}
+			}
+			body = JSON.stringify(items);
+			providerCatalogs.set(snapshot, body);
+		}
+		res.send(body);
 	});
 
 	/** Provider 凭据字段元数据，WebUI 用于动态渲染 provider 特定的表单 */

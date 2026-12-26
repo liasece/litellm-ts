@@ -74,12 +74,12 @@ function select(key: VirtualKey) {
 }
 onMounted(() => {
 	void store.refresh();
-	void store.catalog(props.team.team_id);
-	window.addEventListener("storage", store.refresh);
+	void store.catalog();
+	window.addEventListener("storage", store.onStorage);
 });
 onBeforeUnmount(() => {
 	filterRevision++;
-	window.removeEventListener("storage", store.refresh);
+	window.removeEventListener("storage", store.onStorage);
 	store.dispose();
 });
 </script>
@@ -105,6 +105,7 @@ onBeforeUnmount(() => {
 			@clear-filters="clearFilters"
 		/><KeyDetailDrawerComponent
 			v-model:open="detailOpen"
+			:team-id="team.team_id"
 			:key-data="selected"
 			:catalog="catalog"
 			@updated="store.refresh"

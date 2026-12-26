@@ -57,7 +57,7 @@ function close() {
 	emit("update:open", false);
 	emit("cancel");
 }
-const { cancel } = useOverlayDialog(
+const { cancel, hasOpened } = useOverlayDialog(
 	dialog,
 	() => props.open,
 	close,
@@ -87,7 +87,7 @@ function backdrop(event: MouseEvent) {
 </script>
 
 <template>
-	<Teleport to="body">
+	<Teleport v-if="hasOpened" to="body">
 		<dialog
 			ref="dialog"
 			v-bind="outerAttrs()"

@@ -112,12 +112,34 @@ export function buildDailyActivityFilters(
 	};
 }
 
+// 同一批已按权限隔离的查询行才可合并。别名和归属会独立变化，只共享在途请求。
+const pendingKeyMetadata = new WeakMap<readonly DailyActivityRow[], { db: DrizzleDb; read: Promise<DailyActivityKeyMetadataMap> }>();
+
+/**
+ * 与同一份原始行的并发读取共享当前密钥归属。
+ * @param db - 数据库连接
+ * @param rows - 已按授权范围筛选的行
+ */
+export function loadDailyActivityKeyMetadata(db: DrizzleDb, rows: readonly DailyActivityRow[]): Promise<DailyActivityKeyMetadataMap> {
+	const pending = pendingKeyMetadata.get(rows);
+	if (pending?.db === db) {
+		return pending.read;
+	}
+	const read = queryDailyActivityKeyMetadata(db, rows).finally(() => {
+		if (pendingKeyMetadata.get(rows)?.read === read) {
+			pendingKeyMetadata.delete(rows);
+		}
+	});
+	pendingKeyMetadata.set(rows, { db: db, read: read });
+	return read;
+}
+
 /**
  * 读取密钥别名/名称元数据；别名解析失败只降级 metadata，不影响 Usage 页面。
  * @param db - 数据库连接
  * @param rows - 已聚合的 Usage 行
  */
-export async function loadDailyActivityKeyMetadata(db: DrizzleDb, rows: readonly DailyActivityRow[]): Promise<DailyActivityKeyMetadataMap> {
+async function queryDailyActivityKeyMetadata(db: DrizzleDb, rows: readonly DailyActivityRow[]): Promise<DailyActivityKeyMetadataMap> {
 	const apiKeys = [...new Set(rows.map((row) => row.api_key).filter((apiKey) => apiKey.length > 0))];
 	const metadataMap = new Map<string, DailyActivityKeyMetadata>();
 	if (apiKeys.length === 0) {
@@ -275,14 +297,6 @@ export function toDailyActivityRow(config: DailyActivityRouteConfig, value: Reco
 		upstream_key_hashes: parseDailyActivityKeyHashes(value["upstream_key_hashes"]),
 		[config.entityField]: value[config.entityField] ?? null,
 	} as DailyActivityRow;
-}
-
-/**
- * 合并两类来源后保持日期倒序，与日汇总路径的排序一致。
- * @param rows - 待排序的 Usage 行
- */
-export function sortDailyActivityRows(rows: readonly DailyActivityRow[]): DailyActivityRow[] {
-	return [...rows].sort((left, right) => right.date.localeCompare(left.date));
 }
 
 /**

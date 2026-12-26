@@ -1,6 +1,6 @@
 import { shallowReactive } from "vue";
 import { DEFAULT_LIVE_TAIL_INTERVAL_MS, isLiveTailIntervalMs } from "../../logs/support/LogsConstants";
-import { shareEqualJson } from "../../logs/logic/LogsIdentityLogic";
+import { shareEqualJson } from "../../platform/logic/ShareEqualJson";
 import { openLogsSocket } from "../../logs/data/LogsSocketData";
 import { fetchSessions } from "../data/SessionsData";
 import type { SessionsPage } from "../support/SessionsModels";

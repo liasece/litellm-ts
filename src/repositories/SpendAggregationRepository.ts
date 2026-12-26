@@ -815,10 +815,9 @@ export class SpendAggregationRepository extends BaseRepository {
 		// TTFT 取同一批 eligible 请求的「首字时刻 − 请求到达时刻」：与 TPS 同门槛，
 		// 两条曲线才描述同一组样本；它是逐请求指标，聚合时按请求数而不是生成秒数加权。
 		const ttftSecondsExpr = sql`EXTRACT(EPOCH FROM (${liteLLM_SpendLogs.completionStartTime} - ${liteLLM_SpendLogs.startTime}))`;
-		// 统一格式化成 UTC ISO 文本：驱动层对 timestamptz 的返回类型不一致（Date 或文本），
-		// 由 SQL 固化格式后前端才能稳定解析。
+		// 按 UTC 时间戳分组，最后才把每个桶格式化成 ISO 文本，避免逐请求格式化和按字符串排序。
 		const attributedModelExpr = spendLogUpstreamModelProjection();
-		const bucketTextExpr = sql`to_char((date_trunc(${bucket}::text, (${liteLLM_SpendLogs.startTime} AT TIME ZONE 'UTC' AT TIME ZONE ${timezone}::text)) AT TIME ZONE ${timezone}::text) AT TIME ZONE 'UTC', ${sql.raw(SPEED_ISO_TEXT_FORMAT)})`;
+		const bucketStartExpr = sql`(date_trunc(${bucket}::text, (${liteLLM_SpendLogs.startTime} AT TIME ZONE 'UTC' AT TIME ZONE ${timezone}::text)) AT TIME ZONE ${timezone}::text) AT TIME ZONE 'UTC'`;
 
 		// 区间边界：把调用方时区的自然日换算成 UTC 的 timestamp without time zone。
 		// 右侧是常量表达式，startTime 索引仍然可用。
@@ -841,35 +840,38 @@ export class SpendAggregationRepository extends BaseRepository {
 		// 极端值会把 P0 到 P10、P90 到 P100 的跨度拉大，不能据此线性估算 P1 和 P99。
 		// 数组版 percentile_cont 从同一批请求直接取所有分位，每个指标只排序一次。
 		const fractions = sql`ARRAY[0, 0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.99, 1]::double precision[]`;
+		// OFFSET 0 保留流水式子查询边界，避免 PostgreSQL 展开后在每个聚合器里重算采样条件。
+		// 无有效生成窗口的调用仅计入 calls，其余指标都使用同一组样本。
 		const speedRowsQuery = sql`
 			WITH speed_rows AS (
 				SELECT
-					${bucketTextExpr} AS bucket,
+					${bucketStartExpr} AS bucket_start,
 					${attributedModelExpr} AS model,
 					${providerExpr} AS provider,
-					CASE WHEN ${eligible} THEN ${liteLLM_SpendLogs.completion_tokens}::double precision END AS output_tokens,
+					${liteLLM_SpendLogs.completion_tokens}::double precision AS output_tokens,
 					CASE WHEN ${eligible} THEN ${generationWindowExpr} END AS generation_seconds,
-					CASE WHEN ${eligible} THEN ${ttftSecondsExpr} END AS ttft_seconds
+					${ttftSecondsExpr} AS ttft_seconds
 				FROM ${liteLLM_SpendLogs}
 				WHERE ${and(...conditions)!}
+				OFFSET 0
 			)
 			SELECT
-				bucket,
+				to_char(bucket_start, ${sql.raw(SPEED_ISO_TEXT_FORMAT)}) AS bucket,
 				model,
 				CASE WHEN lower(provider) = 'cliproxy'
 					THEN COALESCE(substring(lower(model) FROM ${legacyProviderPattern}), '')
 					ELSE provider END AS provider,
 				(COUNT(*))::int AS calls,
 				(COUNT(*) FILTER (WHERE generation_seconds IS NOT NULL))::int AS requests,
-				SUM(output_tokens) AS output_tokens,
+				SUM(output_tokens) FILTER (WHERE generation_seconds IS NOT NULL) AS output_tokens,
 				SUM(generation_seconds) AS generation_seconds,
 				PERCENTILE_CONT(${fractions}) WITHIN GROUP (ORDER BY output_tokens / generation_seconds)
 					FILTER (WHERE generation_seconds IS NOT NULL) AS tps_quantiles,
-				SUM(ttft_seconds) AS ttft_seconds,
+				SUM(ttft_seconds) FILTER (WHERE generation_seconds IS NOT NULL) AS ttft_seconds,
 				PERCENTILE_CONT(${fractions}) WITHIN GROUP (ORDER BY ttft_seconds)
-					FILTER (WHERE ttft_seconds IS NOT NULL) AS ttft_quantiles
+					FILTER (WHERE generation_seconds IS NOT NULL) AS ttft_quantiles
 			FROM speed_rows
-			GROUP BY 1, 2, 3
+			GROUP BY bucket_start, 2, 3
 		`;
 		const speedResult = (await this._db.execute(speedRowsQuery)) as unknown as { rows: SpeedAggregateRow[] };
 		return speedResult.rows;

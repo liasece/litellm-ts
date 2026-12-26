@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, type Message } from "@/features/platform/i18n/Locale";
-import { computed, ref, shallowRef } from "vue";
+import { computed, onMounted, ref, shallowRef } from "vue";
 import UiInput from "../../platform/ui/UiInput.vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -14,6 +14,7 @@ const store = usePriceDisplayStore(),
 		result.value instanceof ExchangeRateError ? t(result.value.reason, result.value.values) : result.value ? t(result.value) : "",
 	),
 	saving = ref(false);
+onMounted(() => void store.ensureRates());
 const currencies = computed(() =>
 	[
 		...new Set([

@@ -1,7 +1,7 @@
 import { t } from "@/features/platform/i18n/Locale";
 import { reactive } from "vue";
 import { virtualKeysApi, type VirtualKeysApi } from "../data/VirtualKeysData";
-import { loadKeyCatalog } from "../data/KeyCatalogData";
+import { loadKeyDirectory } from "../data/KeyCatalogData";
 import { emptyKeyCatalog, type KeyCatalog, type KeyFilters, type VirtualKey } from "../support/VirtualKeyModels";
 
 export function emptyKeyFilters(): KeyFilters {
@@ -61,7 +61,7 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 			}
 		}
 	}
-	async function catalog(teamId?: string): Promise<KeyCatalog> {
+	async function catalog(): Promise<KeyCatalog> {
 		if (disposed) return emptyKeyCatalog();
 		catalogRequest?.abort();
 		const request = new AbortController();
@@ -69,7 +69,7 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		state.catalogLoading = true;
 		state.catalog = emptyKeyCatalog();
 		try {
-			const data = await loadKeyCatalog(teamId, request.signal);
+			const data = await loadKeyDirectory(request.signal);
 			if (!request.signal.aborted) state.catalog = data;
 			return state.catalog;
 		} catch (error) {
@@ -123,6 +123,10 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 			state.pendingToken = "";
 		}
 	}
+	// 聊天历史和浏览器偏好也会触发 storage，只有旧版用户资料失效或清空存储才刷新密钥列表。
+	function onStorage(event: StorageEvent) {
+		if (event.key === null || event.key.startsWith("userData")) void refresh();
+	}
 	function dispose() {
 		disposed = true;
 		state.pendingToken = "";
@@ -136,6 +140,6 @@ export function createVirtualKeysStore(api: VirtualKeysApi = virtualKeysApi) {
 		state.catalog = emptyKeyCatalog();
 		controller?.abort();
 	}
-	return { state, refresh, catalog, filter, resetFilters, setTimeRange, sort, setSort, page, toggleEnabled, dispose };
+	return { state, refresh, onStorage, catalog, filter, resetFilters, setTimeRange, sort, setSort, page, toggleEnabled, dispose };
 }
 export type VirtualKeysStore = ReturnType<typeof createVirtualKeysStore>;

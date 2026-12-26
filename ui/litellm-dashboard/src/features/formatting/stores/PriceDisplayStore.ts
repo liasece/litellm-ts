@@ -67,6 +67,7 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let pending: Promise<void> | null = null;
 	let disposed = false;
+	let requested = false;
 	const fetchRates = options.fetchRates ?? fetchExchangeRates;
 
 	async function refresh(): Promise<void> {
@@ -99,7 +100,19 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 		pending = request;
 		return request;
 	}
-	function sync(): void {
+	// USD values need no network access. The two currency pickers also need the list
+	// of supported currencies even before a non-USD preference has been selected.
+	function ensureRates() {
+		if (disposed) return;
+		if (!requested && typeof window !== "undefined") timer = setInterval(() => void refresh(), REFRESH_INTERVAL);
+		requested = true;
+		if (!state.exchange) return refresh();
+	}
+	function needsConversion() {
+		return state.settings.currency !== "USD" || Object.values(state.settings.modelCurrencies).some((currency) => currency !== "USD");
+	}
+	function sync(event?: StorageEvent): void {
+		if (event?.key != null && event.key !== STORAGE_KEY) return;
 		const settings = readSettings(storage);
 		const changedSource = state.settings.source !== settings.source;
 		state.settings = settings;
@@ -108,7 +121,7 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 			state.exchange = null;
 			pending = null;
 		}
-		if (changedSource && state.initialized) void refresh();
+		if (state.initialized && (requested || needsConversion())) void ensureRates();
 	}
 	async function initialize(): Promise<void> {
 		if (state.initialized) return;
@@ -123,9 +136,8 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 		state.initialized = true;
 		if (typeof window !== "undefined") {
 			window.addEventListener("storage", sync);
-			timer = setInterval(() => void refresh(), REFRESH_INTERVAL);
 		}
-		await refresh();
+		if (needsConversion()) await ensureRates();
 	}
 	function save(settings: PriceDisplaySettings): void {
 		validateSource(settings.source);
@@ -137,8 +149,8 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 			generation++;
 			state.exchange = null;
 			pending = null;
-			if (state.initialized) void refresh();
 		}
+		if (state.initialized && (requested || needsConversion())) void ensureRates();
 	}
 	function format(
 		value: number | string | null | undefined,
@@ -153,7 +165,7 @@ export function createPriceDisplayStore(options: PriceDisplayOptions = {}) {
 		if (timer !== null) clearInterval(timer);
 		if (typeof window !== "undefined") window.removeEventListener("storage", sync);
 	}
-	return { state, initialize, save, refresh, format, dispose };
+	return { state, initialize, save, refresh, ensureRates, format, dispose };
 }
 
 export type PriceDisplayStore = ReturnType<typeof createPriceDisplayStore>;

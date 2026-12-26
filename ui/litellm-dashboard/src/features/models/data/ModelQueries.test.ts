@@ -2,6 +2,7 @@ import { endDataSession } from "../../gateway/data/SessionScope";
 import { queryTeams } from "../../access-control/data/AccessData";
 import { createModelCatalogData } from "./ModelCatalogData";
 import { afterEach, expect, it, vi } from "vitest";
+import { createModelsStore } from "../stores/ModelsStore";
 import { modelsApi } from "./ModelsData";
 import { fetchChoicePage } from "../../selectors/data/PaginatedChoiceData";
 import { teamModels, loadKeyCatalog } from "../../virtual-keys/data/KeyCatalogData";
@@ -135,4 +136,35 @@ it("loads only the visible model section and reuses the credentials when opening
 	await editor;
 	expect(resource.catalog.credentials[0].credential_name).toBe("synth");
 	resource.dispose();
+});
+
+it("shows deployment providers and pricing without the global price map and only refreshes changed rows", async () => {
+	const calls = fixture();
+	const store = createModelsStore();
+	const rows = store.displayed();
+	const catalog = createModelCatalogData();
+	const visible = catalog.load("models");
+	expect(calls.some((call) => call.url.pathname.endsWith("litellm_model_cost_map"))).toBe(false);
+	for (const call of calls) call.finish([]);
+	await visible;
+	const sample = {
+		model_name: "public",
+		litellm_params: { model: "bare" },
+		model_info: { id: "one", litellm_provider: "vendor", input_cost_per_token: 0.000002 },
+	};
+	const initial = store.load();
+	calls.at(-1)?.finish({ data: [sample] });
+	await initial;
+	const first = rows.value;
+	expect(first[0]).toMatchObject({ provider: "vendor", input_cost: 2 });
+	const same = store.load({ background: true });
+	calls.at(-1)?.finish({ data: [sample] });
+	await same;
+	expect(rows.value).toBe(first);
+	const changed = store.load({ background: true });
+	calls.at(-1)?.finish({ data: [{ ...sample, litellm_params: { model: "bare", custom_llm_provider: "override" } }] });
+	await changed;
+	expect(rows.value[0].provider).toBe("override");
+	store.dispose();
+	catalog.dispose();
 });

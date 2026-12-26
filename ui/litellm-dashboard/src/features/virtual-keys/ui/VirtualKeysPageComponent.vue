@@ -3,7 +3,7 @@ import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import UiPagination from "@/features/platform/ui/UiPagination.vue";
 import { useCompactViewport } from "../../platform/logic/CompactViewport";
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import UiActiveFilters from "../../platform/ui/UiActiveFilters.vue";
@@ -23,11 +23,11 @@ import { createVirtualKeysStore } from "../stores/VirtualKeysStore";
 import { rememberCreatedKey } from "../data/CreatedKeysHistoryData";
 import { keyColumns } from "../render/KeyTablePresentation";
 import type { VirtualKey } from "../support/VirtualKeyModels";
-import KeyCreateDialog from "./KeyCreateDialogComponent.vue";
-import KeyDetailDrawer from "./KeyDetailDrawerComponent.vue";
 import VirtualKeysCards from "./VirtualKeysCardsComponent.vue";
 import VirtualKeysTable from "./VirtualKeysTableComponent.vue";
 import "./styles/VirtualKeysStyles.css";
+const KeyCreateDialog = defineAsyncComponent(() => import("./KeyCreateDialogComponent.vue"));
+const KeyDetailDrawer = defineAsyncComponent(() => import("./KeyDetailDrawerComponent.vue"));
 const compact = useCompactViewport("(max-width: 640px)");
 const auth = useAuthenticationStore();
 const route = useRoute();
@@ -217,17 +217,15 @@ function created(response: Record<string, unknown>) {
 	}
 	void store.refresh();
 }
-function storage() {
-	void store.refresh();
-}
 onMounted(async () => {
-	window.addEventListener("storage", storage);
+	if (!auth.state.session?.can_create_key) return;
+	window.addEventListener("storage", store.onStorage);
 	void store.refresh();
 	await store.catalog();
 	if (route.query.create === "true" || route.query.create_key === "true") createOpen.value = true;
 });
 onBeforeUnmount(() => {
-	window.removeEventListener("storage", storage);
+	window.removeEventListener("storage", store.onStorage);
 	cancelSearch();
 	store.dispose();
 });
@@ -344,8 +342,16 @@ onBeforeUnmount(() => {
 			:total="state.total"
 			@change="store.page($event)"
 		/>
-		<KeyCreateDialog v-model:open="createOpen" :catalog="state.catalog" :rows="state.rows" :prefill="prefill" @created="created" />
+		<KeyCreateDialog
+			v-if="createOpen"
+			v-model:open="createOpen"
+			:directory="state.catalogLoading ? undefined : state.catalog"
+			:rows="state.rows"
+			:prefill="prefill"
+			@created="created"
+		/>
 		<KeyDetailDrawer
+			v-if="selected"
 			v-model:open="detailOpen"
 			:key-data="selected"
 			:catalog="state.catalog"

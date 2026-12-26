@@ -82,8 +82,10 @@ export function patchModel(id: string, value: Record<string, unknown>): Promise<
 export function deleteModel(id: string): Promise<Record<string, unknown>> {
 	return write("/model/delete", { id });
 }
-export function fetchModelCosts(signal?: AbortSignal): Promise<Record<string, Record<string, unknown>>> {
-	return requestJson("/public/litellm_model_cost_map", { signal }, (payload) => z.record(z.string(), recordSchema).parse(payload));
+export function fetchModelProviders(signal?: AbortSignal): Promise<Record<string, string>> {
+	return requestJson("/public/litellm_model_cost_map?view=providers", { signal }, (payload) =>
+		z.record(z.string(), z.string()).parse(payload),
+	);
 }
 export function fetchModelHub(signal?: AbortSignal): Promise<unknown> {
 	return queryModelGroups(false, signal);
@@ -228,7 +230,7 @@ export const modelsApi = {
 	createModel,
 	patchModel,
 	deleteModel,
-	fetchModelCosts,
+	fetchModelProviders,
 	fetchModelHub,
 	fetchAvailableModels,
 	fetchCredentials,

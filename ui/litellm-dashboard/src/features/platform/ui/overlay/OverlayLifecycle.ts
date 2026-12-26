@@ -1,4 +1,4 @@
-import { nextTick, onBeforeUnmount, onMounted, watch, type Ref } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 
 const activeDialogs = new Set<HTMLDialogElement>();
 let previousBodyOverflow = "";
@@ -28,6 +28,8 @@ export function useOverlayDialog(
 	close: () => void,
 	opened?: (dialog: HTMLDialogElement) => void,
 ) {
+	// Delay expensive form slots until the first opening, then preserve drafts and focus through native close().
+	const hasOpened = ref(isOpen());
 	let previouslyFocused: HTMLElement | null = null;
 	async function reconcile() {
 		await nextTick();
@@ -49,9 +51,10 @@ export function useOverlayDialog(
 		close();
 	}
 	onMounted(() => {
-		void reconcile();
+		if (isOpen()) void reconcile();
 	});
-	watch(isOpen, () => {
+	watch(isOpen, (visible) => {
+		if (visible) hasOpened.value = true;
 		void reconcile();
 	});
 	onBeforeUnmount(() => {
@@ -62,5 +65,5 @@ export function useOverlayDialog(
 		}
 		if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
 	});
-	return { cancel };
+	return { cancel, hasOpened };
 }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import { provideKeyFormIdentity } from "../support/KeyFormIdentity";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { teamModels } from "../data/KeyCatalogData";
 import { useAuthenticationStore } from "../../identity/stores/AuthenticationStore";
 import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import UiAlert from "../../platform/ui/UiAlert.vue";
@@ -21,14 +22,26 @@ import KeyLoggingFields from "./KeyLoggingFieldsComponent.vue";
 import KeyLifecycleFields from "./KeyLifecycleFieldsComponent.vue";
 import "./styles/VirtualKeyForms.css";
 
-const props = defineProps<{ keyData: VirtualKey; catalog: KeyCatalog; pending?: boolean; error?: string }>();
+const props = defineProps<{ keyData: VirtualKey; catalog: KeyCatalog; teamId?: string; pending?: boolean; error?: string }>();
 const emit = defineEmits<{ save: [payload: Record<string, unknown>]; cancel: [] }>();
 const auth = useAuthenticationStore();
 const formatMoney = useMoneyFormatter();
 const draft = ref(createKeyDraft(props.keyData));
 const errors = ref<Record<string, string>>({});
 const team = computed(() => props.catalog.teams.find((team) => team.team_id === draft.value.team_id));
-const models = computed(() => [...new Set([...(team.value?.models || []), ...props.catalog.models, ...props.keyData.models])]);
+const assignable = ref<string[]>([]);
+watch(
+	() => props.teamId,
+	async (teamId, _, cleanup) => {
+		const request = new AbortController();
+		cleanup(() => request.abort());
+		assignable.value = [];
+		const models = await teamModels(teamId, request.signal).catch(() => []);
+		if (!request.signal.aborted) assignable.value = models;
+	},
+	{ immediate: true },
+);
+const models = computed(() => [...new Set([...(team.value?.models || []), ...assignable.value, ...props.keyData.models])]);
 const fields = computed<KeyField[]>(() => [
 	{ name: "key_alias", kind: "text", label: t("Key Alias"), tremor: true },
 	{

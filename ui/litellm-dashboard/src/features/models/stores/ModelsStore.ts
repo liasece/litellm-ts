@@ -1,9 +1,10 @@
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, reactive } from "vue";
+import { computed, reactive, toRaw } from "vue";
 import { createRefreshScheduler } from "../../platform/logic/RefreshSchedulerLogic";
 import { modelsApi, type ModelsApi } from "../data/ModelsData";
 import { transformModels } from "../logic/ModelDataLogic";
-import type { ModelCatalog, ProxyModel } from "../support/ModelModels";
+import { shareEqualJson } from "../../platform/logic/ShareEqualJson";
+import type { ProxyModel } from "../support/ModelModels";
 
 /** 冷却来自运行态而非配置；短轮询只负责发现新发生的失败，倒计时由共享时钟本地推进。 */
 const AUTO_REFRESH_MS = 5_000;
@@ -65,7 +66,9 @@ export function createModelsStore(api: ModelsApi = modelsApi) {
 				controller.signal,
 			);
 			if (disposed || current !== generation) return;
-			state.rows = result.data;
+			// The five-second cooldown check typically returns an identical page. Compare raw
+			// snapshots so a polling tick alone never invalidates the table or its groups.
+			state.rows = options.background ? (shareEqualJson(toRaw(state.rows), result.data) as ProxyModel[]) : result.data;
 			state.total = result.total_count || result.data.length;
 		} catch (error) {
 			if (
@@ -136,9 +139,9 @@ export function createModelsStore(api: ModelsApi = modelsApi) {
 		if (timer) clearTimeout(timer);
 		void load();
 	}
-	function displayed(catalog: ModelCatalog) {
+	function displayed() {
 		return computed(() =>
-			transformModels(state.rows, catalog.costs).filter(
+			transformModels(state.rows).filter(
 				(model) =>
 					(state.group === "all" || state.group === "wildcard"
 						? state.group !== "wildcard" || model.model_name.includes("*")

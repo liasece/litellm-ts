@@ -1,3 +1,4 @@
+import { fixedNumberFormat } from "./NumberFormats";
 import { t, type Message } from "../../platform/i18n/Locale";
 
 // A failed source check can remain visible while the user switches languages.
@@ -97,6 +98,8 @@ export function targetCurrency(settings: PriceDisplaySettings, model?: ModelPric
 	return settings.currency;
 }
 
+const significantPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 });
+const compactPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
 export function formatPrice(
 	value: number | string | null | undefined,
 	settings: PriceDisplaySettings,
@@ -131,7 +134,7 @@ export function formatPrice(
 		 * 1e-6：1e-7 这类费用虽然是零头，但它是真实发生的钱，显示成近似零会让人以为没计费。
 		 */
 		if (magnitude < 1e-12) return `${amount < 0 ? "> -" : "< "}${symbol}0.000001`;
-		return symbol + amount.toLocaleString("en-US", { maximumSignificantDigits: 6 });
+		return symbol + significantPrice.format(amount);
 	}
 	if (decimals === "compact") {
 		/*
@@ -141,17 +144,15 @@ export function formatPrice(
 		 * 几百、几千量级保持在五六个字符以内。
 		 */
 		const magnitude = Math.abs(amount),
-			compact = (divisor: number, suffix: string) =>
-				symbol + (amount / divisor).toLocaleString("en-US", { maximumSignificantDigits: 3 }) + suffix;
+			compact = (divisor: number, suffix: string) => symbol + compactPrice.format(amount / divisor) + suffix;
 		if (magnitude >= 1000000) return compact(1000000, "M");
 		if (magnitude >= 1000) return compact(1000, "k");
 		if (magnitude === 0) return symbol + "0";
-		if (magnitude >= 0.000001) return symbol + amount.toLocaleString("en-US", { maximumSignificantDigits: 3 });
+		if (magnitude >= 0.000001) return symbol + compactPrice.format(amount);
 		decimals = 6;
 	}
-	const options = { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
 	if (amount !== 0 && Math.abs(amount) < 10 ** -decimals) {
 		return `${amount < 0 ? "> -" : "< "}${symbol}${(10 ** -decimals).toFixed(decimals)}`;
 	}
-	return symbol + amount.toLocaleString("en-US", options);
+	return symbol + fixedNumberFormat(decimals).format(amount);
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
 import "../styles/UsageTablesStyles.css";
-import { computed, nextTick, onBeforeUnmount, ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref } from "vue";
 import notifications from "../../notifications/logic/NotificationManager";
 import UiIcon from "../../platform/ui/UiIcon.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
@@ -11,11 +11,11 @@ import type { UiTableColumn, UiTableRow } from "../../platform/support/UiTypes";
 import UsageChart from "./charts/UsageChartComponent.vue";
 import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
 import { virtualKeysApi } from "../../virtual-keys/data/VirtualKeysData";
-import { loadKeyCatalog } from "../../virtual-keys/data/KeyCatalogData";
+import { loadKeyDirectory } from "../../virtual-keys/data/KeyCatalogData";
 import { emptyKeyCatalog, type VirtualKey } from "../../virtual-keys/support/VirtualKeyModels";
-import KeyDetailDrawer from "../../virtual-keys/ui/KeyDetailDrawerComponent.vue";
 import "../../virtual-keys/ui/styles/VirtualKeysStyles.css";
 import type { KeyRanking } from "../support/UsageModels";
+const KeyDetailDrawer = defineAsyncComponent(() => import("../../virtual-keys/ui/KeyDetailDrawerComponent.vue"));
 const props = defineProps<{ rows: KeyRanking[]; showTags?: boolean }>();
 const money = useMoneyFormatter(),
 	mode = ref("table"),
@@ -48,7 +48,7 @@ function toggle(token: string) {
 async function show(token: string) {
 	const current = ++generation;
 	try {
-		const [detail, options] = await Promise.all([virtualKeysApi.keyInfo(token), loadKeyCatalog()]);
+		const [detail, options] = await Promise.all([virtualKeysApi.keyInfo(token), loadKeyDirectory()]);
 		if (current !== generation) return;
 		key.value = detail;
 		catalog.value = options;
@@ -153,5 +153,5 @@ onBeforeUnmount(() => generation++);
 		@cancel="close"
 		><button class="usage-key-detail-close" :aria-label="t('Close')" @click="close"><UiIcon name="CloseOutlined" :size="24" /></button
 	></UiDialog>
-	<KeyDetailDrawer v-model:open="detailsOpen" :key-data="key" :catalog="catalog" @close="close" @deleted="close" />
+	<KeyDetailDrawer v-if="key" v-model:open="detailsOpen" :key-data="key" :catalog="catalog" @close="close" @deleted="close" />
 </template>

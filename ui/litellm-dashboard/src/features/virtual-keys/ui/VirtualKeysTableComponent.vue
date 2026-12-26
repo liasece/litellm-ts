@@ -13,7 +13,7 @@ import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import type { UiTableActiveFilter, UiTableFilterField } from "../../platform/support/UiTableFilterModels";
 import type { UiTableColumn, UiTableRow } from "../../platform/support/UiTypes";
 import { useMoneyFormatter } from "../../formatting/stores/PriceDisplayStore";
-import { keyColumns, keyDate } from "../render/KeyTablePresentation";
+import { keyColumns, keyDate, lastActiveTitle } from "../render/KeyTablePresentation";
 import type { KeyCatalog, VirtualKey } from "../support/VirtualKeyModels";
 import KeyModelsCell from "./KeyModelsCellComponent.vue";
 import KeyUserCell from "./KeyUserCellComponent.vue";
@@ -350,12 +350,7 @@ function clearFilters(): void {
 						<template v-else-if="column.key === 'updated_at'">{{ keyDate(keyRow(row).updated_at, t("Never")) }}</template>
 						<UiTooltip
 							v-else-if="column.key === 'last_active' && keyRow(row).last_active"
-							:title="
-								new Date(keyRow(row).last_active ?? '').toLocaleString(undefined, {
-									dateStyle: 'medium',
-									timeStyle: 'long',
-								})
-							"
+							:title="lastActiveTitle(keyRow(row).last_active ?? '')"
 							>{{ keyDate(keyRow(row).last_active, t("Unknown")) }}</UiTooltip
 						>
 						<template v-else-if="column.key === 'last_active'">{{ t("Unknown") }}</template>

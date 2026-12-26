@@ -1,3 +1,5 @@
+import { fixedNumberFormat } from "../support/NumberFormats";
+
 export const formatNumberWithCommas = (
 	value: number | null | undefined,
 	decimals: number = 0,
@@ -8,14 +10,8 @@ export const formatNumberWithCommas = (
 		return "-";
 	}
 
-	const opts: Intl.NumberFormatOptions = {
-		minimumFractionDigits: decimals,
-		maximumFractionDigits: decimals,
-	};
-
-	if (!abbreviate) {
-		return value.toLocaleString("en-US", opts);
-	}
+	const formatter = fixedNumberFormat(decimals);
+	if (!abbreviate) return formatter.format(value);
 
 	const sign = value < 0 ? "-" : "";
 	const abs = Math.abs(value);
@@ -33,5 +29,5 @@ export const formatNumberWithCommas = (
 		suffix = "K";
 	}
 
-	return `${sign}${scaled.toLocaleString("en-US", opts)}${suffix}`;
+	return `${sign}${formatter.format(scaled)}${suffix}`;
 };

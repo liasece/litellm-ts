@@ -29,15 +29,10 @@ export function teamModels(teamId?: string, signal?: AbortSignal) {
 			.filter(Boolean),
 	);
 }
-export async function loadKeyCatalog(teamId?: string, signal?: AbortSignal): Promise<KeyCatalog> {
+/** 列表与详情只展示归属，创建时再补可分配模型和新用户选项。 */
+export async function loadKeyDirectory(signal?: AbortSignal): Promise<KeyCatalog> {
 	const owner = sessionSignal();
-	const [teams, organizations, models, settings, roles] = await Promise.all([
-		queryTeams(signal).catch(() => []),
-		queryOrganizations({}, signal).catch(() => []),
-		teamModels(teamId, signal).catch(() => []),
-		queryUiSettings(signal).catch(() => []),
-		queryAvailableRoles(signal).catch(() => []),
-	]);
+	const [teams, organizations] = await Promise.all([queryTeams(signal).catch(() => []), queryOrganizations({}, signal).catch(() => [])]);
 	if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
 	const result = emptyKeyCatalog();
 	if (owner.aborted) return result;
@@ -45,10 +40,19 @@ export async function loadKeyCatalog(teamId?: string, signal?: AbortSignal): Pro
 	result.organizations = records(organizations, ["organizations", "data"]).filter(
 		(org) => typeof org.organization_id === "string",
 	) as KeyOrganization[];
-	result.models = models;
-	result.uiSettings = recordValue(recordValue(settings).values);
-	result.userRoles = recordValue(roles);
 	return result;
+}
+export async function loadKeyCatalog(teamId?: string, signal?: AbortSignal, directory?: KeyCatalog): Promise<KeyCatalog> {
+	const owner = sessionSignal();
+	const [base, models, settings, roles] = await Promise.all([
+		directory ?? loadKeyDirectory(signal),
+		teamModels(teamId, signal).catch(() => []),
+		queryUiSettings(signal).catch(() => []),
+		queryAvailableRoles(signal).catch(() => []),
+	]);
+	if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+	if (owner.aborted) return emptyKeyCatalog();
+	return { ...base, models, uiSettings: recordValue(recordValue(settings).values), userRoles: recordValue(roles) };
 }
 export function searchKeyOwners(email: string, signal?: AbortSignal): Promise<UiSelectOption[]> {
 	return queryUsers(new URLSearchParams({ user_email: email, page: "1", page_size: "50" }), signal).then((payload) =>

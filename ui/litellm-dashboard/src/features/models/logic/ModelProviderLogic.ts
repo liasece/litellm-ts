@@ -2,28 +2,17 @@ import { Providers, provider_map } from "../../providers/data/ProviderCatalogDat
 import { isSubscriptionProviderSlug, providerSlugFromValue } from "../../subscriptions/logic/SubscriptionProviderLogic";
 import type { UiSelectOption } from "../../platform/support/UiTypes";
 import type { ProviderMetadata } from "../support/ModelModels";
-export function providerModels(provider: string, costs: Record<string, Record<string, unknown>>): string[] {
-	const mapped = provider_map[provider],
-		models = Object.entries(costs)
-			.filter(
-				([, info]) =>
-					info.litellm_provider === mapped ||
-					(typeof info.litellm_provider === "string" && info.litellm_provider.includes(mapped)),
-			)
-			.map(([name]) => name);
-	if (provider === Providers.Cohere)
-		models.push(
-			...Object.entries(costs)
-				.filter(([, info]) => info.litellm_provider === "cohere_chat")
-				.map(([name]) => name),
-		);
-	if (provider === Providers.SageMaker)
-		models.push(
-			...Object.entries(costs)
-				.filter(([, info]) => info.litellm_provider === "sagemaker_chat")
-				.map(([name]) => name),
-		);
-	return models;
+export function providerModels(provider: string, providersByModel: Record<string, string>): string[] {
+	const mapped = provider_map[provider];
+	return Object.entries(providersByModel)
+		.filter(
+			([, slug]) =>
+				slug === mapped ||
+				slug.includes(mapped) ||
+				(provider === Providers.Cohere && slug === "cohere_chat") ||
+				(provider === Providers.SageMaker && slug === "sagemaker_chat"),
+		)
+		.map(([name]) => name);
 }
 
 /**

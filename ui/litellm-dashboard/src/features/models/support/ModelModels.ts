@@ -129,7 +129,7 @@ export interface ProviderMetadata {
 	credential_fields: ProviderCredentialField[];
 }
 export interface ModelCatalog {
-	costs: Record<string, Record<string, unknown>>;
+	providersByModel: Record<string, string>;
 	credentials: ModelCredential[];
 	models: string[];
 	accessGroups: string[];
@@ -152,7 +152,7 @@ export function modelOptions(values: readonly string[]): UiSelectOption[] {
 }
 export function emptyModelCatalog(): ModelCatalog {
 	return {
-		costs: {},
+		providersByModel: {},
 		credentials: [],
 		models: [],
 		accessGroups: [],

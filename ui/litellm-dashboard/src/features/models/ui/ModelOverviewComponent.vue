@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, locale } from "@/features/platform/i18n/Locale";
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import UiSelect from "../../platform/ui/UiSelect.vue";
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
@@ -17,6 +17,7 @@ const props = defineProps<{ model: DisplayProxyModel }>();
 const price = usePriceDisplayStore(),
 	error = ref("");
 const id = computed(() => props.model.model_info.id ?? props.model.model_name);
+onMounted(() => void price.ensureRates());
 const currencies = computed(() =>
 	[
 		...new Set([

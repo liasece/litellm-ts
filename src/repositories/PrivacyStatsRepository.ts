@@ -321,20 +321,18 @@ export class PrivacyStatsRepository {
 			`),
 			this._db.execute(sql`
 				SELECT
-					CASE WHEN GROUPING(${liteLLM_PrivacyRedactionValues.kind}) = 1 THEN 'total' ELSE 'kind' END AS scope,
-					CASE WHEN GROUPING(${liteLLM_PrivacyRedactionValues.kind}) = 1 THEN '' ELSE ${liteLLM_PrivacyRedactionValues.kind} END AS name,
-					COALESCE(SUM(${liteLLM_PrivacyRedactionValues.occurrences}), 0)::text AS occurrences,
-					CASE
-						WHEN GROUPING(${liteLLM_PrivacyRedactionValues.kind}) = 1
-							THEN COUNT(DISTINCT (${liteLLM_PrivacyRedactionValues.kind}, ${liteLLM_PrivacyRedactionValues.value_hash}))
-						ELSE COUNT(DISTINCT ${liteLLM_PrivacyRedactionValues.value_hash})
-					END::text AS values
-				FROM ${liteLLM_PrivacyRedactionValues}
-				WHERE ${liteLLM_PrivacyRedactionValues.created_at} >= ${since}
-				GROUP BY GROUPING SETS (
-					(${liteLLM_PrivacyRedactionValues.kind}),
-					()
-				)
+					CASE WHEN GROUPING(kind) = 1 THEN 'total' ELSE 'kind' END AS scope,
+					COALESCE(kind, '') AS name,
+					COALESCE(SUM(subtotal), 0)::text AS occurrences,
+					COUNT(*)::text AS values
+				FROM (
+					-- 同一个值在不同类型下分别计数。先按这对非空列去重，避免在两个层级重复排序原始事件。
+					SELECT kind, value_hash, SUM(occurrences) AS subtotal
+					FROM ${liteLLM_PrivacyRedactionValues}
+					WHERE created_at >= ${since}
+					GROUP BY kind, value_hash
+				) AS per_value
+				GROUP BY GROUPING SETS ((kind), ())
 			`),
 			this._db
 				.select({

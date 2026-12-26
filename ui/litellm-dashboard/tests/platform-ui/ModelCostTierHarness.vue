@@ -38,7 +38,7 @@ const rows: ProxyModel[] = [
 		},
 	},
 ];
-const [peakModel, flatModel] = transformModels(rows, {});
+const [peakModel, flatModel] = transformModels(rows);
 </script>
 <template>
 	<table class="ui-table">

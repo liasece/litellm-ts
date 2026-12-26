@@ -14,13 +14,13 @@ function records(value: unknown, key: string): Record<string, unknown>[] {
 }
 
 const fields = {
-	models: ["costs", "uiSettings", "teams"],
+	models: ["uiSettings", "teams"],
 	credentials: ["credentials", "providerFields"],
 	aliases: ["router"],
 	retries: ["router"],
 	"codex-api": ["models"],
 	prices: [],
-	editor: ["credentials", "providerFields", "accessGroups", "hub", "models"],
+	editor: ["providersByModel", "credentials", "providerFields", "accessGroups", "hub", "models"],
 } as const satisfies Record<ModelManagementSection | "editor", readonly (keyof ModelCatalog)[]>;
 
 type Field = (typeof fields)[keyof typeof fields][number];
@@ -35,7 +35,7 @@ export function createModelCatalogData() {
 		const signal = consumer ? AbortSignal.any([lifetime.signal, consumer]) : lifetime.signal;
 		if (owner.aborted || signal.aborted) return;
 		const reads: { [K in Field]: () => Promise<ModelCatalog[K]> } = {
-			costs: () => modelsApi.fetchModelCosts(signal),
+			providersByModel: () => modelsApi.fetchModelProviders(signal),
 			credentials: () => modelsApi.fetchCredentials(signal),
 			models: () => modelsApi.fetchAvailableModels(undefined, false, signal),
 			accessGroups: () => modelsApi.fetchAvailableModels(undefined, true, signal),

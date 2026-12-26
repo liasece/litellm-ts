@@ -69,10 +69,7 @@ async function save() {
 			info = { ...props.model.model_info, access_groups: groups.value };
 		if (!props.model.model_info.id) return;
 		await modelsApi.patchModel(props.model.model_info.id, { model_name: name.value, litellm_params: params, model_info: info });
-		emit(
-			"updated",
-			transformModels([{ ...props.model, model_name: name.value, litellm_params: params, model_info: info }], props.catalog.costs)[0],
-		);
+		emit("updated", transformModels([{ ...props.model, model_name: name.value, litellm_params: params, model_info: info }])[0]);
 		notification.success(t("Auto router configuration updated successfully"));
 		open.value = false;
 	} catch {

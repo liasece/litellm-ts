@@ -58,7 +58,7 @@ async function changeProvider(value: unknown) {
 				);
 			}
 		}
-	else available.value = providerModels(next, props.catalog.costs);
+	else available.value = providerModels(next, props.catalog.providersByModel);
 	if (current === generation) loading.value = false;
 }
 function models(value: unknown) {

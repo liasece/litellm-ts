@@ -58,7 +58,6 @@ import {
 	parseDailyActivityCross,
 	parseDailyActivityPage,
 	parseDailyActivityView,
-	sortDailyActivityRows,
 } from "./query";
 
 const DAILY_ACTIVITY_DEFAULT_PAGE = 1;
@@ -446,10 +445,11 @@ export function buildDailyActivityHandler(
 							limit: DAILY_ACTIVITY_MAX_SOURCE_ROWS + 1,
 						})
 					: [];
-				const combined = sortDailyActivityRows([
-					...rows,
-					...(includeEndpoint ? fallbackRows : hideDailyActivityEndpoints(fallbackRows)),
-				]);
+				// 两路查询均按日期倒序且区间不重叠。纯近期查询沿用缓存的数组身份，
+				// 让费用汇总和模型明细共用仍在读取的密钥名称。
+				const combined = fallbackRows.length
+					? rows.concat(includeEndpoint ? fallbackRows : hideDailyActivityEndpoints(fallbackRows))
+					: rows;
 				if (combined.length > DAILY_ACTIVITY_MAX_SOURCE_ROWS) {
 					throw ApiError.badRequest("Too many usage rows; narrow the date range or entity filters");
 				}
@@ -491,7 +491,6 @@ export function buildDailyActivityHandler(
 
 		const filters = buildDailyActivityFilters(config, req, startDate, endDate, false);
 		const repository = webUiSupportRepositoryFor(db);
-		const totalCount = await repository.countDailyActivityRows(config.entityField, filters);
 		const selectedRows = (await repository.listDailyActivityRows(
 			config.entityField,
 			filters,
@@ -511,7 +510,7 @@ export function buildDailyActivityHandler(
 			aggregated: aggregated,
 			page: page,
 			pageSize: pageSize,
-			totalCount: totalCount,
+			totalCount: aggregated ? rows.length : await repository.countDailyActivityRows(config.entityField, filters),
 		});
 	};
 }

@@ -190,10 +190,11 @@ export function spendLogMetadataJsonProjection() {
  * 流式 checkpoint 会把累计正文搬进 metadata，单行可达数兆；列表读它只会放大每页响应，
  * 详情页正文来自 response 列与内容寻址块，不依赖这些内部键。
  * `additional_usage_values` / `usage_object` 已由 0019 投影到 cache token 列，列表读列即可。
+ * 一次减去键数组，避免每去掉一个键都重新构造剩余 JSON。
  * @returns 精简 metadata 的 SQL 表达式
  */
 export function spendLogListMetadataProjection() {
 	return sql<
 		unknown | null
-	>`${liteLLM_SpendLogs.metadata} - 'streaming_execution' - 'responses_execution' - 'additional_usage_values' - 'usage_object'`;
+	>`${liteLLM_SpendLogs.metadata} - ARRAY['streaming_execution','responses_execution','additional_usage_values','usage_object']`;
 }

@@ -16,7 +16,7 @@ import KeyEditForm from "./KeyEditFormComponent.vue";
 import KeyDeleteDialog from "./KeyDeleteDialogComponent.vue";
 import KeyRegenerateDialog from "./KeyRegenerateDialogComponent.vue";
 import "./styles/VirtualKeyDetails.css";
-const props = defineProps<{ keyData: VirtualKey; catalog: KeyCatalog; backButtonText?: string }>();
+const props = defineProps<{ keyData: VirtualKey; catalog: KeyCatalog; teamId?: string; backButtonText?: string }>();
 const emit = defineEmits<{ updated: [response: Record<string, unknown>]; deleted: [token: string]; close: [] }>();
 const auth = useAuthenticationStore();
 const current = ref<VirtualKey>({ ...props.keyData });
@@ -129,6 +129,7 @@ defineExpose({ edit });
 			class="vk-edit-modal"
 			><KeyEditForm
 				v-if="editing"
+				:team-id="teamId"
 				:key-data="current"
 				:catalog="catalog"
 				:pending="pending"

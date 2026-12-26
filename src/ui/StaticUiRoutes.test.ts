@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import os from "node:os";
+import { gzipSync } from "node:zlib";
 import path from "node:path";
 import express from "express";
 import request from "supertest";
@@ -73,6 +74,25 @@ describe("public Vue/Vite static hosting", () => {
 		expect(head.text).toBeUndefined();
 		expect(head.headers["content-length"]).toBe(entry.headers["content-length"]);
 		expect(head.headers["cache-control"]).toBe("no-store");
+	});
+	it("serves compressed scripts with the original type and cache policy, retaining unencoded and range reads", async () => {
+		await viteOutput();
+		const body = 'console.log("vite fixture");';
+		const asset = "/ui/assets/index-A1b2C3d4.js";
+		await artifact(".vite/gzip/index-A1b2C3d4.js", gzipSync(body));
+		const app = appAt();
+		const packed = await request(app).get(asset).set("Accept-Encoding", "gzip").expect(200);
+		expect(packed.text).toBe(body);
+		expect(packed.headers["content-encoding"]).toBe("gzip");
+		expect(packed.headers["content-type"]).toContain("javascript");
+		expect(packed.headers["cache-control"]).toContain("immutable");
+		const plain = await request(app).get(asset).set("Accept-Encoding", "gzip;q=0").expect(200);
+		expect(plain.headers.vary).toContain("Accept-Encoding");
+		expect(plain.headers["content-encoding"]).toBeUndefined();
+		expect(plain.text).toBe(body);
+		const partial = await request(app).get(asset).set("Accept-Encoding", "gzip").set("Range", "bytes=0-6").expect(206);
+		expect(partial.text).toBe("console");
+		await request(app).get("/ui/.vite/gzip/index-A1b2C3d4.js").expect(404);
 	});
 	it("serves every registered browser alias without consuming unknown URLs as HTML", async () => {
 		await viteOutput();

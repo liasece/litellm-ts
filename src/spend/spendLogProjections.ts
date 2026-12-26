@@ -51,7 +51,7 @@ export function spendLogDurationSql() {
 export function streamRequestedSql(column: AnyPgColumn) {
 	return sql<boolean | null>`CASE
 		WHEN jsonb_typeof(${column} -> 'body') = 'object'
-			THEN COALESCE((${column} -> 'body' ->> 'stream') = 'true', false)
+			THEN COALESCE((${column} #>> '{body,stream}') = 'true', false)
 		ELSE NULL
 	END`;
 }

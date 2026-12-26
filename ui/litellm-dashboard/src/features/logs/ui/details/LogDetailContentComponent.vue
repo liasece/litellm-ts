@@ -56,7 +56,7 @@ const requestProviderInfo = computed(() => (requestProvider.value ? getProviderL
 /**
  * 列表行的身份与归属字段在这里补齐：Request Details 是详情正文顶部的信息区，
  * 列表里能看到的请求 ID、会话、Key 与用户在这里都应找得到，不必回列表翻行。
- * 取值口径与 LogsTableCellComponent 完全一致（同一组 helper 与字段回退顺序）。
+ * 取值口径与 LogsTableRowComponent 完全一致（同一组 helper 与字段回退顺序）。
  */
 const statusView = computed(() => logStatusView(props.log, props.inProgress));
 const sessionGroup = computed(() => sessionGroupRef(props.log));

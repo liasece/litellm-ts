@@ -268,9 +268,12 @@ function makeMockDb(options: MockDbOptions = {}): MockDb {
 							return buildProxy(childState);
 						};
 					}
-					// 分页键在 REPEATABLE READ 事务里读取；测试桩直接把事务内的查询交给同一代理。
-					if (prop === "transaction") {
-						return (run: (tx: unknown) => unknown) => run(proxy);
+					if (prop === "execute") {
+						return (query: unknown) => {
+							const raw = newBuilder();
+							raw.whereSql = describeObject(query);
+							return new Promise((resolve, reject) => applyThen(raw, (rows) => resolve({ rows }), reject));
+						};
 					}
 					if (typeof prop === "symbol") {
 						return undefined;
@@ -960,12 +963,17 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 					request_duration_ms: 30_000,
 				};
 				const { db } = makeMockDb({
-					// 两表各取分页键后在内存归并，再按主键回表。
 					responses: [
-						[{ count: 1 }],
-						[{ count: 1 }],
-						[{ request_id: "req-active", startTime: activeRow.startTime }],
-						[{ request_id: "req-1", startTime: SAMPLE_UI_ROW.startTime }],
+						[
+							{
+								completed: "1",
+								active: "1",
+								keys: [
+									{ request_id: "req-1", source: "spend" },
+									{ request_id: "req-active", source: "active" },
+								],
+							},
+						],
 						[SAMPLE_UI_ROW],
 						[activeRow],
 						[],
@@ -1033,9 +1041,7 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 			});
 
 			it("include_active=true 时同一个 request_id 不会因为结算竞态在一页里出现两次", async () => {
-				// 两路分页键来自两次独立 SELECT：结算事务恰好提交在两次查询之间时，同一个
-				// request_id 会同时出现在 ActiveRequests 与 SpendLogs 里，且 startTime 相同。
-				// 回表兜底会把两条键都解析成同一已结算行，页面上于是出现两条一模一样的日志。
+				// 取键后在途请求已结算，读取在途行时查不到，再从已结算表补齐。
 				const settledRow = {
 					...SAMPLE_UI_ROW,
 					request_id: "req-settled",
@@ -1044,10 +1050,8 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				};
 				const { db } = makeMockDb({
 					responses: [
-						[{ count: 1 }],
-						[{ count: 1 }],
-						[{ request_id: "req-settled", startTime: settledRow.startTime }],
-						[{ request_id: "req-settled", startTime: settledRow.startTime }],
+						[{ completed: "0", active: "1", keys: [{ request_id: "req-settled", source: "active" }] }],
+						[],
 						[settledRow],
 						[],
 					],
@@ -1164,15 +1168,15 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 			});
 
 			it("include_active 时进行中请求同样按 session_id 过滤", async () => {
-				const { db, calls } = makeMockDb({ responses: [[{ count: 0 }], [{ count: 0 }], []] });
+				const { db, calls } = makeMockDb({ responses: [[{ completed: "0", active: "0", keys: [] }]] });
 				const app = makeAppWithAuth(db, PROXY_ADMIN_AUTH);
 				const res = await request(app).get(
 					"/spend/logs/ui?start_date=2025-02-01 00:00:00&end_date=2025-02-15 23:59:59&include_active=true&session_id=session-a",
 				);
 
 				expect(res.status).toBe(200);
-				expect(calls[1]?.whereSql).toContain("litellm_session_group_key");
-				expect(calls[1]?.whereSql).toContain("session-a");
+				expect(calls[0]?.whereSql).toContain("litellm_session_group_key");
+				expect(calls[0]?.whereSql).toContain("session-a");
 			});
 		});
 
@@ -1493,10 +1497,17 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				const active = { ...SAMPLE_UI_ROW, request_id: "req-active", status: "in_progress" };
 				const { db, calls } = makeMockDb({
 					responses: [
-						[{ count: 2 }],
-						[{ count: 1 }],
-						[active],
-						[first, second],
+						[
+							{
+								completed: "2",
+								active: "1",
+								keys: [
+									{ request_id: active.request_id, source: "active" },
+									{ request_id: first.request_id, source: "spend" },
+									{ request_id: second.request_id, source: "spend" },
+								],
+							},
+						],
 						[first, second],
 						[active],
 						[

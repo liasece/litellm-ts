@@ -420,28 +420,25 @@ export function registerSpendLogsEndpoints(router: Router, db: NodePgDatabase<ty
 		const spendLogsWhereClause = activeOnly
 			? sql`FALSE`
 			: (and(repository.uiSpendLogsWhereClause(filters), visibilityClause) ?? sql`FALSE`);
-		const completedTotal = activeOnly ? 0 : await repository.countSpendLogs(spendLogsWhereClause);
 		const activeWhereClause =
 			includeActive && (activeOnly || statusFilter === undefined)
 				? and(repository.activeRequestsWhereClause(filters), resolveActiveRequestVisibilityClause(auth, effectiveTeamId))
 				: undefined;
-		const activeTotal = activeWhereClause === undefined ? 0 : await repository.countActiveRequests(activeWhereClause);
-		const total = completedTotal + activeTotal;
-		const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
-
 		const pageOffset = (page - 1) * pageSize;
 		let data: Record<string, unknown>[];
 		const predicates = { active: activeWhereClause, spend: spendLogsWhereClause };
+		const mixed =
+			!activeOnly && activeWhereClause && sortBy === "startTime"
+				? await repository.selectMixedUiPageRowKeys(activeWhereClause, spendLogsWhereClause, sortOrder, pageSize, pageOffset)
+				: undefined;
+		const completedTotal = mixed?.completed ?? (activeOnly ? 0 : await repository.countSpendLogs(spendLogsWhereClause));
+		const activeTotal = mixed?.active ?? (activeWhereClause ? await repository.countActiveRequests(activeWhereClause) : 0);
+		const total = completedTotal + activeTotal;
+		const totalPages = Math.ceil(total / pageSize);
 		if (activeOnly) {
 			data = activeWhereClause ? await repository.listActiveUiPage(activeWhereClause, sortBy, sortOrder, pageSize, pageOffset) : [];
-		} else if (activeWhereClause && sortBy === "startTime") {
-			// startTime 是 ActiveRequests 与 SpendLogs 共有的真实字段：两表各自按
-			// (startTime, request_id) 取当前页的行键后归并，request_id 作为时间相同时的
-			// 稳定排序键，避免两表在分页边界处产生不确定顺序。重投影在回表时才算。
-			data = await repository.hydrateUiPageRows(
-				await repository.selectMixedUiPageRowKeys(activeWhereClause, spendLogsWhereClause, sortOrder, pageSize, pageOffset),
-				predicates,
-			);
+		} else if (mixed) {
+			data = await repository.hydrateUiPageRows(mixed.keys, predicates);
 		} else {
 			// spend / tokens / endTime / duration 等字段在 ActiveRequests 中没有最终值。
 			// 选择这些排序字段时进行中请求固定置顶，已完成请求再按所选字段排序。

@@ -1,13 +1,16 @@
 import type { DisplayProxyModel, ProxyModel } from "../support/ModelModels";
 import { modelRecord, modelString } from "../support/ModelModels";
 import { parsePeakPricing } from "./ModelPriceTierLogic";
-export function transformModels(rows: readonly ProxyModel[], costs: Record<string, Record<string, unknown>>): DisplayProxyModel[] {
+export function transformModels(rows: readonly ProxyModel[]): DisplayProxyModel[] {
 	return rows.map((source) => {
 		const model: ProxyModel = { ...source, litellm_params: { ...source.litellm_params }, model_info: { ...source.model_info } };
 		const name = modelString(model.litellm_params.model) || null;
 		const custom = modelString(model.litellm_params.custom_llm_provider);
 		const pieces = name?.split("/") ?? [];
-		const provider = name ? custom || (pieces.length === 1 ? modelString(costs[name]?.litellm_provider) || "openai" : pieces[0]) : "-";
+		// The deployment response already resolves the provider using the active price snapshot.
+		const provider = name
+			? custom || (pieces.length === 1 ? modelString(model.model_info.litellm_provider) || "openai" : pieces[0])
+			: "-";
 		const perMillion = (value: unknown): number | null => (value === null || value === undefined ? null : Number(value) * 1_000_000);
 		return {
 			...model,

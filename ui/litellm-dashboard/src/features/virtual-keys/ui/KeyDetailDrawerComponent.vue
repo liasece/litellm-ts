@@ -5,12 +5,18 @@ import { useAuthenticationStore } from "../../identity/stores/AuthenticationStor
 import UiAlert from "../../platform/ui/UiAlert.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
 import UiDrawer from "../../platform/ui/UiDrawer.vue";
-import { loadKeyCatalog } from "../data/KeyCatalogData";
+import { loadKeyDirectory } from "../data/KeyCatalogData";
 import { canModifyVirtualKey } from "../logic/KeyPermissionLogic";
 import { emptyKeyCatalog, type KeyCatalog, type VirtualKey } from "../support/VirtualKeyModels";
 import KeyDetailContent from "./KeyDetailContentComponent.vue";
 const open = defineModel<boolean>("open", { required: true });
-const props = defineProps<{ keyData: VirtualKey | null; catalog?: KeyCatalog; backButtonText?: string; embedded?: boolean }>();
+const props = defineProps<{
+	keyData: VirtualKey | null;
+	catalog?: KeyCatalog;
+	teamId?: string;
+	backButtonText?: string;
+	embedded?: boolean;
+}>();
 const emit = defineEmits<{ updated: [response: Record<string, unknown>]; deleted: [token: string]; close: [] }>();
 const auth = useAuthenticationStore();
 const details = ref<InstanceType<typeof KeyDetailContent>>();
@@ -29,8 +35,16 @@ const canModify = computed(
 );
 watch(
 	open,
-	async (value) => {
-		if (value && !props.catalog) ownCatalog.value = await loadKeyCatalog();
+	async (value, _, cleanup) => {
+		if (!value || props.catalog) return;
+		const request = new AbortController();
+		cleanup(() => request.abort());
+		try {
+			const directory = await loadKeyDirectory(request.signal);
+			if (!request.signal.aborted) ownCatalog.value = directory;
+		} catch (error) {
+			if (!request.signal.aborted) throw error;
+		}
 	},
 	{ immediate: true },
 );
@@ -50,6 +64,7 @@ function deleted(token: string) {
 			ref="details"
 			:key-data="keyData"
 			:catalog="catalog"
+			:team-id="teamId"
 			:back-button-text="backButtonText"
 			@updated="emit('updated', $event)"
 			@deleted="deleted"
@@ -77,6 +92,7 @@ function deleted(token: string) {
 			ref="details"
 			:key-data="keyData"
 			:catalog="catalog"
+			:team-id="teamId"
 			@updated="emit('updated', $event)"
 			@deleted="deleted"
 		/><UiAlert v-else-if="open" type="error">{{ t("Key not found") }}</UiAlert>

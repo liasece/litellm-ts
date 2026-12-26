@@ -17,7 +17,6 @@
 import { and, asc, eq, gt, inArray, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { BaseRepository } from "../core/db/BaseRepository";
 import type { DrizzleDb } from "../core/db/Database";
-import { createModuleLogger } from "../core/utils/logger";
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
 import { liteLLM_SessionBranches, liteLLM_Sessions } from "../db/schema/sessionBranch";
 import { liteLLM_SpendLogs } from "../db/schema/spendLogs";
@@ -34,8 +33,6 @@ import {
 } from "../spend/spendLogProjections";
 import { singletonFor } from "./internal/registry";
 import { spendLogUpstreamModelProjection } from "./SpendLogRepository";
-
-const logger = createModuleLogger("SpendReportingRepository");
 
 /** 排序方向；取值与接口层 `SpendSortOrder` 的字符串值一致。 */
 export type SpendSortDirection = "asc" | "desc";
@@ -90,12 +87,6 @@ export interface UiPageRowKey {
 	readonly request_id: string;
 	/** 该行来自哪张表 */
 	readonly source: "active" | "spend";
-}
-
-/** 分页键 + 排序键；两张表都用同一组字段确定混排顺序。 */
-interface UiPageRowKeyWithTime extends UiPageRowKey {
-	/** 行在时间轴上的位置，用于两路归并 */
-	readonly startTime: Date;
 }
 
 /**
@@ -406,22 +397,22 @@ export class SpendReportingRepository extends BaseRepository {
 	}
 
 	/**
-	 * 取当前页的行键：两张表各自按 (startTime, request_id) 取前 N 行，再在内存里归并分页。
+	 * 在同一条语句中读两表的精确总数与当前页行键。结算事务提交时，计数和分页看到同一份快照。
 	 *
 	 * 列表投影会剥掉 metadata 里的流式 checkpoint 载荷，而 `jsonb - 键` 要求 detoast 并
 	 * 重建整份 JSON。这个表达式一旦留在 UNION/ORDER BY 里，PostgreSQL 就必须对时间窗内的
 	 * 每一行计算一次：24 小时窗口约 1.6 万行时实测多花 40 秒以上，窗口越大越慢，首页也随之
 	 * 不可用。改成先分页再回表（见 `hydrateUiPageRows`），重表达式只作用于当前页。
 	 *
-	 * 分页键仍然单独归并而不是交给 `UNION ALL ... ORDER BY ... LIMIT`：两表各取
-	 * (offset + limit) 行即可提前终止，代价只与页深有关；UNION 则要把整个时间窗的索引项和
-	 * 堆页都读一遍（24 小时约 1.6 万行，冷缓存下数秒级），并随窗口线性变慢。
+	 * 已结算侧按复合索引只取到当前页末尾，不能把 LIMIT 放到整个 UNION 之后再扫历史。
+	 * 在途侧同时用于计数和分页，物化窄列以免重复过滤。两表内各自有主键，任一侧前 N 条
+	 * 本身就有 N 个不同 ID，因此即使存在历史重复，归并去重后也足够填满页面。
 	 * @param activeWhereClause - 进行中请求的过滤条件
 	 * @param spendLogsWhereClause - 已落库日志的过滤条件
 	 * @param sortDirection - 与接口一致的正/倒序
 	 * @param pageSize - 每页行数
 	 * @param pageOffset - 分页偏移
-	 * @returns 当前页的行键（已归并、已去重）
+	 * @returns 当前页的行键（已归并、已去重）和两个来源的总数
 	 */
 	async selectMixedUiPageRowKeys(
 		activeWhereClause: SQL,
@@ -429,40 +420,30 @@ export class SpendReportingRepository extends BaseRepository {
 		sortDirection: SpendSortDirection,
 		pageSize: number,
 		pageOffset: number,
-	): Promise<UiPageRowKey[]> {
+	) {
 		const needed = pageOffset + pageSize;
-		// 两路键合并后要按 request_id 去重，多取一页才能保证去重后仍填满当前页。
-		const fetchLimit = needed + pageSize;
-		const descending = sortDirection !== "asc";
-		const direction = (column: AnyColumn): SQL => (descending ? sql`${column} DESC` : sql`${column} ASC`);
-		// 两路键必须在同一快照里读：结算事务是「删在途行 + 插 SpendLog」一次提交，若它正好
-		// 落在两条 SELECT 之间，同一个 request_id 会同时出现在两路里，归并后成为相邻的两行。
-		// REPEATABLE READ 只在这里包住两条键查询，代价是每个列表请求多一次 BEGIN/COMMIT。
-		const { activeKeys, spendKeys } = await this._db.transaction(
-			async (tx) => {
-				const snapshot = tx as unknown as DrizzleDb;
-				const activeKeys = await snapshot
-					.select({ request_id: liteLLM_ActiveRequests.request_id, startTime: liteLLM_ActiveRequests.startTime })
-					.from(liteLLM_ActiveRequests)
-					.where(activeWhereClause)
-					.orderBy(direction(liteLLM_ActiveRequests.startTime), direction(liteLLM_ActiveRequests.request_id))
-					.limit(fetchLimit);
-				const spendKeys = await snapshot
-					.select({ request_id: liteLLM_SpendLogs.request_id, startTime: liteLLM_SpendLogs.startTime })
-					.from(liteLLM_SpendLogs)
-					.where(spendLogsWhereClause)
-					.orderBy(direction(liteLLM_SpendLogs.startTime), direction(liteLLM_SpendLogs.request_id))
-					.limit(fetchLimit);
-				return { activeKeys: activeKeys, spendKeys: spendKeys };
-			},
-			{ isolationLevel: "repeatable read", accessMode: "read only" },
-		);
-		const merged = this._mergePageRowKeys(
-			activeKeys.map((key) => ({ request_id: key.request_id, startTime: key.startTime, source: "active" as const })),
-			spendKeys.map((key) => ({ request_id: key.request_id, startTime: key.startTime, source: "spend" as const })),
-			descending,
-		);
-		return merged.slice(pageOffset, needed).map((key) => ({ request_id: key.request_id, source: key.source }));
+		const direction = sortDirection === "asc" ? sql`ASC` : sql`DESC`;
+		const first = sortDirection === "asc" ? sql`min("startTime")` : sql`max("startTime")`;
+		const result = await this._db.execute<{ completed: string; active: string; keys: UiPageRowKey[] }>(sql`
+			WITH live AS MATERIALIZED (
+				SELECT request_id, "startTime" FROM ${liteLLM_ActiveRequests} WHERE ${activeWhereClause}
+			), candidates AS (
+				(SELECT request_id, "startTime", true AS settled FROM ${liteLLM_SpendLogs}
+				 WHERE ${spendLogsWhereClause} ORDER BY "startTime" ${direction}, request_id ${direction} LIMIT ${needed})
+				UNION ALL
+				(SELECT request_id, "startTime", false FROM live
+				 ORDER BY "startTime" ${direction}, request_id ${direction} LIMIT ${needed})
+			), page AS (
+				SELECT request_id, CASE WHEN bool_or(settled) THEN 'spend' ELSE 'active' END AS source
+				FROM candidates GROUP BY request_id
+				ORDER BY ${first} ${direction}, request_id ${direction} LIMIT ${pageSize} OFFSET ${pageOffset}
+			)
+			SELECT (SELECT count(*) FROM ${liteLLM_SpendLogs} WHERE ${spendLogsWhereClause}) AS completed,
+				   (SELECT count(*) FROM live) AS active,
+				   coalesce(json_agg(page), '[]'::json) AS keys FROM page
+		`);
+		const { active, completed, keys } = result.rows[0]!;
+		return { active: Number(active), completed: Number(completed), keys: keys };
 	}
 
 	/**
@@ -1033,7 +1014,7 @@ export class SpendReportingRepository extends BaseRepository {
 			// 聚合中的响应正文只属于详情页，列表不重复下发（见 /spend/logs/ui/:request_id）。
 			metadata: sql<
 				unknown | null
-			>`COALESCE(${liteLLM_ActiveRequests.metadata}, '{}'::jsonb) - 'streaming_execution' - 'responses_execution'`,
+			>`COALESCE(${liteLLM_ActiveRequests.metadata}, '{}'::jsonb) - ARRAY['streaming_execution','responses_execution']`,
 			cache_hit: sql<string | null>`'False'`,
 			cache_key: sql<string | null>`NULL`,
 			// 进行中的请求尚未结算，没有可冻结的单价与档位。
@@ -1085,72 +1066,6 @@ export class SpendReportingRepository extends BaseRepository {
 	private _directionOf(column: AnyColumn, sortDirection: SpendSortDirection): SQL {
 		return sortDirection === "asc" ? asc(column) : sql`${column} DESC`;
 	}
-
-	/**
-	 * 归并两路已按 (startTime, request_id) 排好序的分页键，保持全局顺序与分页边界稳定。
-	 * @param left - 进行中请求的分页键
-	 * @param right - 已落库日志的分页键
-	 * @param descending - 是否与接口倒序一致
-	 * @returns 归并并去重后的分页键
-	 */
-	private _mergePageRowKeys(left: UiPageRowKeyWithTime[], right: UiPageRowKeyWithTime[], descending: boolean): UiPageRowKeyWithTime[] {
-		const direction = descending ? -1 : 1;
-		const merged: UiPageRowKeyWithTime[] = [];
-		let leftIndex = 0;
-		let rightIndex = 0;
-		while (leftIndex < left.length && rightIndex < right.length) {
-			const leftKey = left.at(leftIndex);
-			const rightKey = right.at(rightIndex);
-			if (leftKey === undefined || rightKey === undefined) {
-				break;
-			}
-			if (comparePageRowKeys(leftKey, rightKey) * direction <= 0) {
-				merged.push(leftKey);
-				leftIndex += 1;
-			} else {
-				merged.push(rightKey);
-				rightIndex += 1;
-			}
-		}
-		return this._dedupePageRowKeys(merged.concat(left.slice(leftIndex), right.slice(rightIndex)));
-	}
-
-	/**
-	 * 同一个 request_id 在归并后的分页键里只能占一个位置。
-	 *
-	 * 正常路径下两路键在同一个 `REPEATABLE READ` 事务里读取，同一次结算不会同时出现在
-	 * ActiveRequests 与 SpendLogs 两路结果里。这里仍做收敛，兜住事务边界之外的来源：
-	 * 历史版本曾把两次键查询分开执行，结算提交落在两次查询之间时同一个 request_id 会
-	 * 同时出现在两路里（startTime 相同，归并后相邻），回表时「在途键找不到就回落到
-	 * SpendLogs」会把两条键都解析成同一行，列表于是出现两条内容完全一样、request_id
-	 * 也相同的日志。去重保留首次出现的位置，来源选已结算（spend）的那一条。
-	 * @param keys - 已归并的分页键
-	 * @returns 去重后的分页键
-	 */
-	private _dedupePageRowKeys(keys: UiPageRowKeyWithTime[]): UiPageRowKeyWithTime[] {
-		if (keys.length < 2) {
-			return keys;
-		}
-		const byId = new Map<string, number>();
-		const result: UiPageRowKeyWithTime[] = [];
-		let dropped = 0;
-		for (const key of keys) {
-			const index = byId.get(key.request_id);
-			if (index === undefined) {
-				byId.set(key.request_id, result.length);
-				result.push(key);
-				continue;
-			}
-			dropped += 1;
-			if (result[index]?.source !== "spend" && key.source === "spend") {
-				result[index] = key;
-			}
-		}
-		if (dropped > 0) {
-			logger.warn("列表分页键命中同一 request_id 的两条来源，已按已结算行收敛", { dropped: dropped });
-		}
-		return result;
-	}
 }
 
 /**
@@ -1175,18 +1090,4 @@ function missingRequestIds(
 	source: UiPageRowKey["source"],
 ): string[] {
 	return uniqueRequestIds(keys.filter((key) => key.source === source && !bySource.has(`${source}:${key.request_id}`)));
-}
-
-/**
- * 分页键的升序比较：startTime 优先，同一时刻用 request_id 保持稳定顺序。
- * @param left - 左分页键
- * @param right - 右分页键
- * @returns 负数表示 left 在前
- */
-function comparePageRowKeys(left: UiPageRowKeyWithTime, right: UiPageRowKeyWithTime): number {
-	const byTime = left.startTime.getTime() - right.startTime.getTime();
-	if (byTime !== 0) {
-		return byTime;
-	}
-	return left.request_id < right.request_id ? -1 : left.request_id > right.request_id ? 1 : 0;
 }

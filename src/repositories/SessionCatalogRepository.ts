@@ -89,6 +89,8 @@ function activeRows(scope: Scope) {
 
 /**
  * 只读授权投影和有效的在途行。先对高频重复的维度组合去重，再分别展开，避免三个数组相乘。
+ * 在历史分支上做 DISTINCT 才能按各列的统计信息估算组合数。直接 UNION 会按所有会话估算，
+ * 导致十几万条记录先在磁盘上排序。在途与历史的交集交给最后的逐字段去重。
  * 迁组或删除可令旧候选立即越权，不能跨请求复用过期结果。
  * @param db - 日志数据库
  * @param scope - 已校验的读取权限
@@ -96,8 +98,8 @@ function activeRows(scope: Scope) {
 export async function sessionCatalogOptions(db: DrizzleDb, scope: Scope) {
 	const result = await db.execute<Options>(sql`
  WITH dimensions AS MATERIALIZED (
-   SELECT models, aliases, owners FROM "LiteLLM_SessionCatalog" WHERE audience=${scope.audience}
-   UNION
+   SELECT DISTINCT models, aliases, owners FROM "LiteLLM_SessionCatalog" WHERE audience=${scope.audience}
+   UNION ALL
    SELECT ARRAY[model], ARRAY[key_alias], ARRAY[owner_user] FROM (${activeRows(scope)}) live
    WHERE left(session_key,2) IN ('s:','c:')
  )
