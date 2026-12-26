@@ -24,7 +24,7 @@ defineProps<{ store: ChatInferenceStore }>();
 							v-if="index === store.state.exchanges.length - 1 && store.state.streamingModels.has(model)"
 							class="chat-comparison__streaming"
 							>●</span
-						><MarkdownContent v-if="exchange.responses[model]" :source="exchange.responses[model]" /><span
+						><MarkdownContent layout="comparison" v-if="exchange.responses[model]" :source="exchange.responses[model]" /><span
 							v-else
 							class="chat-muted"
 							>{{

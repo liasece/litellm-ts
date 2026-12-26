@@ -388,3 +388,6 @@
 		min-height: 40px;
 	}
 }
+.pg-chat__messages > .pg-message {
+	margin-bottom: 16px;
+}

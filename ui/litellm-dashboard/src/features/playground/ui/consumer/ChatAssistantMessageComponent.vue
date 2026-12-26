@@ -40,7 +40,9 @@ onBeforeUnmount(() => {
 			<div v-if="reasoning" class="pg-message__reasoning-text">{{ message.reasoningContent }}</div>
 		</div>
 		<div class="chat-assistant-message__content">
-			<MarkdownContent :source="text" /><i v-if="stopped" class="chat-assistant-message__stopped"> {{ t("[stopped]") }}</i>
+			<MarkdownContent layout="conversation" :source="text" /><i v-if="stopped" class="chat-assistant-message__stopped">
+				{{ t("[stopped]") }}</i
+			>
 		</div>
 		<div class="chat-assistant-message__copy">
 			<UiTooltip :title="copied ? t('Copied!') : t('Copy')"

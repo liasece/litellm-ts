@@ -14,6 +14,7 @@ const props = withDefaults(
 		tooltip?: string;
 		testId?: string;
 		token?: boolean;
+		compact?: boolean;
 	}>(),
 	{ color: "red", label: undefined, display: undefined, tooltip: undefined, testId: undefined },
 );
@@ -21,7 +22,7 @@ const hidden = computed(() => 100 - Math.min(Math.max((props.value / props.maxVa
 </script>
 <template>
 	<UiTooltip v-if="tooltip" :content="tooltip"
-		><span class="logs-metric logs-mono" :class="'logs-metric-' + color" :aria-label="label"
+		><span class="logs-metric logs-mono" :class="['logs-metric-' + color, { 'logs-metric--compact': compact }]" :aria-label="label"
 			><span
 				class="logs-metric-gradient"
 				:style="{ clipPath: 'inset(0 ' + hidden + '% 0 0)' }"
@@ -32,7 +33,7 @@ const hidden = computed(() => 100 - Math.min(Math.max((props.value / props.maxVa
 			></span
 		></UiTooltip
 	>
-	<span v-else class="logs-metric logs-mono" :class="'logs-metric-' + color" :aria-label="label"
+	<span v-else class="logs-metric logs-mono" :class="['logs-metric-' + color, { 'logs-metric--compact': compact }]" :aria-label="label"
 		><span
 			class="logs-metric-gradient"
 			:style="{ clipPath: 'inset(0 ' + hidden + '% 0 0)' }"

@@ -835,3 +835,10 @@
 	gap: 4px;
 	min-width: 0;
 }
+@media (max-width: 640px) {
+	.access-icon-action {
+		min-width: 40px;
+		min-height: 40px;
+		padding: 0;
+	}
+}

@@ -213,7 +213,7 @@ async function remove() {
 		@update:open="!$event && emit('close')"
 		@ok="save"
 		><template v-if="mode === 'settings'">
-			<ModelField :label="t('Store Model in DB')" :tooltip="storageDescription" class="model-storage-field model-switch-field">
+			<ModelField :label="t('Store Model in DB')" :tooltip="storageDescription" inline class="model-switch-field">
 				<UiSwitch v-model="storeInDb" :disabled="loadingSettings" :aria-label="t('Store Model in DB')" />
 			</ModelField>
 		</template>
@@ -335,20 +335,5 @@ async function remove() {
 	font-size: 12px;
 	line-height: 16px;
 	color: #9ca3af;
-}
-</style>
-
-<style scoped>
-.model-storage-field :deep(.model-field__label) {
-	flex: none;
-	max-width: none;
-	padding-right: 0;
-	gap: 0;
-}
-.model-storage-field :deep(.ui-popover-anchor) {
-	margin-left: 4px;
-}
-.model-storage-field :deep(.model-field__colon) {
-	margin-inline: 2px 8px;
 }
 </style>

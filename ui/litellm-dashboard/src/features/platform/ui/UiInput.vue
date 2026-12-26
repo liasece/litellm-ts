@@ -11,6 +11,7 @@ const props = withDefaults(
 		modelValue?: string | number | null;
 		type?: string;
 		multiline?: boolean;
+		embedded?: boolean;
 		rows?: number;
 		autoSize?: boolean | { minRows?: number; maxRows?: number };
 		size?: UiControlSize;
@@ -112,6 +113,7 @@ function update(event: Event) {
 				'ui-input-wrapper--error': status === 'error',
 				'ui-input-wrapper--warning': status === 'warning',
 				'ui-input-wrapper--multiline': multiline,
+				'ui-input-wrapper--embedded': embedded,
 				'ui-input-wrapper--password': type === 'password' && (visibilityToggle ?? appearance === 'tremor'),
 			},
 		]"

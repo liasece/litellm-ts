@@ -171,22 +171,6 @@
 	border-radius: 4px;
 	font-size: 12px;
 }
-.pg-compare-messages .pg-message {
-	text-align: left;
-	margin: 0;
-}
-.pg-compare-messages .pg-message__bubble {
-	display: block;
-	max-width: 100%;
-	padding: 0;
-	border: 0;
-	border-radius: 0;
-	background: none;
-	box-shadow: none;
-}
-.pg-compare-messages .pg-message__heading {
-	display: none;
-}
 .pg-compare__card > footer {
 	display: flex;
 	justify-content: center;
@@ -230,8 +214,6 @@
 	border-radius: 50% !important;
 	width: 32px !important;
 	height: 32px !important;
-	padding: 0 !important;
-	margin-left: 0;
 	flex-shrink: 0;
 }
 .pg-compare__send .ui-icon {

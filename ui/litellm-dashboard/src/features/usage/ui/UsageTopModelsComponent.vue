@@ -59,7 +59,7 @@ function modelLabel(key: string): string {
 }
 </script>
 <template>
-	<UiCard appearance="tremor" class="usage-panel">
+	<UiCard appearance="tremor" inset="compact" class="usage-panel">
 		<header class="usage-panel-heading">
 			<h2>{{ title }}</h2>
 			<div v-if="showModeToggle" class="usage-segmented">

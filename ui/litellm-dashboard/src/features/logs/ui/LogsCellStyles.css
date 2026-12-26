@@ -178,3 +178,15 @@
 	font-size: 12px;
 	word-break: break-all;
 }
+.logs-metric--compact {
+	min-width: 62px;
+	height: 21px;
+	justify-content: flex-end;
+	padding: 0 4px;
+}
+@media (max-width: 640px) {
+	.logs-metric--compact {
+		justify-content: flex-start;
+		padding-left: 0;
+	}
+}

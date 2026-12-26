@@ -1,5 +1,4 @@
 .usage-metrics {
-	padding: 0 !important;
 	overflow: hidden;
 }
 
@@ -307,10 +306,6 @@
 }
 
 @media (max-width: 767px) {
-	.usage-metrics {
-		padding: 16px !important;
-	}
-
 	.usage-token-lines {
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -332,10 +327,6 @@
 
 /* 320px 级别：去掉卡片内额外内边距，并把指标数值降一档，避免 “$231.14…” 这类截断。 */
 @media (max-width: 359px) {
-	.usage-metrics {
-		padding: 0 !important;
-	}
-
 	.usage-metric {
 		padding: 10px 12px;
 	}

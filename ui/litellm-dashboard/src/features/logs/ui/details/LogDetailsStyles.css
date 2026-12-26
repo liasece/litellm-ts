@@ -230,27 +230,6 @@
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
-.ld-copy {
-	display: inline-flex;
-	vertical-align: baseline;
-	align-items: center;
-	justify-content: center;
-	padding: 0;
-	border: 0;
-	margin-left: 4px;
-	background: none;
-	color: #1677ff;
-	cursor: pointer;
-	font-size: 14px;
-	line-height: 1;
-}
-.ld-copy:disabled {
-	color: rgb(0 0 0 / 25%);
-	cursor: not-allowed;
-}
-.ld-copy:hover:not(:disabled) {
-	color: #4096ff;
-}
 .ld-truncated {
 	display: inline-flex;
 	align-items: center;
@@ -265,7 +244,6 @@
 .ld-truncated .ld-copy {
 	flex: none;
 	font-size: 12px;
-	margin-left: 0;
 }
 /*
  * 用量格子在详情里的落点。

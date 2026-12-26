@@ -75,7 +75,7 @@ function providerRow(row: UiTableRow): ProviderRanking {
 }
 </script>
 <template>
-	<UiCard appearance="tremor" class="usage-panel">
+	<UiCard appearance="tremor" inset="compact" class="usage-panel">
 		<header class="usage-panel-heading">
 			<h2>{{ t("Spend by Provider") }}</h2>
 			<div class="usage-provider-toggles">

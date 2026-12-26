@@ -1,5 +1,4 @@
 .pg-message {
-	margin-bottom: 16px;
 	text-align: left;
 }
 .pg-message--user {
@@ -61,34 +60,6 @@
 .pg-message__content {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-}
-.pg-message__content .markdown-content {
-	font-size: 16px;
-	line-height: 24px;
-}
-.pg-message__content .markdown-content > p {
-	margin: 0;
-}
-.pg-message__content .markdown-content > p:last-child {
-	margin-bottom: 0;
-}
-.pg-message__content .markdown-content code {
-	padding: 2px 6px;
-	border-radius: 4px;
-	background: #f3f4f6;
-	font-size: 14px;
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.pg-message__content .markdown-content pre {
-	overflow: auto;
-	background: #fdfdfd;
-	border-left: 10px solid #358ccb;
-	box-shadow: 0 0 0 1px #dfdfdf;
-}
-.pg-message__content .markdown-content pre code {
-	padding: 0;
-	background: none;
-	font-size: 13px;
 }
 .pg-message__image {
 	display: block;
@@ -283,4 +254,19 @@
 	overflow-wrap: break-word;
 	word-break: break-word;
 	hyphens: auto;
+}
+.pg-message--flat {
+	text-align: left;
+}
+.pg-message--flat .pg-message__bubble {
+	display: block;
+	max-width: 100%;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+}
+.pg-message--flat .pg-message__heading {
+	display: none;
 }

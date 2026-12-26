@@ -87,7 +87,11 @@ function point(index: number, key: string, value: unknown) {
 					<UiIcon name="MinusCircleOutlined" :size="18" />
 				</button>
 			</div>
-			<UiButton block class="model-dashed-button" @click="draft.cache_control_injection_points = [...points, { location: 'message' }]"
+			<UiButton
+				appearance="tremor"
+				block
+				class="model-dashed-button"
+				@click="draft.cache_control_injection_points = [...points, { location: 'message' }]"
 				><template #icon><UiIcon name="PlusOutlined" /></template>{{ t("Add Injection Point") }}</UiButton
 			>
 		</div>
@@ -113,7 +117,6 @@ function point(index: number, key: string, value: unknown) {
 }
 .model-cache-control-edit .model-dashed-button {
 	height: auto;
-	padding: 8px 16px;
 	border: 1px dashed #d1d5db;
 	border-radius: 4px;
 	box-shadow: none;

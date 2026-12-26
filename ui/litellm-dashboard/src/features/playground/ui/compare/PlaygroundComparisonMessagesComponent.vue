@@ -26,7 +26,7 @@ const blocks = computed(() => {
 				><div class="pg-compare-messages__heading">
 					<span class="is-user"><UiLucideIcon name="UserRound" :size="16" /></span><strong>{{ t("You") }}</strong>
 				</div>
-				<PlaygroundMessageComponent :message="block.user" endpoint="chat" :last="false"
+				<PlaygroundMessageComponent flat :message="block.user" endpoint="chat" :last="false"
 			/></template>
 			<hr />
 			<template v-if="block.assistant"
@@ -40,7 +40,7 @@ const blocks = computed(() => {
 						variant="strong"
 					/>
 				</div>
-				<PlaygroundMessageComponent :message="block.assistant" endpoint="chat" :last="false"
+				<PlaygroundMessageComponent flat :message="block.assistant" endpoint="chat" :last="false"
 			/></template>
 			<div v-else class="pg-inline pg-muted">
 				<UiSpinner v-if="loading && index === blocks.length - 1" :size="18" />{{

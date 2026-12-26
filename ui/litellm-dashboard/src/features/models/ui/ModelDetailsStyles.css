@@ -315,9 +315,6 @@
 .model-edit-dialog .model-setting-cell > .ui-input-number {
 	width: 100%;
 }
-.model-suggestion-back {
-	padding-left: 0 !important;
-}
 .model-managed-credential-notice {
 	background: #eff6ff;
 	border: 1px solid #bfdbfe;

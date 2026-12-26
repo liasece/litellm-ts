@@ -493,3 +493,7 @@
 	align-items: center;
 	gap: 8px;
 }
+.model-field--inline > .model-field__label {
+	flex: none;
+	max-width: none;
+}

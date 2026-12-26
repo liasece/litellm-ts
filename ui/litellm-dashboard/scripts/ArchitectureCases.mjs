@@ -75,3 +75,12 @@ test("业务布局只安排子项，不能越过公共组件边界重写内边�
 	assert.ok(check('<template><UiTag :style="{paddingLeft: size}"/></template>', vue).length);
 	assert.deepEqual(check('<template><div style="padding:8px"><UiTag/></div></template>', vue), []);
 });
+test("模板传给控件的静态类名也受内边距边界约束", () => {
+	const files = new Map([
+		["src/features/example/ui/Things.css", ".wrap .panel {padding-block:0} .panel > .own {padding: 4px}"],
+		["src/features/example/ui/Things.vue", '<template><ui-card class="wide panel" /></template>'],
+		["src/features/another/ui/Also.css", ".panel {padding:1em}"],
+	]);
+	assert.equal(audit(files).length, 1);
+	assert.equal(audit(new Map([...files].reverse())).length, 1);
+});

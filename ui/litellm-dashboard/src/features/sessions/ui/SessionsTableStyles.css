@@ -74,23 +74,6 @@
 	font-family: var(--ui-font-mono);
 	color: var(--ui-text-muted);
 }
-.ss-copy :deep(.ld-copy) {
-	width: 21px;
-	height: 22px;
-	padding: 0;
-	display: inline-flex;
-	justify-content: center;
-	align-items: center;
-	background: none;
-	border: 0;
-	color: var(--ui-text-muted);
-	cursor: pointer;
-}
-.ss-copy :deep(.ld-copy:hover) {
-	color: var(--ui-primary);
-	background: var(--ui-selection);
-	border-radius: 4px;
-}
 .ss-choice small,
 .ss-copy,
 .ss-legacy,
@@ -152,12 +135,7 @@
 	font-variant-numeric: tabular-nums;
 	text-overflow: ellipsis;
 }
-.ss-number :deep(.logs-metric) {
-	min-width: 62px;
-	height: 21px;
-	justify-content: flex-end;
-	padding: 0 4px;
-}
+
 .ss-empty {
 	display: flex;
 	justify-content: center;
@@ -190,10 +168,7 @@
 	.ss-copy code {
 		display: none;
 	}
-	.ss-number :deep(.logs-metric) {
-		justify-content: flex-start;
-		padding-left: 0;
-	}
+
 	.ss-empty {
 		flex-wrap: wrap;
 	}

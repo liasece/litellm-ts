@@ -74,7 +74,7 @@ async function submit() {
 			><label class="model-router-choice"
 				><input v-model="type" type="radio" value="semantic" name="router-type" /><span
 					><span class="model-inline"
-						><UiIcon name="BranchesOutlined" class="model-link" /><strong>{{ t("Semantic Router") }}</strong></span
+						><UiIcon name="BranchesOutlined" class="model-router-icon" /><strong>{{ t("Semantic Router") }}</strong></span
 					><span class="model-router-description">{{
 						t("Routes based on semantic similarity to example utterances. Requires embedding model and training examples.")
 					}}</span></span

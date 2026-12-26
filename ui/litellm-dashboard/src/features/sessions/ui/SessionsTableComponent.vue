@@ -181,7 +181,7 @@ function directFilter(key: "model_exact" | "client" | "key_alias_exact" | "user_
 					/></span>
 					<span class="ss-copy" :title="item(row).session_group_id"
 						><code v-if="item(row).title">{{ shortSessionId(item(row).session_group_id).slice(0, 8) }}</code
-						><CopyId :text="item(row).session_group_id" :label="t('Copy session ID')"
+						><CopyId compact :text="item(row).session_group_id" :label="t('Copy session ID')"
 					/></span>
 				</div>
 			</template>
@@ -251,6 +251,7 @@ function directFilter(key: "model_exact" | "client" | "key_alias_exact" | "user_
 			<template #cell-request_count="{ row }"
 				><button type="button" class="ss-number" :title="t('Requests')" @click.stop="emit('select', item(row), 'requests')">
 					<Metric
+						compact
 						color="blue"
 						:value="item(row).request_count"
 						:max-value="100"

@@ -49,20 +49,6 @@
 	flex: 1;
 	min-height: 0;
 	min-width: 0;
-	border: 0 !important;
-	border-radius: 0 !important;
-	background: transparent !important;
-	box-shadow: none !important;
-	padding: 0 !important;
-}
-.pg-composer__textarea textarea {
-	border: 0 !important;
-	padding: 4px 0 !important;
-	line-height: 20px !important;
-	font-size: 14px !important;
-	resize: none !important;
-	background: transparent !important;
-	box-shadow: none !important;
 }
 .pg-send {
 	display: flex;
@@ -285,12 +271,6 @@
 	.pg-composer__input {
 		min-height: 52px;
 		padding: 4px 8px;
-	}
-	.pg-composer__textarea textarea {
-		min-height: 40px;
-		padding: 10px 0 !important;
-		/* 16px keeps iOS from zooming the page when the field takes focus. */
-		font-size: 16px !important;
 	}
 	.pg-composer__tools {
 		margin-right: 4px;

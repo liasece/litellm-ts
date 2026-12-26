@@ -302,7 +302,7 @@
 		height: 40px;
 	}
 	/* 卡片里的行内链接只有 18px 高，用内边距把命中区撑到 32px，视觉位置不变。 */
-	.model-card .model-link {
+	.model-card :is(button, a).model-link {
 		padding: 7px 4px;
 		margin: -7px -4px;
 		border-radius: 6px;

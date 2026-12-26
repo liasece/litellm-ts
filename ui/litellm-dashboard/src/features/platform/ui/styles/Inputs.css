@@ -171,3 +171,28 @@
 .ui-input-wrapper--tremor.ui-input-wrapper--disabled .ui-input::placeholder {
 	color: #9ca3af;
 }
+
+.ui-input-wrapper.ui-input-wrapper--embedded {
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	padding: 0;
+}
+.ui-input-wrapper--embedded.ui-input-wrapper--multiline textarea {
+	border: 0;
+	padding: 4px 0;
+	line-height: 20px;
+	font-size: 14px;
+	resize: none;
+	background: transparent;
+	box-shadow: none;
+}
+@media (max-width: 1023px) {
+	/* 避免 iOS 聚焦时自动放大，空输入框也要放得下一行文本和上下留白。 */
+	.ui-input-wrapper--embedded.ui-input-wrapper--multiline textarea {
+		min-height: 40px;
+		padding: 10px 0;
+		font-size: 16px;
+	}
+}

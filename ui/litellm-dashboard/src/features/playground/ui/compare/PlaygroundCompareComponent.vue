@@ -145,8 +145,8 @@ defineExpose({ store });
 								class="pg-compare__send"
 								:disabled="allLoading || (!state.input.trim() && !state.file)"
 								@click="store.send"
-								><UiIcon name="ArrowUpOutlined"
-							/></UiButton>
+								><template #icon><UiIcon name="ArrowUpOutlined" /></template
+							></UiButton>
 						</div>
 					</div>
 				</div>

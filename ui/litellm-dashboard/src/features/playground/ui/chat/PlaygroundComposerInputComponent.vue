@@ -42,6 +42,7 @@ onBeforeUnmount(() => observer?.disconnect());
 		:placeholder="placeholder"
 		:disabled="disabled"
 		multiline
+		embedded
 		:rows="pristine ? 1 : 2"
 		:auto-size="pristine ? false : { minRows: 1, maxRows: 4 }"
 		class="pg-composer__textarea"

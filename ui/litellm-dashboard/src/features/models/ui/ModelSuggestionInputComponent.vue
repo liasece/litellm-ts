@@ -17,7 +17,6 @@ const options = computed(() => [
 		<UiInput v-model="value" appearance="tremor" :placeholder="placeholder" :aria-label="inputLabel" /><UiButton
 			variant="link"
 			size="small"
-			class="model-suggestion-back"
 			@click="custom = false"
 			>{{ t("Choose from known options") }}</UiButton
 		>

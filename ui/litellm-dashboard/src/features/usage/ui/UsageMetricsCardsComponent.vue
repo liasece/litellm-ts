@@ -79,7 +79,7 @@ const tokenLines = computed(() => [
 ]);
 </script>
 <template>
-	<UiCard appearance="tremor" class="usage-metrics"
+	<UiCard appearance="tremor" inset="none" class="usage-metrics"
 		><header>
 			<h2>{{ t("Usage Metrics") }}</h2>
 			<p class="usage-metrics-range">{{ dateRangeLabel }}</p>

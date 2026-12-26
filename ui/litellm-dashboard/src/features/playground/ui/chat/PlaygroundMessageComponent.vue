@@ -12,6 +12,7 @@ import PlaygroundResponseMetricsComponent from "./PlaygroundResponseMetricsCompo
 import PlaygroundCodeOutputComponent from "./PlaygroundCodeOutputComponent.vue";
 const props = defineProps<{
 		message: PlaygroundMessage;
+		flat?: boolean;
 		last: boolean;
 		endpoint: EndpointType;
 		codeResult?: CodeInterpreterResult | null;
@@ -21,7 +22,7 @@ const text = computed(() => (typeof props.message.content === "string" ? props.m
 	assistant = computed(() => props.message.role === "assistant");
 </script>
 <template>
-	<article class="pg-message" :class="{ 'pg-message--user': message.role === 'user' }">
+	<article class="pg-message" :class="{ 'pg-message--flat': flat, 'pg-message--user': message.role === 'user' }">
 		<div class="pg-message__bubble">
 			<div class="pg-message__heading">
 				<span class="pg-message__avatar"><UiIcon :name="message.role === 'user' ? 'UserOutlined' : 'RobotOutlined'" /></span
@@ -51,7 +52,12 @@ const text = computed(() => (typeof props.message.content === "string" ? props.m
 						v-if="message.imagePreviewUrl && ['chat', 'responses'].includes(endpoint) && /\[(Image|PDF) attached\]/.test(text)"
 						:src="message.imagePreviewUrl"
 						:alt="t('Uploaded image')"
-						class="pg-message__image" /><MarkdownContent :source="text" :gfm="false" highlight-code wrap-code-lines /><img
+						class="pg-message__image" /><MarkdownContent
+						layout="message"
+						:source="text"
+						:gfm="false"
+						highlight-code
+						wrap-code-lines /><img
 						v-if="message.image"
 						:src="message.image.url"
 						:alt="t('Generated image')"

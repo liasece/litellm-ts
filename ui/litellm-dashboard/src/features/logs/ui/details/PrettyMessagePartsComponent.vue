@@ -142,6 +142,7 @@ function operationStyle(part: MessagePart) {
 						:collapsible-thinking="collapsibleThinking"
 					/>
 					<MarkdownContent
+						layout="compact"
 						v-else-if="detail(part)"
 						:source="detail(part)"
 						:image-sources="imageSources"
@@ -167,7 +168,13 @@ function operationStyle(part: MessagePart) {
 						preview
 						:style="{ maxHeight: compact ? '360px' : '640px' }" />
 					<div v-if="part.text && part.text !== imageSource(part)" class="pretty-operation__caption">
-						<MarkdownContent :source="part.text" :image-sources="imageSources" image-preview local-image-fallback /></div
+						<MarkdownContent
+							layout="compact"
+							:source="part.text"
+							:image-sources="imageSources"
+							image-preview
+							local-image-fallback
+						/></div
 				></template>
 				<PrettyMessagePartsComponent
 					v-else-if="part.parts?.length"
@@ -179,7 +186,13 @@ function operationStyle(part: MessagePart) {
 					v-else-if="detail(part) && (part.kind === 'thinking' || part.kind === 'refusal')"
 					class="pretty-operation__markdown pretty-message-markdown"
 				>
-					<MarkdownContent :source="detail(part)" :image-sources="imageSources" image-preview local-image-fallback />
+					<MarkdownContent
+						layout="compact"
+						:source="detail(part)"
+						:image-sources="imageSources"
+						image-preview
+						local-image-fallback
+					/>
 				</div>
 				<pre v-else-if="detail(part)"><PrivacyPlaceholderText :text="detail(part)" /></pre>
 			</div>

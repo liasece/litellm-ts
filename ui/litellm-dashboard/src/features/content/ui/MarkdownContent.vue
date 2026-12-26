@@ -10,6 +10,7 @@ export default defineComponent({
 	name: "MarkdownContent",
 	props: {
 		source: { type: String, required: true },
+		layout: { type: String as PropType<"default" | "compact" | "conversation" | "message" | "comparison">, default: "default" },
 		gfm: { type: Boolean, default: true },
 		linkTarget: { type: String, default: undefined },
 		imageSources: { type: Object as PropType<Readonly<Record<string, string>>>, default: undefined },
@@ -185,7 +186,7 @@ export default defineComponent({
 			}
 		}
 		return () =>
-			h("div", { class: "markdown-content" }, [
+			h("div", { class: ["markdown-content", "markdown-content--" + props.layout] }, [
 				...children(tree.value),
 				footnotes.value.length
 					? h("section", { "data-footnotes": "", class: "footnotes" }, [
@@ -305,5 +306,91 @@ export default defineComponent({
 }
 .markdown-content .task-list-item input {
 	margin: 0 0.4em 0 -1.4em;
+}
+.markdown-content--compact p {
+	margin: 0 0 6px;
+}
+.markdown-content--compact pre {
+	/* 仅代码行可横向滚动，纵向滚动交给所在面板。 */
+	overflow-x: auto;
+	padding: 8px;
+	border-radius: 4px;
+	background: #f6f8fa;
+}
+.markdown-content--compact code {
+	font:
+		12px ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		monospace;
+}
+.markdown-content--compact :not(pre) > code {
+	background: none;
+	padding: 0;
+	border-radius: 0;
+}
+.markdown-content--message {
+	font-size: 16px;
+	line-height: 24px;
+}
+.markdown-content--message > p {
+	margin: 0;
+}
+.markdown-content--message > p:last-child {
+	margin-bottom: 0;
+}
+.markdown-content--conversation :not(pre) > code,
+.markdown-content--message :not(pre) > code {
+	padding: 2px 6px;
+	border-radius: 4px;
+	background: #f3f4f6;
+	font-size: 14px;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.markdown-content--conversation pre,
+.markdown-content--message pre {
+	overflow: auto;
+	background: #fdfdfd;
+	border-left: 10px solid #358ccb;
+	box-shadow: 0 0 0 1px #dfdfdf;
+}
+.markdown-content--message pre code,
+.markdown-content--conversation pre code {
+	padding: 0;
+	background: none;
+}
+.markdown-content--message pre code {
+	font-size: 13px;
+}
+.markdown-content--conversation {
+	line-height: 1.7;
+	font-size: 14px;
+}
+.markdown-content--conversation p {
+	margin: 0 0 1em;
+}
+.markdown-content--comparison p {
+	margin: 0 0 10px;
+	line-height: 1.6;
+	font-size: 14px;
+	color: #111827;
+}
+.markdown-content--comparison :not(pre) > code {
+	background: #f3f4f6;
+	padding: 2px 5px;
+	border-radius: 3px;
+	font-size: 13px;
+}
+.markdown-content--comparison pre {
+	background: #f8f9fa;
+	padding: 10px 12px;
+	border-radius: 6px;
+	overflow: auto;
+	font-size: 13px;
+	margin: 8px 0;
+}
+.markdown-content--comparison pre code {
+	padding: 0;
+	background: none;
 }
 </style>

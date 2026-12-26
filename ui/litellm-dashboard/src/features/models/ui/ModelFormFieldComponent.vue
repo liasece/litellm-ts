@@ -12,12 +12,13 @@ withDefaults(
 		tooltipHref?: string;
 		error?: string;
 		vertical?: boolean;
+		inline?: boolean;
 	}>(),
 	{ id: undefined, help: undefined, tooltip: undefined, tooltipIcon: "QuestionCircleOutlined", tooltipHref: undefined, error: undefined },
 );
 </script>
 <template>
-	<div class="model-field" :class="{ 'model-field--vertical': vertical, 'model-field--error': error }">
+	<div class="model-field" :class="{ 'model-field--vertical': vertical, 'model-field--inline': inline, 'model-field--error': error }">
 		<label v-if="label" :for="id" class="model-field__label"
 			><span v-if="required" class="model-required">*</span>{{ label
 			}}<span v-if="tooltipHref" class="model-field-tooltip-space">{{ " " }}</span

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@/features/platform/i18n/Locale";
-import { h, onBeforeUnmount, ref, type VNodeChild } from "vue";
+import { h, onBeforeUnmount, onMounted, ref, type VNodeChild } from "vue";
 import UiLucideIcon from "../../platform/ui/UiLucideIcon.vue";
 import { copyText } from "../logic/ClipboardLogic";
 import type { SyntaxElement, SyntaxNode } from "../support/SyntaxModels";
@@ -26,12 +26,34 @@ async function copy() {
 		/* Code remains selectable. */
 	}
 }
+const frame = ref<HTMLElement>();
+const atEnd = ref(false);
+let release: (() => void) | undefined;
+onMounted(() => {
+	const pre = frame.value?.querySelector("pre");
+	if (!pre) return;
+	pre.tabIndex = 0;
+	pre.setAttribute("role", "region");
+	pre.setAttribute("aria-label", t("Code sample, scroll horizontally to read full lines"));
+	const sync = () => {
+		atEnd.value = pre.clientWidth > 0 && pre.scrollLeft + pre.clientWidth >= pre.scrollWidth - 2;
+	};
+	const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : undefined;
+	observer?.observe(pre);
+	pre.addEventListener("scroll", sync, { passive: true });
+	release = () => {
+		observer?.disconnect();
+		pre.removeEventListener("scroll", sync);
+	};
+	sync();
+});
 onBeforeUnmount(() => {
+	release?.();
 	if (timer !== null) clearTimeout(timer);
 });
 </script>
 <template>
-	<div class="content-code-block">
+	<div ref="frame" class="content-code-block" :class="{ 'content-code-block--at-end': atEnd }">
 		<button type="button" :aria-label="t('Copy code')" @click="copy">
 			<UiLucideIcon :name="copied ? 'CheckIcon' : 'ClipboardIcon'" :size="16" /></button
 		><SyntaxTree />
@@ -61,5 +83,34 @@ onBeforeUnmount(() => {
 }
 .content-code-block > button:hover {
 	background: #e5e7eb;
+}
+@media (max-width: 640px) {
+	.content-code-block > button {
+		width: 40px;
+		height: 40px;
+		padding: 12px;
+	}
+	/* 复制按钮悬浮在代码块右上角，给首行留出空间避免遮住代码。 */
+	.content-code-block pre {
+		padding-top: 3.5rem !important;
+		-webkit-overflow-scrolling: touch;
+		overscroll-behavior-x: contain;
+	}
+	/* 右缘渐隐提示代码可以横向滑动，避免看起来像被切断。 */
+	.content-code-block::after {
+		content: "";
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		width: 32px;
+		border-radius: 0 8px 8px 0;
+		background: linear-gradient(to right, rgb(250 250 250 / 0%), #fafafa);
+		pointer-events: none;
+		transition: opacity 0.15s ease;
+	}
+	.content-code-block--at-end::after {
+		opacity: 0;
+	}
 }
 </style>

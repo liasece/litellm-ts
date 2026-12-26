@@ -177,7 +177,6 @@
 
 .usage-panel {
 	height: 100%;
-	padding: 16px !important;
 	min-width: 0;
 }
 
@@ -203,7 +202,6 @@
 .usage-progress {
 	margin-bottom: 8px;
 	border-radius: 0;
-	padding: 8px 16px;
 }
 
 .usage-progress > div {
