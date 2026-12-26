@@ -184,6 +184,8 @@ Logs 列宽把 Time、Status、Session ID、Request ID 这类内容稳定的列�
 
 门禁分两档，本机都要能跑。`make ci` 是快速档，跑 lint、typecheck、单测、循环依赖、迁移登记与格式检查，日常提交前使用；`make ci-full` 是发布档，在快速档之外再加 `test:types` 与前端五项，即架构检查、 vue-tsc、Vitest、ESLint 与 Prettier。两档的实际目标清单由 `make help` 列出，Makefile 是唯一事实源。
 
+仅迭代前端时可用 `make check-frontend` 并行运行相同五项。`make ci-full` 中前后端共用 `MAKE_JOBS` 个目标槽位，Vitest 的进程数另由 `VITEST_MAX_WORKERS` 控制。前端格式检查按文件内容复用结果，升级格式化插件后删除前端的 `node_modules/.cache/dashboard-format-check` 再检查。后端继续全量检查，升级 Prettier 时须验证文件等长且时间戳相同的改动仍能触发检查。
+
 除 Makefile 里的命令外，单测里还有三条架构边界用例，它们属于 `npm test` 的一部分：
 
 | 边界       | 用例                                                 | 规则                                                                               |
