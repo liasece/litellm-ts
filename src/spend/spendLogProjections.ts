@@ -49,11 +49,11 @@ export function spendLogDurationSql() {
  * @returns 是否流式请求的 SQL 表达式
  */
 export function streamRequestedSql(column: AnyPgColumn) {
-	return sql<boolean | null>`CASE
-		WHEN jsonb_typeof(${column} -> 'body') = 'object'
-			THEN COALESCE((${column} #>> '{body,stream}') = 'true', false)
-		ELSE NULL
-	END`;
+	// OFFSET 0 保留子查询边界。同一行的请求正文可能有数兆，只解压一次，再判断类型和流式标记。
+	return sql<boolean | null>`(
+		SELECT CASE WHEN jsonb_typeof(body) = 'object' THEN COALESCE((body ->> 'stream') = 'true', false) ELSE NULL END
+		FROM (SELECT ${column} -> 'body' AS body OFFSET 0) AS request_body
+	)`;
 }
 
 /**

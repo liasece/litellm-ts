@@ -22,8 +22,8 @@ import { normalizeModelDetails, modelDisplayName, deploymentIconProps } from "..
 import { createModelEditDraft } from "../logic/ModelEditLogic";
 import { type ModelCatalog, type DisplayProxyModel, type ModelCredential, type ProxyModel } from "../support/ModelModels";
 import notification from "../../notifications/logic/NotificationManager";
-const props = defineProps<{ modelId: string; catalog: ModelCatalog; role: string; userId: string }>();
-const emit = defineEmits<{ close: []; updated: [model: DisplayProxyModel | null] }>();
+const props = defineProps<{ modelId: string; catalog: ModelCatalog; role: string; userId: string; editorReady: boolean }>();
+const emit = defineEmits<{ close: []; requestCatalog: [section: "details" | "editor"]; updated: [model: DisplayProxyModel | null] }>();
 const model = ref<DisplayProxyModel | null>(null),
 	raw = ref<unknown>(null),
 	loading = ref(false),
@@ -44,6 +44,11 @@ let generation = 0,
 const canEdit = computed(
 	() => !!model.value?.model_info.db_model && (props.role === "Admin" || model.value.model_info.created_by === props.userId),
 );
+function prepareEditor(auto: boolean) {
+	autoOpen.value = auto;
+	editOpen.value = !auto;
+	if (!props.editorReady) emit("requestCatalog", "editor");
+}
 const usingCredential = computed(() => !!model.value?.litellm_params.litellm_credential_name);
 async function load() {
 	const current = ++generation,
@@ -62,22 +67,7 @@ async function load() {
 		if (disposed || current !== generation) return;
 		model.value = source ? normalizeModelDetails(source) : null;
 		readDraft.value = source ? createModelEditDraft(source) : {};
-		if (source && !source.litellm_params.litellm_credential_name)
-			void modelsApi
-				.fetchCredential(null, props.modelId)
-				.then((value) => {
-					if (!disposed && current === generation) {
-						credential.value = value;
-						if (!credentialName.value) credentialName.value = value.credential_name;
-					}
-				})
-				.catch(() => undefined);
-		void modelsApi
-			.fetchRawModel(props.modelId)
-			.then((value) => {
-				if (!disposed && current === generation) raw.value = value;
-			})
-			.catch(() => undefined);
+		if (source?.litellm_params.litellm_credential_name) emit("requestCatalog", "details");
 	} catch (error) {
 		if (!disposed && current === generation) notification.fromBackend(error instanceof Error ? error.message : t("Model not found"));
 	} finally {
@@ -94,6 +84,33 @@ watch(
 	},
 	{ immediate: true },
 );
+// The overview needs neither raw JSON nor a credential extraction attempt. Load each only
+// for its own view, and never apply a response to a different model or a reopened dialog.
+watch([tab, model], async ([active, row], _, cleanup) => {
+	if (active !== "raw" || !row || raw.value !== null) return;
+	const request = new AbortController();
+	cleanup(() => request.abort());
+	try {
+		const value = await modelsApi.fetchRawModel(props.modelId, request.signal);
+		if (!request.signal.aborted) raw.value = value;
+	} catch {
+		// Older deployments may not provide the raw view. Keep the displayed model as fallback.
+	}
+});
+watch([reuseOpen, model], async ([open, row], _, cleanup) => {
+	if (!open || !row || usingCredential.value || props.role !== "Admin") return;
+	const request = new AbortController();
+	cleanup(() => request.abort());
+	credential.value = null;
+	try {
+		const value = await modelsApi.fetchCredential(null, props.modelId, request.signal);
+		if (request.signal.aborted) return;
+		credential.value = value;
+		if (!credentialName.value) credentialName.value = value.credential_name;
+	} catch {
+		// A deployment without reusable fields has no credential to offer.
+	}
+});
 async function copy() {
 	try {
 		await copyText(props.modelId);
@@ -182,7 +199,9 @@ onBeforeUnmount(() => {
 						><span v-else>{{ t("Model") }}</span></span
 					><small>{{ modelId }}</small></span
 				><span v-if="canEdit" class="model-drawer-actions"
-					><UiButton variant="primary" @click="editOpen = true">{{ t("Edit") }}</UiButton></span
+					><UiButton variant="primary" :loading="editOpen && !editorReady" @click="prepareEditor(false)">{{
+						t("Edit")
+					}}</UiButton></span
 				></span
 			>
 		</template>
@@ -243,7 +262,8 @@ onBeforeUnmount(() => {
 								v-if="model.litellm_params.auto_router_config != null && canEdit"
 								appearance="tremor"
 								variant="primary"
-								@click="autoOpen = true"
+								:loading="autoOpen && !editorReady"
+								@click="prepareEditor(true)"
 								>{{ t("Edit Auto Router") }}</UiButton
 							>
 						</div>
@@ -261,14 +281,14 @@ onBeforeUnmount(() => {
 				></UiTabs
 			>
 			<ModelEditDialog
-				v-if="editOpen"
+				v-if="editOpen && editorReady"
 				v-model:open="editOpen"
 				:model="model"
 				:catalog="catalog"
 				:model-names="catalog.models"
 				@updated="updated"
 			/><ModelAutoRouterEditDialog
-				v-if="autoOpen"
+				v-if="autoOpen && editorReady"
 				v-model:open="autoOpen"
 				:model="model"
 				:catalog="catalog"

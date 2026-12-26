@@ -20,8 +20,9 @@ const fields = {
 	retries: ["router"],
 	"codex-api": ["models"],
 	prices: [],
+	details: ["credentials"],
 	editor: ["providersByModel", "credentials", "providerFields", "accessGroups", "hub", "models"],
-} as const satisfies Record<ModelManagementSection | "editor", readonly (keyof ModelCatalog)[]>;
+} as const satisfies Record<ModelManagementSection | "editor" | "details", readonly (keyof ModelCatalog)[]>;
 
 type Field = (typeof fields)[keyof typeof fields][number];
 

@@ -138,7 +138,6 @@ const emptyDescription = computed(() =>
 const tableBody = ref<HTMLTableSectionElement>();
 const virtualStart = ref(0);
 const virtualEnd = ref(0);
-const virtualMeasured = ref(false);
 const INITIAL_VIRTUAL_ROWS = 40;
 type VirtualScrollRoot = HTMLElement | Window;
 function isWindowScrollRoot(root: VirtualScrollRoot): root is Window {
@@ -152,7 +151,7 @@ const virtualWindow = computed(() => {
 	if (!props.virtual) return { start: 0, end: total, top: 0, bottom: 0 };
 	const start = Math.min(Math.max(0, virtualStart.value), total);
 	// 数据从空变为有值或首次挂载时，先渲染一屏，避免在测量完成前出现空白表体。
-	const rawEnd = virtualMeasured.value && virtualEnd.value > 0 ? virtualEnd.value : Math.min(total, INITIAL_VIRTUAL_ROWS);
+	const rawEnd = virtualEnd.value > 0 ? virtualEnd.value : Math.min(total, INITIAL_VIRTUAL_ROWS);
 	const end = Math.min(Math.max(start, rawEnd), total);
 	return { start, end, top: start * virtualRowHeight.value, bottom: (total - end) * virtualRowHeight.value };
 });
@@ -225,16 +224,18 @@ function scheduleVirtualMeasure(): void {
 			const offset = Math.max(0, Math.min(top, visibleRows.value.length * virtualRowHeight.value));
 			header.value.style.transform = offset ? "translateY(" + offset + "px)" : "";
 		}
+		// While the first request is pending the loading row already establishes the body's
+		// position. Measure the initial capacity now so we never mount surplus rows just to discard them.
+		const total = visibleRows.value.length;
 		const next = computeUiTableVirtualWindow({
-			total: visibleRows.value.length,
+			total: total || INITIAL_VIRTUAL_ROWS,
 			rowHeight: virtualRowHeight.value,
 			overscan: props.overscan,
 			bodyTop: geometry.bodyTop,
 			viewportHeight: geometry.viewportHeight,
 		});
-		virtualStart.value = next.start;
+		virtualStart.value = total ? next.start : 0;
 		virtualEnd.value = next.end;
-		virtualMeasured.value = true;
 	});
 }
 const internalWidths = reactive<Record<string, number>>({});

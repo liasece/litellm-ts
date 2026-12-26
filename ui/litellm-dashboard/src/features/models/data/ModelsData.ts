@@ -69,8 +69,8 @@ export function fetchModelInfo(id: string): Promise<ProxyModel | undefined> {
 		(payload) => z.object({ data: z.array(proxyModelSchema) }).parse(payload).data[0] as ProxyModel | undefined,
 	);
 }
-export function fetchRawModel(id: string): Promise<unknown> {
-	return requestJson("/model/" + encodeURIComponent(id) + "/raw");
+export function fetchRawModel(id: string, signal?: AbortSignal): Promise<unknown> {
+	return requestJson("/model/" + encodeURIComponent(id) + "/raw", { signal });
 }
 export async function createModel(value: ModelDeploymentRequest): Promise<Record<string, unknown>> {
 	const result = await write("/model/new", { ...value });
@@ -107,9 +107,9 @@ export function fetchCredentials(signal?: AbortSignal): Promise<ModelCredential[
 				.parse(payload).credentials,
 	);
 }
-export function fetchCredential(name: string | null, modelId?: string): Promise<ModelCredential> {
+export function fetchCredential(name: string | null, modelId?: string, signal?: AbortSignal): Promise<ModelCredential> {
 	const path = name ? "/credentials/by_name/" + encodeURIComponent(name) : "/credentials/by_model/" + encodeURIComponent(modelId || "");
-	return requestJson(path, {}, (payload) => credentialSchema.parse(payload));
+	return requestJson(path, { signal }, (payload) => credentialSchema.parse(payload));
 }
 export function saveCredential(value: Record<string, unknown>): Promise<Record<string, unknown>> {
 	return createCredentialRecord(value).then((payload) => recordSchema.parse(payload));

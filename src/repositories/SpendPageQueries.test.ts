@@ -1,6 +1,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
+import { liteLLM_SpendLogs } from "../db/schema/spendLogs";
+import { streamRequestedSql } from "../spend/spendLogProjections";
 import type { DrizzleDb } from "../core/db/Database";
 import { webUiSupportRepositoryFor } from "./WebUiSupportRepository";
 import { spendAggregationRepositoryFor } from "./SpendAggregationRepository";
@@ -26,6 +28,15 @@ describeWithPostgres("Dashboard PostgreSQL 统计与分页", () => {
 			},
 		} as unknown as DrizzleDb;
 	}
+
+	it("日志区分没有正文、未请求流式和已请求流式，保留历史字符串形式", async () => {
+		const db = fixture(sql`
+			"LiteLLM_SpendLogs"(id,proxy_server_request) AS (VALUES (1,NULL::jsonb),(2,'{"body":null}'),
+				(3,'{"body":{}}'),(4,'{"body":{"stream":false}}'),(5,'{"body":{"stream":true}}'),(6,'{"body":{"stream":"true"}}'))`);
+		const result = await db.execute(sql`SELECT ${streamRequestedSql(liteLLM_SpendLogs.proxy_server_request)} AS stream
+			FROM "LiteLLM_SpendLogs" ORDER BY id`);
+		expect(result.rows.map((row) => row.stream)).toEqual([null, null, false, false, true, true]);
+	});
 
 	it("同一时刻跨表分页以请求 ID 定序，重复键优先已结算行，越界页仍返回可见总数", async () => {
 		const db = fixture(sql`

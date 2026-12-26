@@ -48,6 +48,7 @@ const mounted = ref(false),
 	routerFailed = ref(false),
 	retry = ref(0),
 	editorReady = ref(false),
+	drawerCatalog = ref<"details" | "editor" | null>(null),
 	lastRefreshed = ref(""),
 	selected = ref<string | null>(null),
 	action = ref<"fallback" | "override" | "settings" | "delete" | null>(null),
@@ -168,12 +169,16 @@ watch([mounted, section, denied, retry], async ([active, current, accessDenied],
 		if (!controller.signal.aborted && !disposed) routerFailed.value = true;
 	}
 });
-watch([addOpen, selected], async ([adding, id], _, cleanup) => {
-	if (denied.value || (!adding && !id) || editorReady.value) return;
+watch(selected, () => {
+	drawerCatalog.value = null;
+});
+watch([addOpen, drawerCatalog], async ([adding, requested], _, cleanup) => {
+	const section = adding ? "editor" : requested;
+	if (denied.value || !section || editorReady.value) return;
 	const controller = new AbortController();
 	cleanup(() => controller.abort());
-	await resources.load("editor", controller.signal);
-	if (!disposed && !controller.signal.aborted) editorReady.value = true;
+	await resources.load(section, controller.signal);
+	if (section === "editor" && !disposed && !controller.signal.aborted) editorReady.value = true;
 });
 onMounted(async () => {
 	// 旧的 `?page=models&tab=health` 书签改写到分区路径，地址栏与侧边栏选中项保持一致。
@@ -288,6 +293,8 @@ onBeforeUnmount(() => {
 		<ModelDetailsDrawer
 			v-if="selected"
 			:model-id="selected"
+			:editor-ready="editorReady"
+			@request-catalog="drawerCatalog = $event"
 			:catalog="catalog"
 			:role="role"
 			:user-id="userId"
