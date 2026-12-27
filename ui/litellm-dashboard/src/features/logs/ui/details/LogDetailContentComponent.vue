@@ -31,6 +31,7 @@ import LogDetailsPrivacyComponent from "./LogDetailsPrivacyComponent.vue";
 import LogDetailsCopyComponent from "./LogDetailsCopyComponent.vue";
 import LogDetailsTruncatedComponent from "./LogDetailsTruncatedComponent.vue";
 import LogDetailsUsageComponent from "./LogDetailsUsageComponent.vue";
+import LogDetailsFallbackTimingComponent from "./LogDetailsFallbackTimingComponent.vue";
 import LogDetailsRoutingComponent from "./LogDetailsRoutingComponent.vue";
 import LogDetailsUpstreamAccountComponent from "./LogDetailsUpstreamAccountComponent.vue";
 import LogDetailsRequestResponseComponent from "./LogDetailsRequestResponseComponent.vue";
@@ -115,6 +116,7 @@ async function copyError(): Promise<void> {
 				}}</UiButton>
 			</template></UiAlert
 		>
+		<LogDetailsFallbackTimingComponent v-if="!inProgress" :log="log" :loading="loading" />
 		<LogDetailsUpstreamErrorsComponent
 			class="ld-surface-slot"
 			v-if="upstreamErrors.length || upstreamBodies.length || (downstream.failed && !loading)"

@@ -1249,6 +1249,19 @@ describe("SpendManagementEndpoint — 响应 shape 兼容 WebUI Tremor BarChart"
 				expect(res.body).toEqual(detailRow);
 			});
 
+			it("日志详情将实际外呼耗时放在 metadata 中，旧记录不补零", async () => {
+				const timing = {
+					attempts: [{ model: "last", start_ms: 33, duration_ms: 40, headers_ms: 9, status_code: 200, outcome: "success" }],
+					ttft_overhead_ms: 0,
+				};
+				const detail = { messages: [], response: {}, proxy_server_request: {} };
+				const { db } = makeMockDb({ data: [{ ...detail, fallback_timing: timing }] });
+				const app = makeAppWithAuth(db, PROXY_ADMIN_AUTH);
+				const res = await request(app).get("/spend/logs/ui/timed");
+				expect(res.status).toBe(200);
+				expect(res.body).toEqual({ ...detail, metadata: { fallback_timing: timing } });
+			});
+
 			it("/spend/logs/ui/:request_id 为管理员解析最终实际使用的订阅账号", async () => {
 				const { db } = makeMockDb({
 					responses: [

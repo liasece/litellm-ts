@@ -7,6 +7,7 @@
  * 也只有这一处定义。
  */
 
+import { snapshotFallbackTiming } from "../../observability/FallbackTiming";
 import { redactLogUrl } from "../../core/http/LogUrl";
 import { geminiSessionMessages, sessionProtocol } from "../sessionProtocol";
 import { randomUUID } from "node:crypto";
@@ -315,6 +316,14 @@ export function buildSpendLogsMetadata(ctx: SpendLogBuildContext): SpendLogsMeta
 	const requesterIpAddress = getRequesterIpAddress(ctx.req);
 	const modelResolutionChain = normalizeModelResolutionChain(ctx);
 	const routingTrace = normalizeRoutingTrace(ctx.routingTrace);
+	const status = ctx.status ?? (ctx.error ? SpendLogStatus.Failure : SpendLogStatus.Success);
+	const fallbackTiming =
+		ctx.disableAmbientUpstreamContext === true
+			? undefined
+			: snapshotFallbackTiming({
+					stream: requestBody?.stream === true && ctx.completionStartTime !== null,
+					status: status,
+				});
 	// 主请求读请求作用域的累积错误；内部审计行显式禁用环境读取，只能用自带的那次交换。
 	const upstreamErrors =
 		ctx.disableAmbientUpstreamContext === true
@@ -363,6 +372,7 @@ export function buildSpendLogsMetadata(ctx: SpendLogBuildContext): SpendLogsMeta
 		fallback_models: ctx.fallbackModels ?? null,
 		model_resolution_chain: modelResolutionChain,
 		routing_trace: routingTrace.length > 0 ? routingTrace : null,
+		...(fallbackTiming === undefined ? {} : { fallback_timing: fallbackTiming }),
 		upstream_errors: upstreamErrors.length > 0 ? upstreamErrors : null,
 		applied_features: appliedFeatures ?? null,
 		resolved_model_group:
@@ -374,7 +384,7 @@ export function buildSpendLogsMetadata(ctx: SpendLogBuildContext): SpendLogsMeta
 			}) ?? null,
 		// cost_breakdown 由 trackSpendLog 算完 cost 后注入（构建时 cost 尚未计算）
 		cost_breakdown: null,
-		status: ctx.status ?? (ctx.error ? SpendLogStatus.Failure : SpendLogStatus.Success),
+		status: status,
 		// PY spend_tracking_utils._get_spend_logs_metadata: proxy_server_request=None——
 		// 完整 proxy_server_request（含大 body）仅存顶层列，不重复嵌入 metadata
 		// （列表端点 metadata 全量返回，嵌入会让单行达数 MB）

@@ -16,6 +16,7 @@ import { classifyProviderStreamEvent } from "../../core/api/providerErrorPolicy"
 import { providerErrorFromResolution } from "../../core/api/ProviderFailure";
 import { classifyStreamChunk, RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE } from "../../core/stream/StreamSemantics";
 import { clampUpstreamOutputLimit } from "./upstream/limits";
+import { noteFallbackHttpFailure } from "../../observability/FallbackTiming";
 import { currentRequestTrace } from "../../observability/RequestTrace";
 import { llmOutputLimitClampedTotal, llmRecoveryProbesTotal } from "../../observability/MetricCatalog";
 import { logger } from "../../core/utils/logger";
@@ -1038,12 +1039,18 @@ export class SubscriptionBridge {
 		}
 		const replacement = await plan.dialect?.validateResponse?.(response, body);
 		if (replacement) {
+			if (!replacement.ok) {
+				noteFallbackHttpFailure(replacement.status);
+			}
 			return { ...result, response: replacement, body: body ?? result.body };
 		}
 		if (!response.ok || !account?.conversation || !body) {
 			return result;
 		}
 		const failureStatus = probeFailureStatus(account.source, body);
+		if (failureStatus !== undefined) {
+			noteFallbackHttpFailure(failureStatus);
+		}
 		if (!failureStatus && !plan.aggregateSse) {
 			return result;
 		}

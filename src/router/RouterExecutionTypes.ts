@@ -1,17 +1,8 @@
-/**
- * RouterExecution 共享类型 —— 把 RouterExecContext / ExecutionRequest /
- * helpers 等抽到独立模块，避免 RouterExecutionFallbackDispatch.ts 反向 import
- * RouterExecution.ts 导致循环依赖。
- *
- * 本模块仅声明类型，不持有任何运行时实现。
- */
-
 import type { RecoveryRoute } from "./RecoveryRoute";
 import type { AllowedFailsPolicy, Deployment, RetryPolicy, RouterCallbacks } from "../types/router";
 import type { ProviderConfig } from "../types/provider";
 import type { CooldownManager } from "./CooldownManager";
 import type { TPMRPMLimiter } from "./TPMRPMLimiter";
-import type { RequestFallbackPlan } from "./FallbackPlanCursor";
 import type { FallbackHandler } from "./FallbackHandler";
 import type { ModelResolutionTraceCollector } from "./ModelResolutionTrace";
 import type { UpstreamLogContext } from "../types/upstreamLog";
@@ -96,18 +87,10 @@ export interface ExecutionRequest {
 	}[];
 	/** 请求参数（stream/temperature/...） */
 	optionalParams: Record<string, unknown>;
-	/** 当前回退深度（每次走 fallback chain +1） */
-	fallbackDepth: number;
-	/** fallback 链尝试过的模型名（按尝试顺序，首项为原始请求模型） */
-	fallbackModels: string[];
-	/** 上一轮执行的异常（mock 入口或 catch 块捕获） */
+	/** 仅用于模拟初次失败时的选路。 */
 	previousError?: Error;
-	/** 所有换组分支共用原始请求的计划。 */
-	plan?: RequestFallbackPlan;
-	/** 请求级 alias 解析轨迹，由 endpoint 创建并跨递归复用。 */
+	/** 请求级 alias 解析轨迹，随每次换组发布。 */
 	modelResolutionTrace?: ModelResolutionTraceCollector;
-	/** Abort pending connections and reads across the entire streaming fallback chain. */
-	streamAbortController?: AbortController;
 }
 
 /** getAvailableDeployment 抽象，Router 主类提供以复用 routingStrategy + provider 选择 */
@@ -118,6 +101,7 @@ export type GetCandidateFn = (
 ) => {
 	deployment: Deployment;
 	provider: ProviderConfig;
+	canDispatch?: () => boolean;
 	hasRecoveryAlternative?: (scope?: "same_group") => boolean;
 	hasReachableFallback?: () => boolean;
 } | null;
@@ -162,14 +146,3 @@ export interface ExecutionHelpers {
 	/** deployment pattern match（hydrateFromBackend 过滤 candidate 用） */
 	matchDeploymentPattern: MatchDeploymentPatternFn;
 }
-
-/**
- * 处理 mock_testing_* 入口异常（CW / CP fallback chain 派发）。
- * 返回最终处理结果（either fallback chain 接管，或抛 mock exception）。
- */
-export type DispatchMockPreviousErrorFn = (
-	model: string,
-	messages: { role: string; content: string | null }[],
-	optionalParams: Record<string, unknown>,
-	previousError: Error,
-) => Promise<Record<string, unknown>> | null;

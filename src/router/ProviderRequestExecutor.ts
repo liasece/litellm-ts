@@ -95,16 +95,19 @@ export async function executeProviderRequest(
 				}, options.timeoutMs)
 			: undefined;
 	const startedAtMs = Date.now();
-	// 上游尝试登记到请求轨迹：等待响应头、首个内容与失败都会落到同一段时间轴上。
-	const attempt = beginUpstreamAttempt(request.url);
-
+	let attempt: ReturnType<typeof beginUpstreamAttempt>;
 	try {
+		// 请求体编码也可能失败。只有真正交给传输层的请求才能计为一次外呼。
+		// 删除调用方的 Accept-Encoding，避免上游协商出 undici 无法自动解码的压缩格式。
+		const headers = sanitizeUpstreamRequestHeaders(request.headers);
+		const bodyToSend = request.bodyEncoding === "raw" ? (request.body as never) : JSON.stringify(request.body);
+		if (!signal.aborted) {
+			attempt = beginUpstreamAttempt(request.url);
+		}
 		const upstreamResponse = await fetch(request.url, {
 			method: request.method,
-			// 删除 Accept-Encoding：undici 只自动解码 gzip/deflate/br，若按调用方声明协商到
-			// zstd，SSE/JSON 会以压缩字节返回，解析失败后只剩 "This operation was aborted"。
-			headers: sanitizeUpstreamRequestHeaders(request.headers),
-			body: request.bodyEncoding === "raw" ? (request.body as never) : JSON.stringify(request.body),
+			headers: headers,
+			body: bodyToSend,
 			signal: signal,
 		});
 		// 兜底：上游仍返回 undici 不支持的编码时在此解码，保证调用方读到明文。

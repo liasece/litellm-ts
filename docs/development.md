@@ -76,7 +76,7 @@
 
 脱敏挂在鉴权之后、端点之前，但真正的请求体改写发生在 Router 选完 deployment、即将发往上游的最后一层（`Router._executeRequest`），因为判定对象是最终去向（见[隐私脱敏](privacy-redaction.md)）。
 
-**路由与记账**：`DatabaseRuntimeConfigService` 每请求建立一致快照 → `Router` 选 deployment、执行 retry / cooldown / fallback（`RouterExecution`、`FallbackHandler`、`CooldownManager`）→ `ProviderRequestExecutor` → Provider `build()` 出上游请求体 → 上游响应经协议 translator 回到入口协议。流式事件语义统一由 `src/core/stream/StreamSemantics.ts` 分类：`semanticOutput` 用于 TTFT（包含思考），`visibleAnswer` 用于 fallback 提交判据（只有正文、拒绝文本与工具参数才锁定候选），未识别的 Responses 事件按载荷判断而不是按类型默认锁定。`StreamSessionState` 记录锁定事件证据；`StreamFallbackDecision` 把跳过/耗尽原因写入 `metadata.stream_fallback`。Anthropic Messages 直连路径以 `hasAnthropicVisibleAnswer` 暂存包络帧：思考内容不提交候选，首个可见答案之前收到的流内 error 可沿 fallback 链重播。
+**路由与记账**：`DatabaseRuntimeConfigService` 每请求建立一致快照 → `Router` 选 deployment、执行 retry / cooldown / fallback（`FallbackExecution` 调度，`FallbackHandler` 解析计划，`CooldownManager` 维护健康状态）→ `ProviderRequestExecutor` → Provider `build()` 出上游请求体 → 上游响应经协议 translator 回到入口协议。流式事件语义统一由 `src/core/stream/StreamSemantics.ts` 分类：`semanticOutput` 用于 TTFT（包含思考），`visibleAnswer` 用于 fallback 提交判据（只有正文、拒绝文本与工具参数才锁定候选），未识别的 Responses 事件按载荷判断而不是按类型默认锁定。`StreamSessionState` 记录锁定事件证据；`StreamFallbackDecision` 把跳过/耗尽原因写入 `metadata.stream_fallback`。Anthropic Messages 直连路径以 `hasAnthropicVisibleAnswer` 暂存包络帧：思考内容不提交候选，首个可见答案之前收到的流内 error 可沿 fallback 链重播。
 
 OpenAI 兼容上游的 Chat 响应由 `OpenAICompatProvider` 在聚合之前统一推理字段。已有的 `reasoning_content` 优先，缺失或空串时读取字符串 `reasoning`。流式增量要保留独立空白字符，以便非流式聚合和逐帧交付还原相同文本。
 
@@ -88,7 +88,7 @@ Responses 流式请求从准备上游调用起监听下游断开，通过 `Reque
 
 当原生 Responses 经网关的内置工具循环返回时，终态响应决定是否截断。达到输出上限时，聚合及流式接口均保留 `incomplete`，未完成的函数调用不能交给工具执行。
 
-**并发限制与排队**：部署的 `litellm_params.max_parallel_requests` 与 Alias 记录的 `max_parallel_requests` 统一由 `src/router/ConcurrencyGate.ts` 的 FIFO 门禁执行；活动计数仍写回 Router 的 `activeRequests`，路由策略与优雅重启看到的是同一份事实。满额时挂起等待而不是抛错，名额在请求结算、失败、断连或流结束时幂等归还。Alias 限制在 `SpendUseCase.begin` 按解析路径先取得（同一记录的全部公开名字共享资源键），部署限制在 `RouterExecution` 与 Chat / Anthropic 直连流式路径取得。等待期间 `ActiveRequestJournal` 通过请求级 reporter 把在途行 `metadata.status` 写成 `queued`，拿到名额后恢复 `in_progress`；表里的 `status` 列保持 `in_progress` 以维持在途查询、租约与日志混表分页的不变量。日志读写两侧都按「进行中 + 排队中」判断活跃状态，列表、详情与筛选共享这一口径。
+**并发限制与排队**：部署的 `litellm_params.max_parallel_requests` 与 Alias 记录的 `max_parallel_requests` 统一由 `src/router/ConcurrencyGate.ts` 的 FIFO 门禁执行；活动计数仍写回 Router 的 `activeRequests`，路由策略与优雅重启看到的是同一份事实。满额时挂起等待而不是抛错，名额在请求结算、失败、断连或流结束时幂等归还。Alias 限制在 `SpendUseCase.begin` 按解析路径先取得（同一记录的全部公开名字共享资源键），三个执行入口都由 `FallbackExecution` 取得部署名额，再复查冷却状态。等待期间 `ActiveRequestJournal` 通过请求级 reporter 把在途行 `metadata.status` 写成 `queued`，拿到名额后恢复 `in_progress`；表里的 `status` 列保持 `in_progress` 以维持在途查询、租约与日志混表分页的不变量。日志读写两侧都按「进行中 + 排队中」判断活跃状态，列表、详情与筛选共享这一口径。
 
 并发上限登记在 Router 的门禁资源键上，而不是随每个排队请求固定：`createRuntimeSnapshot` 从数据库配置同步全部部署与 Alias 上限，`upsertDeployment` 与 `/config/update` 分别在模型和 Alias 保存后直接调用 `setLimit`。`setLimit` 立即按最新值出队，因此调高或清空上限可以唤醒已有等待者，调低只影响之后的名额分配；旧请求快照晚到也不会用旧上限覆盖较新的配置。
 
@@ -142,7 +142,7 @@ Logs 列宽把 Time、Status、Session ID、Request ID 这类内容稳定的列�
 | 记账与结算              | `src/usecases/spend/SpendUseCase.ts`（`begin` / `checkpointSink` / `settle` / `fail` / `release`）；表访问统一经 `src/repositories/SpendRepository.ts`，端点与 Provider 不再直接调用日志构建与结算模块；日志字段、隐私边界与账本分别落在 `src/spend/log/` 与 `src/spend/ledger/`  |
 | 上游模型元信息          | `src/subscriptions/native/upstream/`（适配器、TTL 服务、合并与上限校验）；界面提示见 `ui/litellm-dashboard/src/features/models/ui/UpstreamModelHint*`，详见[订阅运行时专题](agent-guides/subscription-runtime.md#上游模型元信息持久弱缓存)                                        |
 | 新增对外端点            | `src/proxy/XxxEndpoint.ts`，在 `src/main.ts` 对应 `_register*Routes` 里注册；若是页面路径同时改 `src/shared/WebUiPaths.ts`                                                                                                                                                        |
-| 路由策略 / 重试 / 冷却  | `src/router/RouterExecution.ts`、`RouterRetryPolicy.ts`、`RouterExecutionBackoff.ts`、`CooldownManager.ts`、`RoutingStrategies.ts`                                                                                                                                                |
+| 路由策略 / 重试 / 冷却  | `src/router/FallbackExecution.ts`、`RouterExecution.ts`、`RouterRetryPolicy.ts`、`RouterExecutionBackoff.ts`、`CooldownManager.ts`、`RoutingStrategies.ts`                                                                                                                        |
 | 费用与价格              | `src/cost/CostCalculator.ts`、`ModelCostMapService.ts`、`CostTrackingConfig.ts`；上游快照缺条目的模型补在 `src/data/model_cost_overrides.json`                                                                                                                                    |
 | 日志字段与查询          | `src/spend/SpendMetadataFields.ts`、`SpendManagementEndpoint.ts`、`src/db/schema/spendLogs.ts` + 新迁移                                                                                                                                                                           |
 | 会话列表与详情 | `src/spend/sessionCatalogEndpoint.ts`、`sessionDetailEndpoint.ts`、`src/repositories/SessionRollupRepository.ts`、`SessionHealthQuery.ts`、前端 `features/sessions`，见[会话列表](session-timeline.md#可观测性中的会话列表) |

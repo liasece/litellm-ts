@@ -6,6 +6,7 @@
  *
  * 候选顺序由 FallbackHandler 展开，请求级去重和跳数上限由 RequestFallbackPlan 管理。
  */
+import { withoutFallbackTiming } from "../observability/FallbackTiming";
 import { stripRoutingMetadata } from "../core/api/RoutingMetadata";
 import { countInputTokens, countInputTokenUpperBound } from "../core/utils/inputTokens";
 import { runRecoveryProbe, probeFailureStatus, type RecoveryRoute } from "./RecoveryRoute";
@@ -128,6 +129,7 @@ interface ExecResult {
 }
 
 interface AvailDeployment {
+	canDispatch?: () => boolean;
 	hasRecoveryAlternative?: (scope?: "same_group") => boolean;
 	hasReachableFallback?: () => boolean;
 	deployment: Deployment;
@@ -1302,6 +1304,13 @@ export class Router {
 			deployment: deployment,
 			provider: provider,
 			hasRecoveryAlternative: hasRecoveryAlternative,
+			// 取到名额时排在前面的请求可能刚让该部署进入冷却。待探测状态仍沿用整条链的兜底规则。
+			canDispatch: () => {
+				const key = getDeploymentKey(selected);
+				return (
+					!this._cooldownManager.isInCooldown(key) && (!this._cooldownManager.isRecoveryPending(key) || !hasRecoveryAlternative())
+				);
+			},
 			hasReachableFallback: hasFallback,
 		};
 	}
@@ -1524,7 +1533,6 @@ export class Router {
 		model: string,
 		messages: Message[],
 		optionalParams: Record<string, unknown>,
-		fallbackDepth: number,
 		previousError?: Error,
 		modelResolutionTrace: ModelResolutionTraceCollector = createModelResolutionTraceCollector(),
 	): Promise<Record<string, unknown>> {
@@ -1535,8 +1543,6 @@ export class Router {
 				model: model,
 				messages: messages,
 				optionalParams: optionalParams,
-				fallbackDepth: fallbackDepth,
-				fallbackModels: [model],
 				previousError: previousError,
 				modelResolutionTrace: modelResolutionTrace,
 			},
@@ -1559,18 +1565,16 @@ export class Router {
 	 * @param model - 逻辑模型名
 	 * @param messages - 消息列表
 	 * @param optionalParams - 请求参数（含原生 Responses 请求体）
-	 * @param fallbackDepth - 当前 fallback 跳数
 	 * @param modelResolutionTrace - 模型解析轨迹
 	 */
 	private async _executeWithFallbackOrDowngradeThinking(
 		model: string,
 		messages: Message[],
 		optionalParams: Record<string, unknown>,
-		fallbackDepth: number,
 		modelResolutionTrace: ModelResolutionTraceCollector,
 	): Promise<Record<string, unknown>> {
 		try {
-			return await this._executeWithFallback(model, messages, optionalParams, fallbackDepth, undefined, modelResolutionTrace);
+			return await this._executeWithFallback(model, messages, optionalParams, undefined, modelResolutionTrace);
 		} catch (error) {
 			const downgradedBody = buildThinkingDowngradedResponsesBody(
 				optionalParams[ROUTER_CALL_TYPE_PARAM],
@@ -1592,7 +1596,6 @@ export class Router {
 					[ROUTER_RESPONSES_BODY_PARAM]: downgradedBody,
 					[DEEPSEEK_THINKING_DOWNGRADE_PARAM]: true,
 				},
-				fallbackDepth,
 				undefined,
 				modelResolutionTrace,
 			);
@@ -1644,15 +1647,17 @@ export class Router {
 					model,
 					messages,
 					optionalParams,
-					0,
 					modelResolutionTrace,
 				);
-				this._executeWithFallback(silentModel, messages, { ...optionalParams, isSilentCall: true }, 0).catch(() => {
+				// 旁路评估不参与调用方的首字等待，尤其不能覆盖还在等待首帧的主请求。
+				withoutFallbackTiming(() =>
+					this._executeWithFallback(silentModel, messages, { ...optionalParams, isSilentCall: true }),
+				).catch(() => {
 					// silent_model 失败仅记录，不抛
 				});
 				return realResult;
 			}
-			return await this._executeWithFallbackOrDowngradeThinking(model, messages, optionalParams, 0, modelResolutionTrace);
+			return await this._executeWithFallbackOrDowngradeThinking(model, messages, optionalParams, modelResolutionTrace);
 		} catch (error) {
 			attachModelResolutionMetadataToError(error, modelResolutionTrace);
 			throw error;
@@ -1723,7 +1728,7 @@ export class Router {
 		try {
 			tryDispatchMockTestingExceptions(optionalParams, model, this._runtimeState().fallbackHandler);
 		} catch (mockErr) {
-			return this._executeWithFallback(model, messages, optionalParams, 0, mockErr as Error);
+			return this._executeWithFallback(model, messages, optionalParams, mockErr as Error);
 		}
 		return this.completion(model, messages, optionalParams);
 	}

@@ -61,3 +61,33 @@ export interface RoutingTraceEntry {
 	/** 触发本跳 fallback 的错误摘要。 */
 	readonly error_information: RoutingTraceErrorInformation;
 }
+
+/** 一笔真实 HTTP 传输，或一次仅在网关发生的跳过和退避。时间单位均为毫秒。 */
+export interface FallbackAttemptTiming {
+	/** 被选中的部署名，未选到部署时为被跳过的模型组。 */
+	readonly model: string;
+	/** 相对于请求到达时刻。 */
+	readonly start_ms: number;
+	/** 到判定失败、取消或首内容交付的耗时。 */
+	readonly duration_ms: number;
+	/** 结果为 skipped 时未发送上游请求。 */
+	readonly outcome: "success" | "failure" | "aborted" | "skipped";
+	/** HTTP 状态或流内拒绝的等价状态。 */
+	readonly status_code?: number;
+	/** 相对于本次外呼开始，不含前面候选的耗时。 */
+	readonly headers_ms?: number;
+	/** 固定原因码，不保存请求或错误正文。 */
+	readonly reason?: "no_available_deployment" | "recovery_pending" | "local_failure" | "retry_backoff";
+}
+
+/** 详情独有的首内容前选路耗时。无成功流式首内容样本时不推算增量。 */
+export interface FallbackTimingSnapshot {
+	/** 本轮首个外呼到交付首内容的外呼起点，包含中间的串行退避。 */
+	readonly ttft_overhead_ms?: number;
+	/** 已写出思考等内容后仍发生切换时，保留同一单调时钟下的首内容边界。 */
+	readonly first_content_ms?: number;
+	/** 按实际开始时间排列。 */
+	readonly attempts: readonly FallbackAttemptTiming[];
+	/** 中间尝试因数量上限被省略，总等待仍按完整时序计算。 */
+	readonly truncated?: boolean;
+}

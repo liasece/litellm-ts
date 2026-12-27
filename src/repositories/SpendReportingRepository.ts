@@ -745,19 +745,32 @@ export class SpendReportingRepository extends BaseRepository {
 	 * @param requestId - 请求 ID
 	 * @returns 正文列，或 undefined
 	 */
-	async findSpendLogDetailColumns(
-		requestId: string,
-	): Promise<{ readonly messages: unknown; readonly response: unknown; readonly proxy_server_request: unknown } | undefined> {
+	async findSpendLogDetailColumns(requestId: string): Promise<
+		| {
+				readonly messages: unknown;
+				readonly response: unknown;
+				readonly proxy_server_request: unknown;
+				readonly metadata?: { readonly fallback_timing: unknown };
+		  }
+		| undefined
+	> {
 		const rows = await this._db
 			.select({
 				messages: liteLLM_SpendLogs.messages,
 				response: liteLLM_SpendLogs.response,
 				proxy_server_request: liteLLM_SpendLogs.proxy_server_request,
+				// 列表已有其他 metadata；详情只补选路时序，不能顺带下发其他内部字段。
+				fallback_timing: sql<unknown>`${liteLLM_SpendLogs.metadata} -> 'fallback_timing'`,
 			})
 			.from(liteLLM_SpendLogs)
 			.where(eq(liteLLM_SpendLogs.request_id, requestId))
 			.limit(1);
-		return rows.at(0);
+		const row = rows.at(0);
+		if (!row) {
+			return undefined;
+		}
+		const { fallback_timing: timing, ...payload } = row;
+		return timing == null ? payload : { ...payload, metadata: { fallback_timing: timing } };
 	}
 
 	/**

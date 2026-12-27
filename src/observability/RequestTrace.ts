@@ -11,6 +11,13 @@
  */
 
 import { round1, diff1 } from "./Timing";
+import {
+	runWithFallbackTiming,
+	withoutFallbackTiming,
+	noteFallbackHttp,
+	noteFallbackContent,
+	trackingFallbackHttp,
+} from "./FallbackTiming";
 import { MessagesStreamTiming } from "./MessagesStreamTiming";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
@@ -156,7 +163,7 @@ export function createRequestTrace(method: string, route: string): RequestTraceS
  * @param callback - 回调
  */
 export function runWithRequestTrace<T>(trace: RequestTraceState, callback: () => T): T {
-	return channels.run({ trace: trace }, callback);
+	return runWithFallbackTiming(trace.startedAt, () => channels.run({ trace: trace }, callback));
 }
 
 /**
@@ -165,7 +172,7 @@ export function runWithRequestTrace<T>(trace: RequestTraceState, callback: () =>
  * @param callback - 探测操作
  */
 export function withoutRequestTrace<T>(callback: () => T): T {
-	return channels.exit(callback);
+	return withoutFallbackTiming(() => channels.exit(callback));
 }
 
 /**
@@ -182,6 +189,9 @@ export function currentRequestTrace(): RequestTraceState | undefined {
  * @param at - 时间戳，默认当前单调时钟
  */
 export function markTrace(mark: TraceMark, at: number = performance.now()): void {
+	if (mark === "first_content_frame") {
+		noteFallbackContent(at);
+	}
 	const trace = channels.getStore()?.trace;
 	if (trace === undefined) {
 		return;
@@ -207,7 +217,7 @@ export function traceMarkAt(trace: RequestTraceState, mark: TraceMark): number |
  */
 export function beginUpstreamAttempt(url: string): UpstreamAttemptRecord | undefined {
 	const trace = channels.getStore()?.trace;
-	if (trace === undefined) {
+	if (trace === undefined && !trackingFallbackHttp()) {
 		return undefined;
 	}
 	const attempt: UpstreamAttemptRecord = {
@@ -215,6 +225,10 @@ export function beginUpstreamAttempt(url: string): UpstreamAttemptRecord | undef
 		startedAt: performance.now(),
 		outcome: "pending",
 	};
+	noteFallbackHttp(attempt);
+	if (trace === undefined) {
+		return attempt;
+	}
 	trace.attempts.push(attempt);
 	if (trace.attempts.length > MAX_ATTEMPTS) {
 		trace.attempts.splice(0, trace.attempts.length - MAX_ATTEMPTS);

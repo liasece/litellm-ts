@@ -31,6 +31,7 @@ import {
 } from "./MetricCatalog";
 import { SLOW_QUERY_THRESHOLD_MS } from "./DatabaseMetrics";
 import { classifyRoute } from "./RouteClassifier";
+import { runWithFallbackTiming } from "./FallbackTiming";
 import { annotateRequestTrace, computeTimingBreakdown, createRequestTrace, runWithRequestTrace } from "./RequestTrace";
 import { round1 } from "./Timing";
 import type { RequestTimingBreakdown, RequestTraceState } from "./RequestTrace";
@@ -150,7 +151,8 @@ function currentTraceOf(req: Request): RequestTraceState | undefined {
  */
 export const httpMetricsMiddleware: RequestHandler = (req, res, next) => {
 	if (!isObservabilityEnabled()) {
-		next();
+		// 指标开关不改变账单诊断。关闭时不采集数据库和响应写出等额外指标。
+		runWithFallbackTiming(performance.now(), () => next());
 		return;
 	}
 	const route = classifyRoute(req.originalUrl ?? req.url);

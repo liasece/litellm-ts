@@ -1,3 +1,4 @@
+import { record } from "./LogsPresentationLogic";
 import type { LogEntry } from "../support/LogsModels";
 import { assertLogDetailEntry, parseLogUpstreamAccount } from "../data/LogDetailsPayloadData";
 import { isActiveLogStatus } from "./LogsIdentityLogic";
@@ -23,9 +24,12 @@ export function mergeLogDetails(row: LogEntry | null, payload: LogDetailsPayload
 	// 账号归因在结算后才由详情接口返回，属于已结算负载；它不像正文那样只用于在途合并，
 	// 因此单独带上，避免已结算详情打开后账号行被丢掉。
 	const upstreamAccount = parseLogUpstreamAccount(payload?.upstream_account);
+	// 完成态详情只补充回退计时。保留列表里的路由轨迹、费用和状态。
+	const timing = record(payload?.metadata).fallback_timing;
 	const result = {
 		...row,
 		...extras,
+		...(!active && timing !== undefined ? { metadata: { ...row.metadata, fallback_timing: timing } } : {}),
 		request_id: row.request_id,
 		...(upstreamAccount === undefined ? {} : { upstream_account: upstreamAccount }),
 		messages: payload?.messages || row.messages,

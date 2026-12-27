@@ -53,6 +53,7 @@ export function effectiveSpendMetadataFields(fields?: SpendMetadataFields): Spen
 		"cold_storage_object_key",
 		"applied_features",
 		"upstream_errors",
+		"fallback_timing",
 		"internal_call_type",
 		"parent_request_id",
 	]);

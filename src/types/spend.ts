@@ -8,7 +8,7 @@
 import type { Request } from "express";
 import type { UpstreamAccountRef } from "./upstreamAccount";
 import type { UpstreamErrorRecord, UpstreamLogContext } from "./upstreamLog";
-import type { ModelResolutionChainEntry, RoutingTraceEntry } from "./routingTrace";
+import type { FallbackTimingSnapshot, ModelResolutionChainEntry, RoutingTraceEntry } from "./routingTrace";
 import type { UserAPIKeyAuth } from "./auth";
 import type { CustomCostPerToken } from "./pricing";
 import { CallType, SpendLogStatus } from "./spendEnums";
@@ -264,6 +264,8 @@ export interface SpendLogsMetadata {
 	readonly model_resolution_chain?: ModelResolutionChainEntry[] | null;
 	/** 跨模型 fallback 的逐跳路由类型、原因与错误摘要；无 fallback 时为 null。 */
 	readonly routing_trace?: RoutingTraceEntry[] | null;
+	/** 选路期间实际外呼、跳过和退避的计时，仅在详情返回。 */
+	readonly fallback_timing?: FallbackTimingSnapshot;
 	/**
 	 * 本请求真正用到的路由能力（脱敏替换、fallback、定向、档位注入、tag 过滤等）。
 	 *

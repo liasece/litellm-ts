@@ -27,6 +27,7 @@ import { logger } from "../../core/utils/logger";
 import { ApiError } from "../../core/api/ApiError";
 import { RecoveryPendingError } from "../../core/api/ProviderErrorPriority";
 import { runWithRecoveryAlternative, runRecoveryProbe } from "../../router/RecoveryRoute";
+import { beginFallbackTiming, snapshotFallbackTiming } from "../../observability/FallbackTiming";
 import { createRequestTrace, runWithRequestTrace } from "../../observability/RequestTrace";
 import {
 	recoveryProbeTimeoutMs,
@@ -296,6 +297,26 @@ const MODEL_WINDOW_ENDED = {
 };
 
 describe("订阅桥的账号切换", () => {
+	it("同一部署的 HTTP 200 限额信封会换号，明细按实际外呼分别保留等价状态和成功结果", async () => {
+		const { bridge } = harness([account("first.json"), account("second.json")]);
+		const stub = stubFetch([
+			{ status: 200, body: { error: { status_code: 429, message: "rate limit" } } },
+			{ status: 200, body: { id: "ok", output: [] } },
+		]);
+		try {
+			await runWithRequestTrace(createRequestTrace("POST", "/v1/chat/completions"), async () => {
+				const result = await beginFallbackTiming().run("subscription", () => bridge.execute(REQUEST));
+				expect(result.response.status).toBe(200);
+				expect(snapshotFallbackTiming({ stream: false, status: "success" })?.attempts).toMatchObject([
+					{ model: "subscription", outcome: "failure", status_code: 429, headers_ms: expect.any(Number) },
+					{ model: "subscription", outcome: "success", status_code: 200, headers_ms: expect.any(Number) },
+				]);
+			});
+		} finally {
+			stub.restore();
+		}
+	});
+
 	it("余额不足的 400 换下一个账号重试，并让该账号冷却", async () => {
 		// 权重集中在第一个账号，确保第一次一定选中它。
 		const first = account("commandcode-a.json", 10);

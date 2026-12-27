@@ -15,7 +15,9 @@ const view = computed(() => routingView(props.log));
 		><template #label
 			><div class="ld-inline">
 				<h3>{{ t("Routing") }}</h3>
-				<UiTag v-if="view.count" color="orange">{{ view.count }} {{ t("fallback") }}{{ view.count === 1 ? "" : "s" }}</UiTag>
+				<UiTag v-if="view.count" color="orange">{{
+					t(view.count === 1 ? "{count} fallback" : "{count} fallbacks", { count: view.count })
+				}}</UiTag>
 			</div></template
 		>
 		<div class="ld-routing" data-testid="routing-details">

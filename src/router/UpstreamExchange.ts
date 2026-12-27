@@ -1,4 +1,5 @@
 import { redactErrorPayload } from "../core/api/redactConfiguredSecrets";
+import { withoutFallbackTiming } from "../observability/FallbackTiming";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createModelResolutionTraceCollector, type ModelResolutionTraceCollector } from "./ModelResolutionTrace";
 import { runWithAppliedFeatures } from "./AppliedFeatures";
@@ -377,13 +378,15 @@ export function getRecordedUpstreamErrors(): UpstreamErrorRecord[] {
 export async function captureUpstreamExchange<T>(
 	callback: () => Promise<T>,
 ): Promise<{ result: T; context: UpstreamLogContext | undefined; identity: UpstreamIdentity | undefined }> {
-	return channels.run({}, () =>
-		// 能力账本在同一边界开子作用域：内部调用自己的 alias / override / 档位注入
-		// 不能记到外层用户请求上，否则审计行的路由会被写成主请求的能力。
-		runWithAppliedFeatures(async () => {
-			const channel = channels.getStore();
-			const result = await callback();
-			return { result: result, context: channel?.latest, identity: channel?.identity };
-		}),
+	return withoutFallbackTiming(() =>
+		channels.run({}, () =>
+			// 能力账本在同一边界开子作用域：内部调用自己的 alias / override / 档位注入
+			// 不能记到外层用户请求上，否则审计行的路由会被写成主请求的能力。
+			runWithAppliedFeatures(async () => {
+				const channel = channels.getStore();
+				const result = await callback();
+				return { result: result, context: channel?.latest, identity: channel?.identity };
+			}),
+		),
 	);
 }
