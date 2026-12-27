@@ -1,16 +1,7 @@
-/**
- * RouterRetryPolicy — 重试策略 + backoff 计算辅助
- *
- * 抽离 Router 中的：
- *   - _shouldRetry / _shouldRetryThisError（PY should_retry_this_error 语义）
- *   - _getRetryPolicyOverride（按错误类型从 policy 派生重试次数）
- *   - _parseRetryAfterSeconds（Retry-After header 解析）
- *   - _calculateBackoff / _timeToSleepBeforeRetry（PY _calculate_retry_after 语义）
- *
- * 让 Router.ts 主类不再承载这些细节。
- */
-
-import type { Deployment, RetryPolicy, RouterConfig } from "../types/router";
+/** 同一次部署重试的状态码、显式分类策略和指数退避。 */
+import { mapToApiError } from "../core/api/ErrorResponseMapper";
+import { parseRetryAfterSeconds } from "../core/http/RetryAfter";
+import type { RetryPolicy } from "../types/router";
 import {
 	AuthenticationError,
 	APIConnectionError,
@@ -23,7 +14,6 @@ import {
 	InternalServerError,
 	ServiceUnavailableError,
 } from "../core/api/RouterErrors";
-import type { FallbackHandler } from "./FallbackHandler";
 
 /**
  * PY 简单状态码白名单：408/409/429 + 5xx 可重试。
@@ -33,96 +23,7 @@ export function shouldRetryStatusCode(statusCode: number): boolean {
 	if (statusCode === 408 || statusCode === 409 || statusCode === 429) {
 		return true;
 	}
-	return statusCode >= 500;
-}
-
-/**
- * 对齐 PY should_retry_this_error (router.py:5798-5868)。
- *
- * GAP 5: 严格按 PY 顺序排列分支：
- *   1. CW + cw_fallbacks→raise (不重试，交给 fallback 链)
- *   2. CP + cp_fallbacks→raise
- *   3. status_code not in _should_retry && status_code not in (401,403)→raise
- *   4. NotFoundError (404)→raise
- *   5. RateLimitError (429) 无健康部署 + 有 fallbacks→raise
- *   6. healthy_deployments<=0→raise
- *   7. AuthenticationError + num_all_deployments<=1→raise
- *   8. else return True
- *
- * DIFF-001: 不应重试时通过 `throw categorizedError` 让上层 catch 保留真实异常类型。
- * @param statusCode
- * @param model
- * @param categorizedError
- * @param fallbackHandler
- * @param allDeploymentsCount
- * @param healthyDeploymentsCount
- * @throws {Error} 不应重试时抛 categorizedError 让上层 catch 保留真实异常类型
- */
-export function shouldRetryThisError(
-	statusCode: number,
-	model: string,
-	categorizedError: Error | undefined,
-	fallbackHandler: FallbackHandler,
-	allDeploymentsCount: number,
-	healthyDeploymentsCount: number,
-): boolean {
-	const raiseError = (): never => {
-		throw categorizedError ?? new Error(`HTTP ${statusCode}`);
-	};
-	// 1. CW + cw_fallbacks → raise
-	if (categorizedError instanceof ContextWindowExceededError) {
-		const cwFallback = fallbackHandler.getContextWindowFallbackChain(model);
-		if (cwFallback.length > 0) {
-			raiseError();
-		}
-		raiseError();
-	}
-	// 2. CP + cp_fallbacks → raise
-	if (categorizedError instanceof ContentPolicyViolationError) {
-		const cpFallback = fallbackHandler.getContentPolicyFallbackChain(model);
-		if (cpFallback.length > 0) {
-			raiseError();
-		}
-		raiseError();
-	}
-	// 3. status_code not in _should_retry && not in (401,403) → raise
-	if (!shouldRetryStatusCode(statusCode) && statusCode !== 401 && statusCode !== 403) {
-		raiseError();
-	}
-	// 4. NotFoundError (404) → raise
-	if (categorizedError instanceof NotFoundError || statusCode === 404) {
-		raiseError();
-	}
-	// 5. RateLimitError (429) 无健康部署 + 有 fallbacks → raise
-	if (statusCode === 429 || categorizedError instanceof RateLimitError) {
-		if (healthyDeploymentsCount === 0) {
-			const hasFallbacks = fallbackHandler.getFallbackChain(model).length > 0;
-			if (hasFallbacks) {
-				raiseError();
-			}
-		}
-		return true;
-	}
-	// 6. healthy=0 → raise（必须先于 Auth 检查）
-	if (healthyDeploymentsCount === 0) {
-		raiseError();
-	}
-	// 7. AuthenticationError + num_all_deployments<=1 → raise
-	if (categorizedError instanceof AuthenticationError || statusCode === 401 || statusCode === 403) {
-		if (allDeploymentsCount <= 1) {
-			raiseError();
-		}
-		return true;
-	}
-	// 8. 408/409/5xx → true
-	if (statusCode === 408 || statusCode === 409) {
-		return true;
-	}
-	if (statusCode >= 500) {
-		return true;
-	}
-	raiseError();
-	return false;
+	return statusCode >= 500 && statusCode < 600;
 }
 
 /**
@@ -146,58 +47,39 @@ export function getRetryPolicyOverride(
 		return undefined;
 	}
 
+	// DefaultRetries 只覆盖原本能重试的错误。400 等通常需要更改请求内容，
+	// 只有明确指定该分类时才会在同一部署重发。
+	const status = mapToApiError(exception).statusCode;
+	const defaults = shouldRetryStatusCode(status) ? policy.DefaultRetries : undefined;
 	// ContextWindowExceededError 必须最先检查（继承 BadRequestError）
 	if (exception instanceof ContextWindowExceededError) {
 		return undefined;
 	}
-	if (exception instanceof AuthenticationError) {
-		return policy.AuthenticationErrorRetries ?? policy.DefaultRetries;
+	if (exception instanceof ContentPolicyViolationError) {
+		return policy.ContentPolicyViolationErrorRetries ?? defaults;
+	}
+	if (exception instanceof AuthenticationError || status === 401 || status === 403) {
+		return policy.AuthenticationErrorRetries ?? defaults;
 	}
 	if (exception instanceof APIConnectionError || exception instanceof TimeoutError) {
-		return policy.TimeoutErrorRetries ?? policy.DefaultRetries;
+		return policy.TimeoutErrorRetries ?? defaults;
 	}
-	if (exception instanceof RateLimitError) {
-		return policy.RateLimitErrorRetries ?? policy.DefaultRetries;
+	if (exception instanceof RateLimitError || status === 429) {
+		return policy.RateLimitErrorRetries ?? defaults;
 	}
-	if (exception instanceof ContentPolicyViolationError) {
-		return policy.ContentPolicyViolationErrorRetries ?? policy.DefaultRetries;
+	if (exception instanceof ServiceUnavailableError || status === 503) {
+		return policy.ServiceUnavailableErrorRetries ?? policy.InternalServerErrorRetries ?? defaults;
 	}
-	if (exception instanceof ServiceUnavailableError) {
-		return policy.ServiceUnavailableErrorRetries ?? policy.InternalServerErrorRetries ?? policy.DefaultRetries;
-	}
-	if (exception instanceof NotFoundError) {
-		return policy.NotFoundErrorRetries ?? policy.DefaultRetries;
+	if (exception instanceof NotFoundError || status === 404) {
+		return policy.NotFoundErrorRetries ?? defaults;
 	}
 	if (exception instanceof InternalServerError) {
-		return policy.InternalServerErrorRetries ?? policy.DefaultRetries;
+		return policy.InternalServerErrorRetries ?? defaults;
 	}
-	if (exception instanceof BadRequestError) {
-		return policy.BadRequestErrorRetries ?? policy.DefaultRetries;
+	if (exception instanceof BadRequestError || status === 400) {
+		return policy.BadRequestErrorRetries ?? defaults;
 	}
-	return policy.DefaultRetries;
-}
-
-/**
- * Parse Retry-After header value into seconds.
- * 支持整数秒与 RFC 5322/7231 HTTP-date。60s 上限（与 PY 一致）。
- * @param header - Retry-After header value
- */
-export function parseRetryAfterSeconds(header: string): number | null {
-	const seconds = parseInt(header, 10);
-	if (!isNaN(seconds) && seconds > 0) {
-		if (seconds <= 60) {
-			return seconds;
-		}
-		return null;
-	}
-	const parsed = Date.parse(header);
-	if (!isNaN(parsed)) {
-		const diff = (parsed - Date.now()) / 1000;
-		if (diff > 0 && diff <= 60) {
-			return diff;
-		}
-	}
-	return null;
+	return defaults;
 }
 
 const INITIAL_RETRY_DELAY_MS = 500;
@@ -217,7 +99,7 @@ const MAX_RETRY_DELAY_MS = 8000;
 export function calculateBackoff(numRetries: number, minTimeoutMs: number, retryAfterHeader?: string): number {
 	if (retryAfterHeader) {
 		const seconds = parseRetryAfterSeconds(retryAfterHeader);
-		if (seconds !== null && seconds <= 60) {
+		if (seconds !== null) {
 			return seconds + Math.random() * 0.75;
 		}
 	}
@@ -228,43 +110,4 @@ export function calculateBackoff(numRetries: number, minTimeoutMs: number, retry
 	baseMs = Math.min(baseMs, MAX_RETRY_DELAY_MS);
 	const jitter = Math.random() * 750;
 	return (baseMs + jitter) / 1000;
-}
-
-/**
- * 对齐 PY _time_to_sleep_before_retry (router.py:5916-5963)。
- * GAP 1: 同时从 error 对象提取 Retry-After。
- * GAP 1 (单部署豁免): 单部署跳过 healthy>0 早退，直接走 backoff。
- * @param args - 见结构体字段
- * @param args.error - 触发重试的异常
- * @param args.numRetries - 已重试次数
- * @param args.healthyDeployments - 同组 healthy 部署列表
- * @param args.allDeployments - 全部署列表（用于单部署豁免）
- * @param args.minTimeoutMs - retry_after 毫秒
- * @param args.retryAfterHeader - 上层 response 头部抽取的 Retry-After
- * @param args.extractFromError - 从 Error 抽取 Retry-After 的回调
- */
-export function timeToSleepBeforeRetry(args: {
-	error: Error | undefined;
-	numRetries: number;
-	healthyDeployments: Deployment[];
-	allDeployments: Deployment[];
-	minTimeoutMs: number;
-	retryAfterHeader: string | undefined;
-	extractFromError: (err: Error) => string | undefined;
-}): number {
-	const { error, numRetries, healthyDeployments, allDeployments, retryAfterHeader, extractFromError } = args;
-	const isSingleDeployment = allDeployments.length === 1;
-	if (!isSingleDeployment && healthyDeployments.length > 0) {
-		return 0;
-	}
-	const effectiveRetryAfter = retryAfterHeader ?? (error ? extractFromError(error) : undefined);
-	return calculateBackoff(numRetries, 0, effectiveRetryAfter);
-}
-
-/**
- * 给定 RouterConfig 抽取 effective minTimeoutMs（retry_after * 1000）。
- * @param config
- */
-export function minTimeoutMsFromConfig(config: RouterConfig): number {
-	return (config.retry_after ?? 0) * 1000;
 }

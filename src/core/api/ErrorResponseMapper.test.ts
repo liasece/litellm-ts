@@ -118,6 +118,16 @@ describe("mapToApiError 重试等待提示", () => {
 		expect(mapToApiError(error).retryAfterSeconds).toBe(12);
 	});
 
+	it("HTTP 日期换算为客户端需等待的完整秒数，超过网关内部重试上限也保留", () => {
+		jest.useFakeTimers({ now: Date.parse("2026-12-26T00:00:00.250Z") });
+		try {
+			const error = new RateLimitError("busy", { response: { headers: { "retry-after": "Sat, 26 Dec 2026 00:02:00 GMT" } } });
+			expect(mapToApiError(error).retryAfterSeconds).toBe(120);
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
 	it("没有冷却或上游提示时不下发 Retry-After", () => {
 		expect(mapToApiError(new RateLimitError("rate limit")).retryAfterSeconds).toBeUndefined();
 		expect(mapToApiError(new BadRequestError("bad")).retryAfterSeconds).toBeUndefined();

@@ -1,39 +1,36 @@
-/**
- * RouterExecution backoff helper —— 单独负责重试前的睡眠秒数计算。
- *
- * 把 RouterExecution.ts 中的 computeSleepBeforeRetry 抽离出来，避免主文件
- * 同时承担 fallback 派发 + 主循环 + backoff 三种职责。无循环依赖：本模块
- * 仅依赖 RouterRetryPolicy.calculateBackoff 和 router types。
- */
-
-import type { Deployment } from "../types/router";
-import { calculateBackoff } from "./RouterRetryPolicy";
+import { MAX_RETRY_WAIT_SECONDS, parseRetryAfterSeconds } from "../core/http/RetryAfter";
+import { calculateBackoff, shouldRetryStatusCode } from "./RouterRetryPolicy";
 
 /**
- * 计算 backoff 秒数（提取以复用 _timeToSleepBeforeRetry 逻辑）。
- * @param args - 见结构体字段
- * @param args.error - 触发重试的异常
+ * 重试循环始终使用同一个部署。其他组的存在不代表本次重试会换账号或换部署，
+ * 因此不能按全局部署数跳过退避。等待过长或已有可用的后备模型时交回外层选路。
+ * @param args - 当前失败和剩余候选
+ * @param args.statusCode - 上游等价状态
  * @param args.numRetries - 已重试次数
- * @param args.healthyDeployments - 同组 healthy 部署列表
- * @param args.allDeployments - 全部署列表
- * @param args.retryAfterHeader - 上层 response 头部抽取的 Retry-After
- * @param args.extractFromError - 从 Error 抽取 Retry-After 的回调
- * @param args.cooldownTimeMs - min_timeout 毫秒
+ * @param args.retryAfterHeader - 本次失败的 Retry-After
+ * @param args.minTimeoutMs - 路由配置的退避下限
+ * @param args.policyOverride - 是否已配置当前错误的重试策略
+ * @param args.hasReachableFallback - 后续模型中是否还有本次请求可用的部署
+ * @returns 同一部署重试前的秒数，undefined 表示不再重试
  */
 export function computeSleepBeforeRetry(args: {
-	error: Error | undefined;
+	statusCode: number;
 	numRetries: number;
-	healthyDeployments: Deployment[];
-	allDeployments: Deployment[];
-	retryAfterHeader: string | undefined;
-	extractFromError: (err: Error) => string | undefined;
-	cooldownTimeMs: number;
-}): number {
-	const { error, numRetries, healthyDeployments, allDeployments, retryAfterHeader, extractFromError, cooldownTimeMs } = args;
-	const isSingleDeployment = allDeployments.length === 1;
-	if (!isSingleDeployment && healthyDeployments.length > 0) {
-		return 0;
+	retryAfterHeader?: string;
+	minTimeoutMs: number;
+	policyOverride: boolean;
+	hasReachableFallback?: () => boolean;
+}): number | undefined {
+	const { statusCode, numRetries, retryAfterHeader, minTimeoutMs, policyOverride, hasReachableFallback } = args;
+	if (!policyOverride && !shouldRetryStatusCode(statusCode)) {
+		return undefined;
 	}
-	const effectiveRetryAfter = retryAfterHeader ?? (error ? extractFromError(error) : undefined);
-	return calculateBackoff(numRetries, cooldownTimeMs, effectiveRetryAfter);
+	const seconds = retryAfterHeader ? parseRetryAfterSeconds(retryAfterHeader, Number.POSITIVE_INFINITY) : null;
+	if (seconds !== null && seconds > MAX_RETRY_WAIT_SECONDS) {
+		return undefined;
+	}
+	if ((statusCode === 429 || seconds !== null) && hasReachableFallback?.()) {
+		return undefined;
+	}
+	return calculateBackoff(numRetries, minTimeoutMs, retryAfterHeader);
 }

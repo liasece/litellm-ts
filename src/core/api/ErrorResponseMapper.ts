@@ -16,6 +16,7 @@
  * - 其他未知异常：500 internal_server_error（对齐 PY handle_exception_on_proxy）
  */
 
+import { parseRetryAfterSeconds } from "../http/RetryAfter";
 import { ApiError, HTTP_STATUS, PYTHON_NONE_FILL } from "./ApiError";
 import { toErrorMessage } from "../utils/logger";
 import { providerErrorStatus } from "./ProviderErrorPriority";
@@ -105,10 +106,10 @@ function inferTypeParamFromType(error: LitellmError): { type: string | null; par
  */
 function inferRetryAfterSeconds(error: LitellmError): number | undefined {
 	const upstream = error.response?.headers?.["retry-after"];
-	if (typeof upstream === "string" && /^\d+$/.test(upstream.trim())) {
-		const seconds = Number(upstream.trim());
-		if (seconds > 0) {
-			return seconds;
+	if (upstream) {
+		const seconds = parseRetryAfterSeconds(upstream, Number.POSITIVE_INFINITY);
+		if (seconds !== null) {
+			return Math.ceil(seconds);
 		}
 	}
 	const cooldownMs = error.cooldown_time;

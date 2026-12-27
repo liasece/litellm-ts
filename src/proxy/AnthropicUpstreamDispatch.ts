@@ -7,19 +7,11 @@
  *   - buildUpstreamAttempt      —— 选 deployment 并构造上游 URL/headers/上游 model 名
  *   - executeWithFallbackChain  —— 同组 deployment 循环 + Router fallback 链重试
  *
- * 冷却副作用全部委托 Router.recordDeploymentSuccess / recordDeploymentFailure
- * （内部复用 RouterExecution 同一套 CooldownManager + buildCooldownDecision），
- * 本模块不自造冷却逻辑。
- *
- * fallback 语义对齐 RouterExecution.executeWithFallback（src/router/RouterExecution.ts）：
- *   - 当前 model 的可用 deployment 全部失败后，getNextFallback(currentModel, 0)
- *     查当前 model 自身 fallback 链的链首；fallbackDepth 仅是跳数计数器，直到链耗尽
- *   - model_group_alias 解析先于 deployment 选择（getAvailableDeployment /
- *     getFallbackChain 内部均已 resolveModelGroup）
- *   - 仅 provider 侧错误（上游 HTTP 非 2xx / 网络错误）进入本循环触发 fallback；
- *     本地 4xx 请求构造错误在 execute 之前抛出，天然不 fallback。
- *     与 Python 实测一致：GLM 400（1211 模型不存在 / 1309 套餐到期）也 fallback。
+ * 部署失败统一交给 Router.recordDeploymentFailure。先尝试同组其它可用部署，再由请求级
+ * 计划选择下一个模型组。客户端取消和本地隐私拒绝直接结束本次请求。
  */
+import { isPrivacyRejection } from "../privacy/PrivacyDispatch";
+import { isClientAbortError } from "../core/http/ClientAbort";
 import { hostedProvider } from "../subscriptions/SubscriptionProviders";
 import { trackIteratorLifetime } from "../router/TrackedStream";
 import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
@@ -28,9 +20,11 @@ import { ApiError, type NoDeploymentsErrorInfo } from "../core/api/ApiError";
 import { createModuleLogger } from "../core/utils/logger";
 import { APIConnectionError } from "../core/api/RouterErrors";
 import { buildInvalidModelError, formatInvalidModelMessage } from "../router/RouterExecution";
-import { chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
+import { retryAfterSeconds } from "../core/http/RetryAfter";
+import { endpointFallbackPlan } from "../router/FallbackPlanCursor";
+import { RecoveryPendingError, chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
 import { carryProviderFailure, providerFailureOf } from "../core/api/ProviderFailure";
-import { type RecoveryRoute, RecoveryPendingError, runWithRecoveryAlternative } from "../router/RecoveryRoute";
+import { type RecoveryRoute, runWithRecoveryAlternative } from "../router/RecoveryRoute";
 import type { FallbackPlanEntry } from "../router/FallbackHandler";
 import { getDeploymentKey } from "../router/RouterModelGroupCache";
 import { noteResolutionAppliedFeatures } from "../router/AppliedFeatures";
@@ -59,18 +53,22 @@ const logger = createModuleLogger("AnthropicDispatch");
 const ANTHROPIC_MESSAGES_ROUTE_NAME = "anthropic_messages";
 
 /**
- * Provider 上游 HTTP 错误（非 2xx）。message 中保留 3 位状态码，
- * 供冷却决策 castExceptionStatusToInt 解析（正则 \b(\d{3})\b）。
+ * Provider 上游 HTTP 错误（非 2xx）。冷却与下游错误分类直接读取 status。
  */
 export class ProviderUpstreamError extends Error {
 	override readonly name = "ProviderUpstreamError";
+	readonly retryAfterSeconds?: number;
 
 	constructor(
 		/** 上游 HTTP 状态码 */
 		readonly status: number,
 		message: string,
+		headers?: Headers,
 	) {
 		super(message);
+		if (headers) {
+			this.retryAfterSeconds = retryAfterSeconds(headers);
+		}
 	}
 }
 
@@ -340,11 +338,8 @@ export async function executeWithFallbackChain<T>(
 ): Promise<T> {
 	const { stats: fallbackStats, canReplay } = options;
 	const modelResolutionTrace = fallbackStats?.modelResolutionTrace ?? createModelResolutionTraceCollector();
-	const attemptedDeploymentKeys = new Set<string>();
-	/** 已经作为一跳尝试过的模型组，避免同一组被多条 fallback 路径重复访问。 */
-	const attemptedGroups = new Set<string>();
-	const plan = router.getFallbackPlan?.(model, router.maxFallbacks) ?? null;
-	let planCursor = 0;
+	const plan = endpointFallbackPlan(router, model);
+	const attemptedDeploymentKeys = plan.excludedDeployments;
 	let currentModel: string | null = model;
 	let fallbackDepth = 0;
 	const fallbackModels: string[] = [model];
@@ -352,40 +347,6 @@ export async function executeWithFallbackChain<T>(
 	// lastError 继续表示「最后一跳」，用于账务归因；状态码优先取最有信息量的那一次，
 	// 避免后面的无状态网络/流内错误覆盖已经确认的上游 429。
 	let informativeError: Error | null = null;
-
-	/**
-	 * 取下一个 fallback 候选。
-	 * 计划存在时严格按计划顺序推进（深度优先，兄弟目标不会被跳过）；
-	 * 只提供链式接口的 facade 退回「当前模型链首」的历史行为。
-	 */
-	const nextFallbackTarget = (): ModelGroupResolution | null => {
-		if (plan !== null) {
-			while (planCursor < plan.length) {
-				const entry = plan[planCursor]!;
-				planCursor += 1;
-				if (!attemptedGroups.has(entry.resolvedModel)) {
-					// 换候选说明原目标不可用：作废本会话的别名亲和，下一次请求重新参与分配。
-					router.forgetSessionAliasAffinity?.();
-					return entry;
-				}
-			}
-			return null;
-		}
-		if (currentModel === null) {
-			return null;
-		}
-		const fallbackResolution = router.getNextFallbackWithTrace?.(currentModel, 0);
-		if (fallbackResolution) {
-			router.forgetSessionAliasAffinity?.();
-			return fallbackResolution;
-		}
-		const plainFallback: string | null = router.getNextFallback(currentModel, 0);
-		if (plainFallback === null) {
-			return null;
-		}
-		router.forgetSessionAliasAffinity?.();
-		return { inputModel: plainFallback, resolvedModel: plainFallback, resolutionPath: [plainFallback] };
-	};
 
 	/**
 	 * 构造带冷却原因的无部署错误；trace 与最终响应共用同一份解释。
@@ -407,7 +368,7 @@ export async function executeWithFallbackChain<T>(
 		// 每次解析推进都重新发布：在途日志补写器据此在本轮请求发出之前就写出
 		// 执行模型名与解析链，而不是等这一轮的上游交换（可能整条请求都没有）。
 		publishModelResolutionTrace(modelResolutionTrace);
-		attemptedGroups.add(resolution.resolvedModel);
+		plan.visit(resolution.resolvedModel);
 		if (fallbackStats) {
 			fallbackStats.fallbackDepth = fallbackDepth;
 			fallbackStats.fallbackModels = [...fallbackModels];
@@ -415,17 +376,9 @@ export async function executeWithFallbackChain<T>(
 			fallbackStats.routingTrace = copyRoutingTrace(modelResolutionTrace);
 		}
 		// 同模型组循环：失败 deployment 入冷却后，组内其余健康 deployment 继续承担
-		const route: RecoveryRoute | undefined =
-			plan === null
-				? undefined
-				: {
-						attempted: attemptedDeploymentKeys,
-						remaining: () =>
-							plan
-								.slice(planCursor)
-								.filter((entry) => !attemptedGroups.has(entry.resolvedModel))
-								.slice(0, Math.max(0, router.maxFallbacks - fallbackDepth - 1)),
-					};
+		const route: RecoveryRoute | undefined = router.getFallbackPlan
+			? { attempted: attemptedDeploymentKeys, remaining: () => plan.remaining() }
+			: undefined;
 		let attempt = buildUpstreamAttempt(router, currentModel, requestApiKey, requestAnthropicVersion, route);
 		let lastAttemptedDeployment: string | undefined;
 		let groupLastError: Error | null = null;
@@ -459,21 +412,26 @@ export async function executeWithFallbackChain<T>(
 				return trackIteratorLifetime(result, release);
 			} catch (err) {
 				release();
-				if (err !== null && typeof err === "object" && "name" in err && err.name === "AbortError") {
+				if (isClientAbortError(err) || isPrivacyRejection(err)) {
 					throw err;
 				}
-				const failure = normalizeProviderFailure(err);
+				const failure = attachUpstreamLogContext(normalizeProviderFailure(err), getUpstreamLogContext(err));
 				failure.message = redactConfiguredSecrets(failure.message, {
 					...attempt.deployment.litellm_params,
 					...attempt.upstreamHeaders,
 				});
-				lastError = failure;
+				// 本地等待验证没有发出请求，不应覆盖真实上游的错误和记账归属。
+				if (!(failure instanceof RecoveryPendingError) || !lastError) {
+					lastError = failure;
+				}
 				informativeError = informativeError === null ? failure : chooseInformativeProviderError(informativeError, failure);
 				groupLastError = failure;
 				lastAttemptedDeployment = attempt.deployment.model_name;
-				router.recordDeploymentFailure(attempt.deployment, failure);
+				if (!(failure instanceof RecoveryPendingError)) {
+					router.recordDeploymentFailure(attempt.deployment, failure);
+				}
 				if (canReplay && !canReplay()) {
-					throw attachUpstreamLogContext(failure, getUpstreamLogContext(err));
+					throw failure;
 				}
 				// 上游错误不是本服务的逻辑错误：只要还能换 deployment / 走 fallback，
 				// 就没到需要人介入的程度，降到 debug 只留排障线索。
@@ -487,23 +445,18 @@ export async function executeWithFallbackChain<T>(
 				attempt = buildUpstreamAttempt(router, currentModel, requestApiKey, requestAnthropicVersion, route);
 			}
 		}
-		// 组内耗尽 → 按请求级计划取下一个候选（兄弟目标与各目标自身的链都在计划里，
-		// fallbackDepth 仅是跳数计数器，与 RouterExecution 一致）
-		fallbackDepth += 1;
-		if (fallbackDepth >= router.maxFallbacks) {
-			// 对齐 PY max_fallbacks 上限：防环型配置（A→B→A）死循环
-			break;
-		}
-		const nextResolution = nextFallbackTarget();
+		const nextResolution = plan.next();
 		if (nextResolution) {
+			fallbackDepth++;
 			const routingError = groupLastError ?? noDeploymentError(resolution.resolvedModel);
 			appendRoutingTrace(modelResolutionTrace, {
 				fromModel: currentModel,
 				toResolution: nextResolution,
 				routingType: "general_fallback",
-				...(groupLastError ? {} : { reason: "no_available_deployment" as const }),
+				...(groupLastError && !(groupLastError instanceof RecoveryPendingError)
+					? { attemptedDeployment: lastAttemptedDeployment }
+					: { reason: "no_available_deployment" as const }),
 				error: routingError,
-				attemptedDeployment: lastAttemptedDeployment,
 			});
 			// fallback 决策本身就是路由变化：不重新发布，在途行要等下一轮交换才知道换了模型。
 			publishModelResolutionTrace(modelResolutionTrace);
@@ -526,7 +479,11 @@ export async function executeWithFallbackChain<T>(
 			error: lastError.message,
 		});
 		// 重建 ApiError 时透传最后一次 attempt 的上游日志上下文（新建对象会丢不可枚举 Symbol）。
-		throw attachUpstreamLogContext(new ApiError(status, lastError.message), getUpstreamLogContext(lastError));
+		const finalError = carryProviderFailure(new ApiError(status, lastError.message), informativeError ?? lastError);
+		if (informativeError instanceof ProviderUpstreamError) {
+			finalError.retryAfterSeconds = informativeError.retryAfterSeconds;
+		}
+		throw attachUpstreamLogContext(finalError, getUpstreamLogContext(lastError));
 	}
 	// 链耗尽且无任何 provider 错误：模型不存在 → 400（PY ProxyModelNotFoundError）；
 	// 模型存在但全部署冷却 → 429 no-deployments

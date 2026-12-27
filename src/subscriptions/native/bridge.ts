@@ -29,7 +29,8 @@ import { noteAppliedFeature } from "../../router/AppliedFeatures";
 import { subscriptionAccountDisplayName } from "../accountEmail";
 import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
 import { classifyUpstreamFailure, creditExhaustionResetAt } from "./failure";
-import { probeFailureStatus, hasRecoveryAlternative, RecoveryPendingError, runRecoveryProbe } from "../../router/RecoveryRoute";
+import { RecoveryPendingError } from "../../core/api/ProviderErrorPriority";
+import { probeFailureStatus, hasRecoveryAlternative, isRecoveryProbe, runRecoveryProbe } from "../../router/RecoveryRoute";
 import { recoveryProbeTimeoutMs, isThinkingShapeRejection } from "../../shared/RecoveryProbe";
 import { hashUpstreamKey } from "../../shared/UpstreamKeyHash";
 import {
@@ -442,8 +443,17 @@ export class SubscriptionBridge {
 	private readonly _streamResponses = new WeakSet<Response>();
 	/** 已经触发过结束钩子的计划；重试与流式关闭可能多次到达。 */
 	private readonly _settledPlans = new WeakSet<SubscriptionUpstreamPlan>();
-	/** 计划实际使用的调度账号；流在响应头之后才失败时据此撤回先前的成功判定。 */
-	private readonly _planAccountIds = new WeakMap<SubscriptionUpstreamPlan, string>();
+	/** 适配器可以改写模型名。流内结论必须写回选号时的模型，并且不能覆盖期间的新失败。 */
+	private readonly _planAccounts = new WeakMap<
+		SubscriptionUpstreamPlan,
+		{
+			source: SubscriptionSource;
+			accountId: string;
+			model: string;
+			conversation: boolean;
+			isCurrent: () => boolean;
+		}
+	>();
 
 	/**
 	 * 读取账号最近一次限流快照。
@@ -617,9 +627,11 @@ export class SubscriptionBridge {
 					allocation: allocation,
 				});
 				// 账号池里全是待验证账号时，探测也必须发出，真实请求立即改走后备部署。
-				this._launchRecoveryProbes(executionContext, accounts, decision.pendingVerification, upstreamModel);
+				if (!isRecoveryProbe()) {
+					this._launchRecoveryProbes(executionContext, accounts, decision.pendingVerification, upstreamModel);
+				}
 				if (!decision.account) {
-					throw new RecoveryPendingError(target.source);
+					throw new RecoveryPendingError(target.source, decision.reason);
 				}
 				selection = decision;
 			} catch (error) {
@@ -637,7 +649,6 @@ export class SubscriptionBridge {
 			}
 			// 上一轮（换号或刷新）的身份不能带进本轮；_buildPlan 拿到实际 credential 后
 			// 会写入新的 identity。
-			const isCurrent = this._scheduler.captureCooldown(target.source, selection.account.id, upstreamModel);
 			recordUpstreamIdentity(undefined);
 			let plan = await this._buildPlan(executionContext, selection.account, upstreamModel, undefined);
 			let dispatched = await this._dispatchPlan(plan, options);
@@ -708,57 +719,28 @@ export class SubscriptionBridge {
 					});
 				}
 			}
-			if (dispatched.response.ok && !isCurrent()) {
-				return this._finalize(dispatched, executionContext, plan, startedAtMs);
-			}
 			const snapshot = rateLimitSnapshot(dispatched.response.status, dispatched.response.headers);
 			if (snapshot) {
 				this._rateLimits.set(selection.account.id, snapshot);
 			}
 			const status = dispatched.response.status;
-			const failureKind = status >= 400 ? classifyUpstreamFailure(adapter, status, dispatched.body) : undefined;
-			// 错误摘要只解析一次：卡片要展示「最近错误」，调度器要拼冷却原因，两边用同一份文案，
-			// 也避免对同一段错误正文重复 JSON 序列化。
-			const failureDetail = status >= 400 ? describeUpstreamFailure(dispatched.body) : undefined;
-			this._trackLastError(selection.account.id, status, failureKind, failureDetail, upstreamModel);
-			// 额度耗尽没有 Retry-After，按账号级状态单独冷却：会话亲和已经清掉，
-			// 但账号若不冷却，下一轮加权轮询仍可能选中它，同一会话会反复撞同一个空账号。
-			const exhausted = failureKind === "quota";
-			// 冷却粒度由语义类别决定：429/5xx/模型权限只说明这个模型在此账号上暂时不行，
-			// 不应连带同账号下的其他模型；只有凭据、额度这类失败才按账号冷却。
 			if (status < 400) {
-				this._scheduler.markSuccess(target.source, selection.account.id, upstreamModel);
-				// 能成功返回说明这个账号现在确实有额度：清掉额度闸门里可能过期的占位，
-				// 否则一个被错误标记的账号要等到重置时间才会回到调度范围。
-				if (this._quota?.markAvailable(target.source, selection.account.id)) {
-					this._onStateChange?.(target.source, selection.account.id);
-				}
-			} else if (exhausted) {
-				const reason = failureDetail ?? "额度耗尽";
-				// 上游错误里的重置时间比额度接口更贴近这次失败，拿得到就按它冷却；
-				// 拿不到时交给额度闸门的快照（有窗口重置时间）或默认 30 分钟。
-				const until = creditExhaustionResetAt(dispatched.body);
-				this._scheduler.markExhausted(
-					target.source,
-					selection.account.id,
-					`额度耗尽${until === undefined ? "" : `（重置于 ${new Date(until).toISOString()}）`}`,
-					until === undefined ? undefined : until - Date.now(),
-				);
-				this._quota?.markExhausted(target.source, selection.account.id, until, reason);
-				this._scheduler.forget(target.source, sessionKey);
-				this._onStateChange?.(target.source, selection.account.id);
+				// 上游仍可能在 HTTP 200 正文或流内报告失败，成功由正文处理完毕的一侧确认。
+				return this._finalize(dispatched, executionContext, plan, startedAtMs);
+			}
+			const failureKind = classifyUpstreamFailure(adapter, status, dispatched.body);
+			const failureDetail = describeUpstreamFailure(dispatched.body);
+			this._trackLastError(selection.account.id, status, failureKind, failureDetail, upstreamModel);
+			const exhausted = failureKind === "quota";
+			this._scheduler.forget(target.source, sessionKey);
+			if (exhausted) {
+				this._markExhausted(target.source, selection.account.id, dispatched.body, failureDetail);
 			} else {
-				this._scheduler.markClassifiedFailure(
-					target.source,
-					selection.account.id,
-					status,
-					failureKind ?? classifyUpstreamFailure(adapter, status, dispatched.body),
-					{
-						retryAfterMs: retryAfterMs(dispatched.response.headers),
-						model: upstreamModel,
-						detail: failureDetail,
-					},
-				);
+				this._scheduler.markClassifiedFailure(target.source, selection.account.id, status, failureKind, {
+					retryAfterMs: retryAfterMs(dispatched.response.headers),
+					model: upstreamModel,
+					detail: failureDetail,
+				});
 				if (failureKind === "permission") {
 					logger.warn("上游拒绝该账号访问此模型，按模型级冷却并交给 fallback 链换模型", {
 						source: target.source,
@@ -766,12 +748,9 @@ export class SubscriptionBridge {
 						model: upstreamModel,
 					});
 				}
-				this._scheduler.forget(target.source, sessionKey);
-			}
-			if (!exhausted && status >= 400) {
 				budgetUsed += 1;
 			}
-			if (exhausted || (failureKind !== undefined && isAccountRetryable(target.operation, failureKind))) {
+			if (exhausted || isAccountRetryable(target.operation, failureKind)) {
 				if (!exhausted && budgetUsed >= maxAttempts) {
 					return this._finalize(dispatched, executionContext, plan, startedAtMs);
 				}
@@ -829,6 +808,39 @@ export class SubscriptionBridge {
 		);
 	}
 
+	/**
+	 * 账号额度可以在请求期间独立更新。早先的在途成功不能抹掉新的额度快照或冷却。
+	 * @param source - 订阅来源
+	 * @param accountId - 账号 ID
+	 * @param model - 调度模型名
+	 */
+	private _captureAccountState(source: SubscriptionSource, accountId: string, model: string): () => boolean {
+		const cooldownCurrent = this._scheduler.captureCooldown(source, accountId, model);
+		const quota = this._quota?.state(source, accountId);
+		return () => cooldownCurrent() && this._quota?.state(source, accountId) === quota;
+	}
+
+	/**
+	 * HTTP、流内与探针观察到的额度耗尽共同约束账号。晚到的短退避不能覆盖更晚的重置时间。
+	 * @param source - 订阅来源
+	 * @param accountId - 账号 ID
+	 * @param body - 用于读取上游重置时间的错误体
+	 * @param detail - 错误摘要
+	 */
+	private _markExhausted(source: SubscriptionSource, accountId: string, body: unknown, detail?: string): void {
+		const reset = creditExhaustionResetAt(body);
+		const known = this._quota?.state(source, accountId)?.exhaustedUntil;
+		const until = known === undefined ? reset : Math.max(known, reset ?? known);
+		this._scheduler.markExhausted(
+			source,
+			accountId,
+			`额度耗尽${until === undefined ? "" : `（重置于 ${new Date(until).toISOString()}）`}`,
+			until === undefined ? undefined : until - Date.now(),
+		);
+		this._quota?.markExhausted(source, accountId, until, detail ?? "额度耗尽");
+		this._onStateChange?.(source, accountId);
+	}
+
 	private async _buildPlan(
 		execution: ExecutionContext,
 		account: SubscriptionAccount,
@@ -836,6 +848,7 @@ export class SubscriptionBridge {
 		credentialOverride: string | undefined,
 	): Promise<SubscriptionUpstreamPlan> {
 		const { adapter, context } = execution;
+		const isCurrent = this._captureAccountState(context.source, account.id, upstreamModel);
 		const credential =
 			credentialOverride ??
 			(adapter.auth.ensureCredentialForRequest
@@ -903,7 +916,13 @@ export class SubscriptionBridge {
 			});
 		}
 		const resolved = { ...plan, dialect: dialect };
-		this._planAccountIds.set(resolved, latest.id);
+		this._planAccounts.set(resolved, {
+			source: context.source,
+			accountId: account.id,
+			model: upstreamModel,
+			conversation: RECOVERY_PROBE_OPERATIONS.has(context.operation),
+			isCurrent: isCurrent,
+		});
 		return resolved;
 	}
 
@@ -955,6 +974,9 @@ export class SubscriptionBridge {
 			}
 			return result;
 		} catch (error) {
+			if (error instanceof Error && error.message === RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE) {
+				this._recordStreamFailure(plan, 503, error.message);
+			}
 			await this._settlePlan(plan);
 			throw error;
 		}
@@ -998,16 +1020,45 @@ export class SubscriptionBridge {
 		plan: SubscriptionUpstreamPlan,
 		result: ProviderRequestExecutionResult,
 	): Promise<ProviderRequestExecutionResult> {
-		const validate = plan.dialect?.validateResponse;
-		if (!validate) {
+		const account = this._planAccounts.get(plan);
+		const response = result.response;
+		let body = asRecord(result.body);
+		if (response.ok && account?.conversation && !body && response.body && !response.bodyUsed) {
+			// 流式入口也可能直接收到 JSON 拒绝。保留原 Response 给直通消费者。
+			if (plan.aggregateSse) {
+				body = await aggregateUpstreamResponse(response, account.source);
+			} else if (response.headers.get("content-type")?.toLowerCase().includes("json")) {
+				body = asRecord(
+					await response
+						.clone()
+						.json()
+						.catch(() => undefined),
+				);
+			}
+		}
+		const replacement = await plan.dialect?.validateResponse?.(response, body);
+		if (replacement) {
+			return { ...result, response: replacement, body: body ?? result.body };
+		}
+		if (!response.ok || !account?.conversation || !body) {
 			return result;
 		}
-		const body =
-			result.body !== null && typeof result.body === "object" && !Array.isArray(result.body)
-				? (result.body as Record<string, unknown>)
-				: undefined;
-		const replacement = await validate(result.response, body);
-		return replacement === undefined ? result : { ...result, response: replacement };
+		const failureStatus = probeFailureStatus(account.source, body);
+		if (!failureStatus && !plan.aggregateSse) {
+			return result;
+		}
+		const headers = new Headers(response.headers);
+		headers.set("content-type", "application/json");
+		headers.delete("content-length");
+		headers.delete("content-encoding");
+		return {
+			...result,
+			body: body,
+			response: new Response(JSON.stringify(body), {
+				status: failureStatus ?? response.status,
+				headers: headers,
+			}),
+		};
 	}
 
 	/**
@@ -1080,9 +1131,9 @@ export class SubscriptionBridge {
 			if (!this._recoveryProbeGate.tryAcquire(source, accountId)) {
 				continue;
 			}
-			const isCurrent = this._scheduler.captureCooldown(source, accountId, upstreamModel);
+			const isCurrent = this._captureAccountState(source, accountId, upstreamModel);
 			// 订阅探测直接使用适配器，不能把上游交换、能力记录和耗时记到触发探测的请求上。
-			const probe = () => this._runRecoveryProbe(execution, account, upstreamModel, isCurrent);
+			const probe = () => this._probeWithDeadline(execution, account, upstreamModel, isCurrent);
 			const tracked: Promise<void> = runRecoveryProbe(probe).finally(() => {
 				this._recoveryProbeGate.release(source, accountId);
 				this._recoveryProbes.delete(tracked);
@@ -1094,27 +1145,55 @@ export class SubscriptionBridge {
 	}
 
 	/**
+	 * 超时覆盖凭据刷新、构造、读取响应和收尾。适配器即使忽略取消，迟到的结果也不能改变账号状态。
+	 * @param execution - 当前请求上下文
+	 * @param account - 探测账号
+	 * @param model - 调度使用的模型
+	 * @param isCurrent - 冷却记录仍属于本轮
+	 */
+	private async _probeWithDeadline(
+		execution: ExecutionContext,
+		account: SubscriptionAccount,
+		model: string,
+		isCurrent: () => boolean,
+	): Promise<void> {
+		const controller = new AbortController();
+		const { signal } = controller;
+		const timeout = setTimeout(() => controller.abort(), recoveryProbeTimeoutMs());
+		const expired = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+		try {
+			await Promise.race([expired, this._runRecoveryProbe(execution, account, model, () => !signal.aborted && isCurrent(), signal)]);
+			if (signal.aborted && isCurrent()) {
+				this._recordRecoveryProbeFailure(execution, account, model, { status: 503, detail: "订阅账号恢复探测超时" });
+			}
+		} finally {
+			clearTimeout(timeout);
+		}
+	}
+
+	/**
 	 * 仅当前轮探测的 2xx 可以恢复账号。构造失败延后再测，真正的上游失败按语义写冷却。
 	 * @param execution - 真实请求上下文
 	 * @param account - 待验证账号
 	 * @param upstreamModel - 本次真实请求的上游模型
 	 * @param isCurrent - 探测期间冷却状态是否仍然属于本轮
+	 * @param signal - 探测的独立截止信号
 	 */
 	private async _runRecoveryProbe(
 		execution: ExecutionContext,
 		account: SubscriptionAccount,
 		upstreamModel: string,
 		isCurrent: () => boolean,
+		signal: AbortSignal,
 	): Promise<void> {
 		try {
 			if (!RECOVERY_PROBE_OPERATIONS.has(execution.target.operation)) {
 				throw new Error(`操作 ${execution.target.operation} 不支持恢复探针`);
 			}
-			const timeoutMs = recoveryProbeTimeoutMs();
 			const body = buildAccountRecoveryProbeBody(execution.context.body, execution.context.inbound);
-			const probe = this._probeExecution(execution, body);
+			const probe = this._probeExecution(execution, body, signal);
 			const plan = await this._buildPlan(probe, account, upstreamModel, undefined);
-			let attempt = await this._sendRecoveryProbe(plan, timeoutMs);
+			let attempt = await this._sendRecoveryProbe(plan, signal);
 			if (!isCurrent()) {
 				return;
 			}
@@ -1125,8 +1204,8 @@ export class SubscriptionBridge {
 			) {
 				const retry = withExplicitRecoveryProbeThinking(body, plan.protocol);
 				if (retry) {
-					const retryPlan = await this._buildPlan(this._probeExecution(probe, retry), account, upstreamModel, undefined);
-					attempt = await this._sendRecoveryProbe(retryPlan, timeoutMs);
+					const retryPlan = await this._buildPlan(this._probeExecution(probe, retry, signal), account, upstreamModel, undefined);
+					attempt = await this._sendRecoveryProbe(retryPlan, signal);
 					if (!isCurrent()) {
 						return;
 					}
@@ -1138,15 +1217,13 @@ export class SubscriptionBridge {
 					detail: `探针请求失败：${describeUnknownError(attempt.error)}`,
 				});
 			} else {
-				const status = attempt.result.response.ok
-					? probeFailureStatus(execution.target.source, attempt.result.body)
-					: attempt.result.response.status;
-				if (status === undefined) {
+				const status = attempt.result.response.status;
+				if (attempt.result.response.ok && asRecord(attempt.result.body)) {
 					this._markRecoveryProbeHealthy(execution, account, upstreamModel);
 					return;
 				}
 				this._recordRecoveryProbeFailure(execution, account, upstreamModel, {
-					status: status,
+					status: attempt.result.response.ok ? 502 : status,
 					retryAfter: retryAfterMs(attempt.result.response.headers),
 					body: attempt.result.body,
 					detail: describeUpstreamFailure(attempt.result.body),
@@ -1172,14 +1249,15 @@ export class SubscriptionBridge {
 	 * 复用入口协议和模型。探针不能继承真实会话、请求头或调用方的取消信号。
 	 * @param execution - 真实请求上下文
 	 * @param body - 探针请求体
+	 * @param signal - 探测的独立截止信号
 	 */
-	private _probeExecution(execution: ExecutionContext, body: Record<string, unknown>): ExecutionContext {
+	private _probeExecution(execution: ExecutionContext, body: Record<string, unknown>, signal: AbortSignal): ExecutionContext {
 		const context: SubscriptionRequestContext = {
 			...execution.context,
 			body: body,
 			rawBody: undefined,
 			stream: false,
-			signal: undefined,
+			signal: signal,
 			sessionKey: "recovery-probe",
 			headers: {},
 		};
@@ -1189,15 +1267,13 @@ export class SubscriptionBridge {
 	/**
 	 * 发送探针；只区分「拿到响应」与「请求本身失败」，状态码交给调用方判定。
 	 * @param plan - 上游请求计划
-	 * @param timeoutMs - 探针超时
+	 * @param signal - 贯穿构造与读取响应的超时信号
 	 */
-	private async _sendRecoveryProbe(plan: SubscriptionUpstreamPlan, timeoutMs: number): Promise<RecoveryProbeAttempt> {
+	private async _sendRecoveryProbe(plan: SubscriptionUpstreamPlan, signal: AbortSignal): Promise<RecoveryProbeAttempt> {
 		try {
-			// 读取响应体以识别 HTTP 200 中的失败信封，以及需要改用显式思考参数的请求。
-			const result = await this._validatePlanResponse(
-				plan,
-				await this._sendAndRecord(this._planRequest(plan), { timeoutMs: timeoutMs, readJson: true }),
-			);
+			signal.throwIfAborted();
+			// 恢复探测复用真实计划的压缩协商和流式聚合。部分订阅即便关闭 stream 仍然只提供 SSE。
+			const result = await this._sendPlan(plan, { signal: signal, readJson: true });
 			return { kind: "response", result: result };
 		} catch (error) {
 			return { kind: "error", error: error };
@@ -1214,6 +1290,7 @@ export class SubscriptionBridge {
 	 */
 	private _markRecoveryProbeHealthy(execution: ExecutionContext, account: SubscriptionAccount, upstreamModel: string): void {
 		const { source } = execution.target;
+		this._lastErrors.delete(account.id);
 		this._scheduler.markSuccess(source, account.id, upstreamModel);
 		if (this._quota?.markAvailable(source, account.id)) {
 			this._onStateChange?.(source, account.id);
@@ -1245,13 +1322,7 @@ export class SubscriptionBridge {
 			// 短请求不合法不能证明账号可用，也没有理由用它更新真实失败历史。
 			this._scheduler.deferRecoveryProbe(source, account.id, upstreamModel);
 		} else if (failureKind === "quota") {
-			const until = creditExhaustionResetAt(failure.body);
-			this._scheduler.markExhausted(
-				source,
-				account.id,
-				`额度耗尽${until === undefined ? "" : `（重置于 ${new Date(until).toISOString()}）`}`,
-				until === undefined ? undefined : until - Date.now(),
-			);
+			this._markExhausted(source, account.id, failure.body, failure.detail);
 		} else {
 			this._scheduler.markClassifiedFailure(source, account.id, failure.status, failureKind, {
 				retryAfterMs: failure.retryAfter && failure.retryAfter > 0 ? failure.retryAfter : undefined,
@@ -1285,6 +1356,9 @@ export class SubscriptionBridge {
 		try {
 			const result = await this._finalizeInner(dispatched, execution, plan, startedAtMs);
 			if (!this._streamResponses.has(result.response)) {
+				if (result.response.ok) {
+					this._confirmAccountSuccess(plan);
+				}
 				void this._settlePlan(plan);
 			}
 			return result;
@@ -1308,8 +1382,7 @@ export class SubscriptionBridge {
 		startedAtMs: number,
 	): Promise<ProviderRequestExecutionResult> {
 		const { context } = execution;
-		let response = dispatched.response;
-		let aggregatedBody: Record<string, unknown> | undefined;
+		const response = dispatched.response;
 		if (!response.ok) {
 			return {
 				response: response,
@@ -1318,25 +1391,6 @@ export class SubscriptionBridge {
 				startedAtMs: startedAtMs,
 			};
 		}
-		if (plan.aggregateSse && !context.stream) {
-			const parsedBody =
-				dispatched.body && typeof dispatched.body === "object" && !Array.isArray(dispatched.body)
-					? (dispatched.body as Record<string, unknown>)
-					: undefined;
-			try {
-				aggregatedBody = parsedBody ?? (await aggregateUpstreamResponse(response));
-			} catch (error) {
-				if (error instanceof Error && error.message === RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE) {
-					this._recordResponsesStreamFailure(execution, plan);
-				}
-				throw error;
-			}
-			const headers = new Headers(response.headers);
-			headers.set("content-type", "application/json");
-			headers.delete("content-length");
-			headers.delete("content-encoding");
-			response = new Response(JSON.stringify(aggregatedBody), { status: response.status, headers: headers });
-		}
 		const sameProtocol = plan.protocol === context.inbound;
 		const hooks = plan.dialect;
 		const hasHooks =
@@ -1344,11 +1398,10 @@ export class SubscriptionBridge {
 			hooks?.unwrapEvent !== undefined ||
 			hooks?.patchResponse !== undefined ||
 			hooks?.patchEvent !== undefined;
-		// Responses 同协议直通也必须经过流式包装：上游可能 HTTP 200 后在终态事件前就 EOF，
-		// 只有逐帧观察才能把这次账号记为失败；非流式仍走零拷贝的快速返回。
-		const needsResponsesTerminalCheck = plan.protocol === "responses" && plan.stream && context.stream;
-		if (sameProtocol && !hasHooks && !needsResponsesTerminalCheck) {
-			const preserved = aggregatedBody ?? dispatched.body;
+		// 同协议流也需要观察上游错误；仅收到 HTTP 200 不能清掉账号冷却。
+		const observeStream = plan.stream && context.stream && RECOVERY_PROBE_OPERATIONS.has(context.operation);
+		if (sameProtocol && !hasHooks && !observeStream) {
+			const preserved = dispatched.body;
 			if (plan.toolNames === undefined || preserved === undefined) {
 				return {
 					response: response,
@@ -1382,7 +1435,7 @@ export class SubscriptionBridge {
 				startedAtMs: startedAtMs,
 			};
 		}
-		let resolvedBody: unknown = aggregatedBody ?? dispatched.body;
+		let resolvedBody: unknown = dispatched.body;
 		if (resolvedBody === undefined && !response.bodyUsed) {
 			try {
 				resolvedBody = (await response.json()) as unknown;
@@ -1454,6 +1507,10 @@ export class SubscriptionBridge {
 			settled = true;
 			void this._settlePlan(plan);
 		};
+		// readSseEvents 持有源流的 reader；直接调用 source.cancel 会因锁定而失败。
+		// 通过管道传递取消，避免下游切换候选后仍让旧连接与账号队列占位。
+		const input = new AbortController();
+		const events = source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal: input.signal });
 		const timing = context.inbound === "messages" ? currentRequestTrace()?.messagesStream : undefined;
 		const includeEventName = context.inbound !== "chat" && context.inbound !== "gemini";
 		const stream = new ReadableStream<Uint8Array>({
@@ -1474,7 +1531,12 @@ export class SubscriptionBridge {
 					controller.enqueue(encoder.encode(encodeSseEvent(event, includeEventName)));
 				};
 				try {
-					for await (const rawEvent of readSseEvents(source, timing?.onRead)) {
+					// 无协议变换时只检查错误，不重编码事件，避免丢失注释心跳、id、retry 和原始行尾。
+					const passthrough =
+						sameProtocol && !unwrapEvent && !patchEvent && !plan.toolNames
+							? (frame: string) => controller.enqueue(encoder.encode(frame))
+							: undefined;
+					for await (const rawEvent of readSseEvents(events, timing?.onRead, passthrough)) {
 						timing?.source(rawEvent.data);
 						// 先于方言拆包与协议翻译识别上游错误。翻译器会把供应商 code 改写成
 						// OpenAI/Anthropic 的语义字段；DevEco 的数值 429、OpenCode 的
@@ -1485,10 +1547,15 @@ export class SubscriptionBridge {
 						if (providerFailure !== undefined && rawPayload !== undefined) {
 							recordUpstreamStreamError(rawPayload);
 							const message = redactConfiguredSecrets(providerFailure.message ?? "上游流式响应失败", plan.headers);
+							const requestError = ["content_policy", "invalid_request", "context_window"].includes(providerFailure.kind);
+							this._recordStreamFailure(plan, requestError ? 400 : providerFailure.status, message, rawPayload);
 							throw providerErrorFromResolution(providerFailure, message, { upstreamStatus: 200, stage: "stream" });
 						}
 						if (!sawResponsesTerminal && rawPayload !== undefined && classifyStreamChunk(rawPayload).terminal) {
 							sawResponsesTerminal = true;
+						}
+						if (passthrough) {
+							continue;
 						}
 						let event: ProtocolEvent = rawEvent;
 						if (unwrapEvent !== undefined) {
@@ -1510,8 +1577,11 @@ export class SubscriptionBridge {
 							writeEvent(event);
 						}
 					}
+					if (input.signal.aborted) {
+						return;
+					}
 					if (!sawResponsesTerminal) {
-						this._recordResponsesStreamFailure(execution, plan);
+						this._recordStreamFailure(plan, 503, RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE);
 						throw ApiError.unavailable(RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE);
 					}
 					if (translator) {
@@ -1520,8 +1590,13 @@ export class SubscriptionBridge {
 						}
 					}
 					controller.close();
+					this._confirmAccountSuccess(plan);
 					settle();
 				} catch (error) {
+					if (input.signal.aborted) {
+						return;
+					}
+					input.abort();
 					if (!isClientAbortError(error)) {
 						logger.warn("订阅流式转换失败", {
 							source: context.source,
@@ -1533,8 +1608,8 @@ export class SubscriptionBridge {
 					settle();
 				}
 			},
-			cancel: async () => {
-				await source.cancel().catch(() => undefined);
+			cancel: () => {
+				input.abort();
 				settle();
 			},
 		});
@@ -1549,39 +1624,53 @@ export class SubscriptionBridge {
 	}
 
 	/**
-	 * 记录 Responses 流缺少终态事件导致的账号失败。
-	 *
-	 * 上游 HTTP 状态已经是 200，主循环按成功清过冷却；响应体到 EOF 才发现截断时
-	 * 必须撤回这次成功判定，否则该账号会持续排在最前面，每个后续请求都重演一次截断。
-	 * 按模型级上游故障冷却，保留同账号上其他模型与后续恢复探针的机会。
-	 * @param execution - 本次请求上下文
-	 * @param plan - 实际流量命中的订阅上游计划
+	 * 正文完整交付后才恢复账号，取消或流中错误不触发。
+	 * @param plan - 实际执行的上游计划
 	 */
-	private _recordResponsesStreamFailure(execution: ExecutionContext, plan: SubscriptionUpstreamPlan): void {
-		const accountId = this._planAccountIds.get(plan);
-		if (accountId === undefined) {
+	private _confirmAccountSuccess(plan: SubscriptionUpstreamPlan): void {
+		const account = this._planAccounts.get(plan);
+		if (!account?.isCurrent()) {
 			return;
 		}
-		const detail = RESPONSES_STREAM_MISSING_TERMINAL_MESSAGE;
-		const kind: SubscriptionFailureKind = "upstream";
-		this._trackLastError(accountId, 503, kind, detail, plan.model);
-		this._scheduler.markClassifiedFailure(execution.target.source, accountId, 503, kind, {
-			model: plan.model,
-			detail: detail,
-		});
+		const { source, accountId, model } = account;
+		this._lastErrors.delete(accountId);
+		this._scheduler.markSuccess(source, accountId, model);
+		if (this._quota?.markAvailable(source, accountId)) {
+			this._onStateChange?.(source, accountId);
+		}
+	}
+
+	/**
+	 * 已收到 HTTP 200 的流仍可能被上游拒绝或截断。按选号时的模型记录账号失败。
+	 * @param plan - 实际执行的上游计划
+	 * @param status - 等价 HTTP 状态
+	 * @param detail - 脱敏后的错误摘要
+	 * @param body - 供分类使用的原始事件
+	 */
+	private _recordStreamFailure(plan: SubscriptionUpstreamPlan, status: number | undefined, detail: string, body?: unknown): void {
+		// 只有 response.failed 而没有状态或错误类别，能确认本轮失败，却不足以冷却整个账号的后续请求。
+		const account = this._planAccounts.get(plan);
+		if (!account || status === undefined) {
+			return;
+		}
+		const { source, accountId, model } = account;
+		const kind = classifyUpstreamFailure(this._providers.get(source), status, body);
+		this._trackLastError(accountId, status, kind, detail, model);
+		if (kind === "quota") {
+			this._markExhausted(source, accountId, body, detail);
+		} else {
+			this._scheduler.markClassifiedFailure(source, accountId, status, kind, { model: model, detail: detail });
+		}
 	}
 }
 
 /**
- * 把未知请求体归一化为记录；FormData/二进制请求返回空对象，由适配器读取原始 body。
- * @param body - 请求体
- */
-/**
  * 聚合上游 SSE，返回最终 Responses 对象；上游直接返回 JSON 时原样解析。
  * @param response - 上游响应
- * @throws {ApiError} SSE 没有完成事件或携带失败事件时抛出
+ * @param source - 错误信封所用的提供方
+ * @throws {ApiError} SSE 缺少终态事件时抛出
  */
-async function aggregateUpstreamResponse(response: Response): Promise<Record<string, unknown>> {
+async function aggregateUpstreamResponse(response: Response, source: SubscriptionSource): Promise<Record<string, unknown>> {
 	const contentType = response.headers.get("content-type") ?? "";
 	if (contentType.includes("application/json")) {
 		const parsed = (await response.json()) as unknown;
@@ -1612,9 +1701,8 @@ async function aggregateUpstreamResponse(response: Response): Promise<Record<str
 				continue;
 			}
 			const type = typeof event["type"] === "string" ? event["type"] : "";
-			if (type === "response.failed" || type === "error") {
-				const detail = typeof event["message"] === "string" ? event["message"] : "上游流式响应失败";
-				throw ApiError.unavailable(detail);
+			if (probeFailureStatus(source, event) !== undefined) {
+				return event;
 			}
 			if (type !== "response.completed" && type !== "response.incomplete") {
 				continue;

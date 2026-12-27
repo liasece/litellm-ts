@@ -3,6 +3,7 @@
  * 对齐 Python litellm/router.py + cooldown_handlers.py。
  */
 
+import { shouldRetryStatusCode } from "./RouterRetryPolicy";
 import { createHash } from "node:crypto";
 import { providerFailureOf } from "../core/api/ProviderFailure";
 import { classifyProviderHttpError } from "../core/api/providerErrorPolicy";
@@ -473,29 +474,23 @@ export class CooldownManager {
 		if (!this._cooldowns.has(deploymentName) && !this._recovery.has(deploymentName)) {
 			this._rejections.delete(deploymentName);
 		}
-		this._pruneMinute(deploymentName);
-		const entry = this._failureCounts.get(deploymentName);
-		if (entry) {
-			entry.successes++;
-		}
+		this._recordOutcome(deploymentName, "successes");
 	}
 
 	/**
-	 * Record a failed request for failure rate tracking
-	 * @param deploymentName
+	 * 同一窗口内先成功还是先失败都必须进入分母。失败在判定阈值前写入一次，
+	 * 否则只有已经进入冷却的部署才有失败记录，故障率永远无法触发首次冷却。
+	 * @param deploymentName - 部署
+	 * @param outcome - 本次可计量的路由结果
 	 */
-	recordFailure(deploymentName: string): void {
-		this._pruneMinute(deploymentName);
-		const entry = this._failureCounts.get(deploymentName);
-		if (entry) {
-			entry.failures++;
-		} else {
-			this._failureCounts.set(deploymentName, {
-				failures: 1,
-				successes: 0,
-				minuteStart: Date.now(),
-			});
+	private _recordOutcome(deploymentName: string, outcome: "successes" | "failures"): void {
+		const now = Date.now();
+		let counts = this._failureCounts.get(deploymentName);
+		if (!counts || now - counts.minuteStart >= 60_000) {
+			counts = { failures: 0, successes: 0, minuteStart: now };
+			this._failureCounts.set(deploymentName, counts);
 		}
+		counts[outcome]++;
 	}
 
 	/**
@@ -540,26 +535,15 @@ export class CooldownManager {
 	 * @param sameGroupDeploymentCount
 	 */
 	private _evaluateFailureRates(deploymentName: string, sameGroupDeploymentCount: number): boolean {
-		// 100% failure rate check for single-deployment model groups
+		const counts = this._failureCounts.get(deploymentName);
+		if (!counts) {
+			return false;
+		}
 		if (sameGroupDeploymentCount <= 1) {
-			this._pruneMinute(deploymentName);
-			const counts = this._failureCounts.get(deploymentName);
-			if (counts && counts.failures >= SINGLE_DEPLOYMENT_TRAFFIC_FAILURE_THRESHOLD && counts.successes === 0) {
-				return true;
-			}
+			return counts.failures >= SINGLE_DEPLOYMENT_TRAFFIC_FAILURE_THRESHOLD && counts.successes === 0;
 		}
-		// >50% fail rate with >=5 requests in the minute（单部署组豁免，100% 阈值已覆盖）
-		if (sameGroupDeploymentCount > 1) {
-			this._pruneMinute(deploymentName);
-			const counts = this._failureCounts.get(deploymentName);
-			if (counts) {
-				const total = counts.failures + counts.successes;
-				if (total >= DEFAULT_FAILURE_THRESHOLD_MINIMUM_REQUESTS && counts.failures / total > DEFAULT_FAILURE_THRESHOLD_PERCENT) {
-					return true;
-				}
-			}
-		}
-		return false;
+		const total = counts.failures + counts.successes;
+		return total >= DEFAULT_FAILURE_THRESHOLD_MINIMUM_REQUESTS && counts.failures / total > DEFAULT_FAILURE_THRESHOLD_PERCENT;
 	}
 
 	/**
@@ -610,13 +594,11 @@ export class CooldownManager {
 		}
 		this._rejections.delete(deploymentName);
 		// 有些上游在 200 流内声明账号暂停。只采用已归类的权限失败，不能凭内容审核的业务码冷却。
-		if (statusCode === 403 && providerFailureOf(originalException)?.kind === "permission") {
-			return true;
-		}
-		// 其他错误沿用状态码白名单，连接和超时异常仍然豁免。
-		if (connectionError || !this._isStatusCodeCooldownTarget(statusCode)) {
+		const permissionDenied = statusCode === 403 && providerFailureOf(originalException)?.kind === "permission";
+		if (connectionError || (!permissionDenied && !this._isStatusCodeCooldownTarget(statusCode))) {
 			return false;
 		}
+		this._recordOutcome(deploymentName, "failures");
 		// GAP 3 — Stage 1: PY _should_cooldown_deployment 主分支（v2 路径）
 		if (this._shouldCooldownDeployment(deploymentName, statusCode, sameGroupDeploymentCount)) {
 			return true;
@@ -645,11 +627,7 @@ export class CooldownManager {
 			return true;
 		}
 		// PY 顺序 3: _should_retry==False 才冷却
-		if (!this._shouldRetry(statusCode)) {
-			return true;
-		}
-		// PY 顺序 4: 默认 return False
-		return false;
+		return !shouldRetryStatusCode(statusCode);
 	}
 
 	/**
@@ -708,30 +686,6 @@ export class CooldownManager {
 		this._failedCalls.set(deploymentName, updatedFails);
 		this._failedCallTimestamps.set(deploymentName, Date.now());
 		return false;
-	}
-
-	/**
-	 * PY _should_retry: 408/409/429 + 5xx 可重试。Used by isCooldownRequired 对齐 PY 行为
-	 * @param statusCode
-	 */
-	private _shouldRetry(statusCode: number): boolean {
-		if (statusCode === 408 || statusCode === 409 || statusCode === 429) {
-			return true;
-		}
-		return statusCode >= 500;
-	}
-
-	// ========== Private helpers ==========
-
-	/**
-	 * Reset failure counts if the current minute window has expired
-	 * @param deploymentName
-	 */
-	private _pruneMinute(deploymentName: string): void {
-		const entry = this._failureCounts.get(deploymentName);
-		if (entry && Date.now() - entry.minuteStart > 60_000) {
-			this._failureCounts.delete(deploymentName);
-		}
 	}
 
 	/**

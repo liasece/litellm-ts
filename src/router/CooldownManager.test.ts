@@ -110,16 +110,14 @@ describe("CooldownManager", () => {
 			const exc = new BadRequestError("error");
 			// 5 次失败 + sameGroup=1，阈值 1000 不触发
 			for (let i = 0; i < 5; i++) {
-				cm.recordFailure("single-default");
+				cm.isCooldownRequired("single-default", 500, "error", 1, "BadRequestError", exc);
 			}
 			// 默认阈值 (1000) 下，5 次失败 < 1000 → 100% 路径不触发
 			expect(cm.isCooldownRequired("single-default", 500, "error", 1, "BadRequestError", exc)).toBe(false);
 
 			// deployment-level allowed_fails=1 → 第二次必触发
 			const cmWithDep = new CooldownManager();
-			cmWithDep.recordFailure("single-dep");
 			expect(cmWithDep.isCooldownRequired("single-dep", 500, "error", 1, "BadRequestError", exc, 1)).toBe(false);
-			cmWithDep.recordFailure("single-dep");
 			expect(cmWithDep.isCooldownRequired("single-dep", 500, "error", 1, "BadRequestError", exc, 1)).toBe(true);
 		});
 	});
@@ -434,57 +432,50 @@ describe("CooldownManager", () => {
 		});
 	});
 
-	describe("DIFF-RT-03: _evaluateFailureRates 阈值测试", () => {
-		it("sameGroupCount=1 + recordFailure(1000) + successes=0 → 100% 路径触发", () => {
-			// PY cooldown_handlers.py:227-232: 单部署组 100% + total_requests >= 1000
-			// 默认阈值 1000
-			const cmLocal = new CooldownManager();
-			const exc = new BadRequestError("server error");
-			// 999 次失败 + 0 成功 → 100% 路径不触发 (失败数 < 1000)
+	describe("按真实请求结果计算故障率", () => {
+		it("单部署组连续失败恰好达到一千次才进入冷却", () => {
+			const fail = () => cm.isCooldownRequired("single", 500, "unavailable", 1);
+			for (let i = 0; i < 998; i++) {
+				fail();
+			}
+			expect(fail()).toBe(false);
+			expect(fail()).toBe(true);
+		});
+
+		it("计数窗口从成功开始时也计入分母", () => {
+			cm.recordSuccess("single");
 			for (let i = 0; i < 999; i++) {
-				cmLocal.recordFailure("dep-1000");
+				cm.isCooldownRequired("single", 500, "unavailable", 1);
 			}
-			expect(cmLocal.isCooldownRequired("dep-1000", 500, "", 1, "BadRequestError", exc)).toBe(false);
-			// 第 1000 次失败 → 触发 100% 路径（failures >= 1000 && successes === 0）
-			cmLocal.recordFailure("dep-1000");
-			expect(cmLocal.isCooldownRequired("dep-1000", 500, "", 1, "BadRequestError", exc)).toBe(true);
+			expect(cm.isCooldownRequired("single", 500, "unavailable", 1)).toBe(false);
 		});
 
-		it("sameGroupCount=1 + 有任何 success → 100% 路径不触发（PY: successes > 0 不算 100%）", () => {
-			const cmLocal = new CooldownManager();
-			const exc = new BadRequestError("server error");
-			for (let i = 0; i < 1000; i++) {
-				cmLocal.recordFailure("dep-mix");
+		it("多部署组达到五次且严格超过半数失败时才冷却，输入类错误不计故障率", () => {
+			const fail = () => cm.isCooldownRequired("multi", 503, "unavailable", 2);
+			cm.recordSuccess("multi");
+			cm.recordSuccess("multi");
+			cm.recordSuccess("multi");
+			for (let i = 0; i < 5; i++) {
+				cm.isCooldownRequired("multi", 413, "too large", 2);
 			}
-			cmLocal.recordSuccess("dep-mix"); // 1 个成功 → 失败率 < 100%
-			expect(cmLocal.isCooldownRequired("dep-mix", 500, "", 1, "BadRequestError", exc)).toBe(false);
+			expect(fail()).toBe(false);
+			expect(fail()).toBe(false);
+			expect(fail()).toBe(false);
+			expect(fail()).toBe(true);
 		});
 
-		it("sameGroupCount=2 + recordFailure(5) + successes=0 → 50% 路径触发", () => {
-			// PY cooldown_handlers.py:233-239: 多部署组 50% + total_requests >= 5
-			const cmLocal = new CooldownManager();
-			const exc = new BadRequestError("server error");
-			// 4 次失败不触发（< 5）
-			for (let i = 0; i < 4; i++) {
-				cmLocal.recordFailure("dep-multi");
+		it("一分钟前的失败不应导致当前请求提前冷却", () => {
+			jest.useFakeTimers();
+			try {
+				const fail = () => cm.isCooldownRequired("multi", 503, "unavailable", 2);
+				for (let i = 0; i < 4; i++) {
+					expect(fail()).toBe(false);
+				}
+				jest.advanceTimersByTime(60_001);
+				expect(fail()).toBe(false);
+			} finally {
+				jest.useRealTimers();
 			}
-			expect(cmLocal.isCooldownRequired("dep-multi", 500, "", 2, "BadRequestError", exc)).toBe(false);
-			// 第 5 次失败 → 50% 路径触发 (5/5 = 100% > 50%)
-			cmLocal.recordFailure("dep-multi");
-			expect(cmLocal.isCooldownRequired("dep-multi", 500, "", 2, "BadRequestError", exc)).toBe(true);
-		});
-
-		it("sameGroupCount=2 + recordFailure(3) + recordSuccess(3) → 50% 路径不触发（50% 不 > 50%）", () => {
-			// PY 50% 是严格 > 50% 才触发；3 fail / 3 success = 50% 不触发
-			const cmLocal = new CooldownManager();
-			const exc = new BadRequestError("server error");
-			cmLocal.recordFailure("dep-half");
-			cmLocal.recordFailure("dep-half");
-			cmLocal.recordFailure("dep-half");
-			cmLocal.recordSuccess("dep-half");
-			cmLocal.recordSuccess("dep-half");
-			cmLocal.recordSuccess("dep-half");
-			expect(cmLocal.isCooldownRequired("dep-half", 500, "", 2, "BadRequestError", exc)).toBe(false);
 		});
 	});
 });

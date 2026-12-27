@@ -7,21 +7,21 @@
  *   - categorizeProviderError：把上游 status code + body 派发为 litellm 异常类型
  *   - extractRetryAfterFromResponse / extractRetryAfterFromError：Retry-After 头/对象抽取
  *   - checkContentFilterOn200：200 响应中的 content_filter finish_reason 检测
- *   - buildCooldownDecision：根据错误与配置构造冷却持续时间
+ *   - recordDeploymentFailure：部署失败统计与冷却
  *
  * 让 Router.ts 主类不再承载这些细节。
  */
 
-import { providerErrorStatus } from "../core/api/ProviderErrorPriority";
-import { RecoveryPendingError } from "./RecoveryRoute";
+import { mapToApiError } from "../core/api/ErrorResponseMapper";
+import { providerErrorStatus, RecoveryPendingError } from "../core/api/ProviderErrorPriority";
 import type { AllowedFailsPolicy, Deployment } from "../types/router";
 import type { FallbackHandler } from "./FallbackHandler";
 import type { CooldownManager } from "./CooldownManager";
-import { ContentPolicyViolationError } from "../core/api/RouterErrors";
+import { ContentPolicyViolationError, LitellmError } from "../core/api/RouterErrors";
 import { logger } from "../core/utils/logger";
-import { parseRetryAfterSeconds } from "./RouterRetryPolicy";
-import { getDeploymentKey } from "./RouterModelGroupCache";
-import { categorizeErrorForCooldown } from "./CooldownErrorCategory";
+import { parseRetryAfterSeconds } from "../core/http/RetryAfter";
+import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
+import { categorizeErrorForCooldown, CooldownErrorCategory } from "./CooldownErrorCategory";
 import { classifyProviderStreamEvent } from "../core/api/providerErrorPolicy";
 import { providerErrorFromResolution } from "../core/api/ProviderFailure";
 import { streamErrorPayloadMessage } from "./StreamErrorPayload";
@@ -42,6 +42,18 @@ export function castExceptionStatusToInt(messageOrStatus: string | number | unde
 		}
 	}
 	return 500;
+}
+
+/**
+ * 直接端点使用 status，订阅桥使用 statusCode，Router 异常还可能只带类型。
+ * 状态有明确来源时不要从用户输入或错误文案中的数字猜测。
+ * @param error - 路由收到的异常
+ */
+export function routingErrorStatus(error: Error): number {
+	return (
+		providerErrorStatus(error) ??
+		(error instanceof LitellmError ? mapToApiError(error).statusCode : castExceptionStatusToInt(error.message))
+	);
 }
 
 /**
@@ -76,22 +88,24 @@ export function extractRetryAfterFromResponse(response: Response): string | unde
  * @param error
  */
 export function extractRetryAfterFromError(error: Error): string | undefined {
-	const match = /Retry-After:\s*(\d+)/i.exec(error.message);
-	if (match?.[1]) {
-		return match[1];
+	const fields = error as Error & {
+		response?: { headers?: Record<string, string> };
+		response_headers?: Record<string, string>;
+		litellm_response_headers?: Record<string, string>;
+		retry_after?: number;
+		retryAfterSeconds?: number;
+	};
+	for (const headers of [fields.response?.headers, fields.response_headers, fields.litellm_response_headers]) {
+		const value = headers?.["retry-after"] ?? headers?.["Retry-After"];
+		if (typeof value === "string") {
+			return value;
+		}
 	}
-	const errWithHeaders = error as unknown as Record<string, Record<string, string>>;
-	if (errWithHeaders["response_headers"]?.["Retry-After"]) {
-		return errWithHeaders["response_headers"]["Retry-After"];
+	const seconds = fields.retryAfterSeconds ?? fields.retry_after;
+	if (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0) {
+		return String(Math.ceil(seconds));
 	}
-	if (errWithHeaders["litellm_response_headers"]?.["Retry-After"]) {
-		return errWithHeaders["litellm_response_headers"]["Retry-After"];
-	}
-	const errWithRetryAfter = error as unknown as Record<string, unknown>;
-	if (typeof errWithRetryAfter["retry_after"] === "number") {
-		return String(errWithRetryAfter["retry_after"]);
-	}
-	return undefined;
+	return /Retry-After:\s*(\d+)\b/i.exec(error.message)?.[1];
 }
 
 /**
@@ -123,51 +137,34 @@ export function checkContentFilterOn200Response(body: unknown, model: string, mo
 }
 
 /**
- * 冷却决策结果，由 `buildCooldownDecision` 返回：
- *   - shouldCooldown：是否应当进入冷却
- *   - cooldownDurationMs：冷却持续时间（毫秒），与 cooldownTime 配置优先级一致
- *   - statusCode：触发冷却的 HTTP 状态码（用于回调/diagnostics）
+ * 普通请求、流内错误和直连端点用同一入口更新故障统计并登记冷却。
+ * @param runtime - 选路时的部署与冷却配置快照
+ * @param cooldownManager - 持有跨请求的部署状态
+ * @param deployment - 实际失败的部署
+ * @param error - 当前尝试的异常
  */
-export interface CooldownDecision {
-	/** 是否应当进入冷却（false 时 cooldownDurationMs=0） */
-	shouldCooldown: boolean;
-	/** 冷却持续时间（毫秒），未触发时为 0 */
-	cooldownDurationMs: number;
-	/** 触发冷却的 HTTP 状态码（用于回调/diagnostics） */
-	statusCode: number;
-}
-
-/** 构建冷却决策所需的请求与 Router 上下文。 */
-export interface CooldownDecisionInput {
-	/** 失败的部署。 */
-	deployment: Deployment;
-	/** Provider 或网络错误。 */
-	error: Error;
-	/** 同模型组的部署数量。 */
-	sameGroupCount: number;
-	/** 上游 Retry-After header。 */
-	retryAfterHeader: string | undefined;
-	/** Router 默认冷却时间（毫秒）。 */
-	defaultCooldownTimeMs: number;
-	/** 保存和判断冷却状态的管理器。 */
-	cooldownManager: CooldownManager;
-	/** Router 级允许失败次数。 */
-	routerAllowedFails?: number | AllowedFailsPolicy | null;
-}
-
-/**
- * 冷却决策：聚合 status code / same group count / errorCategory → CooldownManager 判定。
- * 命中时给出最终 cooldown 持续时间（按 deployCooldown > retryAfter > default 顺序）。
- * @param input - 冷却判定所需的完整上下文
- */
-export function buildCooldownDecision(input: CooldownDecisionInput): CooldownDecision {
-	const { deployment, error, sameGroupCount, retryAfterHeader, defaultCooldownTimeMs, cooldownManager, routerAllowedFails } = input;
-	const exceptionStrForCooldown = error.name || error.message;
-	const errorCategory = categorizeErrorForCooldown(error);
-	const statusCode = providerErrorStatus(error) ?? castExceptionStatusToInt(error.message);
+export function recordDeploymentFailure(
+	runtime: { deployments: readonly Deployment[]; cooldownTimeMs: number; allowedFails: number | AllowedFailsPolicy | null },
+	cooldownManager: CooldownManager,
+	deployment: Deployment,
+	error: Error,
+): void {
 	if (error instanceof RecoveryPendingError) {
-		return { shouldCooldown: false, cooldownDurationMs: 0, statusCode: statusCode };
+		return;
 	}
+	const group = getModelGroupName(deployment);
+	const sameGroupCount = runtime.deployments.filter((dep) => getModelGroupName(dep) === group).length;
+	const exceptionStrForCooldown = error.name || error.message;
+	const statusCode = routingErrorStatus(error);
+	// 订阅桥和直连端点有自己的异常类，429 的提示里还可能带有 500 等配额数字。
+	// 优先取结构化状态，避免被错误文案中的数字误分到服务端错误策略。
+	const errorCategory =
+		statusCode === 429
+			? CooldownErrorCategory.RateLimitError
+			: statusCode >= 500 && providerErrorStatus(error) !== undefined
+				? CooldownErrorCategory.InternalServerError
+				: categorizeErrorForCooldown(error);
+
 	const shouldCooldown = cooldownManager.isCooldownRequired(
 		getDeploymentKey(deployment),
 		statusCode,
@@ -177,16 +174,16 @@ export function buildCooldownDecision(input: CooldownDecisionInput): CooldownDec
 		error,
 		(deployment.model_info?.["allowed_fails_policy"] as AllowedFailsPolicy) ??
 			deployment.litellm_params.cooldown_allowed_fails ??
-			routerAllowedFails,
+			runtime.allowedFails,
 	);
 	if (!shouldCooldown) {
-		return { shouldCooldown: false, cooldownDurationMs: 0, statusCode: statusCode };
+		return;
 	}
 	const configuredCooldown = deployment.model_info?.["cooldown_time"] ?? deployment.litellm_params.cooldown_time;
 	const deployCooldown = typeof configuredCooldown === "number" ? configuredCooldown * 1000 : undefined;
-	const effectiveRetryAfter = retryAfterHeader ?? extractRetryAfterFromError(error);
-	const retryAfterSec = effectiveRetryAfter ? (parseRetryAfterSeconds(effectiveRetryAfter) ?? 0) : 0;
+	const effectiveRetryAfter = extractRetryAfterFromError(error);
+	const retryAfterSec = effectiveRetryAfter ? (parseRetryAfterSeconds(effectiveRetryAfter, Number.POSITIVE_INFINITY) ?? 0) : 0;
 	const retryCooldown = retryAfterSec > 0 ? retryAfterSec * 1000 : undefined;
-	const cooldownDurationMs = deployCooldown ?? retryCooldown ?? defaultCooldownTimeMs;
-	return { shouldCooldown: true, cooldownDurationMs: cooldownDurationMs, statusCode: statusCode };
+	const cooldownDurationMs = deployCooldown ?? retryCooldown ?? runtime.cooldownTimeMs;
+	cooldownManager.markFailed(getDeploymentKey(deployment), cooldownDurationMs, statusCode, error.message);
 }

@@ -1,58 +1,129 @@
-/**
- * 请求级 fallback 计划的游标。
- *
- * `FallbackHandler.getFallbackPlan` 把 fallback 配置展开成一棵深度优先的候选序列，
- * 但一次请求可能因为「无可用部署 / 限流 / 上游失败 / 流中断」从多个位置换候选。
- * 只有把序列和游标挂在请求上，所有分支才会沿着同一个顺序推进：
- * 换候选不再重新查「当前模型的下一个 fallback」（那会丢掉兄弟目标，也会绕开 recurse 开关）。
- *
- * 计划在首个 hop 生成：`ExecutionRequest.model` 就是原始请求模型，之后每次递归只改 `model`
- * 和游标。分支之间互不影响，因为每次递归都带一个新的请求对象。
- */
-
 import type { FallbackPlanEntry } from "./FallbackHandler";
-import type { ExecutionRequest, RouterExecContext } from "./RouterExecutionTypes";
-
-/** 一次候选推进：命中的候选与推进后的游标。 */
-export interface PlannedFallback {
-	/** 本次要尝试的候选。 */
-	entry: FallbackPlanEntry;
-	/** 递归调用应携带的游标（该候选已消费）。 */
-	cursor: number;
-}
 
 /**
- * 请求的 fallback 计划；尚未展开时按当前模型展开一次。
- *
- * 上限取 router 的 max_fallbacks：跳数由 `fallbackDepth` 计数，计划再长也不会被走到。
- * @param ctx - 路由执行上下文
- * @param req - 当前请求
+ * 每个请求持有一份候选计划。重试不消耗换组预算；进入一个已解析模型组才计一次，
+ * 即使该组正在冷却。流内失败和嵌套回退共享进度，外层恢复执行时不能重播内层尝试过的目标。
  */
-export function fallbackPlanFor(ctx: RouterExecContext, req: ExecutionRequest): FallbackPlanEntry[] {
-	if (req.fallbackPlan) {
-		return req.fallbackPlan;
+export class RequestFallbackPlan {
+	private readonly _visited = new Set<string>();
+	/** 账号暂不可选时先在同组重选。不同入口名也不能再选中这次已排除的部署。 */
+	readonly excludedDeployments = new Set<string>();
+	private _entries?: readonly FallbackPlanEntry[];
+
+	constructor(
+		private readonly _limit: number,
+		private readonly _load: () => readonly FallbackPlanEntry[],
+		private readonly _onSwitch: () => void,
+	) {}
+
+	/** 已访问的实际模型组，包括首选组，不重复计算入口别名。 */
+	get attempted(): ReadonlySet<string> {
+		return this._visited;
 	}
-	const limit = ctx.maxFallbacks > 0 ? ctx.maxFallbacks : undefined;
-	return limit === undefined ? ctx.fallbackHandler.getFallbackPlan(req.model) : ctx.fallbackHandler.getFallbackPlan(req.model, limit);
-}
 
-/**
- * 取计划中下一个候选，跳过已经试过的模型组。
- * @param ctx - 路由执行上下文
- * @param req - 当前请求
- * @param skip - 已经尝试过的模型组（按 resolvedModel 比较）
- * @returns 候选与推进后的游标；计划耗尽时返回 null
- */
-export function nextPlannedFallback(ctx: RouterExecContext, req: ExecutionRequest, skip?: ReadonlySet<string>): PlannedFallback | null {
-	const plan = fallbackPlanFor(ctx, req);
-	for (let cursor = req.fallbackCursor ?? 0; cursor < plan.length; cursor++) {
-		const entry = plan[cursor]!;
-		if (skip?.has(entry.resolvedModel)) {
-			continue;
+	/**
+	 * @param model - 本次已解析的模型组
+	 */
+	visit(model: string): void {
+		this._visited.add(model);
+	}
+
+	private _plan(): readonly FallbackPlanEntry[] {
+		return (this._entries ??= this._load());
+	}
+
+	/**
+	 * 专用候选优先，但不能丢掉原计划中仍然可用的其他目标。
+	 * @param entries - 上下文或内容策略错误附加的有序候选
+	 */
+	prefer(entries: readonly FallbackPlanEntry[]): void {
+		if (entries.length > 0) {
+			const unique = new Map<string, FallbackPlanEntry>();
+			for (const entry of [...entries, ...this._plan()]) {
+				if (!unique.has(entry.resolvedModel)) {
+					unique.set(entry.resolvedModel, entry);
+				}
+			}
+			this._entries = [...unique.values()];
 		}
-		// 换候选说明原目标不可用：本会话的别名亲和要作废，否则下一个请求仍会被钉回它。
-		ctx.fallbackHandler.forgetSessionAliasAffinity();
-		return { entry: entry, cursor: cursor + 1 };
 	}
-	return null;
+
+	/** 只读预览，供恢复探测和重试共用，不修改会话亲和。 */
+	remaining(): readonly FallbackPlanEntry[] {
+		const budget = this._limit - this._visited.size;
+		if (budget <= 0) {
+			return [];
+		}
+		return this._plan()
+			.filter((entry) => !this._visited.has(entry.resolvedModel))
+			.slice(0, budget);
+	}
+
+	/** 取出候选时立即占用预算。即使下一跳在建连前失败，也不能再次返回同一候选。 */
+	next(): FallbackPlanEntry | null {
+		const next = this.remaining()[0];
+		if (!next) {
+			return null;
+		}
+		this.visit(next.resolvedModel);
+		this._onSwitch();
+		return next;
+	}
+
+	/** 终止原因与真实尝试使用同一跳数边界。 */
+	exhaustedReason(): "no_fallback_plan" | "max_fallbacks" | "all_candidates_attempted" {
+		const plan = this._plan();
+		if (plan.length === 0) {
+			return "no_fallback_plan";
+		}
+		return plan.some((entry) => !this._visited.has(entry.resolvedModel)) ? "max_fallbacks" : "all_candidates_attempted";
+	}
+}
+
+/** 端点共用的路由能力。仅旧调用方缺少完整计划时才读取单步接口。 */
+interface PlanSource {
+	readonly maxFallbacks: number;
+	resolveModelGroupWithTrace?(model: string): FallbackPlanEntry;
+	getFallbackPlan?(model: string, limit: number): FallbackPlanEntry[];
+	getNextFallbackWithTrace?(model: string, index: number): FallbackPlanEntry | null;
+	getNextFallback(model: string, index: number): string | null;
+	forgetSessionAliasAffinity?(): void;
+}
+
+/**
+ * 端点和 Router 使用相同的预算与去重规则。旧路由实现只暴露单步查找，按深度优先补齐候选。
+ * @param source - 路由实现
+ * @param model - 原始入口名
+ */
+export function endpointFallbackPlan(source: PlanSource, model: string): RequestFallbackPlan {
+	const limit = source.maxFallbacks ?? 5;
+	const load = () => {
+		if (source.getFallbackPlan) {
+			return source.getFallbackPlan(model, limit);
+		}
+		const entries: FallbackPlanEntry[] = [];
+		const seen = new Set([model]);
+		const visit = (name: string): void => {
+			for (let index = 0; index < limit && entries.length < limit; index++) {
+				const traced = source.getNextFallbackWithTrace?.(name, index);
+				const target = traced?.resolvedModel ?? source.getNextFallback?.(name, index);
+				if (!target || seen.has(target)) {
+					break;
+				}
+				seen.add(target);
+				entries.push(
+					traced ??
+						source.resolveModelGroupWithTrace?.(target) ?? {
+							inputModel: target,
+							resolvedModel: target,
+							resolutionPath: [target],
+						},
+				);
+				visit(target);
+			}
+		};
+		visit(model);
+		return entries;
+	};
+	return new RequestFallbackPlan(limit, load, () => source.forgetSessionAliasAffinity?.());
 }

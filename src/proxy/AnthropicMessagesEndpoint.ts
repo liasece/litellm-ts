@@ -374,6 +374,7 @@ async function _openAnthropicStream(
 		throw new ProviderUpstreamError(
 			result.status,
 			`Provider 返回错误 (${result.status}): ${redactConfiguredSecrets(errBody, { ...attempt.deployment.litellm_params, ...attempt.upstreamHeaders }).slice(0, 200)}`,
+			result.headers,
 		);
 	}
 
@@ -1117,6 +1118,7 @@ export function registerAnthropicMessagesEndpoints(
 											new ProviderUpstreamError(
 												result.status,
 												`Provider 返回错误 (${result.status}): ${redactConfiguredSecrets(errBody, { ...attempt.deployment.litellm_params, ...attempt.upstreamHeaders }).slice(0, 200)}`,
+												result.headers,
 											),
 											upstreamLogContext,
 										);
@@ -1243,7 +1245,11 @@ export function registerAnthropicMessagesEndpoints(
 												attempt.deployment,
 											);
 											throw attachUpstreamLogContext(
-												new ProviderUpstreamError(result.status, `Provider 返回错误 (${result.status})`),
+												new ProviderUpstreamError(
+													result.status,
+													`Provider 返回错误 (${result.status})`,
+													result.headers,
+												),
 												upstreamLogContext,
 											);
 										}

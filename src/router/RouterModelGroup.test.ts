@@ -4,29 +4,12 @@
  * 拆分自 Router.test.ts：
  *   - DIFF-ROUTER-EDGE-01: countSameGroupDeployments model_info.model_name 别名
  *   - DIFF-008: model_group_info 缓存
- *   - DIFF-001: shouldRetryThisError raises categorizedError
  *
  * DIFF-T18: 测试通过 RouterTestDelegates 访问原 _xxx helper 逻辑，不再依赖 Router 私有方法。
  */
-import { Router } from "./Router";
 import type { Deployment } from "../types/router";
-import { RoutingStrategyName } from "../types/router";
-import {
-	RateLimitError,
-	AuthenticationError,
-	BadRequestError,
-	NotFoundError,
-	ContextWindowExceededError,
-	ContentPolicyViolationError,
-} from "../core/api/RouterErrors";
-import { installMockFetch, mkDeployment } from "./RouterTestHelpers";
-import { shouldRetryThisErrorDelegate, countSameGroupDeploymentsDelegate, getDeploymentKeyDelegate } from "./RouterTestDelegates";
-
-let mockFetch: jest.Mock;
-
-beforeEach(() => {
-	mockFetch = installMockFetch();
-});
+import { mkDeployment } from "./RouterTestHelpers";
+import { countSameGroupDeploymentsDelegate, getDeploymentKeyDelegate } from "./RouterTestDelegates";
 
 describe("Router model group cache", () => {
 	describe("DIFF-ROUTER-EDGE-01: countSameGroupDeployments model_info.model_name 别名", () => {
@@ -56,98 +39,13 @@ describe("Router model group cache", () => {
 			expect(count2).toBe(1);
 		});
 	});
-	describe("DIFF-001: shouldRetryThisError raises categorizedError (PY raise 行为)", () => {
-		it("CW + 有 cw_fallbacks → 抛 ContextWindowExceededError", () => {
-			const router = new Router({
-				model_list: [mkDeployment("gpt-4"), mkDeployment("gpt-4-fb")],
-				routing_strategy: RoutingStrategyName.SimpleShuffle,
-				num_retries: 0,
-				context_window_fallbacks: { "gpt-4": ["gpt-4-fb"] },
-			});
-			const exc = new ContextWindowExceededError("cw error");
-			const fb = (router as unknown as { _fallbackHandler: unknown })._fallbackHandler;
-			expect(() => {
-				shouldRetryThisErrorDelegate(400, "gpt-4", fb as never, 2, 2, exc);
-			}).toThrow(ContextWindowExceededError);
-		});
-
-		it("CP + 有 cp_fallbacks → 抛 ContentPolicyViolationError", () => {
-			const router = new Router({
-				model_list: [mkDeployment("gpt-4"), mkDeployment("gpt-4-cp")],
-				routing_strategy: RoutingStrategyName.SimpleShuffle,
-				num_retries: 0,
-				content_policy_fallbacks: { "gpt-4": ["gpt-4-cp"] },
-			});
-			const exc = new ContentPolicyViolationError("cp error");
-			const fb = (router as unknown as { _fallbackHandler: unknown })._fallbackHandler;
-			expect(() => {
-				shouldRetryThisErrorDelegate(400, "gpt-4", fb as never, 2, 2, exc);
-			}).toThrow(ContentPolicyViolationError);
-		});
-
-		it("422 (非白名单) → 抛 BadRequestError (保留 categorizedError)", () => {
-			const router = new Router({
-				model_list: [mkDeployment("gpt-4")],
-				routing_strategy: RoutingStrategyName.SimpleShuffle,
-				num_retries: 3,
-			});
-			const exc = new BadRequestError("unprocessable");
-			const fb = (router as unknown as { _fallbackHandler: unknown })._fallbackHandler;
-			expect(() => {
-				shouldRetryThisErrorDelegate(422, "gpt-4", fb as never, 1, 1, exc);
-			}).toThrow(BadRequestError);
-		});
-
-		it("NotFound (404) → 抛 NotFoundError", () => {
-			const router = new Router({
-				model_list: [mkDeployment("gpt-4")],
-				routing_strategy: RoutingStrategyName.SimpleShuffle,
-				num_retries: 3,
-			});
-			const exc = new NotFoundError("not found");
-			const fb = (router as unknown as { _fallbackHandler: unknown })._fallbackHandler;
-			expect(() => {
-				shouldRetryThisErrorDelegate(404, "gpt-4", fb as never, 1, 1, exc);
-			}).toThrow(NotFoundError);
-		});
-
-		it("Auth + 单部署 → 抛 AuthenticationError", () => {
-			const router = new Router({
-				model_list: [mkDeployment("gpt-4")],
-				routing_strategy: RoutingStrategyName.SimpleShuffle,
-				num_retries: 3,
-			});
-			const exc = new AuthenticationError("auth fail");
-			const fb = (router as unknown as { _fallbackHandler: unknown })._fallbackHandler;
-			expect(() => {
-				shouldRetryThisErrorDelegate(401, "gpt-4", fb as never, 1, 1, exc);
-			}).toThrow(AuthenticationError);
-		});
-
-		it("5xx → return true (重试)", () => {
-			const router = new Router({
-				model_list: [mkDeployment("gpt-4"), mkDeployment("gpt-4-b")],
-				routing_strategy: RoutingStrategyName.SimpleShuffle,
-				num_retries: 3,
-			});
-			const exc = new Error("server error") as Error;
-			const fb = (router as unknown as { _fallbackHandler: unknown })._fallbackHandler;
-			const result = shouldRetryThisErrorDelegate(500, "gpt-4", fb as never, 2, 2, exc);
-			expect(result).toBe(true);
-		});
-
-		it("getDeploymentKey 回退：model_info.id 缺省时使用 model_name", () => {
-			const depNoId: Deployment = {
-				model_name: "no-id-model",
-				litellm_params: { model: "gpt-4", api_key: "k" },
-				model_info: {},
-			};
-			const key = getDeploymentKeyDelegate(depNoId);
-			expect(key).toBe("no-id-model");
-		});
+	it("getDeploymentKey 回退：model_info.id 缺省时使用 model_name", () => {
+		const depNoId: Deployment = {
+			model_name: "no-id-model",
+			litellm_params: { model: "gpt-4", api_key: "k" },
+			model_info: {},
+		};
+		const key = getDeploymentKeyDelegate(depNoId);
+		expect(key).toBe("no-id-model");
 	});
 });
-
-// Suppress unused warning
-void RateLimitError;
-void installMockFetch;

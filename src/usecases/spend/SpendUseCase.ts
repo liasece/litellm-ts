@@ -111,6 +111,11 @@ export class SpendSession {
 		return this._requestId;
 	}
 
+	/** 账务终结即使失败也不能触发新的上游尝试，端点读取同一份终结状态。 */
+	get settlementStarted(): boolean {
+		return this._lifecycle.isFinalized();
+	}
+
 	/** 标记即将调用上游，让此前的心跳失败同步暴露。 */
 	markProviderStarted(): void {
 		this._lifecycle.markProviderStarted();

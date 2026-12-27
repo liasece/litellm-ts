@@ -1,6 +1,5 @@
 import { classifyProviderStreamEvent } from "../core/api/providerErrorPolicy";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ApiError } from "../core/api/ApiError";
 import { withoutRequestTrace } from "../observability/RequestTrace";
 import { runWithAppliedFeatures } from "./AppliedFeatures";
 import { runWithUpstreamExchangeScope } from "./UpstreamExchange";
@@ -15,14 +14,13 @@ export interface RecoveryRoute {
 	attempted?: ReadonlySet<string>;
 }
 
-/** 账号正在后台验证。这个本地退回不应再次触发部署冷却或重试。 */
-export class RecoveryPendingError extends ApiError {
-	constructor(source: string) {
-		super(429, source + " 订阅账号正在等待恢复探测");
-	}
-}
-
 const alternatives = new AsyncLocalStorage<() => boolean>();
+const probeScope = () => false;
+
+/** 部署级短探测可以使用订阅桥，但不能递归触发更多账号探测。 */
+export function isRecoveryProbe(): boolean {
+	return alternatives.getStore() === probeScope;
+}
 
 /**
  * 订阅选号时才需要知道外层还有没有备用部署。按这次尝试的剩余计划惰性检查，
@@ -48,7 +46,7 @@ export function hasRecoveryAlternative(): boolean {
 export function runRecoveryProbe<T>(callback: () => T): T {
 	return withoutRequestTrace(() =>
 		runWithRequestRoutingContext(undefined, () =>
-			runWithRecoveryAlternative(undefined, () => runWithUpstreamExchangeScope(() => runWithAppliedFeatures(callback))),
+			runWithRecoveryAlternative(probeScope, () => runWithUpstreamExchangeScope(() => runWithAppliedFeatures(callback))),
 		),
 	);
 }

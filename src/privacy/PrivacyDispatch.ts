@@ -82,6 +82,21 @@ export class PrivacyBlockedError extends ApiError {
 	}
 }
 
+/** 脱敏本身失败时，关闭式策略与显式拦截一样对整个请求生效。 */
+class PrivacyMaskingFailedError extends ApiError {
+	constructor() {
+		super(503, "Privacy masking failed; request rejected");
+	}
+}
+
+/**
+ * 在上行之前拒绝的请求不能换到其他部署继续转发。
+ * @param error - 尝试期间捕获的异常
+ */
+export function isPrivacyRejection(error: unknown): boolean {
+	return error instanceof PrivacyBlockedError || error instanceof PrivacyMaskingFailedError;
+}
+
 /**
  * 在真正发往上游之前，按最终 deployment 判定范围并脱敏请求体。
  *
@@ -110,7 +125,7 @@ export function applyPrivacyMaskingToUpstream(body: unknown, target: PrivacyScop
 	} catch (error) {
 		if (state.settings.failClosed) {
 			logger.error("脱敏处理失败，按 fail-closed 拒绝请求", { error: error, provider: target.provider, model: target.modelName });
-			throw new ApiError(503, "Privacy masking failed; request rejected");
+			throw new PrivacyMaskingFailedError();
 		}
 		logger.error("脱敏处理失败，按 fail-open 继续转发", { error: error, provider: target.provider, model: target.modelName });
 		return false;

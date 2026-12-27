@@ -7,6 +7,15 @@
  * 与 Anthropic/OpenAI 流式错误分类共用。
  */
 
+import { ApiError } from "./ApiError";
+
+/** 本地暂时跳过的账号没有返回上游错误，不能覆盖更早的真实失败。 */
+export class RecoveryPendingError extends ApiError {
+	constructor(source: string, reason = "订阅账号正在等待恢复探测") {
+		super(429, source + " " + reason);
+	}
+}
+
 /**
  * 读取异常的 HTTP 等价状态（4xx/5xx）；未知字段或非法值返回 undefined。
  * @param error - 需要读取状态的异常
@@ -43,8 +52,11 @@ export function providerErrorStatus(error: Error | undefined): number | undefine
  * @param current - 最近一次失败
  */
 export function chooseInformativeProviderError(previous: Error | undefined, current: Error): Error {
-	if (previous === undefined) {
+	if (previous === undefined || previous instanceof RecoveryPendingError) {
 		return current;
+	}
+	if (current instanceof RecoveryPendingError) {
+		return previous;
 	}
 	if (providerErrorStatus(current) !== undefined) {
 		return current;

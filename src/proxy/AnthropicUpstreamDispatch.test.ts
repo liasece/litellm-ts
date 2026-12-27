@@ -14,6 +14,11 @@
  *   - 链耗尽抛最后一个 provider 错误（保留 HTTP 状态码）
  *   - 模型不存在抛 400 / 模型存在但全冷却抛 429
  */
+import { applyPrivacyMaskingToUpstream, runWithPrivacyRequest } from "../privacy/PrivacyDispatch";
+import { parsePrivacyMaskingSettings } from "../privacy/PrivacyConfig";
+import { PrivacyContext } from "../privacy/PrivacyContext";
+import { privacyScopeTargetOf } from "../privacy/PrivacyScope";
+import { RecoveryPendingError } from "../core/api/ProviderErrorPriority";
 import { ApiError, type NoDeploymentsErrorInfo } from "../core/api/ApiError";
 import type { Deployment } from "../types/router";
 import type { ProviderConfig, ProviderRequest } from "../types/provider";
@@ -474,6 +479,57 @@ describe("executeWithFallbackChain", () => {
 		});
 		expect(caught).toBeInstanceOf(ApiError);
 		expect(getUpstreamLogContext(caught)).toBe(upstreamLogContext);
+	});
+
+	it.each([400, 503])("隐私策略本地拒绝 %i 时保留拒绝原因，释放名额且不把请求交给后备", async (statusCode) => {
+		const facade = new MockRouterFacade({
+			deploymentsByModel: { main: [makeDeployment("main", "anthropic/main")], other: [makeDeployment("other", "anthropic/other")] },
+			fallbackPlans: { main: ["other"] },
+		});
+		const release = jest.fn();
+		const router = Object.assign(facade, { acquireActiveRequestSlot: async () => release });
+		const settings = parsePrivacyMaskingSettings({ models: ["main"], kinds: { EMAIL: "block" }, fail_closed: true });
+		const context = new PrivacyContext({ settings: settings, customWords: [], configuredSecrets: [], rules: settings.rules });
+		const state = { context: context, settings: settings, provider: "", model: "", masked: false };
+		const execute = jest.fn(async (attempt: UpstreamAttempt) => {
+			const body = {
+				get messages() {
+					if (statusCode === 503) {
+						throw new Error("masker unavailable");
+					}
+					return [{ role: "user", content: "probe@jit-mail.com" }];
+				},
+			};
+			applyPrivacyMaskingToUpstream(body, privacyScopeTargetOf(attempt.deployment), "anthropic");
+			return "unexpected";
+		});
+		const dispatch = () => executeWithFallbackChain(router, "main", undefined, undefined, execute);
+		await expect(runWithPrivacyRequest(state, dispatch)).rejects.toMatchObject({
+			statusCode: statusCode,
+			errorType: statusCode === 400 ? "privacy_blocked" : "service_unavailable",
+		});
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(release).toHaveBeenCalledTimes(1);
+		expect(facade.failures).toHaveLength(0);
+	});
+
+	it("订阅账号正在验证时不覆盖前一跳真实上游错误及其来源", async () => {
+		const router = new MockRouterFacade({
+			deploymentsByModel: { main: [makeDeployment("main", "anthropic/main")], other: [makeDeployment("other", "anthropic/other")] },
+			fallbackPlans: { main: ["other"] },
+		});
+		const context = {
+			request: { url: "https://provider.example/v1/messages", method: "POST", headers: {}, body: {} },
+			response: { status_code: 503, headers: {} },
+		};
+		const outcome = await executeWithFallbackChain(router, "main", undefined, undefined, async (attempt) => {
+			if (attempt.deploymentKey === "main") {
+				throw attachUpstreamLogContext(new ProviderUpstreamError(503, "service unavailable"), context);
+			}
+			throw new RecoveryPendingError("other");
+		}).catch((error: unknown) => error);
+		expect(outcome).toMatchObject({ statusCode: 503, message: "service unavailable" });
+		expect(getUpstreamLogContext(outcome)).toBe(context);
 	});
 
 	it("客户端取消直接终止，不登记 deployment 失败或进入 fallback", async () => {

@@ -12,10 +12,10 @@
  *   - RouterExecutionFallbackDispatch.ts —— CW/CP/general fallback 派发
  *   - RouterExecutionBackoff.ts          —— 重试前 sleep 秒数计算
  */
-import { runWithRecoveryAlternative, RecoveryPendingError } from "./RecoveryRoute";
+import { runWithRecoveryAlternative } from "./RecoveryRoute";
 import { setTimeout as delay } from "node:timers/promises";
 import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
-import { PrivacyBlockedError } from "../privacy/PrivacyDispatch";
+import { isPrivacyRejection } from "../privacy/PrivacyDispatch";
 
 import {
 	ContextWindowExceededError,
@@ -29,14 +29,15 @@ import { logger } from "../core/utils/logger";
 import {
 	extractRetryAfterFromError,
 	extractRetryAfterFromResponse,
+	routingErrorStatus,
 	checkContentFilterOn200Response,
-	buildCooldownDecision,
+	recordDeploymentFailure,
 	providerStreamChunkError,
 } from "./RouterExecutor";
-import { chooseInformativeProviderError } from "../core/api/ProviderErrorPriority";
-import { getRetryPolicyOverride, shouldRetryThisError } from "./RouterRetryPolicy";
+import { chooseInformativeProviderError, RecoveryPendingError } from "../core/api/ProviderErrorPriority";
+import { getRetryPolicyOverride } from "./RouterRetryPolicy";
 import { currentRequestRoutingContext } from "./RequestRoutingContext";
-import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
+import { getDeploymentKey } from "./RouterModelGroupCache";
 import { invokeRouterCallback } from "./RouterCallbacks";
 import { buildResponseHeaders } from "./RouterResponseHeaders";
 import { checkReasoningResponse, guardReasoningStream } from "./ReasoningRepetition";
@@ -44,10 +45,10 @@ import { buildDeploymentSpendInfo, resolveDeploymentProvider } from "./RouterSpe
 import { maskCooldownEntries } from "./CooldownMasking";
 import { buildCooldownDiagnostics } from "./CooldownDiagnostics";
 import type { Deployment, RetryPolicy } from "../types/router";
-import { tryRouteToFallback, tryRouteToFallbackForMock, FallbackErrorKind } from "./RouterExecutionFallbackDispatch";
-import { fallbackPlanFor, nextPlannedFallback } from "./FallbackPlanCursor";
+import { nextFallbackRequest } from "./RouterExecutionFallbackDispatch";
+import { RequestFallbackPlan } from "./FallbackPlanCursor";
 import { computeSleepBeforeRetry } from "./RouterExecutionBackoff";
-import { appendModelResolutionTrace, appendRoutingTrace, copyModelResolutionChain, copyRoutingTrace } from "./ModelResolutionTrace";
+import { appendModelResolutionTrace, copyModelResolutionChain, copyRoutingTrace } from "./ModelResolutionTrace";
 import { publishModelResolutionTrace, recordUpstreamStreamError } from "./UpstreamExchange";
 import { noteResolutionAppliedFeatures } from "./AppliedFeatures";
 import { attachUpstreamLogContext, getUpstreamLogContext } from "./UpstreamLogContext";
@@ -67,7 +68,6 @@ import type {
 	EstimateInputTokensFn,
 	ExecuteRequestFn,
 	MatchDeploymentPatternFn,
-	GetHealthyDeploymentsFn,
 	DispatchMockPreviousErrorFn,
 } from "./RouterExecutionTypes";
 
@@ -80,7 +80,6 @@ export type {
 	EstimateInputTokensFn,
 	ExecuteRequestFn,
 	MatchDeploymentPatternFn,
-	GetHealthyDeploymentsFn,
 	DispatchMockPreviousErrorFn,
 };
 
@@ -152,15 +151,19 @@ export async function executeWithFallback(
 	request: ExecutionRequest,
 	helpers: ExecutionHelpers,
 ): Promise<Record<string, unknown>> {
-	const req =
-		request.optionalParams["stream"] === true
-			? {
-					...request,
-					streamAbortController: request.streamAbortController ?? new AbortController(),
-					// 每轮解析后只计实际模型组。把 free 这样的入口别名也算一次会挤掉最后一个备用模型。
-					streamAttemptedModels: request.streamAttemptedModels ?? new Set<string>(),
-				}
-			: request;
+	const plan =
+		request.plan ??
+		new RequestFallbackPlan(
+			ctx.maxFallbacks,
+			() => ctx.fallbackHandler.getFallbackPlan(request.model, ctx.maxFallbacks),
+			() => ctx.fallbackHandler.forgetSessionAliasAffinity(),
+		);
+	const req = {
+		...request,
+		plan: plan,
+		streamAbortController:
+			request.streamAbortController ?? (request.optionalParams["stream"] === true ? new AbortController() : undefined),
+	};
 	const clientSignal = currentRequestRoutingContext()?.clientSignal;
 	clientSignal?.throwIfAborted();
 	const streamSignal = req.streamAbortController?.signal;
@@ -168,20 +171,14 @@ export async function executeWithFallback(
 	const { model, messages, optionalParams, fallbackDepth, fallbackModels, previousError, modelResolutionTrace } = req;
 	const effectiveFallbackModels: string[] = fallbackModels.length > 0 ? fallbackModels : [model];
 
-	const {
-		getCandidate,
-		estimateInputTokens,
-		estimateInputTokenUpperBound,
-		executeRequest,
-		matchDeploymentPattern,
-		getHealthyDeployments,
-	} = helpers;
+	const { getCandidate, estimateInputTokens, estimateInputTokenUpperBound, executeRequest, matchDeploymentPattern } = helpers;
 
 	if (fallbackDepth >= ctx.maxFallbacks) {
 		throw previousError ?? new Error(`Max fallback depth (${ctx.maxFallbacks}) reached for model "${model}"`);
 	}
 
 	const modelResolution = ctx.fallbackHandler.resolveModelGroupWithTrace(model);
+	plan.visit(modelResolution.resolvedModel);
 	appendModelResolutionTrace(modelResolutionTrace, fallbackDepth, modelResolution);
 	noteResolutionAppliedFeatures(modelResolution);
 	// 路由已解析：把请求级轨迹发布到请求作用域，在途日志补写器据此补写 alias 展开链与 fallback 决策。
@@ -192,17 +189,9 @@ export async function executeWithFallback(
 	// GAP (MOCK-001): 异步入口 mock_testing_* 钩子抛出的异常（previousError），
 	// 按异常类型路由到对应的专属 fallback chain（对齐 PY async_function_with_retries）。
 	if (previousError !== undefined && fallbackDepth === 0) {
-		// 顺序：CW → CP → general（不传 previousError，因为这是 mock 入口的初始派发）
-		const mockDispatch = tryRouteToFallbackForMock({
-			ctx: ctx,
-			req: req,
-			helpers: helpers,
-			model: model,
-			error: previousError,
-			runExecution: executeWithFallback,
-		});
-		if (mockDispatch) {
-			return mockDispatch;
+		const next = nextFallbackRequest(ctx, req, { error: previousError });
+		if (next) {
+			return executeWithFallback(ctx, next, helpers);
 		}
 		// DIFF-015: 无 general fallback 时，直接 rethrow mock_testing_fallbacks 抛的异常，
 		// 避免被后续 fetch 路径的 TypeError 覆盖（PY 行为：始终抛 InternalServerError）。
@@ -216,20 +205,13 @@ export async function executeWithFallback(
 	const effectiveRetryPolicyOverride: Record<string, RetryPolicy> | undefined = perRequestRetryPolicy ?? ctx.modelGroupRetryPolicy;
 	// DIFF-RT-02: 优先用 FallbackHandler.resolveModelGroup 解析（合并 alias 路径）
 	const resolvedModel = modelResolution.resolvedModel;
-	req.streamAttemptedModels?.add(resolvedModel);
+
 	// GAP 10: 从分布式 cache backend (Redis 等) warm 本地 cooldown 状态
 	const candidateKeys = ctx.deployments.filter((d) => matchDeploymentPattern(d, resolvedModel)).map((d) => getDeploymentKey(d));
 	if (candidateKeys.length > 0) {
 		await ctx.cooldownManager.hydrateFromBackend(candidateKeys);
 	}
-	const candidate = getCandidate(resolvedModel, messages, {
-		remaining: () =>
-			fallbackPlanFor(ctx, req)
-				.slice(req.fallbackCursor ?? 0)
-				.filter((entry) => !req.streamAttemptedModels?.has(entry.resolvedModel))
-				.slice(0, Math.max(0, ctx.maxFallbacks - Math.max(fallbackDepth + 1, req.streamAttemptedModels?.size ?? 0))),
-	});
-
+	const candidate = getCandidate(resolvedModel, messages, { remaining: () => plan.remaining(), attempted: plan.excludedDeployments });
 	if (!candidate) {
 		// 同一次 no-deployments 分支内共用一份冷却快照：fallback trace、最终 429 文案与日志
 		// 必须解释同一个「为什么」，不能一处说没有部署、另一处才给出上游 403。
@@ -247,33 +229,17 @@ export async function executeWithFallback(
 			preCallChecks: ctx.preCallChecks,
 			...(activeCooldowns.length === 0 ? {} : { cooldownContext: buildCooldownDiagnostics(activeCooldowns) }),
 		};
-		// 计划游标保证「同一棵树的所有兄弟候选」按配置顺序推进；fallbackDepth 只是跳数计数器
-		// （max_fallbacks 上限 / 响应头 attemptedFallbacks）。
-		const planned = nextPlannedFallback(ctx, req);
-		if (planned) {
-			const nextFallback = planned.entry;
-			const noDeploymentError = Object.assign(ApiError.noDeploymentsAvailable(resolvedModel, noDeploymentInfo), {
-				name: "NoAvailableDeploymentError",
-			});
-			appendRoutingTrace(modelResolutionTrace, {
-				fromModel: model,
-				toResolution: nextFallback,
-				routingType: "general_fallback",
-				reason: "no_available_deployment",
-				error: noDeploymentError,
-			});
-			return executeWithFallback(
-				ctx,
-				{
-					...req,
-					fallbackDepth: fallbackDepth + 1,
-					model: nextFallback.inputModel,
-					fallbackModels: [...effectiveFallbackModels, nextFallback.resolvedModel],
-					fallbackPlan: fallbackPlanFor(ctx, req),
-					fallbackCursor: planned.cursor,
-				},
-				helpers,
-			);
+		const next = nextFallbackRequest(ctx, req, {
+			local: true,
+			reason: "no_available_deployment",
+			error: Object.assign(ApiError.noDeploymentsAvailable(resolvedModel, noDeploymentInfo), { name: "NoAvailableDeploymentError" }),
+		});
+		if (next) {
+			return executeWithFallback(ctx, next, helpers);
+		}
+		// 本地跳过没有收到新的上游响应，不能覆盖这次请求实际收到的错误。
+		if (previousError) {
+			throw previousError;
 		}
 		// 模型不存在（model_list/alias 无命中、非 deployment id、非 deployment_names，
 		// 且无 fallback——有 fallback 上面已递归）→ 400，对齐 PY route_llm_request
@@ -285,6 +251,7 @@ export async function executeWithFallback(
 		// 抛 RouterRateLimitErrorBasic 携带 cooldown_time + cooldown_list 字段。
 		// 消息文本对齐 PY RouterRateLimitError（types/router.py:688）实测格式。
 		throw new RouterRateLimitErrorBasic(formatNoDeploymentsAvailableMessage(model, noDeploymentInfo), {
+			status_code: 429,
 			model: model,
 			// 无冷却条目时消息回退 Router 默认 cooldown_time，该字段必须同源同值：
 			// 客户端自动重试读的 Retry-After 由它换算，缺省会让「Try again in N seconds」
@@ -321,18 +288,9 @@ export async function executeWithFallback(
 						const error = new ContextWindowExceededError(
 							`Context window exceeded on ${deployment.model_name}: estimated ${estimatedTokens} > ${maxInputTokens}`,
 						);
-						const dispatched = tryRouteToFallback({
-							ctx: ctx,
-							req: req,
-							helpers: helpers,
-							model: model,
-							error: error,
-							deployment: deployment,
-							errorKind: FallbackErrorKind.Categorized,
-							runExecution: executeWithFallback,
-						});
-						if (dispatched) {
-							return dispatched;
+						const next = nextFallbackRequest(ctx, req, { error: error, deployment: deployment });
+						if (next) {
+							return executeWithFallback(ctx, next, helpers);
 						}
 						throw error;
 					}
@@ -357,39 +315,22 @@ export async function executeWithFallback(
 				logger.warn(
 					`Rate limit reached on ${deployment.model_name} (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"}), trying fallback`,
 				);
-				const planned = nextPlannedFallback(ctx, req);
-				if (planned) {
-					const nextFallback = planned.entry;
-					const rateLimitError = Object.assign(
-						new Error(
-							`Rate limit reached on ${deployment.model_name} (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"})`,
-						),
-						{ name: "RateLimitError", statusCode: 429 },
-					);
-					appendRoutingTrace(modelResolutionTrace, {
-						fromModel: model,
-						toResolution: nextFallback,
-						routingType: "general_fallback",
-						reason: "rate_limit",
-						error: rateLimitError,
-						attemptedDeployment: deployment.model_name,
-					});
-					return executeWithFallback(
-						ctx,
-						{
-							...req,
-							fallbackDepth: fallbackDepth + 1,
-							model: nextFallback.inputModel,
-							fallbackModels: [...effectiveFallbackModels, nextFallback.resolvedModel],
-							fallbackPlan: fallbackPlanFor(ctx, req),
-							fallbackCursor: planned.cursor,
-						},
-						helpers,
-					);
-				}
-				throw new Error(
-					`Rate limit exceeded on ${deployment.model_name} and no fallback available (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"})`,
+				const rateLimitError = Object.assign(
+					new Error(
+						`Rate limit exceeded on ${deployment.model_name} and no fallback available (rpm=${usage.rpm}/${rpmLimit ?? "-"}, tpm=${usage.tpm}/${tpmLimit ?? "-"})`,
+					),
+					{ name: "RateLimitError", statusCode: 429 },
 				);
+				const next = nextFallbackRequest(ctx, req, {
+					local: true,
+					error: rateLimitError,
+					reason: "rate_limit",
+					deployment: deployment,
+				});
+				if (next) {
+					return executeWithFallback(ctx, next, helpers);
+				}
+				throw previousError ?? rateLimitError;
 			}
 			rpmSlotPreReserved = true;
 		}
@@ -411,31 +352,6 @@ export async function executeWithFallback(
 		}
 	};
 	const startTime = Date.now();
-	let retryAfterHeader: string | undefined;
-	let originalError: Error | null = null;
-	const recordFailure = (error: Error, retryAfterHeader?: string): void => {
-		// DIFF-008: 同模型组部署数（与 Router._countSameGroupDeployments 等价）
-		const targetGroup = getModelGroupName(deployment);
-		const sameGroupCount = ctx.deployments.filter((d) => getModelGroupName(d) === targetGroup).length;
-
-		const decision = buildCooldownDecision({
-			deployment: deployment,
-			error: error,
-			sameGroupCount: sameGroupCount,
-			retryAfterHeader: retryAfterHeader,
-			// PY deployment_callback_on_failure：缺省冷却时长取 router.cooldown_time
-			// （litellm/router.py:6176-6180 `_time_to_cooldown = self.cooldown_time`），
-			// 与 Router.recordDeploymentFailure 的直连路径一致；retry_after 仅是
-			// 重试退避下限，不能作为冷却缺省（未配置时为 0 导致冷却空操作）。
-			defaultCooldownTimeMs: ctx.cooldownTimeMs,
-			cooldownManager: ctx.cooldownManager,
-			routerAllowedFails: ctx.allowedFails,
-		});
-		if (decision.shouldCooldown) {
-			ctx.cooldownManager.markFailed(depKey, decision.cooldownDurationMs, decision.statusCode, error.message);
-			ctx.cooldownManager.recordFailure(depKey);
-		}
-	};
 
 	try {
 		let lastError: Error | null = null;
@@ -493,82 +409,13 @@ export async function executeWithFallback(
 						resolveDeploymentProvider(deployment),
 					);
 					attachUpstreamLogContext(categorizedError, execResult.upstreamLogContext);
-					lastError = categorizedError;
-					if (originalError === null) {
-						originalError = categorizedError;
+					// 返回非 2xx 和适配器直接抛错必须经过同一重试判断。只保留退避提示，
+					// 避免整组上游响应头进入异常或日志。
+					const retryAfter = extractRetryAfterFromResponse(response);
+					if (retryAfter !== undefined) {
+						Object.assign(categorizedError, { response: { headers: { "retry-after": retryAfter } } });
 					}
-					retryAfterHeader = extractRetryAfterFromResponse(response);
-
-					if (categorizedError instanceof ContextWindowExceededError || categorizedError instanceof ContentPolicyViolationError) {
-						const dispatched = tryRouteToFallback({
-							ctx: ctx,
-							req: req,
-							helpers: helpers,
-							model: model,
-							error: categorizedError,
-							deployment: deployment,
-							errorKind: FallbackErrorKind.Categorized,
-							runExecution: executeWithFallback,
-						});
-						if (dispatched) {
-							return dispatched;
-						}
-					}
-
-					const retryPolicyOverride = hasRequestRetries
-						? undefined
-						: getRetryPolicyOverride(
-								categorizedError,
-								ctx.retryPolicy,
-								model,
-								ctx.modelGroupRetryPolicy,
-								effectiveRetryPolicyOverride,
-							);
-
-					let shouldRetry: boolean;
-					if (retryPolicyOverride !== undefined) {
-						shouldRetry = true;
-					} else {
-						try {
-							shouldRetry = shouldRetryThisError(
-								response.status,
-								model,
-								categorizedError,
-								ctx.fallbackHandler,
-								ctx.deployments.length,
-								getHealthyDeployments(model).length,
-							);
-						} catch (shouldRetryErr) {
-							lastError = shouldRetryErr instanceof Error ? shouldRetryErr : categorizedError;
-							throw lastError;
-						}
-					}
-					if (!shouldRetry) {
-						break;
-					}
-
-					const responseEffectiveMaxRetries = retryPolicyOverride !== undefined ? retryPolicyOverride : maxRetries;
-					maxRetries = responseEffectiveMaxRetries;
-					maxRetriesForHeaders = responseEffectiveMaxRetries;
-					observedRetryLimit = responseEffectiveMaxRetries;
-					if (attempt < responseEffectiveMaxRetries) {
-						invokeRouterCallback(ctx.routerCallbacks, "onRetry", deployment, attempt, categorizedError);
-						const sleepSec = computeSleepBeforeRetry({
-							error: categorizedError,
-							numRetries: attempt,
-							healthyDeployments: getHealthyDeployments(model),
-							allDeployments: ctx.deployments,
-							retryAfterHeader: retryAfterHeader,
-							extractFromError: extractRetryAfterFromError,
-							cooldownTimeMs: ctx.retryAfter * 1000,
-						});
-						if (sleepSec === 0) {
-							continue;
-						} else {
-							await delay(sleepSec * 1000, undefined, { signal: signal });
-						}
-					}
-					continue;
+					throw categorizedError;
 				}
 
 				if (!stream) {
@@ -649,8 +496,7 @@ export async function executeWithFallback(
 								...deployment.litellm_params,
 								...execResult.upstreamLogContext?.request.headers,
 							});
-							const attemptedModels = req.streamAttemptedModels ?? new Set<string>();
-							attemptedModels.add(resolvedModel);
+							const attemptedModels = plan.attempted;
 							if (closingStream || signal?.aborted) {
 								if (!closingStream && signal?.aborted) {
 									const decision = decide({
@@ -662,7 +508,7 @@ export async function executeWithFallback(
 								}
 								return;
 							}
-							recordFailure(streamFailure);
+							recordDeploymentFailure(ctx, ctx.cooldownManager, deployment, streamFailure);
 							invokeRouterCallback(ctx.routerCallbacks, "onFailure", deployment, streamFailure);
 							// 只有已经下发答案内容时才能就地终结；包络/思考阶段断流仍然可以换候选。
 							if (streamSession.answerLocked) {
@@ -681,14 +527,9 @@ export async function executeWithFallback(
 								yield { error: streamFailure.message };
 								return;
 							}
-							// Share attempts across nested streams; siblings must never be replayed.
-							// 计划里已经按深度优先排好兄弟与下游候选，这里只需从游标继续；
-							// 旧的「重新查当前模型的第一层链」会丢掉配置里靠后的兄弟目标。
-							const plan = fallbackPlanFor(ctx, req);
-							// 备用候选也在回答前失败时，保留触发切换的错误。其余错误单独记入上游尝试。
 							const finalFailure = chooseInformativeProviderError(req.previousError, streamFailure);
 							releaseSlot();
-							for (let cursor = req.fallbackCursor ?? 0; cursor < plan.length; cursor++) {
+							while (true) {
 								if (closingStream || signal?.aborted) {
 									if (!closingStream && signal?.aborted) {
 										const decision = decide({
@@ -700,34 +541,13 @@ export async function executeWithFallback(
 									}
 									return;
 								}
-								const nextResolution = plan[cursor]!;
-								if (attemptedModels.has(nextResolution.resolvedModel) || attemptedModels.size >= ctx.maxFallbacks) {
-									continue;
+								const next = nextFallbackRequest(ctx, req, { error: streamFailure, deployment: deployment });
+								if (!next) {
+									break;
 								}
-								attemptedModels.add(nextResolution.resolvedModel);
-								ctx.fallbackHandler.forgetSessionAliasAffinity();
-								appendRoutingTrace(modelResolutionTrace, {
-									fromModel: model,
-									toResolution: nextResolution,
-									routingType: "general_fallback",
-									error: streamFailure,
-									attemptedDeployment: deployment.model_name,
-								});
+								const nextModel = next.fallbackModels.at(-1) ?? next.model;
 								try {
-									const result = await executeWithFallback(
-										ctx,
-										{
-											...req,
-											model: nextResolution.inputModel,
-											fallbackDepth: fallbackDepth + 1,
-											fallbackModels: [...effectiveFallbackModels, nextResolution.resolvedModel],
-											previousError: finalFailure,
-											streamAttemptedModels: attemptedModels,
-											fallbackPlan: plan,
-											fallbackCursor: cursor + 1,
-										},
-										helpers,
-									);
+									const result = await executeWithFallback(ctx, next, helpers);
 									if (result["stream"]) {
 										fallbackStream = result["stream"] as AsyncGenerator<unknown>;
 										const fallbackProtocol =
@@ -737,7 +557,7 @@ export async function executeWithFallback(
 											responseProtocol,
 											fallbackProtocol,
 											model,
-											nextResolution.resolvedModel,
+											nextModel,
 										);
 										for await (const chunk of adapted) {
 											streamSession.observe(chunk);
@@ -769,6 +589,10 @@ export async function executeWithFallback(
 										}
 										return;
 									}
+									if (isPrivacyRejection(failure)) {
+										throw failure;
+									}
+
 									// 候选可能在首帧前失败，不能依赖上面循环里的结果复制来保存路由记录。
 									if (modelResolutionTrace) {
 										publicStreamResult["_fallbackModels"] = [...modelResolutionTrace.fallbackModels];
@@ -780,7 +604,7 @@ export async function executeWithFallback(
 										deployment.litellm_params,
 									);
 									logger.warn(
-										`[Router] 流式 fallback 候选 ${nextResolution.resolvedModel} 失败` +
+										`[Router] 流式 fallback 候选 ${nextModel} 失败` +
 											`（主候选 ${resolvedModel}：${streamFailure.message}）：${fallbackErrorText}`,
 									);
 									if (streamSession.answerLocked) {
@@ -799,13 +623,7 @@ export async function executeWithFallback(
 									}
 								}
 							}
-							const remainingCandidates = plan.some((entry) => !attemptedModels.has(entry.resolvedModel));
-							const reason: StreamFallbackDecision["reason"] =
-								plan.length === 0
-									? "no_fallback_plan"
-									: remainingCandidates && attemptedModels.size >= ctx.maxFallbacks
-										? "max_fallbacks"
-										: "all_candidates_attempted";
+							const reason = plan.exhaustedReason();
 							const decision = decide({
 								outcome: "exhausted",
 								reason: reason,
@@ -887,7 +705,7 @@ export async function executeWithFallback(
 				);
 			} catch (err) {
 				// 隐私策略拒绝的是整条请求：不重试，也不换 fallback 提供方重发一遍。
-				if (err instanceof PrivacyBlockedError) {
+				if (isPrivacyRejection(err)) {
 					throw err;
 				}
 				lastError = err instanceof Error ? err : new Error(String(err));
@@ -900,9 +718,6 @@ export async function executeWithFallback(
 				});
 				if (lastError instanceof RecoveryPendingError) {
 					break;
-				}
-				if (originalError === null) {
-					originalError = lastError;
 				}
 
 				const errWithRetries = lastError as unknown as { num_retries?: unknown };
@@ -920,18 +735,9 @@ export async function executeWithFallback(
 				}
 
 				if (lastError instanceof ContextWindowExceededError || lastError instanceof ContentPolicyViolationError) {
-					const dispatched = tryRouteToFallback({
-						ctx: ctx,
-						req: req,
-						helpers: helpers,
-						model: model,
-						error: lastError,
-						deployment: deployment,
-						errorKind: FallbackErrorKind.Catch,
-						runExecution: executeWithFallback,
-					});
-					if (dispatched) {
-						return dispatched;
+					const next = nextFallbackRequest(ctx, req, { error: lastError, deployment: deployment });
+					if (next) {
+						return executeWithFallback(ctx, next, helpers);
 					}
 				}
 
@@ -944,32 +750,29 @@ export async function executeWithFallback(
 				observedRetryLimit = effectiveMaxRetries;
 
 				if (attempt >= effectiveMaxRetries) {
-					throw originalError ?? lastError;
+					throw lastError;
 				}
 
-				retryAfterHeader = extractRetryAfterFromError(lastError);
-				if (attempt < effectiveMaxRetries) {
-					invokeRouterCallback(ctx.routerCallbacks, "onRetry", deployment, attempt, lastError);
-					const sleepSec = computeSleepBeforeRetry({
-						error: lastError,
-						numRetries: attempt,
-						healthyDeployments: getHealthyDeployments(model),
-						allDeployments: ctx.deployments,
-						retryAfterHeader: retryAfterHeader,
-						extractFromError: extractRetryAfterFromError,
-						cooldownTimeMs: ctx.retryAfter * 1000,
-					});
-					if (sleepSec === 0) {
-						continue;
-					}
-					await delay(sleepSec * 1000, undefined, { signal: signal });
+				const sleepSec = computeSleepBeforeRetry({
+					statusCode: routingErrorStatus(lastError),
+					numRetries: attempt,
+					retryAfterHeader: extractRetryAfterFromError(lastError),
+					minTimeoutMs: ctx.retryAfter * 1000,
+					policyOverride: policyOverride !== undefined,
+					hasReachableFallback: candidate.hasReachableFallback,
+				});
+				if (sleepSec === undefined) {
+					observedRetryLimit = attempt;
+					throw lastError;
 				}
+				invokeRouterCallback(ctx.routerCallbacks, "onRetry", deployment, attempt, lastError);
+				await delay(sleepSec * 1000, undefined, { signal: signal });
 			}
 		}
 
-		throw originalError ?? lastError ?? new Error("Unknown error during completion");
+		throw lastError ?? new Error("Unknown error during completion");
 	} catch (err) {
-		if (err instanceof PrivacyBlockedError) {
+		if (isPrivacyRejection(err)) {
 			throw err;
 		}
 		const error = err instanceof Error ? err : new Error(String(err));
@@ -979,6 +782,22 @@ export async function executeWithFallback(
 		}
 		error.message = redactConfiguredSecrets(error.message, deployment.litellm_params);
 
+		if (error instanceof RecoveryPendingError) {
+			// 订阅账号在本地被跳过，没有消耗上游请求额度。先排除这个部署再选同组，避免重复命中。
+			if (rpmSlotPreReserved) {
+				ctx.tpmRpmLimiter.rollbackReservation(depKey);
+			}
+			plan.excludedDeployments.add(depKey);
+			if (candidate.hasRecoveryAlternative?.("same_group")) {
+				releaseSlot();
+				return executeWithFallback(ctx, req, helpers);
+			}
+			const next = nextFallbackRequest(ctx, req, { error: error, local: true, reason: "no_available_deployment" });
+			if (next) {
+				return executeWithFallback(ctx, next, helpers);
+			}
+			throw previousError ?? error;
+		}
 		ctx.failCalls.set(depKey, (ctx.failCalls.get(depKey) ?? 0) + 1);
 		ctx.totalCalls.set(depKey, (ctx.totalCalls.get(depKey) ?? 0) + 1);
 
@@ -995,33 +814,11 @@ export async function executeWithFallback(
 			ctx.ttft.set(depKey, failureLatencySec * 1000);
 		}
 
-		recordFailure(error, retryAfterHeader);
-
-		const planned = nextPlannedFallback(ctx, req);
-		if (planned) {
-			const nextFallback = planned.entry;
-			appendRoutingTrace(modelResolutionTrace, {
-				fromModel: model,
-				toResolution: nextFallback,
-				routingType: "general_fallback",
-				error: error,
-				attemptedDeployment: deployment.model_name,
-			});
-			return executeWithFallback(
-				ctx,
-				{
-					...req,
-					fallbackDepth: fallbackDepth + 1,
-					model: nextFallback.inputModel,
-					fallbackModels: [...effectiveFallbackModels, nextFallback.resolvedModel],
-					previousError: error,
-					fallbackPlan: fallbackPlanFor(ctx, req),
-					fallbackCursor: planned.cursor,
-				},
-				helpers,
-			);
+		recordDeploymentFailure(ctx, ctx.cooldownManager, deployment, error);
+		const next = nextFallbackRequest(ctx, req, { error: error, deployment: deployment });
+		if (next) {
+			return executeWithFallback(ctx, next, helpers);
 		}
-
 		const maxRetries = observedRetryLimit;
 		const fallbacksList = ctx.fallbackHandler.getFallbackChain(model);
 		const augmented = error as unknown as {
@@ -1037,7 +834,7 @@ export async function executeWithFallback(
 		logger.debug(`track_deployment_metrics: model=${model} total=${ctx.totalCalls.get(depKey)} fail=${ctx.failCalls.get(depKey)}`);
 
 		invokeRouterCallback(ctx.routerCallbacks, "onFailure", deployment, error);
-		throw error;
+		throw chooseInformativeProviderError(previousError, error);
 	} finally {
 		if (!streamOwnsSlot) {
 			releaseSlot();

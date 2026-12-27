@@ -1,4 +1,5 @@
 import express from "express";
+import { getLiveResponse } from "../spend/LiveResponseRegistry";
 import { upstreamExchangeScope } from "../middleware/UpstreamExchangeScope";
 import { MiniMaxProvider } from "../providers/MiniMaxProvider";
 import request from "supertest";
@@ -658,6 +659,65 @@ describe("Chat streaming SpendLog", () => {
 		expect(response.status).toBe(200);
 		expect(response.text).toContain('"cost":0.12');
 	});
+	it("链耗尽时保留已知的限流分类并归账到最后实际部署", async () => {
+		const provider = baseProvider({
+			streamResponse: async function* () {
+				yield { error: { message: "unknown upstream failure" } };
+			},
+		});
+		const { app, router } = buildApp(
+			provider,
+			jest.fn((model: string) => (model === "chat-group" ? "other" : null)),
+		);
+		const primary = router.getAvailableDeployment();
+		router.getAvailableDeployment.mockImplementation((model: string) =>
+			model === "chat-group"
+				? primary
+				: { provider, deployment: { ...primary.deployment, model_name: model, model_info: { id: "other" } } },
+		);
+		jest.mocked(global.fetch)
+			.mockReset()
+			.mockResolvedValueOnce(new Response('{"error":"rate limited"}', { status: 429 }))
+			.mockResolvedValueOnce(new Response("stream"));
+		const response = await request(app)
+			.post("/v1/chat/completions")
+			.send({ model: "chat-group", messages: [{ role: "user", content: "hi" }], stream: true });
+		expect(response.text).toContain('"code":"rate_limit_exceeded"');
+		expect(spendSpy).toHaveBeenCalledTimes(1);
+		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({ status: SpendLogStatus.Failure, model_id: "other" });
+	});
+
+	it.each(["连接", "接收流"])("%s时取消仍然结算一次并释放预算，不转发给下一个模型", async (stage) => {
+		const aborted = new DOMException("cancelled", "AbortError");
+		const { app, router } = buildApp(
+			baseProvider({
+				streamResponse: async function* () {
+					yield { choices: [{ index: 0, delta: { role: "assistant" } }] };
+					throw aborted;
+				},
+			}),
+			jest.fn().mockReturnValue("other"),
+		);
+		const release = jest
+			.spyOn(SpendReservationLedger, "releaseSpend")
+			.mockResolvedValue({ status: "released", requestId: "request-1", reserved: 0, actual: null });
+		if (stage === "连接") {
+			jest.mocked(global.fetch).mockRejectedValueOnce(aborted);
+		}
+		await request(app)
+			.post("/v1/chat/completions")
+			.send({ model: "chat-group", messages: [{ role: "user", content: "hi" }], stream: true });
+		expect(spendSpy).toHaveBeenCalledTimes(1);
+		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
+			status: SpendLogStatus.Aborted,
+			metadata: { termination_reason: "client_disconnected" },
+		});
+		expect(getLiveResponse(spendSpy.mock.calls[0]![1].request_id)).toBeUndefined();
+		expect(release).toHaveBeenCalledTimes(1);
+		expect(router.markFailed).not.toHaveBeenCalled();
+		expect(global.fetch).toHaveBeenCalledTimes(1);
+	});
+
 	it("tries sibling fallback before first output and records only the successful deployment", async () => {
 		let attempts = 0;
 		const provider = baseProvider({
@@ -673,6 +733,8 @@ describe("Chat streaming SpendLog", () => {
 		});
 		const next = jest.fn((model: string, index: number) => (model === "chat-group" ? (["fb1", "fb2"][index] ?? null) : null));
 		const { app, router } = buildApp(provider, next);
+		const forget = jest.fn();
+		Object.assign(router, { forgetSessionAliasAffinity: forget });
 		router.getAvailableDeployment.mockImplementation((model: string) => ({
 			provider: provider,
 			deployment: {
@@ -688,6 +750,7 @@ describe("Chat streaming SpendLog", () => {
 		expect(response.text).toContain("recovered");
 		expect(response.text).not.toContain('"error"');
 		expect(attempts).toBe(3);
+		expect(forget).toHaveBeenCalledTimes(2);
 		expect(spendSpy).toHaveBeenCalledTimes(1);
 		expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({ model_id: "fb2", status: SpendLogStatus.Success });
 	});

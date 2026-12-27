@@ -156,15 +156,17 @@ export function estimateAnthropicChatInputTokens(
 
 /**
  * 用 Chat 上游错误正文构造与原生路径一致的失败异常。
- * @param status - 上游 HTTP 状态码
+ * @param response - 上游响应，保留状态和重试提示
  * @param body - 已读取的错误响应正文
  * @param attempt - 当前 attempt（用于脱敏凭据）
  */
-function chatUpstreamError(status: number, body: unknown, attempt: UpstreamAttempt): ProviderUpstreamError {
+function chatUpstreamError(response: Response, body: unknown, attempt: UpstreamAttempt): ProviderUpstreamError {
+	const status = response.status;
 	const errorBody = describeUpstreamErrorBody(body);
 	return new ProviderUpstreamError(
 		status,
 		`Provider 返回错误 (${status}): ${redactConfiguredSecrets(errorBody, { ...attempt.deployment.litellm_params, ...attempt.upstreamHeaders }).slice(0, 200)}`,
+		response.headers,
 	);
 }
 
@@ -249,7 +251,7 @@ export async function openAnthropicChatStream(
 	const response = execution.response;
 	onUpstreamContext?.(createUpstreamLogContext(request, response, execution.body, attempt.deployment));
 	if (!response.ok) {
-		throw chatUpstreamError(response.status, execution.body, attempt);
+		throw chatUpstreamError(response, execution.body, attempt);
 	}
 	return translateAnthropicChatStream(attempt, response, {
 		model: context.requestedModel,
@@ -284,7 +286,7 @@ export async function completeAnthropicChatAttempt(
 	const response = execution.response;
 	if (!response.ok) {
 		onUpstreamContext?.(createUpstreamLogContext(request, response, execution.body, attempt.deployment));
-		throw chatUpstreamError(response.status, execution.body, attempt);
+		throw chatUpstreamError(response, execution.body, attempt);
 	}
 	const raw = (await response.json()) as unknown;
 	onUpstreamContext?.(createUpstreamLogContext(request, response, raw, attempt.deployment));

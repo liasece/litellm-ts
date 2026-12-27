@@ -149,6 +149,20 @@ describe("native Anthropic streaming SpendLog", () => {
 		jest.restoreAllMocks();
 	});
 
+	it.each([true, false])("上游要求等待 120 秒时，冷却决策和客户端同时收到该时间 (stream=%s)", async (stream) => {
+		const app = buildApp();
+		const router = (app as unknown as { __router: { recordDeploymentFailure: jest.Mock } }).__router;
+		jest.spyOn(global, "fetch").mockResolvedValueOnce(
+			new Response('{"error":"busy"}', { status: 429, headers: { "retry-after": "120" } }),
+		);
+		const response = await request(app)
+			.post("/v1/messages")
+			.send({ model: "native-group", max_tokens: 10, messages: [{ role: "user", content: "hello" }], stream });
+		expect(router.recordDeploymentFailure.mock.calls[0]?.[1]).toMatchObject({ retryAfterSeconds: 120 });
+		expect(response.status).toBe(429);
+		expect(response.headers["retry-after"]).toBe("120");
+	});
+
 	it.each([
 		{ stream: false, failure: "http" },
 		{ stream: true, failure: "http" },

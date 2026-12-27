@@ -95,6 +95,7 @@ type AccountDecision =
 	| {
 			readonly account: undefined;
 			readonly pendingVerification: readonly string[];
+			readonly reason?: string;
 	  };
 
 /** 平滑加权轮询的当前权重。 */
@@ -271,17 +272,26 @@ export class SubscriptionAccountScheduler {
 	): AccountDecision {
 		const { exclude, model, allocation } = options;
 		const now = Date.now();
+		// 每次选号重新读取额度快照，耗尽期间不向该账号发送探针。快照过期或刷新后，
+		// 该账号自然回到原有的模型级冷却和探测流程，不因本地退回而另起一轮部署冷却。
+		const blocked = this._blocking?.(source, now);
 		const stable: SubscriptionAccount[] = [];
 		const probation: SubscriptionAccount[] = [];
+		const exhausted: SubscriptionAccount[] = [];
 		const probes: string[] = [];
 		for (const account of candidates) {
 			if (account.disabled || account.weight <= 0 || exclude?.has(account.id)) {
 				continue;
 			}
 			const cooldown = this._effectiveCooldown(source, account.id, model);
-			if (!cooldown) {
+			if (cooldown && cooldown.until > now) {
+				continue;
+			}
+			if (blocked?.has(account.id)) {
+				exhausted.push(account);
+			} else if (!cooldown) {
 				stable.push(account);
-			} else if (cooldown.until <= now) {
+			} else {
 				// 到期只表示允许探测。直到探测或最后选择的真实请求成功，原冷却条目仍保留。
 				probation.push(account);
 				if ((this._retryProbeAt.get(cooldown) ?? 0) <= now) {
@@ -289,17 +299,19 @@ export class SubscriptionAccountScheduler {
 				}
 			}
 		}
-		if (stable.length === 0 && probation.length > 0 && hasAlternative()) {
-			return { account: undefined, pendingVerification: probes };
+		if (stable.length === 0 && hasAlternative()) {
+			if (probation.length > 0) {
+				return { account: undefined, pendingVerification: probes };
+			}
+			if (exhausted.length > 0) {
+				return { account: undefined, pendingVerification: [], reason: "订阅账号额度已用尽" };
+			}
+			if (candidates.some((account) => !account.disabled && account.weight > 0 && !exclude?.has(account.id))) {
+				return { account: undefined, pendingVerification: [], reason: "订阅账号仍处于冷却中" };
+			}
 		}
-		// 额度闸门：额度已经确定用尽的账号直接不参与；但如果它把所有人都挡住了，说明这份
-		// 额度视图很可能已经过期或不准确（额度接口抖动、多窗口口径不同），此时宁可试一次
-		// 也不要把整个模型判死，由调用方记录告警并触发一次额度刷新。
-		const blocked = this._blocking?.(source, now);
-		const base = stable.length > 0 ? stable : probation;
-		const open = blocked === undefined || blocked.size === 0 ? base : base.filter((account) => !blocked.has(account.id));
-		const quotaFallback = open.length === 0 && base.length > 0;
-		const usable = quotaFallback ? base : open;
+		const quotaFallback = stable.length === 0 && probation.length === 0 && exhausted.length > 0;
+		const usable = stable.length > 0 ? stable : probation.length > 0 ? probation : exhausted;
 		const pendingVerification = stable.length > 0 && probes.length > 0 ? probes : undefined;
 		if (usable.length === 0) {
 			const cooling = candidates.filter((account) => (this._effectiveCooldown(source, account.id, model)?.until ?? 0) > now);
@@ -309,11 +321,7 @@ export class SubscriptionAccountScheduler {
 				const reasons = [
 					...new Set(
 						cooling
-							.map(
-								(candidate) =>
-									this._cooldown.get(this._cooldownKey(source, candidate.id))?.reason ??
-									(model ? this._cooldown.get(this._modelCooldownKey(source, candidate.id, model))?.reason : undefined),
-							)
+							.map((candidate) => this._effectiveCooldown(source, candidate.id, model)?.reason)
 							.filter((reason): reason is string => typeof reason === "string" && reason.length > 0),
 					),
 				];

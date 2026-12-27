@@ -31,15 +31,18 @@ function parsePayload(raw: string): ProtocolPayload {
  * 逐条读取 SSE 流。
  * @param stream - 上游响应体
  * @param onRead - 可选的单次读取等待观测（毫秒），不含调用方消费时间
+ * @param onWireFrame - 同协议转发时保留原始帧。调用方检查过事件且未终止读取后才交付，包括无数据的注释心跳。
  * @yields 解析后的协议事件
  */
 export async function* readSseEvents(
 	stream: ReadableStream<Uint8Array>,
 	onRead?: (durationMs: number) => void,
+	onWireFrame?: (frame: string) => void,
 ): AsyncGenerator<ProtocolEvent> {
 	const reader = stream.getReader();
 	const decoder = new TextDecoder();
 	let buffer = "";
+	let wireFrame = "";
 	let eventName: string | undefined;
 	let dataLines: string[] = [];
 
@@ -66,6 +69,9 @@ export async function* readSseEvents(
 			buffer += decoder.decode(value, { stream: true });
 			let newlineIndex = buffer.indexOf("\n");
 			while (newlineIndex >= 0) {
+				if (onWireFrame) {
+					wireFrame += buffer.slice(0, newlineIndex + 1);
+				}
 				let line = buffer.slice(0, newlineIndex);
 				buffer = buffer.slice(newlineIndex + 1);
 				if (line.endsWith("\r")) {
@@ -75,6 +81,10 @@ export async function* readSseEvents(
 					const event = dispatch();
 					if (event !== undefined) {
 						yield event;
+					}
+					if (onWireFrame) {
+						onWireFrame(wireFrame);
+						wireFrame = "";
 					}
 				} else if (!line.startsWith(":")) {
 					const colon = line.indexOf(":");
@@ -105,6 +115,9 @@ export async function* readSseEvents(
 		const tail = dispatch();
 		if (tail !== undefined) {
 			yield tail;
+		}
+		if (onWireFrame && (wireFrame || buffer)) {
+			onWireFrame(wireFrame + buffer);
 		}
 	} finally {
 		reader.releaseLock();

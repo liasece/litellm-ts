@@ -25,9 +25,15 @@ import { noteRequestAliasAllocation, runWithRequestRoutingContext } from "../../
 import { runWithAppliedFeatures, snapshotAppliedFeatures } from "../../router/AppliedFeatures";
 import { logger } from "../../core/utils/logger";
 import { ApiError } from "../../core/api/ApiError";
-import { runWithRecoveryAlternative, RecoveryPendingError } from "../../router/RecoveryRoute";
+import { RecoveryPendingError } from "../../core/api/ProviderErrorPriority";
+import { runWithRecoveryAlternative, runRecoveryProbe } from "../../router/RecoveryRoute";
 import { createRequestTrace, runWithRequestTrace } from "../../observability/RequestTrace";
-import { DEFAULT_RECOVERY_PROBATION_MS, RECOVERY_PROBE_MAX_OUTPUT_TOKENS, RECOVERY_PROBE_PROMPT } from "../../shared/RecoveryProbe";
+import {
+	recoveryProbeTimeoutMs,
+	DEFAULT_RECOVERY_PROBATION_MS,
+	RECOVERY_PROBE_MAX_OUTPUT_TOKENS,
+	RECOVERY_PROBE_PROMPT,
+} from "../../shared/RecoveryProbe";
 import type { SubscriptionAccount, SubscriptionProviderAdapter, SubscriptionSource } from "./types";
 import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
 import { wireDialect } from "../../protocol/dialect";
@@ -725,6 +731,176 @@ describe("冷却到期后的账号恢复探针", () => {
 		jest.setSystemTime(new Date(Date.now() + 60_001));
 	}
 
+	it("额度尚未重置时有后备就跳过，到期后验证同一模型，不能将本地退回算成上游失败", async () => {
+		jest.useFakeTimers();
+		const only = account("only.json");
+		const quota = new QuotaAvailability();
+		const { bridge, scheduler } = harness([only], { quota });
+		expireCooldown(scheduler, only.id);
+		quota.markExhausted("commandcode", only.id, Date.now() + 60_000, "quota");
+		const stub = stubSplitFetch({
+			real: { status: 200, body: { id: "ok" } },
+			probe: [{ status: 200, body: { id: "ok" } }],
+		});
+		const request = () =>
+			runWithRecoveryAlternative(
+				() => true,
+				() => bridge.execute(REQUEST),
+			);
+		try {
+			await expect(request()).rejects.toThrow("额度已用尽");
+			await bridge.settleRecoveryProbes();
+			expect(stub.probeCalls).toHaveLength(0);
+			expect(stub.realCalls).toHaveLength(0);
+			jest.setSystemTime(Date.now() + 60_001);
+			await expect(request()).rejects.toThrow(RecoveryPendingError);
+			await bridge.settleRecoveryProbes();
+			await expect(request()).resolves.toMatchObject({ response: { status: 200 } });
+			expect(stub.probeCalls).toHaveLength(1);
+			expect(stub.realCalls).toHaveLength(1);
+		} finally {
+			stub.restore();
+			jest.useRealTimers();
+		}
+	});
+
+	it("短请求和真实调用的 HTTP 200 限流信封都不能清掉账号冷却", async () => {
+		jest.useFakeTimers();
+		const only = account("only.json");
+		const { bridge, scheduler } = harness([only]);
+		const error = { status: 200, body: { error: { status_code: 429, message: "rate limit" } } };
+		const stub = stubSplitFetch({ real: error, probe: [error] });
+		const request = () =>
+			runWithRecoveryAlternative(
+				() => true,
+				() => bridge.execute(REQUEST, { readJson: false }),
+			);
+		try {
+			await expect(request()).resolves.toMatchObject({ response: { status: 429 } });
+			await expect(request()).rejects.toThrow(RecoveryPendingError);
+			jest.setSystemTime(Date.now() + 30_001);
+			await expect(request()).rejects.toThrow(RecoveryPendingError);
+			await bridge.settleRecoveryProbes();
+			expect(scheduler.cooldown("commandcode", only.id)).toMatchObject({ status: 429, model: MODEL });
+			expect(stub.realCalls).toHaveLength(1);
+			expect(stub.probeCalls).toHaveLength(1);
+		} finally {
+			stub.restore();
+			jest.useRealTimers();
+		}
+	});
+
+	it("仅提供 Responses 事件流的订阅可以通过短探测恢复，且每个计划只收尾一次", async () => {
+		jest.useFakeTimers();
+		const only = account("only.json");
+		const settled = jest.fn();
+		const { bridge, scheduler } = harness([only], {
+			route: () => wireDialect("fake.responses", "responses"),
+			planOverride: (context) => ({
+				url: "https://upstream.test/responses",
+				method: "POST",
+				headers: {},
+				body: context.upstreamBody,
+				stream: true,
+				aggregateSse: true,
+				protocol: "responses",
+				model: context.model,
+				onResponseSettled: settled,
+			}),
+		});
+		expireCooldown(scheduler, only.id);
+		const fetch = jest.spyOn(globalThis, "fetch").mockImplementation(
+			async () =>
+				new Response('data: {"type":"response.completed","response":{"status":"completed","id":"ok","output":[]}}\n\n', {
+					headers: { "content-type": "text/event-stream" },
+				}),
+		);
+		const request = () =>
+			runWithRecoveryAlternative(
+				() => true,
+				() =>
+					bridge.execute({
+						...REQUEST,
+						url: "litellm-subscription://commandcode/responses",
+						body: { model: MODEL, input: "hi" },
+					}),
+			);
+		try {
+			await expect(request()).rejects.toThrow(RecoveryPendingError);
+			await bridge.settleRecoveryProbes();
+			expect(settled).toHaveBeenCalledTimes(1);
+			await expect(request()).resolves.toMatchObject({ response: { status: 200 }, body: { id: "ok" } });
+			expect(settled).toHaveBeenCalledTimes(2);
+			expect(fetch).toHaveBeenCalledTimes(2);
+		} finally {
+			fetch.mockRestore();
+			jest.useRealTimers();
+		}
+	});
+
+	it("收尾钩子卡住时探测有截止时间，名额可重用且迟到的成功不放行", async () => {
+		jest.useFakeTimers();
+		const only = account("only.json");
+		let release: () => void = () => undefined;
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const settled = jest.fn().mockReturnValueOnce(held);
+		const { bridge, scheduler } = harness([only], {
+			planOverride: (context) => ({
+				url: "https://upstream.test/chat",
+				method: "POST",
+				headers: {},
+				body: context.upstreamBody,
+				stream: false,
+				protocol: "chat",
+				model: context.model,
+				onResponseSettled: settled,
+			}),
+		});
+		expireCooldown(scheduler, only.id);
+		const stub = stubSplitFetch({ real: { status: 200, body: { id: "ok" } }, probe: [{ status: 200, body: { id: "probe-ok" } }] });
+		const request = () =>
+			runWithRecoveryAlternative(
+				() => true,
+				() => bridge.execute(REQUEST),
+			);
+		try {
+			await expect(request()).rejects.toThrow(RecoveryPendingError);
+			await jest.advanceTimersByTimeAsync(recoveryProbeTimeoutMs() + 1);
+			await bridge.settleRecoveryProbes();
+			release();
+			await jest.advanceTimersByTimeAsync(1);
+			expect(scheduler.cooldown("commandcode", only.id)?.status).toBe(503);
+			jest.setSystemTime(Date.now() + 10_001);
+			await expect(request()).rejects.toThrow(RecoveryPendingError);
+			await bridge.settleRecoveryProbes();
+			expect(stub.probeCalls).toHaveLength(2);
+			expect(stub.realCalls).toHaveLength(0);
+		} finally {
+			release();
+			stub.restore();
+			jest.useRealTimers();
+		}
+	});
+
+	it("部署探测选中稳定账号时不会再派生第二个账号探测", async () => {
+		jest.useFakeTimers();
+		const recovering = account("recovering.json");
+		const { bridge, scheduler } = harness([recovering, account("healthy.json")]);
+		expireCooldown(scheduler, recovering.id);
+		const stub = stubFetch([{ status: 200, body: { id: "ok" } }]);
+		try {
+			await runRecoveryProbe(() => bridge.execute(REQUEST));
+			await bridge.settleRecoveryProbes();
+			expect(stub.calls).toHaveLength(1);
+			expect(scheduler.selectForRequest("commandcode", "", [recovering], () => true, { model: MODEL }).account).toBeUndefined();
+		} finally {
+			stub.restore();
+			jest.useRealTimers();
+		}
+	});
+
 	it("真实请求照常选可用账号，探针在后台用最小请求验证并通过后清冷却", async () => {
 		jest.useFakeTimers();
 		try {
@@ -1208,6 +1384,82 @@ describe("上游停用与请求体编码", () => {
 			});
 		} finally {
 			stub.mockRestore();
+		}
+	});
+
+	it("同协议 Chat 直到流读完才确认成功，流内 429 按调度模型冷却且不重复发送", async () => {
+		const only = account("only.json");
+		const settled = jest.fn();
+		const { bridge, scheduler } = harness([only], {
+			planOverride: (context) => ({
+				url: "https://upstream.test/chat",
+				method: "POST",
+				headers: {},
+				body: context.upstreamBody,
+				stream: true,
+				protocol: "chat",
+				model: "provider-renamed-model",
+				onResponseSettled: settled,
+			}),
+		});
+		let fail: () => void = () => undefined;
+		const stream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				fail = () => {
+					controller.enqueue(new TextEncoder().encode('data: {"error":{"status_code":429,"message":"rate limit"}}\n\n'));
+					controller.close();
+				};
+			},
+		});
+		const stub = jest
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response(stream, { headers: { "content-type": "text/event-stream" } }));
+		try {
+			const result = await bridge.execute({ ...REQUEST, stream: true });
+			expect(settled).not.toHaveBeenCalled();
+			fail();
+			await expect(result.response.text()).rejects.toThrow("rate limit");
+			expect(settled).toHaveBeenCalledTimes(1);
+			expect(scheduler.cooldown("commandcode", only.id)).toMatchObject({ status: 429, model: REQUEST.model });
+			await expect(bridge.execute(REQUEST)).rejects.toThrow("冷却中");
+			expect(stub).toHaveBeenCalledTimes(1);
+		} finally {
+			stub.mockRestore();
+		}
+	});
+
+	it("下游取消同协议流时关闭上游并释放计划，不能按 200 响应头提前恢复账号", async () => {
+		jest.useFakeTimers();
+		const only = account("only.json");
+		const settled = jest.fn();
+		const cancel = jest.fn();
+		const { bridge, scheduler } = harness([only], {
+			planOverride: (context) => ({
+				url: "https://upstream.test/chat",
+				method: "POST",
+				headers: {},
+				body: context.upstreamBody,
+				stream: true,
+				protocol: "chat",
+				model: context.model,
+				onResponseSettled: settled,
+			}),
+		});
+		scheduler.markFailure("commandcode", only.id, 429, 1000, REQUEST.model);
+		jest.setSystemTime(Date.now() + 1001);
+		const stub = jest
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response(new ReadableStream({ cancel }), { headers: { "content-type": "text/event-stream" } }));
+		try {
+			const result = await bridge.execute({ ...REQUEST, stream: true });
+			await result.response.body!.cancel();
+			await jest.advanceTimersByTimeAsync(0);
+			expect(cancel).toHaveBeenCalledTimes(1);
+			expect(settled).toHaveBeenCalledTimes(1);
+			expect(scheduler.selectForRequest("commandcode", "", [only], () => true, { model: REQUEST.model }).account).toBeUndefined();
+		} finally {
+			stub.mockRestore();
+			jest.useRealTimers();
 		}
 	});
 

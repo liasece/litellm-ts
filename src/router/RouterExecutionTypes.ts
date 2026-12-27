@@ -11,7 +11,8 @@ import type { AllowedFailsPolicy, Deployment, RetryPolicy, RouterCallbacks } fro
 import type { ProviderConfig } from "../types/provider";
 import type { CooldownManager } from "./CooldownManager";
 import type { TPMRPMLimiter } from "./TPMRPMLimiter";
-import type { FallbackHandler, FallbackPlanEntry } from "./FallbackHandler";
+import type { RequestFallbackPlan } from "./FallbackPlanCursor";
+import type { FallbackHandler } from "./FallbackHandler";
 import type { ModelResolutionTraceCollector } from "./ModelResolutionTrace";
 import type { UpstreamLogContext } from "../types/upstreamLog";
 import type { ProviderResponseProtocol } from "../types/provider";
@@ -101,17 +102,10 @@ export interface ExecutionRequest {
 	fallbackModels: string[];
 	/** 上一轮执行的异常（mock 入口或 catch 块捕获） */
 	previousError?: Error;
-	/**
-	 * 请求级 fallback 计划：首个 hop 按原始请求模型展开整棵 fallback 树，
-	 * 之后跨递归复用，保证每个失败分支都沿同一顺序换候选。
-	 */
-	fallbackPlan?: FallbackPlanEntry[];
-	/** 计划中下一个待尝试候选的下标；每消费一个候选推进一次。 */
-	fallbackCursor?: number;
+	/** 所有换组分支共用原始请求的计划。 */
+	plan?: RequestFallbackPlan;
 	/** 请求级 alias 解析轨迹，由 endpoint 创建并跨递归复用。 */
 	modelResolutionTrace?: ModelResolutionTraceCollector;
-	/** Shared visited set prevents recursive streams from replaying failed sibling groups. */
-	streamAttemptedModels?: Set<string>;
 	/** Abort pending connections and reads across the entire streaming fallback chain. */
 	streamAbortController?: AbortController;
 }
@@ -121,7 +115,12 @@ export type GetCandidateFn = (
 	model: string,
 	messages: { role: string; content: string | null }[],
 	route?: RecoveryRoute,
-) => { deployment: Deployment; provider: ProviderConfig; hasRecoveryAlternative?: () => boolean } | null;
+) => {
+	deployment: Deployment;
+	provider: ProviderConfig;
+	hasRecoveryAlternative?: (scope?: "same_group") => boolean;
+	hasReachableFallback?: () => boolean;
+} | null;
 
 /** 实时计算 estimated tokens 的回调 */
 export type EstimateInputTokensFn = (messages: { role: string; content: string | null }[]) => number;
@@ -147,10 +146,7 @@ export type ExecuteRequestFn = (
 /** pattern match 抽象（用于 hydrateFromBackend 时过滤 candidate deployments） */
 export type MatchDeploymentPatternFn = (dep: Deployment, model: string) => boolean;
 
-/** 获取当前组 healthy 部署（hydrate + filter）。Router._getDeploymentsForModel 同等。 */
-export type GetHealthyDeploymentsFn = (model: string) => Deployment[];
-
-/** executeWithFallback 注入的全部回调（聚合 5 个 helper 引用） */
+/** 执行一次候选所需的路由与传输操作。 */
 export interface ExecutionHelpers {
 	/** 选取一个可用 deployment + provider */
 	getCandidate: GetCandidateFn;
@@ -165,8 +161,6 @@ export interface ExecutionHelpers {
 	executeRequest: ExecuteRequestFn;
 	/** deployment pattern match（hydrateFromBackend 过滤 candidate 用） */
 	matchDeploymentPattern: MatchDeploymentPatternFn;
-	/** 当前模型组健康部署列表（backoff 决策与 shouldRetry 判定） */
-	getHealthyDeployments: GetHealthyDeploymentsFn;
 }
 
 /**

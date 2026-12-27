@@ -4,8 +4,7 @@
  * 对外暴露 completion / acompletion / getAvailableDeployment；
  * 内部 _executeWithFallback 主循环委托给 RouterExecution.executeWithFallback。
  *
- * DIFF-T18: 7 个内部 helper（shouldRetryThisError / timeToSleepBeforeRetry / ...）
- * 抽到 RouterTestDelegates.ts；Router.ts 只保留公共 API 与 execute 主循环编排。
+ * 候选顺序由 FallbackHandler 展开，请求级去重和跳数上限由 RequestFallbackPlan 管理。
  */
 import { stripRoutingMetadata } from "../core/api/RoutingMetadata";
 import { countInputTokens, countInputTokenUpperBound } from "../core/utils/inputTokens";
@@ -55,7 +54,7 @@ import {
 	isThinkingReplayRejection,
 } from "../providers/compatibility/DeepSeekReasoningReplay";
 import { RouterCompletionSyncRemovedError } from "../core/api/RouterErrors";
-import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
+import { getDeploymentKey } from "./RouterModelGroupCache";
 import {
 	recoveryProbeTimeoutMs,
 	RECOVERY_PROBE_MAX_OUTPUT_TOKENS,
@@ -64,7 +63,7 @@ import {
 	stripReasoningControls,
 } from "../shared/RecoveryProbe";
 import { llmRecoveryProbesTotal } from "../observability/MetricCatalog";
-import { buildCooldownDecision } from "./RouterExecutor";
+import { recordDeploymentFailure } from "./RouterExecutor";
 import type { NoDeploymentsErrorInfo } from "../core/api/ApiError";
 import { buildCooldownDiagnostics } from "./CooldownDiagnostics";
 import { ApiError } from "../core/api/ApiError";
@@ -129,7 +128,8 @@ interface ExecResult {
 }
 
 interface AvailDeployment {
-	hasRecoveryAlternative?: () => boolean;
+	hasRecoveryAlternative?: (scope?: "same_group") => boolean;
+	hasReachableFallback?: () => boolean;
 	deployment: Deployment;
 	provider: ProviderConfigType;
 }
@@ -1171,10 +1171,6 @@ export class Router {
 		return false;
 	}
 
-	private _getHealthyDeploymentsForGroup(model: string): Deployment[] {
-		return this._runtimeState().deployments.filter((d) => d.model_name === model && this._stable(d));
-	}
-
 	/**
 	 * 将 deployment 复制为仅供本次出站使用的已解析副本。运行期凭据优先于 inline 参数，
 	 * 但引用名绝不传递给 provider；原 deployment 保持可供管理端展示的配置原样。
@@ -1299,9 +1295,15 @@ export class Router {
 			deployment.litellm_params.custom_llm_provider,
 			deployment.litellm_params,
 		);
-		const hasRecoveryAlternative = () =>
-			group.some((dep) => dep !== selected && !route?.attempted?.has(getDeploymentKey(dep)) && this._stable(dep)) || hasFallback();
-		return { deployment: deployment, provider: provider, hasRecoveryAlternative: hasRecoveryAlternative };
+		const hasRecoveryAlternative = (scope?: "same_group") =>
+			group.some((dep) => dep !== selected && !route?.attempted?.has(getDeploymentKey(dep)) && this._stable(dep)) ||
+			(scope !== "same_group" && hasFallback());
+		return {
+			deployment: deployment,
+			provider: provider,
+			hasRecoveryAlternative: hasRecoveryAlternative,
+			hasReachableFallback: hasFallback,
+		};
 	}
 
 	/**
@@ -1544,7 +1546,6 @@ export class Router {
 				estimateInputTokenUpperBound: (msgs) => countInputTokenUpperBound(msgs, optionalParams["tools"]),
 				executeRequest: (prov, dep, msgs, params, signal) => this._executeRequest(prov, dep, msgs, params, signal),
 				matchDeploymentPattern: (dep, m) => this._matchDeploymentPattern(dep, m),
-				getHealthyDeployments: (m) => this._getHealthyDeploymentsForGroup(m),
 			},
 		);
 	}
@@ -1736,47 +1737,20 @@ export class Router {
 	}
 
 	/**
-	 * 直连端点（Anthropic Messages 手工 fetch 路径）单 deployment 调用成功后登记：
-	 * 重置连续失败计数。迟到的成功不能解除更新的冷却，和 RouterExecution 使用同一套 CooldownManager
-	 * 调用（clearCooldown + recordSuccess），端侧不得自造重复逻辑。
-	 * @param deployment - 成功的 deployment（来自 getAvailableDeployment）
+	 * 真实调用成功后重置连续失败计数，迟到的成功不能解除更新的冷却。
+	 * @param deployment - 实际成功的部署
 	 */
 	recordDeploymentSuccess(deployment: Deployment): void {
-		const depKey = getDeploymentKey(deployment);
-
-		this._cooldownManager.recordSuccess(depKey);
+		this._cooldownManager.recordSuccess(getDeploymentKey(deployment));
 	}
 
 	/**
-	 * 直连端点单 deployment 调用失败后登记冷却：
-	 * 复用 RouterExecution 失败路径的 buildCooldownDecision 判定（status code 白名单 /
-	 * same-group / allowed_fails），命中时 markFailed + recordFailure。
-	 * 冷却时长缺省取 router.cooldown_time（对齐 PY `_set_cooldown_deployments` 的
-	 * `time_to_cooldown or self.cooldown_time`；RouterExecution 主循环同位置同样传
-	 * cooldownTimeMs，两条冷却路径一致）。
-	 * 是否真正冷却由 CooldownManager 决定（APIConnectionError 豁免、400 非冷却目标等），
-	 * 调用方随后应沿 fallback 链重试下一 deployment。
-	 * @param deployment - 失败的 deployment（来自 getAvailableDeployment）
-	 * @param error - provider 返回的错误或网络错误
+	 * 直连端点复用 RouterExecution 的失败统计与冷却决策。
+	 * @param deployment - 实际失败的部署
+	 * @param error - 上游拒绝或传输错误
 	 */
 	recordDeploymentFailure(deployment: Deployment, error: Error): void {
-		const runtime = this._runtimeState();
-		const depKey = getDeploymentKey(deployment);
-		const targetGroup = getModelGroupName(deployment);
-		const sameGroupCount = runtime.deployments.filter((d) => getModelGroupName(d) === targetGroup).length;
-		const decision = buildCooldownDecision({
-			deployment: deployment,
-			error: error,
-			sameGroupCount: sameGroupCount,
-			retryAfterHeader: undefined,
-			defaultCooldownTimeMs: runtime.cooldownTimeMs,
-			cooldownManager: this._cooldownManager,
-			routerAllowedFails: runtime.allowedFails,
-		});
-		if (decision.shouldCooldown) {
-			this._cooldownManager.markFailed(depKey, decision.cooldownDurationMs, decision.statusCode, error.message);
-			this._cooldownManager.recordFailure(depKey);
-		}
+		recordDeploymentFailure(this._runtimeState(), this._cooldownManager, deployment, error);
 	}
 
 	/**

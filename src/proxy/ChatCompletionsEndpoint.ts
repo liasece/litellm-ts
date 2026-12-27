@@ -5,6 +5,7 @@
  * 支持流式（SSE）和非流式两种响应模式。
  * 流式响应包含 2 秒间隔的 keep-alive 心跳。
  */
+import { isClientAbortError } from "../core/http/ClientAbort";
 import { runWithRecoveryAlternative } from "../router/RecoveryRoute";
 import { createImageCompletionHistory, type ImageCompletionHistory } from "../capabilities/ImageCompletionHistory";
 import { applyPrivacyMaskingToUpstream } from "../privacy/PrivacyDispatch";
@@ -55,7 +56,9 @@ import { CallType, SpendLogStatus } from "../types/spend";
 import { guardReasoningStream } from "../router/ReasoningRepetition";
 import { buildDeploymentSpendInfo, resolveDeploymentProvider } from "../router/RouterSpendInfo";
 import { providerStreamChunkError } from "../router/RouterExecutor";
-import { chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
+import { retryAfterSeconds } from "../core/http/RetryAfter";
+import { endpointFallbackPlan } from "../router/FallbackPlanCursor";
+import { RecoveryPendingError, chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
 import { carryProviderFailure } from "../core/api/ProviderFailure";
 import type { DeploymentSpendInfo } from "../types/spendInfo";
 import {
@@ -65,6 +68,7 @@ import {
 	copyRoutingTrace,
 	getResultModelResolutionMetadata,
 	type ModelResolutionTraceCollector,
+	type ModelGroupResolution,
 } from "../router/ModelResolutionTrace";
 import { createPublishedModelResolutionTrace, publishModelResolutionTrace, recordUpstreamStreamError } from "../router/UpstreamExchange";
 import { getConfig } from "../core/config";
@@ -152,57 +156,6 @@ export function registerChatCompletionsRoutes(expressRouter: Router, litellmRout
 	}
 }
 
-/**
- * Find the next unvisited candidate in the request's fallback plan.
- *
- * 流式响应已经在对外写出内容后不能重放流，但「还没写出答案内容」时仍可换候选。
- * 候选顺序沿用请求级计划（深度优先、遵守 recurse 开关），不再按「当前模型的链首 +
- * 原模型链」自行拼接——那样会在换过一跳之后丢掉原模型其余的兄弟目标。
- * @param router
- * @param current - 当前正在执行的模型组
- * @param original - 请求最初指定的模型组（计划按它展开）
- * @param visited
- */
-function getNextStreamingFallback(router: LiteLLMRouter, current: string, original: string, visited: string[]) {
-	const limit = router.maxFallbacks ?? 5;
-	if (visited.length >= limit) {
-		return null;
-	}
-	const plan = router.getFallbackPlan?.(original, limit);
-	if (plan) {
-		for (const entry of plan) {
-			if (!visited.includes(entry.resolvedModel)) {
-				// 目标不可用才换候选：本会话的别名亲和随之作废，下一次请求重新参与分配。
-				router.forgetSessionAliasAffinity?.();
-				return entry;
-			}
-		}
-		return null;
-	}
-	// 只实现链式接口的 router 替身：退回「当前模型链首 → 原模型链」的历史查找方式。
-	const fallbackResult = (fallback: string | null) => {
-		if (fallback === null) {
-			return null;
-		}
-		return { inputModel: fallback, resolvedModel: fallback, resolutionPath: [fallback] };
-	};
-	const resolve = (model: string, index: number) =>
-		router.getNextFallbackWithTrace?.(model, index) ?? fallbackResult(router.getNextFallback(model, index));
-	const own = resolve(current, 0);
-	if (own && !visited.includes(own.resolvedModel)) {
-		router.forgetSessionAliasAffinity?.();
-		return own;
-	}
-	for (let index = 0; index < limit; index++) {
-		const fallback = resolve(original, index);
-		if (fallback && !visited.includes(fallback.resolvedModel)) {
-			router.forgetSessionAliasAffinity?.();
-			return fallback;
-		}
-	}
-	return null;
-}
-
 function getPathModel(req: import("express").Request): unknown {
 	return req.params.model ?? req.params[0];
 }
@@ -239,16 +192,16 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 		const optionalParams: Record<string, unknown> = { ...req.body };
 		delete optionalParams.messages;
 		delete optionalParams.model;
-		const webSearchAbortController = new AbortController();
-		const abortWebSearch = (): void => {
+		const clientAbortController = new AbortController();
+		const abortOnDisconnect = (): void => {
 			// 正常写完响应后 close 也会触发；此时中止会把成功请求误记成 AbortError 失败。
 			if (res.writableEnded || res.writableFinished) {
 				return;
 			}
-			webSearchAbortController.abort();
+			clientAbortController.abort(new DOMException("客户端在响应完成前断开连接（/v1/chat/completions）", "AbortError"));
 		};
-		req.once("aborted", abortWebSearch);
-		res.once("close", abortWebSearch);
+		req.once("aborted", abortOnDisconnect);
+		res.once("close", abortOnDisconnect);
 		const spend = await spendUseCase.begin(req, model, {
 			callType: CallType.ACompletion,
 			requestBody: req.body,
@@ -272,7 +225,7 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 		const checkpointRequestId = spendRequestId;
 		const checkpointSink = spend?.checkpointSink("streaming_execution");
 		let streamingCheckpointScheduler: StreamingCheckpointScheduler<StreamingCheckpoint> | undefined;
-		if (checkpointRequestId !== undefined && checkpointSink !== undefined) {
+		if (req.body.stream !== true && checkpointRequestId !== undefined && checkpointSink !== undefined) {
 			streamingCheckpointScheduler = new StreamingCheckpointScheduler<StreamingCheckpoint>(
 				bindLiveCheckpoint<StreamingCheckpoint>(
 					checkpointRequestId,
@@ -341,9 +294,6 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 			if (req.body.stream !== true) {
 				let initialResult: Record<string, unknown> | undefined;
 				let usageCalculated = false;
-				// 旧实现用 EndpointSpendLifecycle.isFinalized() 判断「已经落过账，异常不该再记一条失败」。
-				// 会话不暴露终结状态，改在这里记录唯一一次终结动作的发起，判定时机与原实现一致。
-				let spendCommitted = false;
 				try {
 					let result = await runOpenAIBuiltinCapabilityAgentLoop(
 						litellmRouter,
@@ -367,7 +317,7 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 						calculateAndSetCost(result as unknown as ModelResponse, model, initialSpendInfo?.customCostPerToken);
 						const searchConfig = resolveGooglePseSearchConfig(getConfig(), initialSpendInfo?.customLlmProvider);
 						if (searchConfig) {
-							const searchResults = await executeWebSearchCalls(searchCalls, searchConfig, webSearchAbortController.signal);
+							const searchResults = await executeWebSearchCalls(searchCalls, searchConfig, clientAbortController.signal);
 							const continuation = buildOpenAISearchContinuation(result, searchCalls, searchResults);
 							result = await completeWithResolutionTrace(model, [...messages, ...continuation] as unknown as Message[]);
 							const finalSpendInfo = (result as unknown as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
@@ -385,9 +335,6 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 						calculateAndSetCost(result as unknown as ModelResponse, model, spendInfo?.customCostPerToken);
 					}
 					const usage = (result as Record<string, unknown>)?.usage as Record<string, unknown> | undefined;
-					// 旧实现用 lifecycle.isFinalized() 判断「终结动作是否已发起」。会话不暴露该状态，
-					// 于是在发起终结的位置记下它（finalize 同步置位，不等结果）：之后的异常不再补写失败账。
-					spendCommitted = spend !== undefined;
 					await spend?.settle({
 						model: model,
 						// PY: model_group=原请求逻辑模型名（fallback 时仍为原请求名）
@@ -434,7 +381,7 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 					}
 					return result;
 				} catch (error) {
-					if (spendCommitted) {
+					if (spend?.settlementStarted) {
 						throw error;
 					}
 					const endTime = new Date();
@@ -460,6 +407,7 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 
 			// === 流式响应 (SSE) ===
 			await handleStreamingResponse(litellmRouter, model, messages, optionalParams, res, {
+				signal: clientAbortController.signal,
 				imageHistory: imageHistory,
 				req: req,
 				db: db,
@@ -470,9 +418,29 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 				visionImageStore: visionImageStore,
 			});
 			return undefined;
+		} catch (error) {
+			// 流式建连前的本地拒绝、构造失败和取消同样持有预算与别名并发名额。
+			if (req.body.stream === true && spend && !spend.settlementStarted) {
+				await spend.fail({
+					model: model,
+					modelGroup: model,
+					messages: originalMessages,
+					proxyServerRequestBody: originalRequestBody,
+					error: error,
+					upstreamLogContext: getUpstreamLogContext(error),
+					...failureSpendOutcome(error),
+					attemptedRetries: modelResolutionTrace.fallbackDepth,
+					maxRetries: litellmRouter.maxFallbacks,
+					fallbackModels: [...modelResolutionTrace.fallbackModels],
+					modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+					routingTrace: copyRoutingTrace(modelResolutionTrace),
+				});
+			}
+			throw error;
 		} finally {
-			req.removeListener("aborted", abortWebSearch);
-			res.removeListener("close", abortWebSearch);
+			await streamingCheckpointScheduler?.dispose();
+			req.removeListener("aborted", abortOnDisconnect);
+			res.removeListener("close", abortOnDisconnect);
 			spend?.stop();
 		}
 	};
@@ -497,6 +465,7 @@ async function handleStreamingResponse(
 	optionalParams: Record<string, unknown>,
 	res: import("express").Response,
 	context: {
+		signal: AbortSignal;
 		req: import("express").Request;
 		/** 数据库实例：能力审计与图片存储仍直接用它，记账已全部交给 spend 会话。 */
 		db: DrizzleDb;
@@ -536,6 +505,7 @@ async function handleStreamingResponse(
 	}
 	const includeStreamUsage = shouldIncludeStreamUsage(optionalParams);
 	let fallbackDepth = 0;
+	const plan = endpointFallbackPlan(litellmRouter, model);
 	let currentModel = model;
 	const fallbackModels: string[] = [model];
 	let lastError: unknown;
@@ -544,21 +514,7 @@ async function handleStreamingResponse(
 	let informativeError: Error | undefined;
 	let lastUpstreamLogContext: UpstreamLogContext | undefined;
 	let streamFallbackDecision: StreamFallbackDecision | undefined;
-	const upstreamAbortController = new AbortController();
-	const abortUpstream = (): void => {
-		// 正常写完响应后 close 也会触发；此时中止会把成功请求误记成 AbortError 失败。
-		if (res.writableEnded || res.writableFinished) {
-			return;
-		}
-		// 带上中止来源，失败 SpendLog 才能区分「客户端断开」与上游故障。
-		upstreamAbortController.abort(new DOMException(`客户端在响应完成前断开连接（/v1/chat/completions）`, "AbortError"));
-	};
-	req.once("aborted", abortUpstream);
-	res.once("close", abortUpstream);
-
-	// 旧实现用 lifecycle.isFinalized() 判断「终结动作已发起」，会话不暴露该状态：
-	// 在旧 finalize 的同一位置记下它，保证终结之后冒出的异常不再被当成可 fallback 的失败。
-	let spendCommitted = false;
+	const { signal } = context;
 	while (true) {
 		const resolution = litellmRouter.resolveModelGroupWithTrace?.(currentModel) ?? {
 			inputModel: currentModel,
@@ -570,14 +526,13 @@ async function handleStreamingResponse(
 		// 解析推进即发布：流式 fallback 循环不经过 Router._executeWithFallback，
 		// 只创建不发布会让在途行一直停在客户端请求的别名上。
 		publishModelResolutionTrace(modelResolutionTrace);
+		plan.visit(resolution.resolvedModel);
 		const candidate = litellmRouter.getAvailableDeployment(currentModel, messages, optionalParams, {
-			remaining: () =>
-				(litellmRouter.getFallbackPlan?.(model) ?? [])
-					.filter((entry) => !fallbackModels.includes(entry.resolvedModel))
-					.slice(0, Math.max(0, litellmRouter.maxFallbacks - fallbackModels.length)),
+			remaining: () => plan.remaining(),
+			attempted: plan.excludedDeployments,
 		});
 		if (!candidate) {
-			const nextFallback = getNextStreamingFallback(litellmRouter, currentModel, model, fallbackModels);
+			const nextFallback = plan.next();
 			if (!nextFallback) {
 				break;
 			}
@@ -642,14 +597,16 @@ async function handleStreamingResponse(
 						};
 					})();
 		let stopKeepalive: () => void = () => undefined;
+		let streamFallback: ModelGroupResolution | null = null;
 
 		try {
+			signal.throwIfAborted();
 			stopKeepalive = await startSseKeepalive(req, res, deployment, "openai", SSE_KEEPALIVE_INTERVAL_MS / 1000);
 			const timeoutSec = deployment.litellm_params.stream_timeout ?? deployment.litellm_params.timeout;
 			const execution = await runWithRecoveryAlternative(candidate.hasRecoveryAlternative, () =>
 				executeProviderRequest(providerReq, {
 					readJson: false,
-					signal: upstreamAbortController.signal,
+					signal: signal,
 					timeoutMs: timeoutSec !== undefined ? timeoutSec * 1000 : undefined,
 				}),
 			);
@@ -660,13 +617,12 @@ async function handleStreamingResponse(
 				// 再调 response.json() 只会得到 "Body has already been read" → {}，上游错误全丢。
 				const errorBody = execution.body === undefined ? {} : execution.body;
 				lastUpstreamLogContext = createUpstreamLogContext(providerReq, response, errorBody, deployment);
-				throw attachUpstreamLogContext(
-					new ApiError(
-						response.status,
-						`Provider 返回错误: ${redactConfiguredSecrets(describeUpstreamErrorBody(errorBody), { ...deployment.litellm_params, ...providerReq.headers })}`,
-					),
-					lastUpstreamLogContext,
+				const error = new ApiError(
+					response.status,
+					`Provider 返回错误: ${redactConfiguredSecrets(describeUpstreamErrorBody(errorBody), { ...deployment.litellm_params, ...providerReq.headers })}`,
 				);
+				error.retryAfterSeconds = retryAfterSeconds(response.headers);
+				throw attachUpstreamLogContext(error, lastUpstreamLogContext);
 			}
 
 			const spendInfo = buildDeploymentSpendInfo(deployment, providerReq.url);
@@ -680,7 +636,7 @@ async function handleStreamingResponse(
 					transformed.model = model;
 				}
 				calculateAndSetCost(transformed, model, spendInfo.customCostPerToken);
-				spendCommitted = spend !== undefined;
+
 				await spend?.settle({
 					model: model,
 					modelGroup: model,
@@ -719,12 +675,6 @@ async function handleStreamingResponse(
 				}
 			}
 
-			let clientDisconnected = false;
-			res.on("close", () => {
-				if (!res.writableEnded) {
-					clientDisconnected = true;
-				}
-			});
 			const accumulator: ChatStreamAccumulator = { choices: new Map(), estimatedCompletionTokens: 0 };
 			const checkpointRequestId = spend?.requestId;
 			let streamingCheckpointScheduler: StreamingCheckpointScheduler<StreamingCheckpoint> | undefined;
@@ -765,7 +715,6 @@ async function handleStreamingResponse(
 			let upstreamFirstChunkSeen = false;
 			let usageChunkSent = false;
 			const streamSession = new StreamSessionState();
-			let retryBeforeOutput = false;
 
 			try {
 				const stream = guardReasoningStream(
@@ -775,6 +724,7 @@ async function handleStreamingResponse(
 				);
 				const deploymentProvider = resolveDeploymentProvider(deployment);
 				for await (const chunk of stream) {
+					signal.throwIfAborted();
 					if (typeof chunk === "object" && chunk !== null) {
 						const chunkRecord = chunk as unknown as Record<string, unknown>;
 						const providerError = providerStreamChunkError(deploymentProvider, chunkRecord);
@@ -799,7 +749,7 @@ async function handleStreamingResponse(
 					}
 					accumulateChatChunk(accumulator, chunk);
 					streamingCheckpointScheduler?.onChunk();
-					if (!clientDisconnected) {
+					if (!signal.aborted) {
 						const strippedChunk = stripInternalFields(chunk) as Record<string, unknown>;
 						const choices = Array.isArray(strippedChunk["choices"]) ? strippedChunk["choices"] : [];
 						const chunkUsage = strippedChunk["usage"];
@@ -820,82 +770,78 @@ async function handleStreamingResponse(
 						writeOpenAICompletionChunk(req, res, publicChunk);
 					}
 				}
-				if (!clientDisconnected) {
-					litellmRouter.recordDeploymentSuccess?.(deployment);
-					if (includeStreamUsage && !usageChunkSent && accumulator.usage) {
-						res.write(
-							`data: ${JSON.stringify({
-								id: accumulator.id ?? "",
-								object: "chat.completion.chunk",
-								created: accumulator.created ?? Math.floor(Date.now() / 1000),
-								model: accumulator.model ?? (fallbackDepth === 0 ? model : currentModel),
-								choices: [],
-								usage: toOpenAIUsage(accumulator.usage),
-							})}\n\n`,
-						);
-					}
-					res.write("data: [DONE]\n\n");
+				signal.throwIfAborted();
+				litellmRouter.recordDeploymentSuccess?.(deployment);
+				if (includeStreamUsage && !usageChunkSent && accumulator.usage) {
+					res.write(
+						`data: ${JSON.stringify({
+							id: accumulator.id ?? "",
+							object: "chat.completion.chunk",
+							created: accumulator.created ?? Math.floor(Date.now() / 1000),
+							model: accumulator.model ?? (fallbackDepth === 0 ? model : currentModel),
+							choices: [],
+							usage: toOpenAIUsage(accumulator.usage),
+						})}\n\n`,
+					);
 				}
+				res.write("data: [DONE]\n\n");
 			} catch (err) {
 				const streamFailure = err instanceof Error ? err : new Error(String(err));
-				streamFailure.message = redactConfiguredSecrets(streamFailure.message, {
-					...deployment.litellm_params,
-					...providerReq.headers,
-				});
-				streamError = streamFailure;
-				const nextBeforeOutputFallback =
-					!streamSession.answerLocked && !clientDisconnected && !upstreamAbortController.signal.aborted
-						? getNextStreamingFallback(litellmRouter, currentModel, model, fallbackModels)
-						: null;
-				retryBeforeOutput =
-					!streamSession.answerLocked &&
-					!clientDisconnected &&
-					!upstreamAbortController.signal.aborted &&
-					nextBeforeOutputFallback !== null;
-				if (!retryBeforeOutput) {
-					if (streamSession.answerLocked) {
-						streamFallbackDecision = recordStreamFallbackDecision(
-							{
-								outcome: "skipped",
-								reason: "answer_committed",
-								attempted_models: [...fallbackModels],
-								...(streamSession.lockedBy === undefined ? {} : { locked_by: streamSession.lockedBy }),
-							},
-							"chat_completions",
-						);
-					} else if (upstreamAbortController.signal.aborted) {
-						streamFallbackDecision = recordStreamFallbackDecision(
-							{ outcome: "aborted", reason: "client_aborted", attempted_models: [...fallbackModels] },
-							"chat_completions",
-						);
-					} else if (!clientDisconnected) {
-						streamFallbackDecision = recordStreamFallbackDecision(
-							{
-								outcome: "exhausted",
-								reason:
-									nextBeforeOutputFallback === null && fallbackDepth === 0
-										? "no_fallback_plan"
-										: "all_candidates_attempted",
-								attempted_models: [...fallbackModels],
-							},
-							"chat_completions",
-						);
-					}
-					if (streamFallbackDecision !== undefined) {
-						attachStreamFallbackDecision(streamFailure, streamFallbackDecision);
+				const aborted = signal.aborted || isClientAbortError(err);
+				if (!aborted) {
+					streamFailure.message = redactConfiguredSecrets(streamFailure.message, {
+						...deployment.litellm_params,
+						...providerReq.headers,
+					});
+					if (!streamSession.answerLocked) {
+						streamFallback = plan.next();
+						if (streamFallback !== null) {
+							// 一次选路只推进一次，外层负责登记本跳失败和转交同一个候选。
+							throw streamFailure;
+						}
 					}
 				}
-				if (!retryBeforeOutput && !clientDisconnected) {
+				// 已交付的答案按本次流失败收尾。未交付时保留此前已确认的上游错误分类。
+				const reported = aborted
+					? (signal.reason ?? err)
+					: streamSession.answerLocked
+						? streamFailure
+						: chooseInformativeProviderError(informativeError, streamFailure);
+				streamError = reported;
+				if (aborted) {
+					streamFallbackDecision = recordStreamFallbackDecision(
+						{ outcome: "aborted", reason: "client_aborted", attempted_models: [...fallbackModels] },
+						"chat_completions",
+					);
+				} else if (streamSession.answerLocked) {
+					streamFallbackDecision = recordStreamFallbackDecision(
+						{
+							outcome: "skipped",
+							reason: "answer_committed",
+							attempted_models: [...fallbackModels],
+							...(streamSession.lockedBy === undefined ? {} : { locked_by: streamSession.lockedBy }),
+						},
+						"chat_completions",
+					);
+				} else {
+					streamFallbackDecision = recordStreamFallbackDecision(
+						{
+							outcome: "exhausted",
+							reason: fallbackDepth === 0 ? "no_fallback_plan" : "all_candidates_attempted",
+							attempted_models: [...fallbackModels],
+						},
+						"chat_completions",
+					);
+				}
+				attachStreamFallbackDecision(reported, streamFallbackDecision);
+				if (!aborted) {
 					litellmRouter.recordDeploymentFailure?.(deployment, streamFailure);
-				}
-				logger.error("流式响应处理异常", { error: streamFailure });
-				if (!retryBeforeOutput && !clientDisconnected) {
 					// SSE 已开始写出，错误只能以流内帧下发；这里给下游保留真实分类
 					// （429 → rate_limit_exceeded），否则流式与同错误的非流式 429 响应行为不一致。
-					const classification = classifyClientError(streamFailure);
+					const classification = classifyClientError(reported);
 					downstreamError = {
 						error: {
-							message: String(streamFailure),
+							message: String(reported),
 							type: classification.openAiType,
 							param: null,
 							code: classification.code,
@@ -906,7 +852,7 @@ async function handleStreamingResponse(
 			} finally {
 				stopKeepalive();
 				await streamingCheckpointScheduler?.dispose();
-				if (!retryBeforeOutput) {
+				if (streamFallback === null) {
 					if (!res.writableEnded) {
 						res.end();
 					}
@@ -952,16 +898,17 @@ async function handleStreamingResponse(
 							metadataOverrides:
 								streamFallbackDecision === undefined ? undefined : { stream_fallback: streamFallbackDecision },
 						};
-						// 与旧 finalize 的位置一致：进入结算就算终结动作已发起。
-						spendCommitted = true;
+
 						// 成功只结算；失败由 use case 统一「落失败账 + 释放预留」，而且它自己吞掉账务异常。
+						const failureOutcome = failureSpendOutcome(streamError);
 						const settlement =
 							streamError === undefined
 								? spend.settle({ ...spendDetails, status: SpendLogStatus.Success, endTime: new Date() })
 								: spend.fail({
 										...spendDetails,
 										error: streamError,
-										...failureSpendOutcome(streamError),
+										...failureOutcome,
+										metadataOverrides: { ...failureOutcome.metadataOverrides, ...spendDetails.metadataOverrides },
 										endTime: new Date(),
 									});
 						try {
@@ -973,30 +920,37 @@ async function handleStreamingResponse(
 					}
 				}
 			}
-			if (retryBeforeOutput) {
-				throw streamError;
-			}
+
 			return;
 		} catch (err) {
-			if (err !== null && typeof err === "object" && "name" in err && err.name === "AbortError") {
-				throw err;
+			if (isClientAbortError(err) || signal.aborted) {
+				throw signal.reason ?? err;
 			}
-			if (spendCommitted) {
+			if (spend?.settlementStarted) {
 				throw err;
 			}
 			if (getUpstreamLogContext(err) === undefined && err !== null && typeof err === "object") {
 				attachUpstreamLogContext(err as object, lastUpstreamLogContext);
 			}
 			const currentError = err instanceof Error ? err : new Error(String(err));
-			lastError = err;
-			informativeError =
-				informativeError === undefined ? currentError : chooseInformativeProviderError(informativeError, currentError);
-			if (litellmRouter.recordDeploymentFailure) {
-				litellmRouter.recordDeploymentFailure(deployment, err instanceof Error ? err : new Error(String(err)));
-			} else {
-				litellmRouter.markFailed(getDeploymentKey(deployment));
+			if (!(currentError instanceof RecoveryPendingError) || lastError === undefined) {
+				lastError = currentError;
 			}
-			const nextFallback = getNextStreamingFallback(litellmRouter, currentModel, model, fallbackModels);
+			informativeError = chooseInformativeProviderError(informativeError, currentError);
+			if (!(currentError instanceof RecoveryPendingError)) {
+				if (litellmRouter.recordDeploymentFailure) {
+					litellmRouter.recordDeploymentFailure(deployment, currentError);
+				} else {
+					litellmRouter.markFailed(getDeploymentKey(deployment));
+				}
+			}
+			if (currentError instanceof RecoveryPendingError) {
+				plan.excludedDeployments.add(getDeploymentKey(deployment));
+				if (candidate.hasRecoveryAlternative?.("same_group")) {
+					continue;
+				}
+			}
+			const nextFallback = streamFallback ?? plan.next();
 			if (!nextFallback) {
 				break;
 			}
@@ -1004,8 +958,10 @@ async function handleStreamingResponse(
 				fromModel: currentModel,
 				toResolution: nextFallback,
 				routingType: "general_fallback",
-				error: err instanceof Error ? err : new Error(String(err)),
-				attemptedDeployment: deployment.model_name,
+				error: currentError,
+				...(currentError instanceof RecoveryPendingError
+					? { reason: "no_available_deployment" as const }
+					: { attemptedDeployment: deployment.model_name }),
 			});
 			fallbackDepth++;
 			currentModel = nextFallback.inputModel;
@@ -1227,8 +1183,7 @@ async function handlePrivateVisionStreamingResponse(
 			visionImageStore: visionImageStore,
 			preparedWeb: preparedWeb,
 		},
-	);
-	await streamingCheckpointScheduler?.dispose();
+	).finally(() => streamingCheckpointScheduler?.dispose());
 	const spendInfo = (result as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
 	calculateAndSetCost(result as unknown as ModelResponse, model, spendInfo?.customCostPerToken);
 	if (result["_fallbackDepth"] === 0) {
