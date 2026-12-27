@@ -9,7 +9,7 @@
  */
 import { stripRoutingMetadata } from "../core/api/RoutingMetadata";
 import { countInputTokens, countInputTokenUpperBound } from "../core/utils/inputTokens";
-import { runRecoveryProbe, type RecoveryRoute } from "./RecoveryRoute";
+import { runRecoveryProbe, probeFailureStatus, type RecoveryRoute } from "./RecoveryRoute";
 import { filterDeploymentsByTags } from "./TagRouting";
 
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -658,15 +658,20 @@ export class Router {
 				}
 			}
 
-			if (!execution.response.ok) {
+			const failureStatus = execution.response.ok
+				? isRecoveryProbe
+					? probeFailureStatus(resolveDeploymentProvider(deployment), execution.body)
+					: undefined
+				: execution.response.status;
+			if (failureStatus !== undefined) {
 				return {
 					model_id: modelId,
 					model_name: deployment.model_name,
 					status: "unhealthy",
 					checked_at: checkedAt,
 					latency_ms: execution.latencyMs,
-					error: describeProbeHttpFailure(execution.response.status, execution.body, redactionConfig),
-					status_code: execution.response.status,
+					error: describeProbeHttpFailure(failureStatus, execution.body, redactionConfig),
+					status_code: failureStatus,
 				};
 			}
 			return {

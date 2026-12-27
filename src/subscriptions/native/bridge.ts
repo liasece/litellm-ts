@@ -29,7 +29,7 @@ import { noteAppliedFeature } from "../../router/AppliedFeatures";
 import { subscriptionAccountDisplayName } from "../accountEmail";
 import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
 import { classifyUpstreamFailure, creditExhaustionResetAt } from "./failure";
-import { hasRecoveryAlternative, RecoveryPendingError, runRecoveryProbe } from "../../router/RecoveryRoute";
+import { probeFailureStatus, hasRecoveryAlternative, RecoveryPendingError, runRecoveryProbe } from "../../router/RecoveryRoute";
 import { recoveryProbeTimeoutMs, isThinkingShapeRejection } from "../../shared/RecoveryProbe";
 import { hashUpstreamKey } from "../../shared/UpstreamKeyHash";
 import {
@@ -1137,11 +1137,16 @@ export class SubscriptionBridge {
 					status: 503,
 					detail: `探针请求失败：${describeUnknownError(attempt.error)}`,
 				});
-			} else if (attempt.result.response.ok) {
-				this._markRecoveryProbeHealthy(execution, account, upstreamModel);
 			} else {
+				const status = attempt.result.response.ok
+					? probeFailureStatus(execution.target.source, attempt.result.body)
+					: attempt.result.response.status;
+				if (status === undefined) {
+					this._markRecoveryProbeHealthy(execution, account, upstreamModel);
+					return;
+				}
 				this._recordRecoveryProbeFailure(execution, account, upstreamModel, {
-					status: attempt.result.response.status,
+					status: status,
 					retryAfter: retryAfterMs(attempt.result.response.headers),
 					body: attempt.result.body,
 					detail: describeUpstreamFailure(attempt.result.body),

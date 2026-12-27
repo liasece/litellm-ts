@@ -1,3 +1,4 @@
+import { classifyProviderStreamEvent } from "../core/api/providerErrorPolicy";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ApiError } from "../core/api/ApiError";
 import { withoutRequestTrace } from "../observability/RequestTrace";
@@ -50,4 +51,17 @@ export function runRecoveryProbe<T>(callback: () => T): T {
 			runWithRecoveryAlternative(undefined, () => runWithUpstreamExchangeScope(() => runWithAppliedFeatures(callback))),
 		),
 	);
+}
+
+/**
+ * 上游可在 HTTP 200 正文里返回错误。即使暂时无法确定等价状态，也不能把错误信封当作通过。
+ * @param provider - 解析业务码的提供方
+ * @param body - 短探测返回的非流式正文
+ */
+export function probeFailureStatus(provider: string, body: unknown): number | undefined {
+	if (!body || typeof body !== "object" || Array.isArray(body)) {
+		return undefined;
+	}
+	const failure = classifyProviderStreamEvent(provider, body as Record<string, unknown>);
+	return failure === undefined ? undefined : (failure.status ?? 502);
 }

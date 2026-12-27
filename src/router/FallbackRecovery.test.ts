@@ -1,3 +1,4 @@
+import { providerStreamChunkError } from "./RouterExecutor";
 import { RoutingStrategyName } from "../types/router";
 import { Router } from "./Router";
 import { installMockFetch, mkDeployment, okResponse } from "./RouterTestHelpers";
@@ -99,6 +100,45 @@ describe("按这次请求剩余的 fallback 候选验证恢复", () => {
 			hasRecoveryAlternative(),
 		]);
 		expect(result).toEqual(["middle", false]);
+	});
+	it("DevEco 流内明确账号暂停时跳过该部署，短请求 HTTP 200 里仍有错误也不恢复", async () => {
+		const router = chain();
+		const attempts: string[] = [];
+		const event = {
+			error: {
+				type: "ModerationBannedWords",
+				message: "Your account has been temporarily suspended due to multiple anomalous usage records.",
+			},
+		};
+		const request = () =>
+			executeWithFallbackChain(router, "cheap", undefined, undefined, async (attempt) => {
+				attempts.push(attempt.deploymentKey);
+				if (attempt.deploymentKey === "first") {
+					throw providerStreamChunkError("deveco", event);
+				}
+				return attempt.deploymentKey;
+			});
+		await request();
+		await request();
+		expect(attempts).toEqual(["first", "middle", "middle"]);
+		jest.advanceTimersByTime(61_000);
+		const probe = installMockFetch().mockResolvedValue(okResponse(event));
+		await request();
+		await jest.advanceTimersByTimeAsync(1);
+		await request();
+		expect(probe).toHaveBeenCalledTimes(1);
+		expect(attempts.slice(3)).toEqual(["middle", "middle"]);
+	});
+	it("仅有内容拒绝业务码时不把整个部署判为账号故障", async () => {
+		const router = chain();
+		const execute = jest.fn(async (attempt: { deploymentKey: string }) => {
+			if (attempt.deploymentKey === "first") {
+				throw providerStreamChunkError("deveco", { error: { type: "ModerationBannedWords", message: "Input rejected" } });
+			}
+			return attempt.deploymentKey;
+		});
+		await executeWithFallbackChain(router, "cheap", undefined, undefined, execute);
+		expect(router.getAvailableDeployment("cheap")?.deployment.model_name).toBe("first");
 	});
 	it("连续相同 400 会跳过该部署，短探测通过但真实上下文再次被拒时立即回到冷却", async () => {
 		const router = chain();

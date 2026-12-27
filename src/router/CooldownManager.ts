@@ -609,6 +609,10 @@ export class CooldownManager {
 			return this._repeatedRejection(deploymentName, signature);
 		}
 		this._rejections.delete(deploymentName);
+		// 有些上游在 200 流内声明账号暂停。只采用已归类的权限失败，不能凭内容审核的业务码冷却。
+		if (statusCode === 403 && providerFailureOf(originalException)?.kind === "permission") {
+			return true;
+		}
 		// 其他错误沿用状态码白名单，连接和超时异常仍然豁免。
 		if (connectionError || !this._isStatusCodeCooldownTarget(statusCode)) {
 			return false;
