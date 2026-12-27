@@ -21,20 +21,11 @@ export const RECOVERY_PROBE_PROMPT = "Reply with the digit 1 and nothing else.";
  */
 export const RECOVERY_PROBE_MAX_OUTPUT_TOKENS = 16;
 
-/**
- * 「待验证」窗口上限。
- *
- * 目标冷却到期后并不是立刻回到轮转，而是先进入待验证：这段时间里真实请求继续走其他目标，
- * 同时后台跑探针。窗口到期仍没有结论（探针卡住、进程重启、探针构造失败）就放回轮转，
- * 与改造前的行为一致 —— 宁可偶尔试错一次，也不能把一个组永久判死。
- */
+/** 探针租期。到期允许后续请求重新发探针，不能据此认定上游已恢复。 */
 export const DEFAULT_RECOVERY_PROBATION_MS = 30_000;
 
 /** 单次探针的超时；超时按「未恢复」处理，不阻塞任何真实请求。 */
 export const DEFAULT_RECOVERY_PROBE_TIMEOUT_MS = 8_000;
-
-/** 探针结果未知（例如探针请求本身构造失败）时最多连续放行几次，超过就不再惩罚目标。 */
-export const DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT = 3;
 
 /** 待验证窗口的环境变量覆盖点；0 表示关闭这套机制（回到冷却到期即放行）。 */
 export const RECOVERY_PROBATION_MS_ENV = "LITELLM_RECOVERY_PROBATION_MS";
@@ -110,4 +101,11 @@ export function resolveProbeMs(raw: string | undefined, fallback: number): numbe
 		return fallback;
 	}
 	return Math.floor(parsed);
+}
+
+/** 单次探针超时不能为零，否则所有探针都会被立即中止。 */
+export function recoveryProbeTimeoutMs(): number {
+	return (
+		resolveProbeMs(process.env[RECOVERY_PROBE_TIMEOUT_MS_ENV], DEFAULT_RECOVERY_PROBE_TIMEOUT_MS) || DEFAULT_RECOVERY_PROBE_TIMEOUT_MS
+	);
 }

@@ -32,29 +32,30 @@ describe("CooldownManager 待验证状态机", () => {
 		expect(manager.isRecoveryPending("dep-a")).toBe(true);
 	});
 
-	it("待验证窗口到期仍无结论时放回轮转", () => {
+	it("待验证超时只允许再探测，不自动放行", () => {
 		manager.markFailed("dep-a", 1000, 500, "HTTP 500");
 		jest.advanceTimersByTime(1001);
 		expect(manager.isInCooldown("dep-a")).toBe(false);
 		expect(manager.isRecoveryPending("dep-a")).toBe(true);
-		// 待验证窗口默认 30 秒；再推进 30 秒后必须放行，否则进程重启或探针卡住会把组判死。
+		expect(manager.beginProbe("dep-a")).toBeDefined();
 		jest.advanceTimersByTime(30_001);
-		expect(manager.isRecoveryPending("dep-a")).toBe(false);
+		expect(manager.isRecoveryPending("dep-a")).toBe(true);
+		expect(manager.beginProbe("dep-a")).toBeDefined();
 	});
 
 	it("同一目标同一时刻只允许一个探针在飞", () => {
 		manager.markFailed("dep-a", 1000, 500, "HTTP 500");
 		jest.advanceTimersByTime(1001);
 		expect(manager.isInCooldown("dep-a")).toBe(false);
-		expect(manager.beginProbe("dep-a")).toBe(true);
-		expect(manager.beginProbe("dep-a")).toBe(false);
+		expect(manager.beginProbe("dep-a")).toBeDefined();
+		expect(manager.beginProbe("dep-a")).toBeUndefined();
 	});
 
 	it("探针通过后目标立刻回到轮转", () => {
 		manager.markFailed("dep-a", 1000, 500, "HTTP 500");
 		jest.advanceTimersByTime(1001);
 		expect(manager.isRecoveryPending("dep-a")).toBe(true);
-		manager.completeRecovery("dep-a");
+		manager.completeRecovery("dep-a", manager.beginProbe("dep-a")!);
 		expect(manager.isRecoveryPending("dep-a")).toBe(false);
 		expect(manager.isInCooldown("dep-a")).toBe(false);
 	});
@@ -63,22 +64,20 @@ describe("CooldownManager 待验证状态机", () => {
 		manager.markFailed("dep-a", 1000, 500, "HTTP 500");
 		jest.advanceTimersByTime(1001);
 		expect(manager.isRecoveryPending("dep-a")).toBe(true);
-		const next = manager.failRecovery("dep-a", 503, "HTTP 503");
+		const next = manager.failRecovery("dep-a", 503, "HTTP 503", manager.beginProbe("dep-a")!);
 		expect(next).toBe(2000);
 		expect(manager.isInCooldown("dep-a")).toBe(true);
 		expect(manager.getRemainingCooldown("dep-a")).toBeGreaterThan(1900);
 	});
 
-	it("探针连续构造失败达到上限后不再扣住目标", () => {
-		manager.markFailed("dep-a", 1000, 500, "HTTP 500");
+	it("探针构造失败后退避，到期仍需验证", () => {
+		manager.markFailed("dep-a", 1000);
 		jest.advanceTimersByTime(1001);
 		expect(manager.isRecoveryPending("dep-a")).toBe(true);
-		for (let i = 0; i < 3; i += 1) {
-			expect(manager.beginProbe("dep-a")).toBe(true);
-			manager.abortProbe("dep-a");
-		}
-		expect(manager.isRecoveryPending("dep-a")).toBe(false);
-		expect(manager.isInCooldown("dep-a")).toBe(false);
+		manager.abortProbe("dep-a", manager.beginProbe("dep-a")!);
+		expect(manager.isInCooldown("dep-a")).toBe(true);
+		jest.advanceTimersByTime(2001);
+		expect(manager.isRecoveryPending("dep-a")).toBe(true);
 	});
 
 	it("clearCooldown 同时清掉待验证登记", () => {
@@ -206,7 +205,7 @@ describe("Router 冷却到期时的选路与探针", () => {
 		expect(manager.isInCooldown("dep-a")).toBe(true);
 	});
 
-	it("探针返回请求形状类 4xx 时不惩罚目标", async () => {
+	it("探针被 400 拒绝时不能恢复真实流量", async () => {
 		mockFetch.mockResolvedValue(new Response(JSON.stringify({ error: "invalid params" }), { status: 400 }));
 		const router = new Router({
 			model_list: [
@@ -222,7 +221,7 @@ describe("Router 冷却到期时的选路与探针", () => {
 		for (let i = 0; i < 20 && manager.isRecoveryPending("dep-a"); i += 1) {
 			await new Promise((resolve) => setTimeout(resolve, 1));
 		}
-		expect(manager.isInCooldown("dep-a")).toBe(false);
+		expect(manager.isInCooldown("dep-a")).toBe(true);
 		expect(manager.isRecoveryPending("dep-a")).toBe(false);
 	});
 });

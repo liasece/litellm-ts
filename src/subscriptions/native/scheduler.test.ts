@@ -1,5 +1,5 @@
 import { ApiError } from "../../core/api/ApiError";
-import { DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT } from "../../shared/RecoveryProbe";
+import { DEFAULT_RECOVERY_PROBATION_MS } from "../../shared/RecoveryProbe";
 import { SubscriptionAccountScheduler } from "./scheduler";
 import type { SubscriptionAccount } from "./types";
 
@@ -314,6 +314,19 @@ it("cooldown 不会把前缀相同的另一个账号的冷却算进来", () => {
 	expect(scheduler.cooldown("codex", "abcd")?.model).toBeUndefined();
 });
 
+it("同账号的迟到短退避不会缩短账号或模型的长冷却", () => {
+	const scheduler = new SubscriptionAccountScheduler();
+	scheduler.markExhausted("codex", "a", "额度耗尽", 3600000);
+	const quota = scheduler.cooldown("codex", "a");
+	scheduler.markFailure("codex", "a", 401);
+	scheduler.markExhausted("codex", "a", "短暂不足", 60000);
+	expect(scheduler.cooldown("codex", "a")).toEqual(quota);
+	scheduler.markFailure("codex", "b", 429, 120000, "m");
+	const model = scheduler.cooldown("codex", "b");
+	scheduler.markFailure("codex", "b", 500, 10000, "m");
+	expect(scheduler.cooldown("codex", "b")).toEqual(model);
+});
+
 describe("冷却到期后的账号恢复探针", () => {
 	const MODEL = "model-recover";
 
@@ -333,7 +346,6 @@ describe("冷却到期后的账号恢复探针", () => {
 			const selection = scheduler.select("codex", "", [recovering, healthy], undefined, MODEL);
 			expect(selection.account.id).toBe("healthy");
 			expect(selection.pendingVerification).toEqual(["recovering"]);
-			expect(scheduler.awaitingRecoveryProbe("codex", "recovering")).toBe(true);
 		} finally {
 			jest.useRealTimers();
 		}
@@ -374,7 +386,6 @@ describe("冷却到期后的账号恢复探针", () => {
 			scheduler.markSuccess("codex", "recovering", MODEL);
 			const after = scheduler.select("codex", "", [recovering, plain], undefined, MODEL);
 			expect(after.pendingVerification).toBeUndefined();
-			expect(scheduler.awaitingRecoveryProbe("codex", "recovering")).toBe(false);
 			expect(scheduler.cooldown("codex", "recovering")).toBeUndefined();
 			expect(scheduler.select("codex", "", [recovering], undefined, MODEL).account.id).toBe("recovering");
 		} finally {
@@ -382,29 +393,22 @@ describe("冷却到期后的账号恢复探针", () => {
 		}
 	});
 
-	it("探针连续构造失败用尽放行预算后不再探测，冷却到期直接放行", () => {
+	it("连续构造失败只延后探测，仍有后备就不放行，最后选择不受影响", () => {
 		jest.useFakeTimers();
 		try {
-			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
 			const scheduler = new SubscriptionAccountScheduler();
 			const recovering = account("recovering");
-			const other = account("other");
-			// 构造失败不写冷却，只累计次数；每轮都要重新失败一次才能再进待验证。
-			for (let attempt = 1; attempt <= DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT; attempt += 1) {
-				scheduler.markFailure("codex", "recovering", 429, 60_000, MODEL);
-				jest.setSystemTime(new Date(Date.now() + 60_001));
-				const selection = scheduler.select("codex", "", [recovering, other], undefined, MODEL);
-				expect(selection.account.id).toBe("other");
-				expect(selection.pendingVerification).toEqual(["recovering"]);
-				expect(scheduler.failOpenRecoveryProbe("codex", "recovering")).toBe(attempt);
-			}
-
+			const select = () => scheduler.selectForRequest("codex", "", [recovering], () => true, { model: MODEL });
 			scheduler.markFailure("codex", "recovering", 429, 60_000, MODEL);
-			jest.setSystemTime(new Date(Date.now() + 60_001));
-			const last = scheduler.select("codex", "", [recovering, other], undefined, MODEL);
-			expect(last.pendingVerification).toBeUndefined();
-			expect(scheduler.awaitingRecoveryProbe("codex", "recovering")).toBe(false);
-			expect(scheduler.select("codex", "", [recovering], undefined, MODEL).account.id).toBe("recovering");
+			jest.setSystemTime(Date.now() + 60_001);
+			for (let attempt = 0; attempt < 4; attempt += 1) {
+				expect(select()).toEqual({ account: undefined, pendingVerification: ["recovering"] });
+				scheduler.deferRecoveryProbe("codex", recovering.id, MODEL);
+				expect(select()).toEqual({ account: undefined, pendingVerification: [] });
+				jest.setSystemTime(Date.now() + DEFAULT_RECOVERY_PROBATION_MS);
+			}
+			expect(scheduler.select("codex", "", [recovering], undefined, MODEL).account).toBe(recovering);
+			expect(select().account).toBeUndefined();
 		} finally {
 			jest.useRealTimers();
 		}

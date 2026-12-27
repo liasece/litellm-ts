@@ -160,6 +160,15 @@ export function runWithRequestTrace<T>(trace: RequestTraceState, callback: () =>
 }
 
 /**
+ * 后台探测不属于触发它的推理请求，不计入它的尝试次数、首帧或等待时间。
+ * @template T - 调用结果
+ * @param callback - 探测操作
+ */
+export function withoutRequestTrace<T>(callback: () => T): T {
+	return channels.exit(callback);
+}
+
+/**
  * 读取当前请求轨迹。
  * @returns 不在请求作用域内时返回 undefined
  */

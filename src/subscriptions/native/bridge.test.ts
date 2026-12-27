@@ -25,7 +25,9 @@ import { noteRequestAliasAllocation, runWithRequestRoutingContext } from "../../
 import { runWithAppliedFeatures, snapshotAppliedFeatures } from "../../router/AppliedFeatures";
 import { logger } from "../../core/utils/logger";
 import { ApiError } from "../../core/api/ApiError";
-import { RECOVERY_PROBE_MAX_OUTPUT_TOKENS, RECOVERY_PROBE_PROMPT } from "../../shared/RecoveryProbe";
+import { runWithRecoveryAlternative, RecoveryPendingError } from "../../router/RecoveryRoute";
+import { createRequestTrace, runWithRequestTrace } from "../../observability/RequestTrace";
+import { DEFAULT_RECOVERY_PROBATION_MS, RECOVERY_PROBE_MAX_OUTPUT_TOKENS, RECOVERY_PROBE_PROMPT } from "../../shared/RecoveryProbe";
 import type { SubscriptionAccount, SubscriptionProviderAdapter, SubscriptionSource } from "./types";
 import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
 import { wireDialect } from "../../protocol/dialect";
@@ -691,6 +693,24 @@ describe("别名分配规则透传到账号层", () => {
 	});
 });
 
+it("在途真实请求晚到的成功不能解除并发请求写入的账号冷却", async () => {
+	const only = account("only.json");
+	const { bridge, scheduler } = harness([only]);
+	const stub = stubFetch([{ status: 200, body: { id: "ok", output: [] } }]);
+	const dispatch = jest.spyOn(globalThis, "fetch");
+	dispatch.mockImplementationOnce(async () => {
+		scheduler.markExhausted("commandcode", only.id, "额度耗尽");
+		return jsonResponse({ status: 200, body: { id: "ok", output: [] } });
+	});
+	try {
+		await expect(bridge.execute(REQUEST)).resolves.toMatchObject({ response: { status: 200 } });
+		expect(scheduler.cooldown("commandcode", only.id)?.kind).toBe("quota");
+	} finally {
+		dispatch.mockRestore();
+		stub.restore();
+	}
+});
+
 describe("冷却到期后的账号恢复探针", () => {
 	const MODEL = "deepseek/deepseek-v4.1-flash";
 
@@ -736,7 +756,6 @@ describe("冷却到期后的账号恢复探针", () => {
 			expect(probeBody["max_tokens"]).toBe(RECOVERY_PROBE_MAX_OUTPUT_TOKENS);
 			// 探针通过：冷却与待验证一起清掉，账号立刻回到轮转。
 			expect(scheduler.cooldown("commandcode", recovering.id)).toBeUndefined();
-			expect(scheduler.awaitingRecoveryProbe("commandcode", recovering.id)).toBe(false);
 			expect(scheduler.select("commandcode", "", [recovering, healthy], undefined, MODEL).pendingVerification).toBeUndefined();
 		} finally {
 			jest.useRealTimers();
@@ -765,7 +784,6 @@ describe("冷却到期后的账号恢复探针", () => {
 			expect(cooldown?.status).toBe(500);
 			// 500 按瞬时故障冷却 10 秒：冷却必须真的被延长，而不是停在「已到期」。
 			expect(cooldown!.until).toBeGreaterThan(Date.now());
-			expect(scheduler.awaitingRecoveryProbe("commandcode", recovering.id)).toBe(false);
 			expect(() => scheduler.select("commandcode", "", [recovering], undefined, MODEL)).toThrow(ApiError);
 		} finally {
 			jest.useRealTimers();
@@ -805,40 +823,109 @@ describe("冷却到期后的账号恢复探针", () => {
 		}
 	});
 
-	it("探针构造失败按未验证放行：不写冷却、不改失败时间，并记 warn 说明是构造问题", async () => {
+	it("探针构造失败后仍只走其他账号，退避到期重新验证，不改真实失败时间", async () => {
 		jest.useFakeTimers();
+		const recovering = account("commandcode-recovering.json");
+		const healthy = account("commandcode-healthy.json");
+		const { bridge, scheduler } = harness([recovering, healthy], { probeBuildError: new Error("协议不支持 messages") });
+		expireCooldown(scheduler, recovering.id);
+		const failureAt = scheduler.lastFailureAt("commandcode", recovering.id);
+		const stub = stubSplitFetch({
+			real: { status: 200, body: { id: "resp-ok", output: [] } },
+			probe: [],
+		});
 		try {
-			jest.setSystemTime(new Date("2026-12-06T00:00:00Z"));
-			const recovering = account("commandcode-recovering.json");
-			const healthy = account("commandcode-healthy.json");
-			const { bridge, scheduler } = harness([recovering, healthy], { probeBuildError: new Error("协议不支持 messages") });
-			expireCooldown(scheduler, recovering.id);
-			const failureAt = scheduler.lastFailureAt("commandcode", recovering.id);
-			const warn = jest.spyOn(logger, "warn").mockImplementation(() => logger);
-			const stub = stubSplitFetch({
-				real: { status: 200, body: { id: "resp-ok", output: [] } },
-				probe: [],
-			});
-			try {
-				await bridge.execute(REQUEST);
-				await bridge.settleRecoveryProbes();
-				// 构造失败不发上游请求，因此没有探针调用。
-				expect(stub.probeCalls).toHaveLength(0);
-			} finally {
-				stub.restore();
-			}
-			try {
-				const messages = warn.mock.calls.map((call) => String((call as unknown as [string])[0]));
-				expect(messages.some((message) => message.includes("探针构造失败"))).toBe(true);
-				// 账号被放回轮转：不再有待验证账号，也没有新冷却，失败时间保持原样。
-				expect(scheduler.awaitingRecoveryProbe("commandcode", recovering.id)).toBe(false);
-				expect(scheduler.cooldown("commandcode", recovering.id)).toBeUndefined();
-				expect(scheduler.lastFailureAt("commandcode", recovering.id)).toBe(failureAt);
-				expect(scheduler.select("commandcode", "", [recovering, healthy], undefined, MODEL).pendingVerification).toBeUndefined();
-			} finally {
-				warn.mockRestore();
-			}
+			await bridge.execute(REQUEST);
+			await bridge.settleRecoveryProbes();
+			expect(stub.probeCalls).toHaveLength(0);
+			expect(scheduler.cooldown("commandcode", recovering.id)).toBeUndefined();
+			expect(scheduler.lastFailureAt("commandcode", recovering.id)).toBe(failureAt);
+			const select = () => scheduler.selectForRequest("commandcode", "", [recovering], () => true, { model: MODEL });
+			expect(select()).toEqual({ account: undefined, pendingVerification: [] });
+			jest.setSystemTime(Date.now() + DEFAULT_RECOVERY_PROBATION_MS);
+			expect(select()).toEqual({ account: undefined, pendingVerification: [recovering.id] });
 		} finally {
+			stub.restore();
+			jest.useRealTimers();
+		}
+	});
+
+	it("有后备部署时单账号也必须先探测，真实请求不等待，探测不污染请求记录", async () => {
+		jest.useFakeTimers();
+		const only = account("only.json");
+		const { bridge, scheduler } = harness([only]);
+		expireCooldown(scheduler, only.id);
+		let releaseProbe: () => void = () => undefined;
+		const stub = stubSplitFetch({
+			real: { status: 200, body: { id: "resp-ok", output: [] } },
+			probe: [{ status: 200, body: { id: "probe-ok", output: [] } }],
+			probeGate: new Promise<void>((resolve) => {
+				releaseProbe = resolve;
+			}),
+		});
+		const request = () =>
+			runWithRecoveryAlternative(
+				() => true,
+				() => bridge.execute(REQUEST),
+			);
+		const trace = createRequestTrace("POST", "/v1/messages");
+		try {
+			await runWithRequestTrace(trace, () =>
+				runWithAppliedFeatures(() =>
+					runWithUpstreamExchangeScope(async () => {
+						await expect(request()).rejects.toThrow(RecoveryPendingError);
+						jest.setSystemTime(Date.now() + DEFAULT_RECOVERY_PROBATION_MS + 1);
+						await expect(request()).rejects.toThrow(RecoveryPendingError);
+						releaseProbe();
+						await bridge.settleRecoveryProbes();
+						expect(stub.probeCalls).toHaveLength(1);
+						expect(stub.realCalls).toHaveLength(0);
+						expect(trace.attempts).toHaveLength(0);
+						expect(getRecordedUpstreamExchange()).toBeUndefined();
+						expect(snapshotAppliedFeatures() ?? []).toHaveLength(0);
+					}),
+				),
+			);
+			await expect(request()).resolves.toMatchObject({ response: { status: 200 } });
+			expect(stub.realCalls).toHaveLength(1);
+		} finally {
+			releaseProbe();
+			await bridge.settleRecoveryProbes();
+			stub.restore();
+			jest.useRealTimers();
+		}
+	});
+
+	it("探测期间最后选择也遇到限额，迟到的成功不能清掉新冷却", async () => {
+		jest.useFakeTimers();
+		const only = account("only.json");
+		const { bridge, scheduler } = harness([only]);
+		expireCooldown(scheduler, only.id);
+		let releaseProbe: () => void = () => undefined;
+		const stub = stubSplitFetch({
+			real: { status: 429, body: { error: { message: "rate limit" } } },
+			probe: [{ status: 200, body: { id: "probe-ok", output: [] } }],
+			probeGate: new Promise<void>((resolve) => {
+				releaseProbe = resolve;
+			}),
+		});
+		try {
+			await expect(
+				runWithRecoveryAlternative(
+					() => true,
+					() => bridge.execute(REQUEST),
+				),
+			).rejects.toThrow(RecoveryPendingError);
+			await expect(bridge.execute(REQUEST)).resolves.toMatchObject({ response: { status: 429 } });
+			releaseProbe();
+			await bridge.settleRecoveryProbes();
+			expect(stub.probeCalls).toHaveLength(1);
+			expect(stub.realCalls).toHaveLength(1);
+			expect(scheduler.cooldown("commandcode", only.id)?.until).toBeGreaterThan(Date.now());
+		} finally {
+			releaseProbe();
+			await bridge.settleRecoveryProbes();
+			stub.restore();
 			jest.useRealTimers();
 		}
 	});

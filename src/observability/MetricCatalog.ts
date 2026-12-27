@@ -144,7 +144,7 @@ export const llmThinkingReplayDowngradesTotal = metricsRegistry.register(
  * 冷却到期后的恢复探针结果。
  *
  * 用来回答两个运维问题：这套「待验证」机制有没有真的在跑（`result=healthy|unhealthy`），
- * 以及探针自己是不是经常构造失败（`result=invalid`，这时目标被放回轮转、没有惩罚）。
+ * 以及探针自己是不是经常构造失败（`result=invalid`，没有恢复证据，仍需重新探测）。
  */
 export const llmRecoveryProbesTotal = metricsRegistry.register(
 	new Counter("litellm_llm_recovery_probes_total", "冷却到期恢复探针的次数", ["scope", "result"]),

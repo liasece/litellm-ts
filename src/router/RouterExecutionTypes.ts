@@ -6,6 +6,7 @@
  * 本模块仅声明类型，不持有任何运行时实现。
  */
 
+import type { RecoveryRoute } from "./RecoveryRoute";
 import type { AllowedFailsPolicy, Deployment, RetryPolicy, RouterCallbacks } from "../types/router";
 import type { ProviderConfig } from "../types/provider";
 import type { CooldownManager } from "./CooldownManager";
@@ -119,7 +120,8 @@ export interface ExecutionRequest {
 export type GetCandidateFn = (
 	model: string,
 	messages: { role: string; content: string | null }[],
-) => { deployment: Deployment; provider: ProviderConfig } | null;
+	route?: RecoveryRoute,
+) => { deployment: Deployment; provider: ProviderConfig; hasRecoveryAlternative?: () => boolean } | null;
 
 /** 实时计算 estimated tokens 的回调 */
 export type EstimateInputTokensFn = (messages: { role: string; content: string | null }[]) => number;

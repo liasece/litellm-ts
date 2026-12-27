@@ -12,6 +12,7 @@
  *   - RouterExecutionFallbackDispatch.ts —— CW/CP/general fallback 派发
  *   - RouterExecutionBackoff.ts          —— 重试前 sleep 秒数计算
  */
+import { runWithRecoveryAlternative, RecoveryPendingError } from "./RecoveryRoute";
 import { setTimeout as delay } from "node:timers/promises";
 import { redactConfiguredSecrets } from "../core/api/redactConfiguredSecrets";
 import { PrivacyBlockedError } from "../privacy/PrivacyDispatch";
@@ -221,7 +222,13 @@ export async function executeWithFallback(
 	if (candidateKeys.length > 0) {
 		await ctx.cooldownManager.hydrateFromBackend(candidateKeys);
 	}
-	const candidate = getCandidate(resolvedModel, messages);
+	const candidate = getCandidate(resolvedModel, messages, {
+		remaining: () =>
+			fallbackPlanFor(ctx, req)
+				.slice(req.fallbackCursor ?? 0)
+				.filter((entry) => !req.streamAttemptedModels?.has(entry.resolvedModel))
+				.slice(0, Math.max(0, ctx.maxFallbacks - Math.max(fallbackDepth + 1, req.streamAttemptedModels?.size ?? 0))),
+	});
 
 	if (!candidate) {
 		// 同一次 no-deployments 分支内共用一份冷却快照：fallback trace、最终 429 文案与日志
@@ -406,6 +413,29 @@ export async function executeWithFallback(
 	const startTime = Date.now();
 	let retryAfterHeader: string | undefined;
 	let originalError: Error | null = null;
+	const recordFailure = (error: Error, retryAfterHeader?: string): void => {
+		// DIFF-008: 同模型组部署数（与 Router._countSameGroupDeployments 等价）
+		const targetGroup = getModelGroupName(deployment);
+		const sameGroupCount = ctx.deployments.filter((d) => getModelGroupName(d) === targetGroup).length;
+
+		const decision = buildCooldownDecision({
+			deployment: deployment,
+			error: error,
+			sameGroupCount: sameGroupCount,
+			retryAfterHeader: retryAfterHeader,
+			// PY deployment_callback_on_failure：缺省冷却时长取 router.cooldown_time
+			// （litellm/router.py:6176-6180 `_time_to_cooldown = self.cooldown_time`），
+			// 与 Router.recordDeploymentFailure 的直连路径一致；retry_after 仅是
+			// 重试退避下限，不能作为冷却缺省（未配置时为 0 导致冷却空操作）。
+			defaultCooldownTimeMs: ctx.cooldownTimeMs,
+			cooldownManager: ctx.cooldownManager,
+			routerAllowedFails: ctx.allowedFails,
+		});
+		if (decision.shouldCooldown) {
+			ctx.cooldownManager.markFailed(depKey, decision.cooldownDurationMs, decision.statusCode, error.message);
+			ctx.cooldownManager.recordFailure(depKey);
+		}
+	};
 
 	try {
 		let lastError: Error | null = null;
@@ -420,7 +450,9 @@ export async function executeWithFallback(
 			try {
 				// 等待部署名额或退避期间客户端也可能已经离开。
 				signal?.throwIfAborted();
-				const execResult = await executeRequest(provider, deployment, messages, optionalParams, signal);
+				const execResult = await runWithRecoveryAlternative(candidate.hasRecoveryAlternative, () =>
+					executeRequest(provider, deployment, messages, optionalParams, signal),
+				);
 				signal?.throwIfAborted();
 				const { response, body, ttft, stream } = execResult;
 				const responseProtocol = execResult.responseProtocol ?? "chat_completions";
@@ -546,8 +578,9 @@ export async function executeWithFallback(
 				// GAP #11: PY checks 200 responses for content_filter finish_reason
 				checkContentFilterOn200Response(body, model, deployment.model_name, ctx.fallbackHandler);
 
-				ctx.cooldownManager.clearCooldown(depKey);
-				ctx.cooldownManager.recordSuccess(depKey);
+				if (!stream) {
+					ctx.cooldownManager.recordSuccess(depKey);
+				}
 				if (!rpmSlotPreReserved) {
 					ctx.tpmRpmLimiter.incrementRequest(depKey);
 				}
@@ -608,6 +641,7 @@ export async function executeWithFallback(
 								streamSession.observe(chunk);
 								yield chunk;
 							}
+							ctx.cooldownManager.recordSuccess(depKey);
 							invokeRouterCallback(ctx.routerCallbacks, "onSuccess", deployment, body, Date.now() - startTime);
 						} catch (error) {
 							const streamFailure = error instanceof Error ? error : new Error(String(error));
@@ -628,6 +662,7 @@ export async function executeWithFallback(
 								}
 								return;
 							}
+							recordFailure(streamFailure);
 							invokeRouterCallback(ctx.routerCallbacks, "onFailure", deployment, streamFailure);
 							// 只有已经下发答案内容时才能就地终结；包络/思考阶段断流仍然可以换候选。
 							if (streamSession.answerLocked) {
@@ -863,6 +898,9 @@ export async function executeWithFallback(
 					...deployment.litellm_params,
 					...getUpstreamLogContext(lastError)?.request.headers,
 				});
+				if (lastError instanceof RecoveryPendingError) {
+					break;
+				}
 				if (originalError === null) {
 					originalError = lastError;
 				}
@@ -957,27 +995,7 @@ export async function executeWithFallback(
 			ctx.ttft.set(depKey, failureLatencySec * 1000);
 		}
 
-		// DIFF-008: 同模型组部署数（与 Router._countSameGroupDeployments 等价）
-		const targetGroup = getModelGroupName(deployment);
-		const sameGroupCount = ctx.deployments.filter((d) => getModelGroupName(d) === targetGroup).length;
-
-		const decision = buildCooldownDecision({
-			deployment: deployment,
-			error: error,
-			sameGroupCount: sameGroupCount,
-			retryAfterHeader: retryAfterHeader,
-			// PY deployment_callback_on_failure：缺省冷却时长取 router.cooldown_time
-			// （litellm/router.py:6176-6180 `_time_to_cooldown = self.cooldown_time`），
-			// 与 Router.recordDeploymentFailure 的直连路径一致；retry_after 仅是
-			// 重试退避下限，不能作为冷却缺省（未配置时为 0 导致冷却空操作）。
-			defaultCooldownTimeMs: ctx.cooldownTimeMs,
-			cooldownManager: ctx.cooldownManager,
-			routerAllowedFails: ctx.allowedFails,
-		});
-		if (decision.shouldCooldown) {
-			ctx.cooldownManager.markFailed(depKey, decision.cooldownDurationMs, decision.statusCode, error.message);
-			ctx.cooldownManager.recordFailure(depKey);
-		}
+		recordFailure(error, retryAfterHeader);
 
 		const planned = nextPlannedFallback(ctx, req);
 		if (planned) {

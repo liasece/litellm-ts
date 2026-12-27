@@ -30,6 +30,7 @@ import { APIConnectionError } from "../core/api/RouterErrors";
 import { buildInvalidModelError, formatInvalidModelMessage } from "../router/RouterExecution";
 import { chooseInformativeProviderError, providerErrorStatus } from "../core/api/ProviderErrorPriority";
 import { carryProviderFailure, providerFailureOf } from "../core/api/ProviderFailure";
+import { type RecoveryRoute, RecoveryPendingError, runWithRecoveryAlternative } from "../router/RecoveryRoute";
 import type { FallbackPlanEntry } from "../router/FallbackHandler";
 import { getDeploymentKey } from "../router/RouterModelGroupCache";
 import { noteResolutionAppliedFeatures } from "../router/AppliedFeatures";
@@ -75,6 +76,8 @@ export class ProviderUpstreamError extends Error {
 
 /** 单次上游直连尝试所需的一切（URL / headers / deployment / 上游 model 名） */
 export interface UpstreamAttempt {
+	/** 订阅选号时判断是否还有可用后备。 */
+	readonly hasRecoveryAlternative?: () => boolean;
 	/** 上游完整 URL（provider.transformRequest 产出，含 deployment.api_base 覆盖） */
 	readonly upstreamUrl: string;
 	/** 上游请求头（含鉴权） */
@@ -109,7 +112,12 @@ export interface FallbackRouterFacade {
 	/**
 	 *
 	 */
-	getAvailableDeployment(model: string): { deployment: Deployment; provider: ProviderConfig } | null;
+	getAvailableDeployment(
+		model: string,
+		messages?: undefined,
+		params?: undefined,
+		route?: RecoveryRoute,
+	): { deployment: Deployment; provider: ProviderConfig; hasRecoveryAlternative?: () => boolean } | null;
 	/** 解析逻辑模型并返回完整 alias 路径。 */
 	resolveModelGroupWithTrace?(model: string): ModelGroupResolution;
 	/** 取该 model 自身 fallback 链上第 fallbackDepth 跳的 model 名，链耗尽返回 null（调用方恒传 0 取链首） */
@@ -120,7 +128,7 @@ export interface FallbackRouterFacade {
 	getFallbackPlan?(model: string, limit: number): FallbackPlanEntry[];
 	/** 换候选时作废本会话的别名目标亲和（实现方缺省时忽略）。 */
 	forgetSessionAliasAffinity?(): void;
-	/** 单 deployment 调用成功登记（清冷却 + 失败计数清零） */
+	/** 单 deployment 调用成功登记（重置连续失败计数） */
 	recordDeploymentSuccess(deployment: Deployment): void;
 	/** 单 deployment 调用失败登记（buildCooldownDecision 判定后按决策冷却） */
 	recordDeploymentFailure(deployment: Deployment, error: Error): void;
@@ -151,6 +159,7 @@ export function stripProviderPrefix(model: string): string {
  * @param model - 路由 model 名（websearch override 之后）
  * @param requestApiKey - 客户端请求透传的 api_key（兜底）
  * @param requestAnthropicVersion - 客户端请求透传的 anthropic-version
+ * @param route - 当前请求剩余计划及已尝试的部署
  * @returns 上游尝试参数；无可用 deployment 时返回 null
  */
 export function buildUpstreamAttempt(
@@ -158,8 +167,9 @@ export function buildUpstreamAttempt(
 	model: string,
 	requestApiKey?: string,
 	requestAnthropicVersion?: string,
+	route?: RecoveryRoute,
 ): UpstreamAttempt | null {
-	const candidate = router.getAvailableDeployment(model);
+	const candidate = route ? router.getAvailableDeployment(model, undefined, undefined, route) : router.getAvailableDeployment(model);
 	if (!candidate) {
 		return null;
 	}
@@ -183,6 +193,7 @@ export function buildUpstreamAttempt(
 	const messagesProtocol = isAnthropicMessagesUrl(providerReq.url) ? "messages" : "chat";
 	return {
 		upstreamUrl: providerReq.url,
+		hasRecoveryAlternative: candidate.hasRecoveryAlternative,
 		upstreamHeaders: providerReq.headers,
 		deployment: deployment,
 		deploymentKey: getDeploymentKey(deployment),
@@ -267,7 +278,7 @@ export function requireUpstreamAttempt(
  * @param err - execute 抛出的原始异常
  */
 function normalizeProviderFailure(err: unknown): Error {
-	if (err instanceof ProviderUpstreamError) {
+	if (err instanceof ProviderUpstreamError || err instanceof RecoveryPendingError) {
 		return err;
 	}
 	if (err instanceof ApiError) {
@@ -404,7 +415,18 @@ export async function executeWithFallbackChain<T>(
 			fallbackStats.routingTrace = copyRoutingTrace(modelResolutionTrace);
 		}
 		// 同模型组循环：失败 deployment 入冷却后，组内其余健康 deployment 继续承担
-		let attempt = buildUpstreamAttempt(router, currentModel, requestApiKey, requestAnthropicVersion);
+		const route: RecoveryRoute | undefined =
+			plan === null
+				? undefined
+				: {
+						attempted: attemptedDeploymentKeys,
+						remaining: () =>
+							plan
+								.slice(planCursor)
+								.filter((entry) => !attemptedGroups.has(entry.resolvedModel))
+								.slice(0, Math.max(0, router.maxFallbacks - fallbackDepth - 1)),
+					};
+		let attempt = buildUpstreamAttempt(router, currentModel, requestApiKey, requestAnthropicVersion, route);
 		let lastAttemptedDeployment: string | undefined;
 		let groupLastError: Error | null = null;
 		while (attempt !== null && !attemptedDeploymentKeys.has(attempt.deploymentKey)) {
@@ -425,7 +447,8 @@ export async function executeWithFallbackChain<T>(
 				}
 			};
 			try {
-				const result = await execute(attempt);
+				const currentAttempt = attempt;
+				const result = await runWithRecoveryAlternative(currentAttempt.hasRecoveryAlternative, () => execute(currentAttempt));
 				router.recordDeploymentSuccess(attempt.deployment);
 				if (fallbackStats) {
 					fallbackStats.fallbackDepth = fallbackDepth;
@@ -461,7 +484,7 @@ export async function executeWithFallbackChain<T>(
 					status: providerErrorStatus(failure),
 					error: failure.message,
 				});
-				attempt = buildUpstreamAttempt(router, currentModel, requestApiKey, requestAnthropicVersion);
+				attempt = buildUpstreamAttempt(router, currentModel, requestApiKey, requestAnthropicVersion, route);
 			}
 		}
 		// 组内耗尽 → 按请求级计划取下一个候选（兄弟目标与各目标自身的链都在计划里，

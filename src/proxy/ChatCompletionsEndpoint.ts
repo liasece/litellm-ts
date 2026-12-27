@@ -5,6 +5,7 @@
  * 支持流式（SSE）和非流式两种响应模式。
  * 流式响应包含 2 秒间隔的 keep-alive 心跳。
  */
+import { runWithRecoveryAlternative } from "../router/RecoveryRoute";
 import { createImageCompletionHistory, type ImageCompletionHistory } from "../capabilities/ImageCompletionHistory";
 import { applyPrivacyMaskingToUpstream } from "../privacy/PrivacyDispatch";
 import { privacyScopeTargetOf } from "../privacy/PrivacyScope";
@@ -569,7 +570,12 @@ async function handleStreamingResponse(
 		// 解析推进即发布：流式 fallback 循环不经过 Router._executeWithFallback，
 		// 只创建不发布会让在途行一直停在客户端请求的别名上。
 		publishModelResolutionTrace(modelResolutionTrace);
-		const candidate = litellmRouter.getAvailableDeployment(currentModel, messages, optionalParams);
+		const candidate = litellmRouter.getAvailableDeployment(currentModel, messages, optionalParams, {
+			remaining: () =>
+				(litellmRouter.getFallbackPlan?.(model) ?? [])
+					.filter((entry) => !fallbackModels.includes(entry.resolvedModel))
+					.slice(0, Math.max(0, litellmRouter.maxFallbacks - fallbackModels.length)),
+		});
 		if (!candidate) {
 			const nextFallback = getNextStreamingFallback(litellmRouter, currentModel, model, fallbackModels);
 			if (!nextFallback) {
@@ -640,11 +646,13 @@ async function handleStreamingResponse(
 		try {
 			stopKeepalive = await startSseKeepalive(req, res, deployment, "openai", SSE_KEEPALIVE_INTERVAL_MS / 1000);
 			const timeoutSec = deployment.litellm_params.stream_timeout ?? deployment.litellm_params.timeout;
-			const execution = await executeProviderRequest(providerReq, {
-				readJson: false,
-				signal: upstreamAbortController.signal,
-				timeoutMs: timeoutSec !== undefined ? timeoutSec * 1000 : undefined,
-			});
+			const execution = await runWithRecoveryAlternative(candidate.hasRecoveryAlternative, () =>
+				executeProviderRequest(providerReq, {
+					readJson: false,
+					signal: upstreamAbortController.signal,
+					timeoutMs: timeoutSec !== undefined ? timeoutSec * 1000 : undefined,
+				}),
+			);
 			const response = execution.response;
 			lastUpstreamLogContext = createUpstreamLogContext(providerReq, response, undefined, deployment);
 			if (!response.ok) {
@@ -664,6 +672,7 @@ async function handleStreamingResponse(
 			const spendInfo = buildDeploymentSpendInfo(deployment, providerReq.url);
 			if (!provider.supportsStreaming() || !response.body) {
 				const rawBody = await response.json();
+				litellmRouter.recordDeploymentSuccess?.(deployment);
 				const transformed = provider.transformResponse(deployment.litellm_params.model, rawBody);
 				lastUpstreamLogContext = createUpstreamLogContext(providerReq, response, rawBody, deployment);
 				const completionStartTime = hasOpenAICompletionContent(transformed) ? markFirstContentFrame(req) : null;
@@ -812,6 +821,7 @@ async function handleStreamingResponse(
 					}
 				}
 				if (!clientDisconnected) {
+					litellmRouter.recordDeploymentSuccess?.(deployment);
 					if (includeStreamUsage && !usageChunkSent && accumulator.usage) {
 						res.write(
 							`data: ${JSON.stringify({

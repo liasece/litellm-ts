@@ -22,21 +22,15 @@ import { logger } from "../../core/utils/logger";
 import type { ProviderRequest } from "../../types/provider";
 import type { ProviderRequestExecutionOptions, ProviderRequestExecutionResult } from "../../router/ProviderRequestExecutionTypes";
 import { executeProviderRequest } from "../../router/ProviderRequestExecutor";
-import { recordUpstreamStreamError, recordUpstreamIdentity, runWithUpstreamExchangeScope } from "../../router/UpstreamExchange";
+import { recordUpstreamStreamError, recordUpstreamIdentity } from "../../router/UpstreamExchange";
 import { createUpstreamLogContext as createRecordedUpstreamLogContext } from "../../router/UpstreamLogContext";
 import { currentRequestAliasAllocation } from "../../router/RequestRoutingContext";
 import { noteAppliedFeature } from "../../router/AppliedFeatures";
 import { subscriptionAccountDisplayName } from "../accountEmail";
-import type { ModelGroupAliasAllocation } from "../../shared/ModelGroupAlias";
 import type { SubscriptionFailureKind } from "../../shared/SubscriptionFailure";
 import { classifyUpstreamFailure, creditExhaustionResetAt } from "./failure";
-import {
-	DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT,
-	DEFAULT_RECOVERY_PROBE_TIMEOUT_MS,
-	isThinkingShapeRejection,
-	RECOVERY_PROBE_TIMEOUT_MS_ENV,
-	resolveProbeMs,
-} from "../../shared/RecoveryProbe";
+import { hasRecoveryAlternative, RecoveryPendingError, runRecoveryProbe } from "../../router/RecoveryRoute";
+import { recoveryProbeTimeoutMs, isThinkingShapeRejection } from "../../shared/RecoveryProbe";
 import { hashUpstreamKey } from "../../shared/UpstreamKeyHash";
 import {
 	AccountRecoveryProbeGate,
@@ -65,7 +59,6 @@ import type {
 	SubscriptionRequestContext,
 	SubscriptionSource,
 	SubscriptionUpstreamPlan,
-	SubscriptionWireProtocol,
 } from "./types";
 
 import { BRIDGE_SCHEME } from "../../types/SubscriptionBridgeUrl";
@@ -618,7 +611,17 @@ export class SubscriptionBridge {
 		for (;;) {
 			let selection: SubscriptionAccountSelection;
 			try {
-				selection = await this._selectAccount(target.source, sessionKey, accounts, excluded, upstreamModel, allocation);
+				const decision = this._scheduler.selectForRequest(target.source, sessionKey, accounts, hasRecoveryAlternative, {
+					exclude: excluded,
+					model: upstreamModel,
+					allocation: allocation,
+				});
+				// 账号池里全是待验证账号时，探测也必须发出，真实请求立即改走后备部署。
+				this._launchRecoveryProbes(executionContext, accounts, decision.pendingVerification, upstreamModel);
+				if (!decision.account) {
+					throw new RecoveryPendingError(target.source);
+				}
+				selection = decision;
 			} catch (error) {
 				// 账号池已走完：保留最后一次真实上游错误，让调用方看到「余额不足」这类原因，
 				// 而不是合成一个「都在冷却中」的 429。
@@ -632,11 +635,9 @@ export class SubscriptionBridge {
 				// 窗口口径不同或账号刚充值）。放行一次并告警，让上游自己给出结论。
 				logger.warn("额度闸门挡住了全部账号，兜底放行一个", { source: target.source });
 			}
-			// 已经选到可用账号，真实请求照常继续；冷却到期但没验证过的账号交给后台探针，
-			// 绝不能在这里 await，否则探针的 8 秒超时会直接变成本次请求的额外延迟。
-			void this._launchRecoveryProbes(executionContext, accounts, selection.pendingVerification, upstreamModel);
 			// 上一轮（换号或刷新）的身份不能带进本轮；_buildPlan 拿到实际 credential 后
 			// 会写入新的 identity。
+			const isCurrent = this._scheduler.captureCooldown(target.source, selection.account.id, upstreamModel);
 			recordUpstreamIdentity(undefined);
 			let plan = await this._buildPlan(executionContext, selection.account, upstreamModel, undefined);
 			let dispatched = await this._dispatchPlan(plan, options);
@@ -706,6 +707,9 @@ export class SubscriptionBridge {
 						error: error instanceof Error ? error.message : String(error),
 					});
 				}
+			}
+			if (dispatched.response.ok && !isCurrent()) {
+				return this._finalize(dispatched, executionContext, plan, startedAtMs);
 			}
 			const snapshot = rateLimitSnapshot(dispatched.response.status, dispatched.response.headers);
 			if (snapshot) {
@@ -825,32 +829,6 @@ export class SubscriptionBridge {
 		);
 	}
 
-	/**
-	 * 选账号；`model` 让调度只看该模型自己的冷却窗口。
-	 *
-	 * 候选由调用方一次加载后传进来：本轮请求还会用同一份列表把待验证账号 ID 还原成账号对象，
-	 * 选号里再查一次库既多一次 IO，也可能拿到与后续探针不一致的账号快照。
-	 * @param source - 来源
-	 * @param sessionKey - 会话键
-	 * @param accounts - 本次候选账号
-	 * @param exclude - 本次请求已经失败过的账号
-	 * @param model - 上游模型名
-	 * @param allocation - 别名层传入的目标分配规则；缺省时保持既有轮询行为
-	 */
-	private async _selectAccount(
-		source: SubscriptionSource,
-		sessionKey: string,
-		accounts: readonly SubscriptionAccount[],
-		exclude?: ReadonlySet<string>,
-		model?: string,
-		allocation?: ModelGroupAliasAllocation,
-	): Promise<SubscriptionAccountSelection> {
-		if (accounts.length === 0) {
-			throw ApiError.unavailable(`没有可用的 ${source} 订阅账号`);
-		}
-		return this._scheduler.select(source, sessionKey, accounts, exclude, model, allocation);
-	}
-
 	private async _buildPlan(
 		execution: ExecutionContext,
 		account: SubscriptionAccount,
@@ -948,7 +926,7 @@ export class SubscriptionBridge {
 	 * 路由层在分发前已经用桥接伪请求（`litellm-subscription://`）构造过一次上下文，
 	 * 但那份记录里只有 `SubscriptionProvider` 写的 `Content-Type`，看不到适配器真正发送的
 	 * 会话头与鉴权头。这里覆盖它：通道按「最近一次」保存最新交换，日志详情因此能展示真实请求。
-	 * 探针走独立作用域（见 `_buildRecoveryProbePlan`），所以它的记录不会落到这里。
+	 * 探针走独立作用域（见 `_launchRecoveryProbes`），所以它的记录不会落到这里。
 	 * @param request - 适配器计划转出的真实上游请求
 	 * @param result - 执行结果；失败抛出时不传
 	 */
@@ -1076,9 +1054,9 @@ export class SubscriptionBridge {
 	/**
 	 * 为本次选号带出的待验证账号各发一个后台探针。
 	 *
-	 * 探针不进入请求的等待路径：真实请求已经选到可用账号，探针只决定那个冷却过的账号什么
+	 * 探针不进入请求的等待路径：真实请求继续走可用账号或后备部署，探针只决定那个冷却过的账号什么
 	 * 时候能回到轮转。这里只负责并发闸门与登记，异常全部在 _runRecoveryProbe 里吞掉。
-	 * @param execution - 本次真实请求的上下文；探针复用它的凭据、请求头与协议
+	 * @param execution - 本次真实请求的上下文；探针只复用入口协议、模型和账号适配器
 	 * @param accounts - 本次候选账号，用于把选号结果里的 ID 还原成账号
 	 * @param pending - select 排除的待验证账号 ID
 	 * @param upstreamModel - 本次真实请求的上游模型
@@ -1102,7 +1080,10 @@ export class SubscriptionBridge {
 			if (!this._recoveryProbeGate.tryAcquire(source, accountId)) {
 				continue;
 			}
-			const tracked: Promise<void> = this._runRecoveryProbe(execution, account, upstreamModel).finally(() => {
+			const isCurrent = this._scheduler.captureCooldown(source, accountId, upstreamModel);
+			// 订阅探测直接使用适配器，不能把上游交换、能力记录和耗时记到触发探测的请求上。
+			const probe = () => this._runRecoveryProbe(execution, account, upstreamModel, isCurrent);
+			const tracked: Promise<void> = runRecoveryProbe(probe).finally(() => {
 				this._recoveryProbeGate.release(source, accountId);
 				this._recoveryProbes.delete(tracked);
 			});
@@ -1113,76 +1094,67 @@ export class SubscriptionBridge {
 	}
 
 	/**
-	 * 发一个探针并把结论回写到调度器。
-	 *
-	 * 代价不同的错误要分开处理：构造阶段（凭据、协议、模型映射）失败说明探针自己有问题，
-	 * 只能按未验证放行；发送阶段抛错（网络错误、超时）说明账号此刻连不上，按不健康冷却；
-	 * 拿到响应则按状态码回写。混为一谈会让一次探针自己的 bug 把一个健康账号按住。
+	 * 仅当前轮探测的 2xx 可以恢复账号。构造失败延后再测，真正的上游失败按语义写冷却。
 	 * @param execution - 真实请求上下文
 	 * @param account - 待验证账号
 	 * @param upstreamModel - 本次真实请求的上游模型
+	 * @param isCurrent - 探测期间冷却状态是否仍然属于本轮
 	 */
-	private async _runRecoveryProbe(execution: ExecutionContext, account: SubscriptionAccount, upstreamModel: string): Promise<void> {
-		const { source } = execution.target;
+	private async _runRecoveryProbe(
+		execution: ExecutionContext,
+		account: SubscriptionAccount,
+		upstreamModel: string,
+		isCurrent: () => boolean,
+	): Promise<void> {
 		try {
-			// 图片、视频等操作的请求体不是对话形状，拿它派生探针只会得到一个上游不认识的请求。
-			// 这类操作按「协议不支持」处理：放回轮转，不拿探针的 400 去惩罚账号。
 			if (!RECOVERY_PROBE_OPERATIONS.has(execution.target.operation)) {
-				this._failOpenRecoveryProbe(execution, account, new Error(`操作 ${execution.target.operation} 不支持恢复探针`));
+				throw new Error(`操作 ${execution.target.operation} 不支持恢复探针`);
+			}
+			const timeoutMs = recoveryProbeTimeoutMs();
+			const body = buildAccountRecoveryProbeBody(execution.context.body, execution.context.inbound);
+			const probe = this._probeExecution(execution, body);
+			const plan = await this._buildPlan(probe, account, upstreamModel, undefined);
+			let attempt = await this._sendRecoveryProbe(plan, timeoutMs);
+			if (!isCurrent()) {
 				return;
 			}
-			const timeoutMs = this._recoveryProbeTimeoutMs();
-			const probeBody = buildAccountRecoveryProbeBody(execution.context.body, execution.context.inbound);
-			const probeExecution = this._probeExecution(execution, probeBody);
-			let plan: SubscriptionUpstreamPlan;
-			try {
-				plan = await this._buildRecoveryProbePlan(probeExecution, account, upstreamModel);
-			} catch (error) {
-				this._failOpenRecoveryProbe(execution, account, error);
-				return;
+			if (
+				attempt.kind === "response" &&
+				attempt.result.response.status === 400 &&
+				isThinkingShapeRejection(describeUpstreamFailure(attempt.result.body) ?? "")
+			) {
+				const retry = withExplicitRecoveryProbeThinking(body, plan.protocol);
+				if (retry) {
+					const retryPlan = await this._buildPlan(this._probeExecution(probe, retry), account, upstreamModel, undefined);
+					attempt = await this._sendRecoveryProbe(retryPlan, timeoutMs);
+					if (!isCurrent()) {
+						return;
+					}
+				}
 			}
-			// 请求已经构造成功：后半程无论结论如何都不再算「构造失败」。
-			this._scheduler.resetRecoveryProbeFailures(source, account.id);
-			const first = await this._sendRecoveryProbe(plan, timeoutMs);
-			if (first.kind === "error") {
+			if (attempt.kind === "error") {
 				this._recordRecoveryProbeFailure(execution, account, upstreamModel, {
 					status: 503,
-					detail: `探针请求失败：${describeUnknownError(first.error)}`,
+					detail: `探针请求失败：${describeUnknownError(attempt.error)}`,
 				});
-				return;
-			}
-			const status = first.result.response.status;
-			if (status < 400) {
+			} else if (attempt.result.response.ok) {
 				this._markRecoveryProbeHealthy(execution, account, upstreamModel);
-				return;
+			} else {
+				this._recordRecoveryProbeFailure(execution, account, upstreamModel, {
+					status: attempt.result.response.status,
+					retryAfter: retryAfterMs(attempt.result.response.headers),
+					body: attempt.result.body,
+					detail: describeUpstreamFailure(attempt.result.body),
+				});
 			}
-			const detail = describeUpstreamFailure(first.result.body);
-			// 400 抱怨思考参数：探针摘掉了思考字段，遇到要求显式声明的上游就换个形状再试一次。
-			if (status === 400 && detail !== undefined && isThinkingShapeRejection(detail)) {
-				const retried = await this._retryRecoveryProbeWithThinking(
-					probeExecution,
-					account,
-					upstreamModel,
-					plan.protocol,
-					timeoutMs,
-				);
-				if (retried) {
-					this._markRecoveryProbeHealthy(execution, account, upstreamModel);
-					return;
-				}
-				// 重试仍失败：说明这个账号吃不下的只是探针的请求形状，证据不足以判定账号不健康。
-				this._failOpenRecoveryProbe(execution, account, new Error(`思考参数不合规：${detail}`));
-				return;
-			}
-			this._recordRecoveryProbeFailure(execution, account, upstreamModel, {
-				status: status,
-				retryAfter: retryAfterMs(first.result.response.headers),
-				body: first.result.body,
-				detail: detail,
-			});
 		} catch (error) {
-			// 探针是旁路：没预料到的异常只能记 warn，不能影响真实请求，也不能变成未处理拒绝。
-			logger.warn("订阅账号恢复探针异常", {
+			if (!isCurrent()) {
+				return;
+			}
+			const { source } = execution.target;
+			this._scheduler.deferRecoveryProbe(source, account.id, upstreamModel);
+			llmRecoveryProbesTotal.inc({ scope: "subscription", result: "invalid" });
+			logger.warn("订阅账号恢复探针构造失败，稍后重新验证", {
 				source: source,
 				account: account.key,
 				model: upstreamModel,
@@ -1192,31 +1164,21 @@ export class SubscriptionBridge {
 	}
 
 	/**
-	 * 构造探针专用的执行上下文：只替换请求体与流式标记，其余（协议、模型、请求头、会话键）
-	 * 沿用真实请求，这样适配器看到的仍是一个合法请求。
+	 * 复用入口协议和模型。探针不能继承真实会话、请求头或调用方的取消信号。
 	 * @param execution - 真实请求上下文
 	 * @param body - 探针请求体
 	 */
 	private _probeExecution(execution: ExecutionContext, body: Record<string, unknown>): ExecutionContext {
-		const context: SubscriptionRequestContext = { ...execution.context, body: body, rawBody: undefined, stream: false };
+		const context: SubscriptionRequestContext = {
+			...execution.context,
+			body: body,
+			rawBody: undefined,
+			stream: false,
+			signal: undefined,
+			sessionKey: "recovery-probe",
+			headers: {},
+		};
 		return { target: execution.target, request: execution.request, context: context, adapter: execution.adapter };
-	}
-
-	/**
-	 * 在独立的上游交换作用域里构造探针计划。
-	 *
-	 * `_buildPlan` 会写当前请求的上游身份；探针是后台旁路，不能让它的凭据指纹覆盖真实请求
-	 * 正在记录的账号，所以用一个空作用域把它隔开。
-	 * @param execution - 探针上下文
-	 * @param account - 待验证账号
-	 * @param upstreamModel - 上游模型
-	 */
-	private _buildRecoveryProbePlan(
-		execution: ExecutionContext,
-		account: SubscriptionAccount,
-		upstreamModel: string,
-	): Promise<SubscriptionUpstreamPlan> {
-		return runWithUpstreamExchangeScope(() => this._buildPlan(execution, account, upstreamModel, undefined));
 	}
 
 	/**
@@ -1225,53 +1187,18 @@ export class SubscriptionBridge {
 	 * @param timeoutMs - 探针超时
 	 */
 	private async _sendRecoveryProbe(plan: SubscriptionUpstreamPlan, timeoutMs: number): Promise<RecoveryProbeAttempt> {
-		// 探针在独立作用域里发送/记录：它不能把自己的上游交换写进用户请求的通道，
-		// 否则详情页会把后台探针的请求头当成真实请求展示。
-		return runWithUpstreamExchangeScope(async (): Promise<RecoveryProbeAttempt> => {
-			try {
-				// 必须读 JSON 体：探针要区分 200 与「200 但返回失败信封」，也要拿到错误原文判断
-				// 是不是思考形状被拒。
-				const result = await this._validatePlanResponse(
-					plan,
-					await this._sendAndRecord(this._planRequest(plan), { timeoutMs: timeoutMs, readJson: true }),
-				);
-				return { kind: "response", result: result };
-			} catch (error) {
-				return { kind: "error", error: error };
-			} finally {
-				await this._settlePlan(plan);
-			}
-		});
-	}
-
-	/**
-	 * 思考形状被拒后换一次请求形状重试。
-	 * @param execution - 首次探针上下文
-	 * @param account - 待验证账号
-	 * @param upstreamModel - 上游模型
-	 * @param protocol - 上游实际协议；决定补哪种思考字段
-	 * @param timeoutMs - 探针超时
-	 * @returns 重试拿到 2xx 时 true；协议无法表达或重试仍失败时 false
-	 */
-	private async _retryRecoveryProbeWithThinking(
-		execution: ExecutionContext,
-		account: SubscriptionAccount,
-		upstreamModel: string,
-		protocol: SubscriptionWireProtocol,
-		timeoutMs: number,
-	): Promise<boolean> {
-		const retryBody = withExplicitRecoveryProbeThinking(execution.context.body, protocol);
-		if (retryBody === undefined) {
-			return false;
-		}
-		let plan: SubscriptionUpstreamPlan;
 		try {
-			plan = await this._buildRecoveryProbePlan(this._probeExecution(execution, retryBody), account, upstreamModel);
-		} catch {
-			return false;
+			// 读取响应体以识别 HTTP 200 中的失败信封，以及需要改用显式思考参数的请求。
+			const result = await this._validatePlanResponse(
+				plan,
+				await this._sendAndRecord(this._planRequest(plan), { timeoutMs: timeoutMs, readJson: true }),
+			);
+			return { kind: "response", result: result };
+		} catch (error) {
+			return { kind: "error", error: error };
+		} finally {
+			await this._settlePlan(plan);
 		}
-		const retried = await this._sendRecoveryProbe(plan, timeoutMs);
-		return retried.kind === "response" && retried.result.response.status < 400;
 	}
 
 	/**
@@ -1283,6 +1210,9 @@ export class SubscriptionBridge {
 	private _markRecoveryProbeHealthy(execution: ExecutionContext, account: SubscriptionAccount, upstreamModel: string): void {
 		const { source } = execution.target;
 		this._scheduler.markSuccess(source, account.id, upstreamModel);
+		if (this._quota?.markAvailable(source, account.id)) {
+			this._onStateChange?.(source, account.id);
+		}
 		llmRecoveryProbesTotal.inc({ scope: "subscription", result: "healthy" });
 		logger.info("订阅账号恢复探针通过，账号回到轮转", { source: source, account: account.key, model: upstreamModel });
 	}
@@ -1306,7 +1236,10 @@ export class SubscriptionBridge {
 	): void {
 		const { source } = execution.target;
 		const failureKind = classifyUpstreamFailure(execution.adapter, failure.status, failure.body);
-		if (failureKind === "quota") {
+		if (failureKind === "request") {
+			// 短请求不合法不能证明账号可用，也没有理由用它更新真实失败历史。
+			this._scheduler.deferRecoveryProbe(source, account.id, upstreamModel);
+		} else if (failureKind === "quota") {
 			const until = creditExhaustionResetAt(failure.body);
 			this._scheduler.markExhausted(
 				source,
@@ -1316,48 +1249,19 @@ export class SubscriptionBridge {
 			);
 		} else {
 			this._scheduler.markClassifiedFailure(source, account.id, failure.status, failureKind, {
-				retryAfterMs: failure.retryAfter,
+				retryAfterMs: failure.retryAfter && failure.retryAfter > 0 ? failure.retryAfter : undefined,
 				model: upstreamModel,
 				detail: failure.detail,
 			});
 		}
 		llmRecoveryProbesTotal.inc({ scope: "subscription", result: "unhealthy" });
-		logger.warn("订阅账号恢复探针未通过，继续冷却", {
+		logger.warn("订阅账号恢复探针未通过，稍后重新验证", {
 			source: source,
 			account: account.key,
 			model: upstreamModel,
 			status: failure.status,
 			...(failure.detail === undefined ? {} : { detail: failure.detail }),
 		});
-	}
-
-	/**
-	 * 探针构造失败：按「未验证」放行，并说明这不是账号的问题。
-	 * @param execution - 真实请求上下文
-	 * @param account - 待验证账号
-	 * @param error - 构造失败原因
-	 */
-	private _failOpenRecoveryProbe(execution: ExecutionContext, account: SubscriptionAccount, error: unknown): void {
-		const { source } = execution.target;
-		const failures = this._scheduler.failOpenRecoveryProbe(source, account.id);
-		llmRecoveryProbesTotal.inc({ scope: "subscription", result: "invalid" });
-		logger.warn(
-			failures >= DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT
-				? "订阅账号恢复探针构造失败，已放回轮转并暂停探测"
-				: "订阅账号恢复探针构造失败，按未验证放行",
-			{ source: source, account: account.key, failures: failures, error: describeUnknownError(error) },
-		);
-	}
-
-	/**
-	 * 解析单次探针超时。
-	 *
-	 * 0 在「待验证窗口」里表示关闭机制，但单次探针若按 0 毫秒调度会立即中止，反而把所有
-	 * 探针都判成超时；因此这里把非正数回落到默认值。
-	 */
-	private _recoveryProbeTimeoutMs(): number {
-		const configured = resolveProbeMs(process.env[RECOVERY_PROBE_TIMEOUT_MS_ENV], DEFAULT_RECOVERY_PROBE_TIMEOUT_MS);
-		return configured > 0 ? configured : DEFAULT_RECOVERY_PROBE_TIMEOUT_MS;
 	}
 
 	/**

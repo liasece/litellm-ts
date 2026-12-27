@@ -12,6 +12,8 @@
  * 让 Router.ts 主类不再承载这些细节。
  */
 
+import { providerErrorStatus } from "../core/api/ProviderErrorPriority";
+import { RecoveryPendingError } from "./RecoveryRoute";
 import type { AllowedFailsPolicy, Deployment } from "../types/router";
 import type { FallbackHandler } from "./FallbackHandler";
 import type { CooldownManager } from "./CooldownManager";
@@ -162,8 +164,10 @@ export function buildCooldownDecision(input: CooldownDecisionInput): CooldownDec
 	const { deployment, error, sameGroupCount, retryAfterHeader, defaultCooldownTimeMs, cooldownManager, routerAllowedFails } = input;
 	const exceptionStrForCooldown = error.name || error.message;
 	const errorCategory = categorizeErrorForCooldown(error);
-	const errorStatusCode = (error as Error & { status_code?: unknown }).status_code;
-	const statusCode = castExceptionStatusToInt(typeof errorStatusCode === "number" ? errorStatusCode : error.message);
+	const statusCode = providerErrorStatus(error) ?? castExceptionStatusToInt(error.message);
+	if (error instanceof RecoveryPendingError) {
+		return { shouldCooldown: false, cooldownDurationMs: 0, statusCode: statusCode };
+	}
 	const shouldCooldown = cooldownManager.isCooldownRequired(
 		getDeploymentKey(deployment),
 		statusCode,

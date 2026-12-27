@@ -9,6 +9,7 @@
  */
 import { stripRoutingMetadata } from "../core/api/RoutingMetadata";
 import { countInputTokens, countInputTokenUpperBound } from "../core/utils/inputTokens";
+import { runRecoveryProbe, type RecoveryRoute } from "./RecoveryRoute";
 import { filterDeploymentsByTags } from "./TagRouting";
 
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -56,6 +57,7 @@ import {
 import { RouterCompletionSyncRemovedError } from "../core/api/RouterErrors";
 import { getDeploymentKey, getModelGroupName } from "./RouterModelGroupCache";
 import {
+	recoveryProbeTimeoutMs,
 	RECOVERY_PROBE_MAX_OUTPUT_TOKENS,
 	RECOVERY_PROBE_PROMPT,
 	isThinkingShapeRejection,
@@ -127,6 +129,7 @@ interface ExecResult {
 }
 
 interface AvailDeployment {
+	hasRecoveryAlternative?: () => boolean;
 	deployment: Deployment;
 	provider: ProviderConfigType;
 }
@@ -575,11 +578,16 @@ export class Router {
 	 * @param options - 探针参数；不传则按 `/health` 的既有行为执行
 	 */
 	async probeDeployment(modelId: string, options: DeploymentProbeOptions = {}): Promise<DeploymentProbeResult> {
-		let deployment = this.getDeployment(modelId);
+		const deployment = this.getDeployment(modelId);
 		if (deployment === null) {
 			throw new DeploymentNotFoundError(modelId);
 		}
-		deployment = this._resolveDeploymentForExecution(deployment);
+		return this._probeTarget(deployment, options);
+	}
+
+	private async _probeTarget(target: Deployment, options: DeploymentProbeOptions): Promise<DeploymentProbeResult> {
+		const modelId = getDeploymentKey(target);
+		const deployment = this._resolveDeploymentForExecution(target);
 
 		const checkedAt = new Date().toISOString();
 		const startedAt = Date.now();
@@ -637,18 +645,19 @@ export class Router {
 			Object.assign(redactionConfig, requestWithHeaders.headers);
 			const configuredTimeout = deployment.litellm_params["health_check_timeout"] ?? deployment.litellm_params.timeout;
 			const timeoutSec = typeof configuredTimeout === "number" && configuredTimeout > 0 ? configuredTimeout : 10;
-			const timeoutMs = options.timeoutMs ?? timeoutSec * 1000;
-			let execution = await executeProviderRequest(requestWithHeaders, { timeoutMs: timeoutMs, readJson: false });
+			const timeoutMs = options.timeoutMs ?? (isRecoveryProbe ? recoveryProbeTimeoutMs() : timeoutSec * 1000);
+			let execution = await executeProviderRequest(requestWithHeaders, { timeoutMs: timeoutMs, readJson: isRecoveryProbe });
 			if (isRecoveryProbe && execution.response.status === 400 && isThinkingShapeRejection(JSON.stringify(execution.body))) {
 				// 摘掉思考字段后仍被拒绝，说明这个模型要求显式声明思考形态：补一次 adaptive 再判断。
-				// 仍然失败就按「探针形状不合规」返回，由调用方 fail-open，不惩罚目标。
+				// 仍然失败就保留未恢复状态，不能据此把真实流量送回去。
 				const retryRequest = buildRequest({ ...baseParams, thinking: { type: "adaptive" } });
 				if (retryRequest !== undefined) {
 					requestWithHeaders = withHeaders(retryRequest);
 					Object.assign(redactionConfig, requestWithHeaders.headers);
-					execution = await executeProviderRequest(requestWithHeaders, { timeoutMs: timeoutMs, readJson: false });
+					execution = await executeProviderRequest(requestWithHeaders, { timeoutMs: timeoutMs, readJson: isRecoveryProbe });
 				}
 			}
+
 			if (!execution.response.ok) {
 				return {
 					model_id: modelId,
@@ -1039,25 +1048,30 @@ export class Router {
 		};
 	}
 
+	private _stable(deployment: Deployment): boolean {
+		const key = getDeploymentKey(deployment);
+		return !this._cooldownManager.isInCooldown(key) && !this._cooldownManager.isRecoveryPending(key);
+	}
+
+	private _matchingDeployments(resolved: string, params: Record<string, unknown>, attempted?: ReadonlySet<string>): Deployment[] {
+		const matching = this._runtimeState().deployments.filter(
+			(dep) => this._matchDeploymentPattern(dep, resolved) && !attempted?.has(getDeploymentKey(dep)),
+		);
+		return filterDeploymentsByTags(matching, params);
+	}
+
 	private _getDeploymentsForModel(model: string): Deployment[] {
-		const runtime = this._runtimeState();
-		const resolved = runtime.fallbackHandler.resolveModelGroup(model);
-		return this._excludeUnavailable(runtime.deployments.filter((dep) => this._matchDeploymentPattern(dep, resolved)));
+		const resolved = this._runtimeState().fallbackHandler.resolveModelGroup(model);
+		return this._matchingDeployments(resolved, this._requestRoutingParams.getStore() ?? {}).filter((dep) => this._stable(dep));
 	}
 
 	/**
-	 * 过滤掉冷却中与「待验证」的 deployment，并为刚冷却到期的目标发起后台恢复探针。
-	 *
-	 * 冷却到期只说明时间到了，不说明上游恢复。改造前到期就把目标放回轮转，下一个真实请求
-	 * 拿完整上下文去试错；现在先让它待在待验证窗口里，由后台探针用一个几十字节的请求确认，
-	 * 真实请求继续走其他目标，不额外的等一秒。四个边界都必须成立：
-	 * 1. 组里还有别的可用目标时才扣住待验证目标，否则放回，避免把整个组判死；
-	 * 2. 同一目标同一时刻只有一个探针在飞；
-	 * 3. 探针自己构造不出来时不惩罚目标；
-	 * 4. 待验证窗口到期仍无结论就放回轮转，与改造前一致。
-	 * @param deployments - 已经按模型模式匹配过的候选
+	 * 探针不阻塞当前用户。只有同组和剩余计划都没有稳定部署，才保留最后的真实请求机会。
+	 * 检查后续组只读取可用性，不执行分配策略、不预占额度，也不提前启动后续组的探针。
+	 * @param deployments - 当前组符合请求条件的部署
+	 * @param hasFallback - 本次请求还能到达其他稳定组
 	 */
-	private _excludeUnavailable(deployments: Deployment[]): Deployment[] {
+	private _excludeUnavailable(deployments: Deployment[], hasFallback: () => boolean): Deployment[] {
 		const eligible: Deployment[] = [];
 		const probation: Deployment[] = [];
 		for (const deployment of deployments) {
@@ -1065,58 +1079,36 @@ export class Router {
 			if (this._cooldownManager.isInCooldown(key)) {
 				continue;
 			}
-			if (this._cooldownManager.isRecoveryPending(key)) {
-				probation.push(deployment);
+			if (!this._cooldownManager.isRecoveryPending(key)) {
+				eligible.push(deployment);
 				continue;
 			}
-			eligible.push(deployment);
+			probation.push(deployment);
+			const token = this._cooldownManager.beginProbe(key);
+			if (token !== undefined) {
+				void runRecoveryProbe(() => this._runRecoveryProbe(deployment, key, token));
+			}
 		}
-		if (probation.length === 0) {
+		if (!probation.length) {
 			return eligible;
 		}
-		if (eligible.length > 0) {
-			this._launchRecoveryProbes(probation);
+		if (eligible.length || hasFallback()) {
+			llmRecoveryProbesTotal.inc({ scope: "deployment", result: "withheld" });
 			return eligible;
 		}
-		// 全员待验证：放回轮转，同时照样起探针。宁可让真实请求试错一次，也不能让整个模型组
-		// 在这一刻没有部署；而「全员待验证」恰恰是最需要探针结论的时刻，放行不等于不必确认。
-		this._launchRecoveryProbes(probation);
-		for (let index = 0; index < probation.length; index += 1) {
-			llmRecoveryProbesTotal.inc({ scope: "deployment", result: "skipped" });
-		}
+		llmRecoveryProbesTotal.inc({ scope: "deployment", result: "skipped" });
 		return probation;
 	}
 
-	/**
-	 * 对待验证目标各起一个后台探针；不 await，任何异常都不影响本次请求。
-	 * @param deployments - 待验证的 deployment 列表
-	 */
-	private _launchRecoveryProbes(deployments: Deployment[]): void {
-		for (const deployment of deployments) {
-			const key = getDeploymentKey(deployment);
-			if (!this._cooldownManager.beginProbe(key)) {
-				continue;
-			}
-			void this._runRecoveryProbe(deployment, key);
-		}
-	}
-
-	/**
-	 * 执行一次恢复探针并回写结论。
-	 * @param deployment - 待验证的 deployment
-	 * @param key - deployment key，用于回写冷却状态
-	 */
-	private async _runRecoveryProbe(deployment: Deployment, key: string): Promise<void> {
+	private async _runRecoveryProbe(deployment: Deployment, key: string, token: symbol): Promise<void> {
 		const modelId = deployment.model_info?.id;
+		const options = { prompt: RECOVERY_PROBE_PROMPT };
 		try {
-			if (typeof modelId !== "string" || modelId.length === 0) {
-				this._cooldownManager.abortProbe(key);
-				llmRecoveryProbesTotal.inc({ scope: "deployment", result: "invalid" });
-				return;
-			}
-			const result = await this.probeDeployment(modelId, { prompt: RECOVERY_PROBE_PROMPT });
+			const result = await (modelId ? this.probeDeployment(modelId, options) : this._probeTarget(deployment, options));
 			if (result.status === "healthy") {
-				this._cooldownManager.completeRecovery(key);
+				if (!this._cooldownManager.completeRecovery(key, token)) {
+					return;
+				}
 				llmRecoveryProbesTotal.inc({ scope: "deployment", result: "healthy" });
 				logger.info("恢复探针通过，目标重新进入轮转", {
 					deployment: deployment.model_name,
@@ -1126,22 +1118,10 @@ export class Router {
 				return;
 			}
 			const status = result.status_code ?? 0;
-			// 4xx 里除鉴权与限流之外都是请求形状问题（模型名、参数、字段被拒），换一次探针
-			// 也不会变好，延长冷却没有意义；这类按「未验证」处理，让目标回到轮转。
-			const shapeProblem = status >= 400 && status < 500 && status !== 401 && status !== 403 && status !== 429;
-			if (shapeProblem) {
-				// 结论是「这个探针问不出答案」，不是「目标坏了」：直接放回轮转。
-				this._cooldownManager.completeRecovery(key);
-				llmRecoveryProbesTotal.inc({ scope: "deployment", result: "invalid" });
-				logger.warn("恢复探针请求形状被拒，目标放回轮转", {
-					deployment: deployment.model_name,
-					model_id: modelId,
-					status: status,
-					error: result.error,
-				});
+			const cooldownMs = this._cooldownManager.failRecovery(key, status, result.error ?? "recovery probe failed", token);
+			if (!cooldownMs) {
 				return;
 			}
-			const cooldownMs = this._cooldownManager.failRecovery(key, status, result.error ?? "recovery probe failed");
 			llmRecoveryProbesTotal.inc({ scope: "deployment", result: "unhealthy" });
 			logger.warn("恢复探针未通过，延长冷却", {
 				deployment: deployment.model_name,
@@ -1150,14 +1130,13 @@ export class Router {
 				cooldownMs: cooldownMs,
 				error: result.error,
 			});
-		} catch (error) {
-			this._cooldownManager.abortProbe(key);
+		} catch {
+			const cooldownMs = this._cooldownManager.abortProbe(key, token);
+			if (!cooldownMs) {
+				return;
+			}
 			llmRecoveryProbesTotal.inc({ scope: "deployment", result: "invalid" });
-			logger.warn("恢复探针无法完成，目标放回轮转", {
-				deployment: deployment.model_name,
-				modelId: modelId,
-				error: error instanceof Error ? error.message : String(error),
-			});
+			logger.warn("恢复探针无法完成，稍后重试", { deployment: deployment.model_name, model_id: modelId, cooldownMs: cooldownMs });
 		}
 	}
 
@@ -1188,7 +1167,7 @@ export class Router {
 	}
 
 	private _getHealthyDeploymentsForGroup(model: string): Deployment[] {
-		return this._excludeUnavailable(this._runtimeState().deployments.filter((d) => d.model_name === model));
+		return this._runtimeState().deployments.filter((d) => d.model_name === model && this._stable(d));
 	}
 
 	/**
@@ -1279,10 +1258,24 @@ export class Router {
 	 * @param model - 逻辑模型名（用户传入）
 	 * @param messages - 可选消息列表（用于 token 估算）
 	 * @param optionalParams
+	 * @param route - 调用方实际剩余的回退计划
 	 */
-	getAvailableDeployment(model: string, messages?: Message[], optionalParams: Record<string, unknown> = {}): AvailDeployment | null {
+	getAvailableDeployment(
+		model: string,
+		messages?: Message[],
+		optionalParams: Record<string, unknown> = {},
+		route?: RecoveryRoute,
+	): AvailDeployment | null {
 		const routingParams = { ...this._requestRoutingParams.getStore(), ...optionalParams };
-		const deployments = filterDeploymentsByTags(this._getDeploymentsForModel(model), routingParams);
+		const resolved = this._runtimeState().fallbackHandler.resolveModelGroup(model);
+		const group = this._matchingDeployments(resolved, routingParams, route?.attempted);
+		const hasFallback = () => {
+			const remaining = route?.remaining() ?? this.getFallbackPlan(model, this.maxFallbacks - 1);
+			return remaining.some((entry) =>
+				this._matchingDeployments(entry.resolvedModel, routingParams, route?.attempted).some((dep) => this._stable(dep)),
+			);
+		};
+		const deployments = this._excludeUnavailable(group, hasFallback);
 		if (deployments.length === 0) {
 			return null;
 		}
@@ -1301,7 +1294,9 @@ export class Router {
 			deployment.litellm_params.custom_llm_provider,
 			deployment.litellm_params,
 		);
-		return { deployment: deployment, provider: provider };
+		const hasRecoveryAlternative = () =>
+			group.some((dep) => dep !== selected && !route?.attempted?.has(getDeploymentKey(dep)) && this._stable(dep)) || hasFallback();
+		return { deployment: deployment, provider: provider, hasRecoveryAlternative: hasRecoveryAlternative };
 	}
 
 	/**
@@ -1539,7 +1534,7 @@ export class Router {
 				modelResolutionTrace: modelResolutionTrace,
 			},
 			{
-				getCandidate: (m, msgs) => this.getAvailableDeployment(m, msgs, optionalParams),
+				getCandidate: (m, msgs, route) => this.getAvailableDeployment(m, msgs, optionalParams, route),
 				estimateInputTokens: (msgs) => this._estimateInputTokens(msgs, optionalParams),
 				estimateInputTokenUpperBound: (msgs) => countInputTokenUpperBound(msgs, optionalParams["tools"]),
 				executeRequest: (prov, dep, msgs, params, signal) => this._executeRequest(prov, dep, msgs, params, signal),
@@ -1737,13 +1732,13 @@ export class Router {
 
 	/**
 	 * 直连端点（Anthropic Messages 手工 fetch 路径）单 deployment 调用成功后登记：
-	 * 清除冷却 + 连续失败计数清零。与 RouterExecution 成功路径同一套 CooldownManager
+	 * 重置连续失败计数。迟到的成功不能解除更新的冷却，和 RouterExecution 使用同一套 CooldownManager
 	 * 调用（clearCooldown + recordSuccess），端侧不得自造重复逻辑。
 	 * @param deployment - 成功的 deployment（来自 getAvailableDeployment）
 	 */
 	recordDeploymentSuccess(deployment: Deployment): void {
 		const depKey = getDeploymentKey(deployment);
-		this._cooldownManager.clearCooldown(depKey);
+
 		this._cooldownManager.recordSuccess(depKey);
 	}
 

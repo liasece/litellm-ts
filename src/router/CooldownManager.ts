@@ -3,6 +3,9 @@
  * 对齐 Python litellm/router.py + cooldown_handlers.py。
  */
 
+import { createHash } from "node:crypto";
+import { providerFailureOf } from "../core/api/ProviderFailure";
+import { classifyProviderHttpError } from "../core/api/providerErrorPolicy";
 import type { AllowedFailsPolicy } from "../types/router";
 import { APIConnectionError, TimeoutError } from "../core/api/RouterErrors";
 import { createModuleLogger } from "../core/utils/logger";
@@ -11,12 +14,7 @@ import { CooldownErrorCategory, categorizeErrorForCooldown, getAllowedFailsForCa
 import type { CooldownCallback } from "./CooldownCallbacks";
 import type { CooldownCacheValue, CooldownCacheBackend } from "./CooldownCacheTypes";
 import { invokeCooldownCallbacks } from "./CooldownCallbacksInvoker";
-import {
-	DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT,
-	DEFAULT_RECOVERY_PROBATION_MS,
-	RECOVERY_PROBATION_MS_ENV,
-	resolveProbeMs,
-} from "../shared/RecoveryProbe";
+import { DEFAULT_RECOVERY_PROBATION_MS, RECOVERY_PROBATION_MS_ENV, resolveProbeMs } from "../shared/RecoveryProbe";
 
 const logger = createModuleLogger("CooldownManager");
 
@@ -34,22 +32,61 @@ const DEFAULT_FAILURE_THRESHOLD_MINIMUM_REQUESTS = 5;
 /** 恢复探针失败后最长冷却：探针连续不通过说明上游确实没回来，退避到这个上限后停止翻倍。 */
 const MAX_RECOVERY_COOLDOWN_MS = 5 * 60_000;
 
-/**
- * 「待验证」记录：冷却已经到期、但还没被探针验证过的 deployment。
- *
- * 为什么需要单独一张表：冷却记录本身在到期时就被清掉了（`isInCooldown` 顺带做惰性 evict），
- * 清掉之后就再也没有「它曾经失败过、还没被证实恢复」这个信息，于是下一个真实请求会直接
- * 撞上去。这里把这次 evict 变成一次登记，让目标在待验证窗口里先不接真实请求。
- */
+/** 冷却到期后只有当前探针能解除待验证。租期只用于替换卡住的探针。 */
 interface RecoveryEntry {
-	/** 待验证窗口截止时间；到期仍无结论就放回轮转。 */
-	until: number;
-	/** 上一轮冷却时长，用于探针失败后翻倍退避。 */
-	cooldownMs: number;
-	/** 探针发出时间；undefined 表示还没有探针在飞。 */
-	probingSince?: number;
-	/** 连续「探针自身构造失败」次数，超过上限就不再探它。 */
-	probeFailures: number;
+	readonly cooldownMs: number;
+	probe?: { token: symbol; until: number };
+}
+
+/** 每个部署只保留最近一种 400 的摘要和至多三次时间戳，避免长期保存错误正文。 */
+interface RepeatedRejection {
+	readonly signature: string;
+	readonly times: number[];
+	lastCooldownMs?: number;
+}
+
+const REJECTION_WINDOW_MS = 60_000;
+const REJECTION_THRESHOLD = 3;
+
+/**
+ * 上下文超限、内容政策和明确的输入错误跟随请求，重复出现也不能证明部署不可用。
+ * @param error - 原始异常
+ * @param detail - 兼容只提供字符串的调用
+ */
+function rejectionSignature(error: Error | undefined, detail?: string): string | undefined {
+	const body = (error?.message ?? detail ?? "").trim().replace(/^Provider 返回错误\s*\(400\):\s*/i, "");
+	// 直连异常可能只带 JSON 信封。使用内部错误文案，避免每次变化的请求 ID 打断计数。
+	const failure = providerFailureOf(error) ?? classifyProviderHttpError("", 400, body);
+	if (
+		failure.kind === "context_window" ||
+		failure.kind === "content_policy" ||
+		error?.name === "ContextWindowExceededError" ||
+		error?.name === "ContentPolicyViolationError"
+	) {
+		return undefined;
+	}
+	const message = (failure.message ?? body).trim();
+	const signature = [failure.code, message].join(" ").toLowerCase();
+	if (
+		!message ||
+		/content[_ -](?:policy|filter|moderation)|safety|too many tokens|token limit|上下文超限|输入过长/.test(signature) ||
+		/context[_ -](?:length|window)|(?:request|payload|input|prompt)[_ -](?:is )?too[_ -](?:large|long)/.test(signature) ||
+		/invalid[_ -](?:parameter|argument|value|field|input|format|json|image|message)|unsupported[_ -](?:parameter|field)|missing[_ -](?:required|parameter|field)/.test(
+			signature,
+		) ||
+		/validation[_ -]error|must be|is required|messages?\[|tool[_ -](?:call|use|result)|max[_ -](?:output[_ -])?tokens/.test(signature)
+	) {
+		return undefined;
+	}
+	return createHash("sha256").update(signature).digest("hex");
+}
+
+/**
+ * 已有更长的服务商退避时，不因五分钟的翻倍上限反而缩短。
+ * @param base - 上一轮冷却毫秒数
+ */
+function recoveryDelay(base: number): number {
+	return Math.max(base, Math.min(Math.max(base * 2, 1000), MAX_RECOVERY_COOLDOWN_MS));
 }
 
 /**
@@ -91,7 +128,9 @@ export class CooldownManager {
 	private _cooldownCallbacks: CooldownCallback[] = [];
 	/** 冷却到期后的待验证登记，见 `RecoveryEntry`。 */
 	private readonly _recovery = new Map<string, RecoveryEntry>();
-	/** 待验证窗口长度；0 表示关闭探针机制，冷却到期即放行（改造前行为）。 */
+	/** 同一部署的连续拒绝只由真实请求结果更新，短探针成功不代表真实请求已可用。 */
+	private readonly _rejections = new Map<string, RepeatedRejection>();
+	/** 单轮探针租期，显式配置 0 时关闭探针机制。 */
 	private readonly _recoveryProbationMs: number;
 
 	/**
@@ -155,10 +194,34 @@ export class CooldownManager {
 		if (this._disableCooldowns) {
 			return;
 		}
+		const active = this._cooldowns.get(deploymentName);
+		const now = Date.now();
+		// 已在途的真实请求可能晚于探针失败才返回，短冷却不能覆盖尚未结束的长退避。
+		if (active && active.timestamp + active.cooldown_time > now && active.cooldown_time > cooldownTimeMs) {
+			return;
+		}
+		// 真实失败先于探针返回也已足以确认尚未恢复，按同一轮退避并作废旧探针。
+		const pending = this._recovery.get(deploymentName);
+		if (pending) {
+			cooldownTimeMs = Math.max(cooldownTimeMs, recoveryDelay(pending.cooldownMs));
+			this._recovery.delete(deploymentName);
+		}
+		// 短请求成功并不保证真实上下文可用。相同拒绝复发时延续退避，避免每分钟一次慢请求。
+		const rejection = this._rejections.get(deploymentName);
+		if (
+			statusCode === 400 &&
+			rejection &&
+			rejection.times.length >= REJECTION_THRESHOLD &&
+			!pending &&
+			!active &&
+			rejection.lastCooldownMs !== undefined
+		) {
+			cooldownTimeMs = Math.max(cooldownTimeMs, recoveryDelay(rejection.lastCooldownMs));
+		}
 		const value: CooldownCacheValue = {
 			exception_received: exceptionReceived,
 			status_code: statusCode,
-			timestamp: Date.now(),
+			timestamp: now,
 			cooldown_time: cooldownTimeMs,
 		};
 		this._cooldowns.set(deploymentName, value);
@@ -196,7 +259,7 @@ export class CooldownManager {
 			return false;
 		}
 		const expiry = value.timestamp + value.cooldown_time;
-		if (Date.now() > expiry) {
+		if (Date.now() >= expiry) {
 			this._evictExpiredEntry(deploymentName);
 			this._noteRecovery(deploymentName, value.cooldown_time);
 			return false;
@@ -219,7 +282,7 @@ export class CooldownManager {
 		if (!remote) {
 			return false;
 		}
-		this._cooldowns.set(deploymentName, remote);
+		this._acceptRemoteCooldown(deploymentName, remote);
 		return true;
 	}
 
@@ -233,15 +296,30 @@ export class CooldownManager {
 		}
 		const hydrated = await hydrateActiveFromBackend(this._cacheBackend, deploymentNames, (name) => this._cooldowns.has(name));
 		for (const [name, value] of hydrated) {
-			this._cooldowns.set(name, value);
+			this._acceptRemoteCooldown(name, value);
 		}
 	}
 
 	/**
-	 * Clear cooldown for a deployment (on success)。DIFF-CD-CLEANUP-02: 复用 _evictExpiredEntry
+	 * 读远端时本机可能已进入新一轮冷却，不让旧快照缩短退避。
+	 * @param name - 部署
+	 * @param value - 远端活跃冷却
+	 */
+	private _acceptRemoteCooldown(name: string, value: CooldownCacheValue): void {
+		const active = this._cooldowns.get(name);
+		if (active && active.timestamp + active.cooldown_time >= value.timestamp + value.cooldown_time) {
+			return;
+		}
+		this._recovery.delete(name);
+		this._cooldowns.set(name, value);
+	}
+
+	/**
+	 * 显式重置部署。真实请求成功只能调用 recordSuccess，避免晚到的成功覆盖更新的冷却。
 	 * @param deploymentName
 	 */
 	clearCooldown(deploymentName: string): void {
+		this._rejections.delete(deploymentName);
 		this._recovery.delete(deploymentName);
 		this._evictExpiredEntry(deploymentName);
 	}
@@ -257,95 +335,71 @@ export class CooldownManager {
 		if (this._recoveryProbationMs <= 0 || this._recovery.has(deploymentName)) {
 			return;
 		}
-		this._recovery.set(deploymentName, {
-			until: Date.now() + this._recoveryProbationMs,
-			cooldownMs: cooldownMs,
-			probeFailures: 0,
-		});
+		this._recovery.set(deploymentName, { cooldownMs: cooldownMs });
 	}
 
 	/**
-	 * 该 deployment 是否处于「待验证」窗口内。
-	 *
-	 * 窗口到期仍未拿到结论时返回 false 并清掉登记，让它回到轮转；这样即使探针一直卡住或者
-	 * 进程刚重启，也不会把一个模型组永久排除在外。
-	 * @param deploymentName - deployment key
+	 * 冷却到期只会启动待验证，等待本身不能证明上游已经恢复。
+	 * @param deploymentName - 部署
 	 */
 	isRecoveryPending(deploymentName: string): boolean {
-		let entry = this._recovery.get(deploymentName);
-		if (entry === undefined) {
-			// 调用方可能先问「是否在冷却」再问「是否待验证」，也可能只问后者；这里补一次
-			// 到期登记，保证两个入口看到同一套状态机，不依赖调用顺序。
-			const cooled = this._cooldowns.get(deploymentName);
-			if (cooled === undefined || Date.now() <= cooled.timestamp + cooled.cooldown_time) {
-				return false;
-			}
-			this._evictExpiredEntry(deploymentName);
-			this._noteRecovery(deploymentName, cooled.cooldown_time);
-			entry = this._recovery.get(deploymentName);
-			if (entry === undefined) {
-				return false;
-			}
-		}
-		if (Date.now() <= entry.until) {
-			return true;
-		}
-		this._recovery.delete(deploymentName);
-		return false;
+		return !this.isInCooldown(deploymentName) && this._recovery.has(deploymentName);
 	}
 
 	/**
-	 * 占用一次探针名额；同一 deployment 同时只允许一个探针在飞。
-	 * @param deploymentName - deployment key
+	 * 同一部署只允许一个有效探针。租期结束后下一次选路可以接替卡住的探针。
+	 * @param deploymentName - 部署
 	 */
-	beginProbe(deploymentName: string): boolean {
+	beginProbe(deploymentName: string): symbol | undefined {
 		const entry = this._recovery.get(deploymentName);
-		if (entry === undefined || entry.probingSince !== undefined || Date.now() > entry.until) {
+		const now = Date.now();
+		if (!entry || (entry.probe && entry.probe.until > now)) {
+			return undefined;
+		}
+		const token = Symbol();
+		entry.probe = { token: token, until: now + this._recoveryProbationMs };
+		return token;
+	}
+
+	/**
+	 * 晚到的旧探针无权修改后来一轮的结果。
+	 * @param deploymentName - 部署
+	 * @param token - beginProbe 签发的令牌
+	 */
+	completeRecovery(deploymentName: string, token: symbol): boolean {
+		const current = this._recovery.get(deploymentName);
+		if (!current || current.probe?.token !== token) {
 			return false;
 		}
-		entry.probingSince = Date.now();
-		return true;
-	}
-
-	/**
-	 * 探针通过：目标立刻回到轮转。
-	 * @param deploymentName - deployment key
-	 */
-	completeRecovery(deploymentName: string): void {
-		this._recovery.delete(deploymentName);
-	}
-
-	/**
-	 * 探针没能得出结论（构造失败、部署已删除、provider 不支持等）。
-	 *
-	 * 这不能算目标不健康，所以不延长冷却，只把探针名额还回去；连续失败多轮到上限后停止
-	 * 再探它，直接放回轮转，避免一个探针自身的问题把一个健康目标长期架空。
-	 * @param deploymentName - deployment key
-	 */
-	abortProbe(deploymentName: string): void {
-		const entry = this._recovery.get(deploymentName);
-		if (entry === undefined) {
-			return;
+		const rejection = this._rejections.get(deploymentName);
+		if (rejection) {
+			rejection.lastCooldownMs = current.cooldownMs;
 		}
-		entry.probingSince = undefined;
-		entry.probeFailures += 1;
-		if (entry.probeFailures >= DEFAULT_RECOVERY_PROBE_FAIL_OPEN_LIMIT) {
-			this._recovery.delete(deploymentName);
-		}
+		return this._recovery.delete(deploymentName);
 	}
 
 	/**
-	 * 探针判定目标仍未恢复：重新冷却，时长按上一轮翻倍。
-	 * @param deploymentName - deployment key
+	 * 无法构造探针也需要退避，避免繁忙部署每个请求都重复探测。
+	 * @param deploymentName - 部署
+	 * @param token - beginProbe 签发的令牌
+	 */
+	abortProbe(deploymentName: string, token: symbol): number {
+		return this.failRecovery(deploymentName, 0, "恢复探针无法完成", token);
+	}
+
+	/**
+	 * @param deploymentName - 部署
 	 * @param statusCode - 探针拿到的状态码（网络错误为 0）
 	 * @param reason - 失败原因摘要
-	 * @returns 新的冷却时长（毫秒）
+	 * @param token - beginProbe 签发的令牌
+	 * @returns 新的冷却时长（毫秒），过期结果返回 0
 	 */
-	failRecovery(deploymentName: string, statusCode = 0, reason = ""): number {
+	failRecovery(deploymentName: string, statusCode: number, reason: string, token: symbol): number {
 		const entry = this._recovery.get(deploymentName);
-		const base = entry === undefined ? this._failedCallTtlMs : entry.cooldownMs;
-		const nextCooldownMs = Math.min(Math.max(base * 2, 1000), MAX_RECOVERY_COOLDOWN_MS);
-		this._recovery.delete(deploymentName);
+		if (!entry || entry.probe?.token !== token) {
+			return 0;
+		}
+		const nextCooldownMs = recoveryDelay(entry.cooldownMs);
 		this.markFailed(deploymentName, nextCooldownMs, statusCode, reason);
 		return nextCooldownMs;
 	}
@@ -401,14 +455,8 @@ export class CooldownManager {
 		const result: Array<[string, CooldownCacheValue]> = [];
 		for (const name of deploymentNames) {
 			const value = this._cooldowns.get(name);
-			if (value === undefined) {
-				continue;
-			}
-			const remaining = value.timestamp + value.cooldown_time - Date.now();
-			if (remaining > 0) {
+			if (value && this.isInCooldown(name)) {
 				result.push([name, value]);
-			} else {
-				this._evictExpiredEntry(name);
 			}
 		}
 		return result;
@@ -421,6 +469,10 @@ export class CooldownManager {
 	 * @param deploymentName
 	 */
 	recordSuccess(deploymentName: string): void {
+		// 冷却期间回来的成功来自更早发出的请求，不能用它证明最近一次拒绝已恢复。
+		if (!this._cooldowns.has(deploymentName) && !this._recovery.has(deploymentName)) {
+			this._rejections.delete(deploymentName);
+		}
 		this._pruneMinute(deploymentName);
 		const entry = this._failureCounts.get(deploymentName);
 		if (entry) {
@@ -444,6 +496,31 @@ export class CooldownManager {
 				minuteStart: Date.now(),
 			});
 		}
+	}
+
+	/**
+	 * 对同一部署连续返回的相同 400 才做冷却。已经触发过的错误在真实成功前再次出现，
+	 * 说明短探针不足以覆盖真实请求，立即重回冷却，不再让后续请求重复试错。
+	 * @param deploymentName - 部署
+	 * @param signature - 仅可归入部署的 400 有摘要
+	 */
+	private _repeatedRejection(deploymentName: string, signature: string | undefined): boolean {
+		if (!signature) {
+			this._rejections.delete(deploymentName);
+			return false;
+		}
+		const previous = this._rejections.get(deploymentName);
+		const now = Date.now();
+		const times = previous?.signature === signature ? previous.times : [];
+		if (times.length >= REJECTION_THRESHOLD) {
+			return true;
+		}
+		while (times[0] !== undefined && now - times[0] > REJECTION_WINDOW_MS) {
+			times.shift();
+		}
+		times.push(now);
+		this._rejections.set(deploymentName, { signature: signature, times: times });
+		return times.length >= REJECTION_THRESHOLD;
 	}
 
 	/**
@@ -518,17 +595,22 @@ export class CooldownManager {
 		}
 		// DIFF-002: APIConnectionError / TimeoutError 实例/字符串/errorCategory 三重判定豁免
 		// （PY cooldown_handlers.py:57-63；TS 用 instanceof 优先避免 message 漏检）
-		if (originalException instanceof APIConnectionError || originalException instanceof TimeoutError) {
-			return false;
+		const connectionError =
+			originalException instanceof APIConnectionError ||
+			originalException instanceof TimeoutError ||
+			exceptionStr?.includes("APIConnectionError") ||
+			exceptionStr?.includes("TimeoutError") ||
+			errorCategory === CooldownErrorCategory.TimeoutError;
+		if (!connectionError && statusCode === 400) {
+			const signature =
+				errorCategory === CooldownErrorCategory.ContentPolicyViolationError
+					? undefined
+					: rejectionSignature(originalException, exceptionStr);
+			return this._repeatedRejection(deploymentName, signature);
 		}
-		if (exceptionStr?.includes("APIConnectionError") || exceptionStr?.includes("TimeoutError")) {
-			return false;
-		}
-		if (errorCategory === CooldownErrorCategory.TimeoutError) {
-			return false;
-		}
-		// PY _is_cooldown_required: 不在状态码白名单即使 allowed_fails 超限也不冷却
-		if (!this._isStatusCodeCooldownTarget(statusCode)) {
+		this._rejections.delete(deploymentName);
+		// 其他错误沿用状态码白名单，连接和超时异常仍然豁免。
+		if (connectionError || !this._isStatusCodeCooldownTarget(statusCode)) {
 			return false;
 		}
 		// GAP 3 — Stage 1: PY _should_cooldown_deployment 主分支（v2 路径）

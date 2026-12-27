@@ -39,8 +39,8 @@ describe("恢复探针请求体", () => {
 		expect(probe["messages"]).toEqual([{ role: "user", content: RECOVERY_PROBE_PROMPT }]);
 		// 协议必需的结构保留，探针才能被适配器当成一个合法请求。
 		expect(probe["model"]).toBe("deepseek/deepseek-v4.1-flash");
-		expect(probe["system"]).toBe("你是助手");
-		expect(probe["temperature"]).toBe(0.2);
+		expect(probe["system"]).toBeUndefined();
+		expect(probe["temperature"]).toBeUndefined();
 		// 放大请求或改变会话归属的字段必须摘掉。
 		expect(probe["tools"]).toBeUndefined();
 		expect(probe["tool_choice"]).toBeUndefined();
@@ -63,9 +63,13 @@ describe("恢复探针请求体", () => {
 	});
 
 	it("Responses 入口：用 input 表达单条消息，输出上限写 max_output_tokens", () => {
-		const probe = buildAccountRecoveryProbeBody({ ...realBody(), input: [{ role: "user", content: "hi" }] }, "responses");
+		const probe = buildAccountRecoveryProbeBody(
+			{ ...realBody(), input: [{ role: "user", content: "hi" }], instructions: "x".repeat(50000) },
+			"responses",
+		);
 
 		expect(probe["messages"]).toBeUndefined();
+		expect(probe["instructions"]).toBeUndefined();
 		expect(probe["input"]).toEqual([{ role: "user", content: RECOVERY_PROBE_PROMPT }]);
 		expect(probe["max_output_tokens"]).toBe(RECOVERY_PROBE_MAX_OUTPUT_TOKENS);
 		expect(probe["tools"]).toBeUndefined();
@@ -90,7 +94,7 @@ describe("恢复探针请求体", () => {
 		);
 
 		expect(probe["contents"]).toEqual([{ role: "user", parts: [{ text: RECOVERY_PROBE_PROMPT }] }]);
-		expect(probe["generationConfig"]).toEqual({ temperature: 0.1, maxOutputTokens: RECOVERY_PROBE_MAX_OUTPUT_TOKENS });
+		expect(probe["generationConfig"]).toEqual({ maxOutputTokens: RECOVERY_PROBE_MAX_OUTPUT_TOKENS });
 	});
 });
 
