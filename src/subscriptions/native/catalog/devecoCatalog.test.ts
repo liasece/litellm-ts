@@ -131,7 +131,7 @@ describe("devecoCatalogModels", () => {
 	});
 
 	it("内置回退只包含公开文档里的两个模型", () => {
-		expect(DEVECO_FALLBACK_MODELS.map((model) => model.id)).toEqual(["DeepSeek-V4.1-Flash-1017", "GLM-5.3"]);
+		expect(DEVECO_FALLBACK_MODELS.map((model) => model.id)).toEqual(["DeepSeek-V4.1-Flash-1214", "GLM-5.3"]);
 	});
 });
 

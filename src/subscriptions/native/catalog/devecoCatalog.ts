@@ -66,9 +66,9 @@ export interface DevecoModelEntry {
  */
 export const DEVECO_FALLBACK_MODELS: readonly SubscriptionCatalogModel[] = Object.freeze([
 	Object.freeze({
-		id: "DeepSeek-V4.1-Flash-1017",
-		upstreamId: "DeepSeek-V4.1-Flash-1017",
-		displayName: "DeepSeek V4.1 Flash 1017 (DevEco Code)",
+		id: "DeepSeek-V4.1-Flash-1214",
+		upstreamId: "DeepSeek-V4.1-Flash-1214",
+		displayName: "DeepSeek V4.1 Flash 1214 (DevEco Code)",
 		protocol: "chat",
 		metadata: Object.freeze({ builtin: true, group: "DeepSeek" }),
 	}),

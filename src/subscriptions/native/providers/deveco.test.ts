@@ -310,7 +310,7 @@ describe("DevecoProvider catalog/quota", () => {
 			accounts: fakeStore([fakeAccount()]),
 			fetch: (async () => new Response("no", { status: 500 })) as unknown as typeof fetch,
 		});
-		expect((await failing.catalog()).map((model) => model.id)).toEqual(["DeepSeek-V4.1-Flash-1017", "GLM-5.3"]);
+		expect((await failing.catalog()).map((model) => model.id)).toEqual(["DeepSeek-V4.1-Flash-1214", "GLM-5.3"]);
 	});
 
 	it("积分接口成功时展示可用积分", async () => {
