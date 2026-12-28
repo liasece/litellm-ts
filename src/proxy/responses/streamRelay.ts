@@ -3,7 +3,8 @@
  *
  * 两条链路在这里汇合——能力循环的合成流，和普通上游 chat / 原生 Responses 流。它们共用的
  * 是同一套「先鉴权记账、边收边发、终态必须落地」的时序，所以放在一起；具体事件怎么写由
- * streamMapping 负责。
+ * streamMapping 负责。流的结束时间取终态写出或中断的时刻，检查点必须先于结算落库，
+ * 但这两步的耗时都不属于流式响应。
  */
 
 import { randomUUID } from "node:crypto";
@@ -417,6 +418,7 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 		// 能力分支会先写出 response.created / response.in_progress，再逐块下发真实上游增量。
 		// 这条 SSE 一旦开始，失败就必须以 Responses 的终态事件收尾：继续向上抛会让上层把
 		// chat 格式的 {error} 帧塞进这条流，客户端读不到 response.failed，只看到被截断的响应。
+		const endTime = new Date();
 		const clientAborted = signal.aborted && error === signal.reason;
 		const failedAfterSseStarted = !signal.aborted && capabilitySseStarted && res.headersSent;
 		const failureBody = failedAfterSseStarted
@@ -425,7 +427,14 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 					message: errorMessage(error),
 				})
 			: undefined;
+		if (failureBody !== undefined) {
+			writeTerminalEvent(res, state, "response.failed", { response: failureBody });
+			if (!res.writableEnded) {
+				res.end();
+			}
+		}
 		await commitResponsesSpend(spend, {
+			endTime: endTime,
 			model: model,
 			requestBody: requestBody,
 			response: failureBody,
@@ -434,14 +443,7 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 			status: clientAborted ? SpendLogStatus.Aborted : SpendLogStatus.Failure,
 			...getResultModelResolutionMetadata(error as unknown as Record<string, unknown>),
 		});
-		if (clientAborted) {
-			return;
-		}
-		if (failureBody !== undefined) {
-			writeTerminalEvent(res, state, "response.failed", { response: failureBody });
-			if (!res.writableEnded) {
-				res.end();
-			}
+		if (clientAborted || failureBody !== undefined) {
 			return;
 		}
 		throw error;
@@ -449,7 +451,9 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 	const stream = streamResult["stream"];
 	if (streamResult["_stream"] !== true || !isAsyncIterable(stream)) {
 		const error = ApiError.unavailable("Provider 未返回流式响应");
+		const endTime = new Date();
 		await commitResponsesSpend(spend, {
+			endTime: endTime,
 			model: model,
 			requestBody: requestBody,
 			error: error,
@@ -523,12 +527,14 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 		if (!res.writableEnded) {
 			res.end();
 		}
+		const endTime = new Date();
 		const loggedCompleted = { ...completed } as Record<string, unknown>;
 		// 客户端响应由重建后的公开字段组成；能力循环的内部记账只补进落库副本。
 		copyBuiltinBookkeeping(loggedCompleted, streamResult);
 		const spendInfo = (streamResult as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
 		await streamingCheckpointScheduler?.dispose();
 		await commitResponsesSpend(spend, {
+			endTime: endTime,
 			model: model,
 			requestBody: requestBody,
 			response: loggedCompleted,
@@ -540,10 +546,10 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 			...getResultModelResolutionMetadata(streamResult),
 		});
 	} catch (error) {
+		const endTime = new Date();
 		// Classify the error that won the race, before any later disconnect can change the flag.
 		const status = signal.aborted && error === signal.reason ? SpendLogStatus.Aborted : SpendLogStatus.Failure;
 		const errorCode = status === SpendLogStatus.Aborted ? "client_aborted" : streamErrorCode(error);
-		await streamingCheckpointScheduler?.dispose();
 		const failureBody = buildStreamResponse(state, requestBody, "failed", { code: errorCode, message: errorMessage(error) });
 		if (!signal.aborted) {
 			writeTerminalEvent(res, state, "response.failed", { response: failureBody });
@@ -551,7 +557,9 @@ async function relayResponsesStream(context: ResponsesStreamContext, signal: Abo
 				res.end();
 			}
 		}
+		await streamingCheckpointScheduler?.dispose();
 		await commitResponsesSpend(spend, {
+			endTime: endTime,
 			model: model,
 			requestBody: requestBody,
 			response: failureBody,
@@ -665,6 +673,7 @@ async function relayNativeResponsesStream(
 		if (!res.writableEnded) {
 			res.end();
 		}
+		const endTime = new Date();
 
 		const spendInfo = (streamResult as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
 		// 终态已发给客户端。响应侧估价只补充账务用量，失败时账本仍可用原始 token 和部署价格结算。
@@ -706,6 +715,7 @@ async function relayNativeResponsesStream(
 		// 流中错误可能已由协议转换前的上游记录保留，不能再用转换后的 Responses 对象把它覆盖。
 		const upstream = getUpstreamLogContext(streamResult);
 		await commitResponsesSpend(spend, {
+			endTime: endTime,
 			model: model,
 			requestBody: requestBody,
 			response: terminalResponse,
@@ -719,10 +729,10 @@ async function relayNativeResponsesStream(
 			...getResultModelResolutionMetadata(streamResult),
 		});
 	} catch (error) {
+		const endTime = new Date();
 		// Classify the error that won the race, before any later disconnect can change the flag.
 		const status = signal.aborted && error === signal.reason ? SpendLogStatus.Aborted : SpendLogStatus.Failure;
 		const errorCode = status === SpendLogStatus.Aborted ? "client_aborted" : streamErrorCode(error);
-		await streamingCheckpointScheduler?.dispose();
 		const partial = nativeAccumulator.snapshot();
 		const failedResponse = {
 			id: partial?.["id"] || `resp_${randomUUID()}`,
@@ -744,10 +754,12 @@ async function relayNativeResponsesStream(
 			res.write(`event: response.failed\ndata: ${JSON.stringify(failedEvent)}\n\n`);
 			res.end();
 		}
+		await streamingCheckpointScheduler?.dispose();
 		await commitResponsesSpend(spend, {
+			endTime: endTime,
 			model: model,
 			requestBody: requestBody,
-			response: signal.aborted ? (partial ?? undefined) : failedResponse,
+			response: status === SpendLogStatus.Aborted ? (partial ?? undefined) : failedResponse,
 			error: error,
 			completionStartTime: firstSemanticDeltaAt ?? null,
 			upstreamLogContext: getUpstreamLogContext(error) ?? getUpstreamLogContext(streamResult),

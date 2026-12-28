@@ -283,6 +283,18 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 			}
 			return finalizeStreamedCompletion(accumulator, completionModel, streamResult);
 		};
+		const streamContext: ChatStreamContext = {
+			res: res,
+			signal: clientAbortController.signal,
+			imageHistory: imageHistory,
+			req: req,
+			db: db,
+			spend: spend,
+			modelResolutionTrace: modelResolutionTrace,
+			originalMessages: originalMessages,
+			originalRequestBody: originalRequestBody,
+			visionImageStore: visionImageStore,
+		};
 		try {
 			spend?.markProviderStarted();
 
@@ -402,22 +414,13 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 			}
 
 			// === 流式响应 (SSE) ===
-			await handleStreamingResponse(litellmRouter, model, messages, optionalParams, res, {
-				signal: clientAbortController.signal,
-				imageHistory: imageHistory,
-				req: req,
-				db: db,
-				spend: spend,
-				modelResolutionTrace: modelResolutionTrace,
-				originalMessages: originalMessages,
-				originalRequestBody: originalRequestBody,
-				visionImageStore: visionImageStore,
-			});
+			await handleStreamingResponse(litellmRouter, model, messages, optionalParams, streamContext);
 			return undefined;
 		} catch (error) {
 			// 流式建连前的本地拒绝、构造失败和取消同样持有预算与别名并发名额。
 			if (req.body.stream === true && spend && !spend.settlementStarted) {
 				await spend.fail({
+					endTime: streamContext.endTime,
 					model: model,
 					modelGroup: model,
 					messages: originalMessages,
@@ -442,6 +445,22 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
 	};
 }
 
+interface ChatStreamContext {
+	res: import("express").Response;
+	signal: AbortSignal;
+	req: import("express").Request;
+	/** 数据库实例：能力审计与图片存储仍直接用它，记账已全部交给 spend 会话。 */
+	db: DrizzleDb;
+	spend: SpendSession | undefined;
+	modelResolutionTrace: ModelResolutionTraceCollector;
+	originalMessages: Message[];
+	originalRequestBody: Record<string, unknown>;
+	imageHistory?: ImageCompletionHistory;
+	visionImageStore: VisionImageStore;
+	/** 能力循环失败由外层结算，沿用中断时刻，排除检查点等待。 */
+	endTime?: Date;
+}
+
 /**
  * 处理流式（SSE）响应
  *
@@ -451,7 +470,6 @@ function createChatHandler(litellmRouter: LiteLLMRouter, db: DrizzleDb) {
  * @param model - 模型名称
  * @param messages - 消息列表
  * @param optionalParams - 可选参数
- * @param res - Express 响应对象
  * @param context - 完整请求与数据库上下文
  */
 async function handleStreamingResponse(
@@ -459,21 +477,9 @@ async function handleStreamingResponse(
 	model: string,
 	messages: Message[],
 	optionalParams: Record<string, unknown>,
-	res: import("express").Response,
-	context: {
-		signal: AbortSignal;
-		req: import("express").Request;
-		/** 数据库实例：能力审计与图片存储仍直接用它，记账已全部交给 spend 会话。 */
-		db: DrizzleDb;
-		spend: SpendSession | undefined;
-		modelResolutionTrace: ModelResolutionTraceCollector;
-		originalMessages: Message[];
-		originalRequestBody: Record<string, unknown>;
-		imageHistory?: ImageCompletionHistory;
-		visionImageStore: VisionImageStore;
-	},
+	context: ChatStreamContext,
 ): Promise<void> {
-	const { req, spend, modelResolutionTrace, originalMessages, originalRequestBody, visionImageStore } = context;
+	const { req, res, spend, modelResolutionTrace, originalMessages, originalRequestBody, visionImageStore } = context;
 	const preparedVision = await prepareOpenAIVisionRequest(
 		litellmRouter,
 		model,
@@ -493,10 +499,7 @@ async function handleStreamingResponse(
 		Array.isArray(optionalParams["tools"]) ? (optionalParams["tools"] as unknown[]) : [],
 	);
 	if (preparedVision || preparedImageGeneration || preparedWeb) {
-		await handlePrivateVisionStreamingResponse(litellmRouter, model, messages, optionalParams, res, {
-			...context,
-			preparedWeb: preparedWeb,
-		});
+		await handlePrivateVisionStreamingResponse(litellmRouter, model, messages, optionalParams, context, preparedWeb);
 		return;
 	}
 	const includeStreamUsage = shouldIncludeStreamUsage(optionalParams);
@@ -816,11 +819,13 @@ async function handleStreamingResponse(
 					}
 				} finally {
 					stopKeepalive();
+					if (!switching && !res.writableEnded) {
+						res.end();
+					}
+					// 中途换上游仍要清理上一轮快照，只有最终一轮能结束下游并结算。
+					const streamEndTime = new Date();
 					await streamingCheckpointScheduler?.dispose();
 					if (!switching) {
-						if (!res.writableEnded) {
-							res.end();
-						}
 						if (spend !== undefined) {
 							if (streamError === undefined && fallbackDepth > 0 && streamFallbackDecision === undefined) {
 								streamFallbackDecision = recordStreamFallbackDecision(
@@ -843,6 +848,7 @@ async function handleStreamingResponse(
 										}
 									: undefined);
 							const spendDetails = {
+								endTime: streamEndTime,
 								model: model,
 								modelGroup: model,
 								modelId: spendInfo.modelId,
@@ -868,13 +874,12 @@ async function handleStreamingResponse(
 							const failureOutcome = failureSpendOutcome(streamError);
 							const settlement =
 								streamError === undefined
-									? spend.settle({ ...spendDetails, status: SpendLogStatus.Success, endTime: new Date() })
+									? spend.settle({ ...spendDetails, status: SpendLogStatus.Success })
 									: spend.fail({
 											...spendDetails,
 											error: streamError,
 											...failureOutcome,
 											metadataOverrides: { ...failureOutcome.metadataOverrides, ...spendDetails.metadataOverrides },
-											endTime: new Date(),
 										});
 							try {
 								await settlement;
@@ -947,37 +952,23 @@ async function handleStreamingResponse(
 }
 
 /**
- * Runs the hidden multi-turn vision loop before exposing any bytes, then emits
- * one protocol-valid public Chat Completions stream. Internal tool calls can
- * therefore never leak even when the client requested streaming.
- * @param litellmRouter
- * @param model
- * @param messages
- * @param optionalParams
- * @param res
- * @param context
+ * 逐帧交付公开内容，保留内置能力的私有工具调用供内部结算。
+ * @param litellmRouter - 模型路由
+ * @param model - 客户端请求的模型
+ * @param messages - 还原图片历史后的消息
+ * @param optionalParams - 客户端选项
+ * @param context - 请求、响应与结算上下文
+ * @param preparedWeb - 已解析的联网配置
  */
 async function handlePrivateVisionStreamingResponse(
 	litellmRouter: LiteLLMRouter,
 	model: string,
 	messages: Message[],
 	optionalParams: Record<string, unknown>,
-	res: import("express").Response,
-	context: {
-		req: import("express").Request;
-		/** 数据库实例：能力审计与图片存储仍直接用它，记账已全部交给 spend 会话。 */
-		db: DrizzleDb;
-		spend: SpendSession | undefined;
-		modelResolutionTrace: ModelResolutionTraceCollector;
-		originalMessages: Message[];
-		originalRequestBody: Record<string, unknown>;
-		imageHistory?: ImageCompletionHistory;
-		visionImageStore: VisionImageStore;
-		preparedWeb?: PreparedWebRequest<Record<string, unknown>>;
-	},
+	context: ChatStreamContext,
+	preparedWeb?: PreparedWebRequest<Record<string, unknown>>,
 ): Promise<void> {
-	const { req, db, spend, modelResolutionTrace, originalMessages, originalRequestBody, visionImageStore, imageHistory, preparedWeb } =
-		context;
+	const { req, res, db, spend, modelResolutionTrace, originalMessages, originalRequestBody, visionImageStore, imageHistory } = context;
 	const spendRequestId = spend?.requestId;
 	const visionAudit = createVisionCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
 	const webAudit = createWebCapabilityAuditHook({ db: db, req: req, parentRequestId: spendRequestId });
@@ -1029,7 +1020,7 @@ async function handlePrivateVisionStreamingResponse(
 		);
 	}
 
-	const result = await runOpenAIBuiltinCapabilityAgentLoop(
+	const completion = runOpenAIBuiltinCapabilityAgentLoop(
 		litellmRouter,
 		model,
 		messages as unknown as Array<Record<string, unknown>>,
@@ -1103,12 +1094,56 @@ async function handlePrivateVisionStreamingResponse(
 			visionImageStore: visionImageStore,
 			preparedWeb: preparedWeb,
 		},
-	).finally(() => streamingCheckpointScheduler?.dispose());
-	const spendInfo = (result as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
-	calculateAndSetCost(result as unknown as ModelResponse, model, spendInfo?.customCostPerToken);
-	if (result["_fallbackDepth"] === 0) {
-		result["model"] = model;
+	);
+	let result: Record<string, unknown>;
+	let spendInfo: DeploymentSpendInfo | undefined;
+	try {
+		result = await completion;
+		spendInfo = (result as { _spendInfo?: DeploymentSpendInfo })._spendInfo;
+		calculateAndSetCost(result as unknown as ModelResponse, model, spendInfo?.customCostPerToken);
+		if (result["_fallbackDepth"] === 0) {
+			result["model"] = model;
+		}
+		await finishPublicChatStream(context, result, model, optionalParams, chatSseStarted, visibleText);
+	} finally {
+		context.endTime = new Date();
+		await streamingCheckpointScheduler?.dispose();
 	}
+
+	if (spend !== undefined) {
+		const metadata = getResultModelResolutionMetadata(result);
+		await spend.settle({
+			model: model,
+			modelGroup: model,
+			modelId: spendInfo?.modelId,
+			customLlmProvider: spendInfo?.customLlmProvider,
+			apiBase: spendInfo?.apiBase,
+			customCostPerToken: spendInfo?.customCostPerToken,
+			deploymentModel: spendInfo?.deploymentModel,
+			endTime: context.endTime,
+			messages: originalMessages,
+			proxyServerRequestBody: originalRequestBody,
+			response: result,
+			upstreamLogContext: getUpstreamLogContext(result),
+			usage: result["usage"] as Record<string, unknown> | undefined,
+			status: SpendLogStatus.Success,
+			attemptedRetries: metadata.attemptedRetries,
+			fallbackModels: metadata.fallbackModels,
+			modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
+			routingTrace: metadata.routingTrace ?? copyRoutingTrace(modelResolutionTrace),
+		});
+	}
+}
+
+async function finishPublicChatStream(
+	context: ChatStreamContext,
+	result: Record<string, unknown>,
+	model: string,
+	optionalParams: Record<string, unknown>,
+	chatSseStarted: boolean,
+	visibleText: string,
+): Promise<void> {
+	const { req, res, imageHistory } = context;
 	const response = result as unknown as ModelResponse;
 	const choice = response.choices?.[0];
 	if (!choice) {
@@ -1190,28 +1225,4 @@ async function handlePrivateVisionStreamingResponse(
 	}
 	res.write("data: [DONE]\n\n");
 	res.end();
-
-	if (spend !== undefined) {
-		const metadata = getResultModelResolutionMetadata(result);
-		await spend.settle({
-			model: model,
-			modelGroup: model,
-			modelId: spendInfo?.modelId,
-			customLlmProvider: spendInfo?.customLlmProvider,
-			apiBase: spendInfo?.apiBase,
-			customCostPerToken: spendInfo?.customCostPerToken,
-			deploymentModel: spendInfo?.deploymentModel,
-			endTime: new Date(),
-			messages: originalMessages,
-			proxyServerRequestBody: originalRequestBody,
-			response: result,
-			upstreamLogContext: getUpstreamLogContext(result),
-			usage: usage as unknown as Record<string, unknown> | undefined,
-			status: SpendLogStatus.Success,
-			attemptedRetries: metadata.attemptedRetries,
-			fallbackModels: metadata.fallbackModels,
-			modelResolutionChain: copyModelResolutionChain(modelResolutionTrace),
-			routingTrace: metadata.routingTrace ?? copyRoutingTrace(modelResolutionTrace),
-		});
-	}
 }

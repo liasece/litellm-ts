@@ -37,6 +37,7 @@ export async function commitResponsesSpend(
 		error?: unknown;
 		upstreamLogContext?: UpstreamLogContext;
 		completionStartTime?: Date | null;
+		endTime: Date;
 		status: SpendLogStatus;
 	},
 ): Promise<void> {
@@ -52,6 +53,7 @@ export async function commitResponsesSpend(
 		customCostPerToken: context.spendInfo?.customCostPerToken,
 		deploymentModel: context.spendInfo?.deploymentModel,
 		completionStartTime: context.completionStartTime,
+		endTime: context.endTime,
 		messages: context.requestBody.input,
 		response: context.response,
 		usage: context.usage,

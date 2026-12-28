@@ -681,11 +681,12 @@ export function registerAnthropicMessagesEndpoints(
 						});
 						return;
 					} catch (error) {
+						const streamEndTime = new Date();
 						await streamingCheckpointScheduler?.dispose();
 						await spend?.settle({
 							model: requestedModel,
 							modelGroup: requestedModel,
-							endTime: new Date(),
+							endTime: streamEndTime,
 							completionStartTime: completionStartTime ?? null,
 							response:
 								publicStream.publishedCount > 0

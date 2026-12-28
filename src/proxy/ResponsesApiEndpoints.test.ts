@@ -3710,6 +3710,55 @@ describe("Responses API contract matrix", () => {
 		expect(trackSpy.mock.calls[0]?.[1]).toMatchObject({ status: "failure" });
 	});
 
+	test.each([
+		["responses", "success"],
+		["responses", "failure"],
+		["chat_completions", "success"],
+		["chat_completions", "failure"],
+	] as const)("%s stream ends before the final checkpoint on %s", async (protocol, status) => {
+		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
+			status: "reserved",
+			requestId: "request-checkpoint",
+			reserved: 1,
+			actual: null,
+		});
+		const track = jest
+			.spyOn(SpendSettlementWriter, "trackSpendLog")
+			.mockResolvedValue({ status: "committed", requestId: "request-checkpoint", spend: 0 });
+		const checkpoint = jest.spyOn(ActiveRequestStore, "checkpointActiveRequest").mockImplementation(async () => {
+			// 仅模拟落库耗时，保持网络与迭代器按真实事件循环推进。
+			jest.setSystemTime(Date.now() + 5000);
+			return true;
+		});
+		async function* stream() {
+			const native = protocol === "responses";
+			yield native
+				? { type: "response.output_text.delta", item_id: "item-1", output_index: 0, content_index: 0, delta: "hello" }
+				: { choices: [{ index: 0, delta: { content: "hello" }, finish_reason: null }] };
+			jest.setSystemTime(Date.now() + 100);
+			if (status === "failure") {
+				throw new Error("upstream interrupted");
+			}
+			yield native
+				? { type: "response.completed", response: { id: "resp-end", status: "completed", output: [] } }
+				: { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] };
+		}
+		const completion = jest.fn().mockResolvedValue({ _stream: true, _responseProtocol: protocol, stream: stream() });
+		const start = Date.now();
+		jest.useFakeTimers({ now: start, doNotFake: ["nextTick", "queueMicrotask", "setImmediate", "clearImmediate"] });
+		try {
+			const response = await request(buildApp(buildRouter(completion), true))
+				.post("/v1/responses")
+				.send({ model: "responses-model", input: "hello", stream: true })
+				.expect(200);
+			expect(parseSseEvents(response.text).at(-1)?.type).toBe(status === "success" ? "response.completed" : "response.failed");
+			expect(checkpoint).toHaveBeenCalledTimes(1);
+			expect(track.mock.calls[0]?.[1]).toMatchObject({ status: status, endTime: new Date(start + 100).toISOString() });
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
 	test("streaming records the first-token time instead of falling back to endTime", async () => {
 		jest.spyOn(SpendReservationLedger, "reserveSpend").mockResolvedValue({
 			status: "reserved",

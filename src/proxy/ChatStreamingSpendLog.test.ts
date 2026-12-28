@@ -7,6 +7,7 @@ import { registerChatCompletionsRoutes } from "./ChatCompletionsEndpoint";
 import { requestArrivalMiddleware } from "../core/api/RequestArrival";
 import * as WebCapability from "../capabilities/WebCapability";
 import * as SpendReservationLedger from "../spend/ledger/SpendReservationLedger";
+import * as ActiveRequestStore from "../spend/ledger/ActiveRequestStore";
 import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { SpendLogStatus } from "../types/spend";
 import { RateLimitError } from "../core/api/RouterErrors";
@@ -879,6 +880,51 @@ describe("Dashboard TTFT 口径", () => {
 		expect(markCompletionStart).toHaveBeenCalledTimes(1);
 		const persistedAt = markCompletionStart.mock.calls[0]?.[0] as Date;
 		expect(persistedAt.toISOString()).toBe(log.completionStartTime);
+	});
+
+	it.each([
+		[false, SpendLogStatus.Success],
+		[false, SpendLogStatus.Failure],
+		[true, SpendLogStatus.Success],
+		[true, SpendLogStatus.Failure],
+	] as const)("内置能力=%s，%s 的结束时间不计入最终检查点写入", async (builtin, status) => {
+		const start = Date.now();
+		const checkpoint = jest.spyOn(ActiveRequestStore, "checkpointActiveRequest").mockImplementation(async () => {
+			jest.setSystemTime(start + 5100);
+			return true;
+		});
+		async function* streamResponse() {
+			yield { id: "timed", choices: [{ index: 0, delta: { content: "hi" }, finish_reason: null }] };
+			jest.setSystemTime(start + 100);
+			if (status === SpendLogStatus.Failure) {
+				throw new Error("interrupted");
+			}
+			yield { id: "timed", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] };
+		}
+		const { app, router } = buildApp(baseProvider({ streamResponse }));
+		if (builtin) {
+			jest.spyOn(WebCapability, "prepareOpenAIWebRequest").mockResolvedValue({
+				messages: [{ role: "user", content: "hi" }],
+				binding: { executors: [], maxIterations: 1, maxOutputTokens: 10 },
+			});
+			router.completion.mockResolvedValue({ stream: streamResponse() });
+		}
+		jest.useFakeTimers({ now: start, doNotFake: ["nextTick", "queueMicrotask", "setImmediate", "clearImmediate"] });
+		try {
+			const response = await request(app)
+				.post("/v1/chat/completions")
+				.send({ model: "chat-group", messages: [{ role: "user", content: "hi" }], stream: true })
+				.expect(200);
+			expect(response.text).toContain(status === SpendLogStatus.Success ? "data: [DONE]" : '"error"');
+			expect(checkpoint).toHaveBeenCalledTimes(1);
+			expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
+				status: status,
+				completionStartTime: new Date(start).toISOString(),
+				endTime: new Date(start + 100).toISOString(),
+			});
+		} finally {
+			jest.useRealTimers();
+		}
 	});
 
 	it("内置能力轮次只有角色、用量和终止帧时保留空 TTFT", async () => {

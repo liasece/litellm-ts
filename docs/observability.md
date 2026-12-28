@@ -253,6 +253,7 @@ Overhead` 与 `Body Upload` 两行就是这两个数。慢上行链路上传几�
   的 TTFT 显示 `-`，避免与 Duration 重复。
   对登记了在途行的请求，首次交付即更新 `LiteLLM_ActiveRequests`；进行中的日志列表（`include_active=true`）
   和最终 SpendLog 读取同一次观测。历史行里缺失的首帧时间无法由结束时间反推。
+- **流式输出速度**使用 `endTime - completionStartTime` 作为生成时长。Responses、Chat Completions 和 Messages 在网关写完流或观测到中断时确定 `endTime`，然后等待最后的检查点并结算。这个时长包含上游生成和流式转发，无法单独衡量显卡解码速度。2026 年 12 月 28 日修复前，部分路径会把检查点等待计入生成时长，旧日志缺少独立的终态时间，保留原值。
 - **内置能力没有 TTFT**：内置 web / vision / image_generation 的内部调用由网关本地发起；worker 非流式，
   continuation 即使上游流式，首字也属于主请求而不是这一行。观测不到「该行自己的首个 token 写回下游」
   的时刻，其 SpendLog 只记请求时长（`endTime - startTime`），`completionStartTime` 落 NULL，日志列表与

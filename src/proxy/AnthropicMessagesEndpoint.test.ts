@@ -6,6 +6,7 @@ import { performance } from "node:perf_hooks";
 import request from "supertest";
 import { formatAnthropicPingEvent, registerAnthropicMessagesEndpoints } from "./AnthropicMessagesEndpoint";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
+import * as ActiveRequestStore from "../spend/ledger/ActiveRequestStore";
 import * as SpendSettlementWriter from "../spend/ledger/SpendSettlementWriter";
 import { SpendLogStatus } from "../types/spend";
 import * as VisionCapability from "../capabilities/VisionCapability";
@@ -624,6 +625,38 @@ describe("native Anthropic streaming SpendLog", () => {
 		} finally {
 			clearTimeout(deadline);
 			release();
+		}
+	});
+
+	it("内置能力失败的结束时间不计入最终检查点写入", async () => {
+		enableWebCapability();
+		const app = buildApp({ enabledBuiltinCapabilities: ["web"] });
+		jest.spyOn(global, "fetch").mockResolvedValueOnce(
+			sseResponse([
+				firstMessage,
+				textStart,
+				{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "partial" } },
+				{ type: "error", error: { type: "overloaded_error", message: "unavailable" } },
+			]),
+		);
+		const start = Date.now();
+		const checkpoint = jest.spyOn(ActiveRequestStore, "checkpointActiveRequest").mockImplementation(async () => {
+			jest.setSystemTime(start + 5000);
+			return true;
+		});
+		jest.useFakeTimers({ now: start, doNotFake: ["nextTick", "queueMicrotask", "setImmediate", "clearImmediate"] });
+		try {
+			await request(app)
+				.post("/v1/messages")
+				.send({ model: "native-group", stream: true, messages: [{ role: "user", content: "hi" }] })
+				.expect(200);
+			expect(checkpoint).toHaveBeenCalledTimes(1);
+			expect(spendSpy.mock.calls[0]?.[1]).toMatchObject({
+				status: SpendLogStatus.Failure,
+				endTime: new Date(start).toISOString(),
+			});
+		} finally {
+			jest.useRealTimers();
 		}
 	});
 
