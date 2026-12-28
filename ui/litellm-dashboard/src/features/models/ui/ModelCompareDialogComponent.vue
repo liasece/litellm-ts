@@ -84,7 +84,7 @@ function limits(model: DisplayProxyModel): string {
 					<tr>
 						<th scope="row">{{ t("Cooldown") }}</th>
 						<td v-for="model in models" :key="modelString(model.model_info.id)">
-							<ModelCooldownBadge v-if="model.cooldown" :cooldown="model.cooldown" />
+							<ModelCooldownBadge v-if="model.cooldown" :cooldown="model.cooldown" readonly />
 							<span v-else class="model-muted">-</span>
 						</td>
 					</tr>

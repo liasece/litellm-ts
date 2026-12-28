@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { pageTitle } from "../../application/logic/NavigationLogic";
 import { t } from "@/features/platform/i18n/Locale";
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, provide, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import UiAccessDenied from "../../platform/ui/UiAccessDenied.vue";
 import UiButton from "../../platform/ui/UiButton.vue";
@@ -27,6 +27,8 @@ import ModelDetailsDrawer from "./ModelDetailsDrawerComponent.vue";
 import type { DisplayProxyModel } from "../support/ModelModels";
 import { createModelCatalogData } from "../data/ModelCatalogData";
 import { modelsApi } from "../data/ModelsData";
+import { isProxyAdminRole } from "../../identity/logic/UserRoleLogic";
+import { modelCooldownKey, useModelCooldowns } from "../stores/ModelCooldownStore";
 import { createModelsStore } from "../stores/ModelsStore";
 import { createModelHealthStore } from "../stores/ModelHealthStore";
 import { modelManagementSection, modelSectionFromLegacyTab, pageByModelSection } from "../logic/ModelManagementSections";
@@ -90,6 +92,20 @@ const subtitle = computed(() =>
 );
 /** 管理页只对管理员开放；Admin Viewer 与 All Models 一致地显示无权访问，而不是给出空白页面。 */
 const denied = computed(() => role.value === "Admin Viewer" || (section.value !== "models" && !admin.value));
+const canClearCooldown = computed(() => !denied.value && isProxyAdminRole(auth.state.session?.user_role ?? ""));
+const showRouteCooldowns = computed(
+	() =>
+		canClearCooldown.value &&
+		(section.value === "aliases" ||
+			(section.value === "models" &&
+				store.state.rows.some(({ model_info }) => model_info.fallbacks?.length || model_info.override_model_name))),
+);
+provide(
+	modelCooldownKey,
+	useModelCooldowns(canClearCooldown, showRouteCooldowns, async () => {
+		if (!disposed && section.value === "models") await store.load({ background: !store.state.loading });
+	}),
+);
 const modelGroups = computed(() => [...new Set(store.state.rows.map((model) => model.model_name))].sort());
 function actions(mode: typeof action.value, model: DisplayProxyModel | null = null) {
 	actionModel.value = model;
@@ -139,7 +155,7 @@ watch(
 	},
 );
 /**
- * 冷却只在 All Models 可见时轮询：页面组件切分区不会重建，但其他分区不需要模型运行态；
+ * 部署分页只在 All Models 可见时轮询：页面组件切分区不会重建，但别名分区只需轻量的路由冷却快照；
  * 首次列表加载完成后再启动，避免空列表先发一次重复请求。
  */
 watch(
@@ -158,7 +174,8 @@ watch([mounted, section, denied, retry], async ([active, current, accessDenied],
 	const controller = new AbortController();
 	cleanup(() => controller.abort());
 	// 重试策略与 Codex 的候选沿用部署列表。价格、凭据和别名分区不使用该分页或健康快照。
-	if (current === "models" || current === "retries" || current === "codex-api") initialRows ??= store.load();
+	if (current === "models" && initialRows && !store.state.loading) initialRows = store.load({ background: true });
+	else if (current === "models" || current === "retries" || current === "codex-api") initialRows ??= store.load();
 	try {
 		await Promise.all([
 			resources.load(current, controller.signal),

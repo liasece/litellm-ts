@@ -7,6 +7,7 @@ import UiCheckbox from "../../platform/ui/UiCheckbox.vue";
 import UiTooltip from "../../platform/ui/UiTooltip.vue";
 import { usePriceDisplayStore } from "../../formatting/stores/PriceDisplayStore";
 import ModelFamilyLabel from "../../providers/ui/ModelFamilyLabelComponent.vue";
+import ModelRouteName from "./ModelRouteNameComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { deploymentIconProps, modelDisplayName, modelPriceIdentity } from "../logic/ModelDataLogic";
 import { modelCostTiers, peakPricingSummary } from "../logic/ModelPriceTierLogic";
@@ -219,12 +220,11 @@ function convertible(model: DisplayProxyModel): boolean {
 						<dt>{{ t("Fallback") }}</dt>
 						<dd class="model-card__inline">
 							<span v-if="fallbackNames(model).length" class="model-fallback-list">
-								<ModelName
+								<ModelRouteName
 									v-for="fallback in fallbackNames(model)"
 									:key="fallback"
 									class="model-fallback-name"
 									:model="fallback"
-									:size="14"
 								/>
 							</span>
 							<span v-else class="model-muted">-</span>
@@ -242,11 +242,10 @@ function convertible(model: DisplayProxyModel): boolean {
 					<div class="model-card__fact">
 						<dt>{{ t("Override") }}</dt>
 						<dd class="model-card__inline">
-							<ModelName
+							<ModelRouteName
 								v-if="model.model_info.override_model_name"
 								class="model-fallback-name"
 								:model="model.model_info.override_model_name"
-								:size="14"
 							/>
 							<span v-else class="model-muted">-</span>
 							<button

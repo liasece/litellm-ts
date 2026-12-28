@@ -20,7 +20,7 @@ import type {
 	ProviderMetadata,
 } from "../support/ModelModels";
 const recordSchema = z.record(z.string(), z.unknown());
-const modelCooldownSchema = z
+export const modelCooldownSchema = z
 	.object({
 		deployment_id: z.string(),
 		duration_ms: z.number().nonnegative(),

@@ -22,6 +22,7 @@ import ModelCompareDialog from "./ModelCompareDialogComponent.vue";
 import ModelFamilyLabel from "../../providers/ui/ModelFamilyLabelComponent.vue";
 import ModelCostCell from "./ModelCostCellComponent.vue";
 import ModelCredentialCell from "./ModelCredentialCellComponent.vue";
+import ModelRouteName from "./ModelRouteNameComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import UpstreamModelHint from "./UpstreamModelHintComponent.vue";
 import { formatTokenCount } from "../support/UpstreamModelInfoModels";
@@ -719,12 +720,11 @@ async function all() {
 					<td>
 						<div class="model-inline model-muted">
 							<span v-if="fallbackNames(model).length" class="model-fallback-list"
-								><ModelName
+								><ModelRouteName
 									v-for="fallback in fallbackNames(model)"
 									:key="fallback"
 									class="model-fallback-name"
 									:model="fallback"
-									:size="14"
 									:truncate="true" /></span
 							><span v-else>-</span
 							><button
@@ -739,11 +739,10 @@ async function all() {
 					</td>
 					<td>
 						<div class="model-inline model-muted">
-							<ModelName
+							<ModelRouteName
 								v-if="model.model_info.override_model_name"
 								class="model-fallback-name"
 								:model="model.model_info.override_model_name"
-								:size="14"
 								:truncate="true"
 							/><span v-else>-</span
 							><button

@@ -14,6 +14,7 @@ import ModelAliasMergeDialog from "./ModelAliasMergeDialogComponent.vue";
 import ModelAliasTransferDialog from "./ModelAliasTransferDialogComponent.vue";
 import { groupByModelFamily } from "../../providers/logic/ModelFamilyGrouping";
 import ModelFamilyLabel from "../../providers/ui/ModelFamilyLabelComponent.vue";
+import ModelRouteName from "./ModelRouteNameComponent.vue";
 import ModelName from "../../providers/ui/ModelNameComponent.vue";
 import { modelsApi } from "../data/ModelsData";
 import { modelRecord, type ModelCatalog } from "../support/ModelModels";
@@ -622,23 +623,21 @@ onBeforeUnmount(() => {
 								<div v-if="objectAlias(value)?.schedule?.length" class="model-alias-schedule-summary">
 									<p>
 										{{ t("Default:") }}
-										<ModelName
+										<ModelRouteName
 											v-for="(target, index) in aliasTargets(value)"
 											:key="index"
 											class="model-alias-target"
 											:model="target"
-											:size="14"
-											variant="code"
-											><code>{{ (index ? " → " : "") + target }}</code></ModelName
+											><code>{{ (index ? " → " : "") + target }}</code></ModelRouteName
 										>
 									</p>
 									<strong>{{ t("Daily ·") }} {{ objectAlias(value)?.timezone }}</strong>
 									<p v-for="(window, index) in objectAlias(value)?.schedule" :key="index">
-										<ModelName class="model-alias-target" :model="window.model" :size="14"
+										<ModelRouteName class="model-alias-target" :model="window.model"
 											><code
 												>{{ window.start }}–{{ window.end }}{{ window.end < window.start ? " (+1 day)" : "" }} →
 												{{ window.model }}</code
-											></ModelName
+											></ModelRouteName
 										>
 									</p>
 								</div>
@@ -660,12 +659,18 @@ onBeforeUnmount(() => {
 									<span v-for="item in parallelResolutions[name]" :key="item.target" class="model-alias-parallel__item">
 										<!-- 目标解析不到部署时没有链路可画，标红目标本身并用 tooltip 带出原因。 -->
 										<UiTooltip :title="item.error">
-											<ModelName class="model-alias-target" :model="item.target" :size="14" variant="code"
-												><code :class="item.reachable ? '' : 'model-error'">{{ item.target }}</code></ModelName
+											<ModelRouteName
+												class="model-alias-target"
+												:model="item.target"
+												:intermediate="item.path.length > 0"
+												><code :class="item.reachable ? '' : 'model-error'">{{ item.target }}</code></ModelRouteName
 											></UiTooltip
 										><template v-for="(node, index) in item.path" :key="index"
 											><span class="model-alias-parallel__arrow" aria-hidden="true">→</span
-											><ModelName class="model-alias-target" :model="node" :size="14"
+											><ModelRouteName
+												class="model-alias-target"
+												:model="node"
+												:intermediate="index < item.path.length - 1"
 												><code
 													:class="
 														index < item.path.length - 1
@@ -675,7 +680,7 @@ onBeforeUnmount(() => {
 																: 'model-error'
 													"
 													>{{ node }}</code
-												></ModelName
+												></ModelRouteName
 											></template
 										></span
 									>
@@ -687,7 +692,10 @@ onBeforeUnmount(() => {
 										>{{ t("Now:") }}</span
 									><template v-for="(node, index) in resolutions[name].path.slice(1)" :key="index"
 										><span v-if="index">→</span
-										><ModelName class="model-alias-target" :model="node" :size="14"
+										><ModelRouteName
+											class="model-alias-target"
+											:model="node"
+											:intermediate="index < resolutions[name].path.length - 2"
 											><code
 												:class="
 													index < resolutions[name].path.length - 2
@@ -697,7 +705,7 @@ onBeforeUnmount(() => {
 															: 'model-error'
 												"
 												>{{ node }}</code
-											></ModelName
+											></ModelRouteName
 										></template
 									>
 									<p v-if="resolutions[name].error" class="model-error model-small">{{ resolutions[name].error }}</p>
@@ -722,8 +730,8 @@ onBeforeUnmount(() => {
 											class="model-alias-then-item"
 										>
 											<span class="model-alias-then-index" aria-hidden="true">{{ index + 2 }}</span>
-											<ModelName class="model-alias-target" :model="target" :size="14"
-												><code>{{ target }}</code></ModelName
+											<ModelRouteName class="model-alias-target" :model="target"
+												><code>{{ target }}</code></ModelRouteName
 											>
 										</span>
 									</template>

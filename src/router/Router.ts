@@ -548,6 +548,43 @@ export class Router {
 	}
 
 	/**
+	 * 路由链可以引用当前页之外的模型或别名。只投影活跃冷却，避免轮询拉取整份部署配置。
+	 */
+	async getRouteCooldowns(): Promise<Array<DeploymentCooldownSnapshot & { targets: string[] }>> {
+		const active = await this.getActiveCooldownSnapshots();
+		if (!active.size) {
+			return [];
+		}
+		const runtime = this._runtimeState();
+		const routes = runtime.fallbackHandler.getRouteTargets();
+		return runtime.deployments.flatMap((deployment) => {
+			const cooldown = active.get(getDeploymentKey(deployment));
+			if (!cooldown) {
+				return [];
+			}
+			const targets = routes.filter(({ model }) => this._matchDeploymentPattern(deployment, model)).map(({ name }) => name);
+			return [{ ...cooldown, targets: targets }];
+		});
+	}
+
+	/**
+	 * 只允许撤销看到的那一轮冷却，避免旧页面或重复点击解除后续请求造成的新冷却。
+	 * @param deploymentId - 快照中的部署键
+	 * @param expiresAt - 快照中的截止时间
+	 */
+	clearDeploymentCooldown(deploymentId: string, expiresAt: string): boolean {
+		if (!this._runtimeState().deployments.some((deployment) => getDeploymentKey(deployment) === deploymentId)) {
+			return false;
+		}
+		const entry = this._cooldownManager.getActiveCooldowns([deploymentId])[0]?.[1];
+		if (!entry || entry.timestamp + entry.cooldown_time !== Date.parse(expiresAt)) {
+			return false;
+		}
+		this._cooldownManager.clearCooldown(deploymentId);
+		return true;
+	}
+
+	/**
 	 * 按 model_info.id 查找 deployment（对齐 PY Router.get_deployment）。
 	 * @param modelId - deployment model_info.id
 	 */

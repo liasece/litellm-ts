@@ -711,6 +711,37 @@ export class FallbackHandler {
 		return Object.fromEntries(Object.entries(this._fallbacks).map(([key, entry]) => [key, [...entry.targets]]));
 	}
 
+	/**
+	 * 管理页会同时展示主目标、备选和非当前时段的目标。用同一个时刻解析所有这些名字，
+	 * 只跟随别名和强制改投，不能把后备部署的冷却算到主目标上。
+	 */
+	getRouteTargets(): Array<{ name: string; model: string }> {
+		const redirects = this._redirects();
+		const at = this._referenceTime ?? new Date();
+		const names = new Set(Object.values(this.getFallbacks()).flat());
+		for (const [name, value] of Object.entries(redirects)) {
+			names.add(name);
+			if (typeof value === "string") {
+				names.add(value);
+			} else if (Array.isArray(value)) {
+				for (const target of value) {
+					names.add(target);
+				}
+			} else {
+				if (value.model) {
+					names.add(value.model);
+				}
+				for (const target of value.targets ?? []) {
+					names.add(target);
+				}
+				for (const window of value.schedule ?? []) {
+					names.add(window.model);
+				}
+			}
+		}
+		return Array.from(names, (name) => ({ name: name, model: this._resolveAlias(name, redirects, at) }));
+	}
+
 	/** 返回当前 alias key，隐藏 alias target，避免管理端泄漏底层 provider 模型。 */
 	getModelGroupAliasKeys(): string[] {
 		return Object.keys(this._modelGroupAlias);

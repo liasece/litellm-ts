@@ -930,6 +930,34 @@ export function registerModelsPageSupportRoutes(
 	config?: ServiceConfig,
 	costMapService: ModelCostMapService = modelCostMapService,
 ): void {
+	registerRoute(router, { method: "get", path: "/model/cooldowns" }, async (req) => {
+		assertProxyAdmin(req);
+		if (!routerOrAccessor || !("getRouteCooldowns" in routerOrAccessor)) {
+			throw ApiError.unavailable("Router unavailable");
+		}
+		return { data: await routerOrAccessor.getRouteCooldowns() };
+	});
+	registerRoute(router, { method: "post", path: "/model/cooldown/clear" }, (req) => {
+		assertProxyAdmin(req);
+		const body: unknown = req.body;
+		if (
+			!isRecord(body) ||
+			typeof body.deployment_id !== "string" ||
+			!body.deployment_id ||
+			typeof body.expires_at !== "string" ||
+			!Number.isFinite(Date.parse(body.expires_at))
+		) {
+			throw ApiError.badRequest("Expected deployment_id and expires_at from the cooldown snapshot");
+		}
+		if (!routerOrAccessor || !("clearDeploymentCooldown" in routerOrAccessor)) {
+			throw ApiError.unavailable("Router unavailable");
+		}
+		if (!routerOrAccessor.clearDeploymentCooldown(body.deployment_id, body.expires_at)) {
+			throw ApiError.conflict("The deployment cooldown has changed or expired");
+		}
+		return { status: "success" };
+	});
+
 	// ── /v2/model/info ──────────────────────────────────────
 
 	/**

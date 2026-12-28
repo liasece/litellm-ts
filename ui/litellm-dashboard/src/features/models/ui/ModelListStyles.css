@@ -432,6 +432,50 @@
 	min-width: 82px;
 	font-variant-numeric: tabular-nums;
 }
+.model-route-name {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	max-width: 100%;
+	gap: 4px;
+	vertical-align: middle;
+}
+.model-cooldown--compact {
+	min-width: 0;
+	padding-inline: 6px;
+}
+.model-cooldown-clear {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	margin: -2px -5px -2px 0;
+	padding: 0;
+	border: none;
+	border-radius: 5px;
+	color: inherit;
+	background: transparent;
+	cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+	.model-cooldown-clear {
+		opacity: 0;
+	}
+	.model-route-name:hover .model-cooldown-clear,
+	.model-cooldown:hover .model-cooldown-clear,
+	.model-cooldown-clear:focus-visible,
+	.model-cooldown-clear:disabled {
+		opacity: 1;
+	}
+}
+.model-cooldown-clear:hover,
+.model-cooldown-clear:focus-visible {
+	background: rgb(239 68 68 / 16%);
+}
+.model-cooldown-clear:disabled {
+	cursor: wait;
+}
 .model-badge--indigo {
 	--model-badge-text: #4f46e5;
 	--model-badge-bg: rgb(99 102 241/0.1);

@@ -3081,6 +3081,37 @@ describe("批次 D — /v2/model/info fallbacks 注入", () => {
 		expect(res.body.data[0].model_info.fallbacks).toEqual(["gpt-4o-mini", "claude-3-7-sonnet"]);
 	});
 
+	it("管理员从别名清除指定部署后下一次选路立即可用，过期快照和同组其他部署不受影响", async () => {
+		const router = new LiteLLMRouter({
+			model_list: ["a", "b"].map((id) => ({ model_name: "main", litellm_params: { model: "openai/gpt-4o" }, model_info: { id } })),
+			model_group_alias: { entry: "bridge", bridge: "main", other: ["unrelated", "main"] },
+			num_retries: 0,
+			routing_strategy: RoutingStrategyName.SimpleShuffle,
+			cooldown_time: 60,
+		});
+		router.markFailed("a");
+		router.markFailed("b");
+		const app = buildAuthedApp(makeConfig(), undefined, undefined, undefined, router);
+		const viewer = buildAuthedApp(makeConfig(), undefined, { api_key: "", user_role: "proxy_admin_viewer" }, undefined, router);
+		const path = "/model/cooldown/clear";
+		const list = await request(app).get("/model/cooldowns").expect(200);
+		const item = list.body.data.find((row: { deployment_id: string }) => row.deployment_id === "a");
+		expect(item.targets).toEqual(expect.arrayContaining(["entry", "bridge", "main"]));
+		expect(item.targets).not.toContain("other");
+		const selection = { deployment_id: "a", expires_at: item.expires_at };
+		await request(viewer).post(path).send(selection).expect(403);
+		await request(app).post(path).send({ deployment_id: "a" }).expect(400);
+		await request(app)
+			.post(path)
+			.send({ ...selection, expires_at: new Date(0).toISOString() })
+			.expect(409);
+		expect(router.getAvailableDeployment("entry")).toBeNull();
+		await request(app).post(path).send(selection).expect(200);
+		expect(router.getAvailableDeployment("entry")?.deployment.model_info?.id).toBe("a");
+		const remaining = await request(app).get("/model/cooldowns").expect(200);
+		expect(remaining.body.data).toEqual([expect.objectContaining({ deployment_id: "b" })]);
+	});
+
 	it("把活跃 deployment 冷却投影为顶层 cooldown，并保持 model_info 契约不变", async () => {
 		const litellmRouter = new LiteLLMRouter({
 			model_list: [
