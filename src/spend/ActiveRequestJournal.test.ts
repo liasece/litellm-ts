@@ -1,4 +1,5 @@
 import { liteLLM_ActiveRequests } from "../db/schema/activeRequests";
+import * as blockStorage from "./SpendLogBlocks";
 import { appendModelResolutionTrace, appendRoutingTrace, createModelResolutionTraceCollector } from "../router/ModelResolutionTrace";
 import {
 	publishModelResolutionTrace,
@@ -90,6 +91,32 @@ function upstreamContext(overrides: Partial<UpstreamLogContext> = {}): UpstreamL
 }
 
 describe("Active request journal", () => {
+	it.each([false, true])("同一次上游请求收到响应时，仅在图片改变后重新编码，变更=%s", async (changed) => {
+		const capture = createUpdateCapture();
+		const encode = jest.spyOn(blockStorage, "encodeActiveRequestPayload");
+		const image = { type: "input_image", image_url: "data:image/png;base64," + "a".repeat(40000) };
+		const body = { input: [{ type: "function_call_output", output: [image] }] };
+		const request = { ...upstreamContext().request, body };
+		try {
+			await runWithUpstreamExchangeScope(async () => {
+				const journal = createActiveRequestJournal(capture.db as never, "req-image", "public-model");
+				journal.observeUpstream();
+				recordUpstreamExchange(upstreamContext({ request }));
+				await journal.flush();
+				if (changed) image.image_url = image.image_url.replace(/a$/, "b");
+				recordUpstreamExchange(upstreamContext({ request, response: { status_code: 200, headers: {} } }));
+				await journal.flush();
+			});
+			expect(encode.mock.calls.filter(([patch]) => Object.hasOwn(patch as object, "upstream_request"))).toHaveLength(changed ? 2 : 1);
+			const update = collectSqlText(capture.updates[1]?.["proxy_server_request"]);
+			expect(update).toContain("upstream_response");
+			expect(update).toContain(blockStorage.spendLogBlockId(body.input[0]));
+			expect(update).not.toContain("data:image");
+		} finally {
+			encode.mockRestore();
+		}
+	});
+
 	it("persists the settled routing and upstream exchange of the first real dispatch", async () => {
 		const capture = createUpdateCapture();
 		await runWithUpstreamExchangeScope(async () => {

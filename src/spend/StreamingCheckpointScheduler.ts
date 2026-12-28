@@ -1,15 +1,12 @@
 /**
  * 流式 checkpoint 调度器
  *
- * 在流式响应过程中，按时间窗口把 accumulator 的部分响应定期持久化到 ActiveRequests，
- * 供日志详情页在请求进行中也能查看当前已累积的 response。
+ * 在流式响应过程中，按时间窗口向内存发布部分响应，结束时向 ActiveRequests 写一次恢复快照。
  *
  * - 串行队列（对齐 CliProxyResponsesExecution._queueCheckpoint）：多次写库按触发顺序串行，
  *   避免并发 UPDATE 乱序。
- * - trailing debounce：每个 chunk 后调用 onChunk，只在 intervalMs 时间窗口尾部写一次，
- *   不逐 chunk 写库。
- * - 双速窗口：默认 400ms 让进行中的日志看起来接近实时；检测到大负载（图片 base64 等）
- *   自动退回 2s，避免把数兆 jsonb 反复重写。
+ * - trailing debounce：每个 chunk 后调用 onChunk，只在 intervalMs 时间窗口尾部发布一次。
+ * - 双速窗口：默认 400ms，生成大响应时退回 2s，降低快照序列化成本。
  * - 失败不阻断流：write 抛错由 onError 吞掉，flush 绝不 throw。
  */
 
@@ -61,7 +58,7 @@ export interface StreamingCheckpointSchedulerOptions<T> {
 /** 进行中日志的刷新窗口；400ms 下详情页约每秒更新 2~3 次，接近实时。 */
 export const DEFAULT_STREAMING_CHECKPOINT_INTERVAL_MS = 400;
 
-/** 大负载退回的窗口：图片 base64 这类负载高频重写整块 jsonb 不值得。 */
+/** 大响应退回的窗口，避免高频序列化生成的图片等内容。 */
 export const LARGE_STREAMING_CHECKPOINT_INTERVAL_MS = 2000;
 
 /** 超过该字节数即视为大负载。 */
@@ -95,13 +92,27 @@ export function resolveStreamingCheckpointIntervalMs(raw: string | undefined): n
 }
 
 /**
- * 把 checkpoint 序列化成可比较的字符串；只用于选择写库窗口和判断内容是否变化，
+ * 上游请求由 ActiveRequestJournal 单独保存，历史工具图片不随增量变化。
+ * 实时详情仍读完整对象，只有比较进度和写恢复快照时去掉该副本。
+ * @param checkpoint - 保留在内存中的快照
+ */
+export function checkpointProgress(checkpoint: unknown): unknown {
+	if (typeof checkpoint !== "object" || checkpoint === null || !("upstream_request" in checkpoint)) {
+		return checkpoint;
+	}
+	const progress: Record<string, unknown> = { ...checkpoint };
+	delete progress["upstream_request"];
+	return progress;
+}
+
+/**
+ * 把 checkpoint 序列化成可比较的字符串；只用于选择刷新窗口和判断内容是否变化，
  * 序列化失败时返回 undefined，调用方按「有变化」处理，宁可多写一次也不漏写。
  * @param checkpoint - 序列化后的 checkpoint
  */
 function stringifyCheckpoint(checkpoint: unknown): string | undefined {
 	try {
-		return JSON.stringify(checkpoint) ?? undefined;
+		return JSON.stringify(checkpointProgress(checkpoint)) ?? undefined;
 	} catch {
 		return undefined;
 	}
@@ -182,8 +193,10 @@ export class StreamingCheckpointScheduler<T> {
 		if (checkpoint === null) {
 			return this._tail;
 		}
-		const serialized = stringifyCheckpoint(checkpoint);
-		this._adaptWindow(serialized?.length ?? 0);
+		const serialized = final ? undefined : stringifyCheckpoint(checkpoint);
+		if (!final) {
+			this._adaptWindow(serialized?.length ?? 0);
+		}
 		if (!final && serialized !== undefined && serialized === this._lastSignature) {
 			this._skippedUnchanged += 1;
 			streamCheckpointWrites.inc({ outcome: "skipped" });

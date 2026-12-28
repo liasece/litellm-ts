@@ -181,6 +181,29 @@ describe("collectReferencedBlockIds", () => {
 });
 
 describe("restoreSpendLogPayload", () => {
+	it("工具图片在上游增加前缀、改写同长度图片后仍逐项还原", () => {
+		const image = (value: string) => ({
+			type: "function_call_output",
+			output: [{ type: "input_image", image_url: "data:image/png;base64," + value.repeat(10000) }],
+		});
+		const messages = [...makeMessages(2), image("A"), image("B")];
+		const upstream = [{ role: "developer", content: "extra" }, ...structuredClone(messages)];
+		upstream[3] = image("C");
+		const proxy = { body: { input: structuredClone(messages) }, upstream_request: { body: { input: upstream } } };
+		const encoded = collectSpendLogBlocks({ messages, proxyServerRequest: proxy });
+		const blocks = new Map(encoded.blocks.map((block) => [block.blockId, block.payload]));
+		expect(blocks.size).toBe(6);
+		for (const block of encoded.blocks) {
+			expect(block.blockId).toBe(spendLogBlockId(block.payload));
+			expect(block.byteSize).toBe(Buffer.byteLength(canonicalJson(block.payload)));
+		}
+		const restored = restoreSpendLogPayload({ messages: encoded.messages, proxy_server_request: encoded.proxyServerRequest }, (id) =>
+			blocks.get(id),
+		);
+		expect(restored.messages).toEqual(messages);
+		expect(restored.proxyServerRequest).toEqual(proxy);
+	});
+
 	it("往返还原：编码后再组装得到等价内容", () => {
 		const messages = makeMessages(5);
 		const encoded = collectSpendLogBlocks({

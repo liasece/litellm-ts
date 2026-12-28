@@ -34,6 +34,7 @@
 
 import { redactLogUrl } from "../core/http/LogUrl";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { DrizzleDb } from "../core/db/Database";
 import { dbConfigProvider } from "../core/config/DbConfigProvider";
 import { getConfig } from "../core/config";
@@ -267,6 +268,23 @@ export function isMissingSpendLogBlockRef(value: unknown): boolean {
  */
 class SpendLogBlockCollector {
 	private readonly _blocks = new Map<string, SpendLogBlockRecord>();
+	private readonly _messagesFromEnd: SpendLogBlockRecord[] = [];
+
+	/**
+	 * 同一行的三份对话常常只差上游注入的前缀。尾部位置只用于找候选，
+	 * 确认内容相同才复用块，避免再次把整张图转成 JSON 并计算摘要。
+	 * @param value - 本列中的消息
+	 * @param offset - 距离对话末尾的条数
+	 */
+	addMessage(value: unknown, offset: number): SpendLogBlockRecord {
+		const prior = this._messagesFromEnd[offset];
+		if (prior !== undefined && isDeepStrictEqual(prior.payload, value)) {
+			return prior;
+		}
+		const record = this.add(value);
+		this._messagesFromEnd[offset] = record;
+		return record;
+	}
 
 	/**
 	 * @param value - 单条消息的 JSON 值
@@ -312,8 +330,8 @@ function encodeMessageArray(
 	}
 	const ids: string[] = [];
 	let bytes = 0;
-	for (const message of messages) {
-		const record = collector.add(message);
+	for (const [index, message] of messages.entries()) {
+		const record = collector.addMessage(message, messages.length - index - 1);
 		ids.push(record.blockId);
 		bytes += record.byteSize;
 	}

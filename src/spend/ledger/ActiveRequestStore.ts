@@ -28,6 +28,7 @@ import {
 	type SpendLogBlockRecord,
 } from "../SpendLogBlocks";
 import { markSpendLogChanged } from "../spendLogChangeFeed";
+import { checkpointProgress } from "../StreamingCheckpointScheduler";
 import { getCanonicalSessionGroupKey, getOrCreateSpendSessionId } from "../log/SpendLogBuilder";
 import { getRequesterIpAddress, protectApiKeyForDb, sanitizeActiveRequestPayload, sanitizeSpendLogHeaders } from "../log/SpendLogPrivacy";
 import type { SpendReservationHeartbeat } from "./SpendReservationLedger";
@@ -243,7 +244,7 @@ export async function checkpointActiveRequest(
 	key: ActiveRequestCheckpointKey = "responses_execution",
 ): Promise<boolean> {
 	const now = new Date();
-	const sanitizedCheckpoint = sanitizeActiveRequestPayload(checkpoint);
+	const sanitizedCheckpoint = sanitizeActiveRequestPayload(key === "streaming_execution" ? checkpointProgress(checkpoint) : checkpoint);
 	// 列表只展示注册时确定的行字段；流式 checkpoint 只属于详情页，不触发列表刷新，
 	// 否则持续流式期间会退化成每 500ms 全量拉取一次列表。
 	return await spendRepositoryFor(db).writeActiveRequestCheckpoint(db, requestId, sanitizedCheckpoint, key, now);

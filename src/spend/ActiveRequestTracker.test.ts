@@ -452,7 +452,7 @@ describe("Active request tracking", () => {
 		);
 	});
 
-	it("keeps generated image output in the streaming checkpoint", async () => {
+	it("保留流式恢复需要的生成图片和用量，不重复写入历史工具图片", async () => {
 		const returning = jest.fn(() => Promise.resolve([{ requestId: "req-image" }]));
 		const set = jest.fn(() => ({
 			where: jest.fn(() => ({ returning: returning })),
@@ -460,7 +460,15 @@ describe("Active request tracking", () => {
 		const db = { update: jest.fn(() => ({ set: set })) };
 		const imageBase64 = "A".repeat(40_000);
 
-		await checkpointActiveRequest(db as never, "req-image", { response: { data: [{ b64_json: imageBase64 }] } }, "streaming_execution");
+		const history = "data:image/png;base64," + "B".repeat(40_000);
+		const checkpoint = {
+			upstream_request: {
+				body: { input: [{ type: "function_call_output", output: [{ type: "input_image", image_url: history }] }] },
+			},
+			response: { data: [{ b64_json: imageBase64 }] },
+			usage: { total_tokens: 123 },
+		};
+		await checkpointActiveRequest(db as never, "req-image", checkpoint, "streaming_execution");
 
 		const metadata = (set.mock.calls[0] as unknown as [{ metadata: unknown }])[0].metadata;
 		const strings: string[] = [];
@@ -489,6 +497,9 @@ describe("Active request tracking", () => {
 		collect(metadata);
 		const sqlText = strings.join("");
 		expect(sqlText).toContain(imageBase64);
+		expect(sqlText).toContain('"total_tokens":123');
+		expect(sqlText).not.toContain("data:image/png");
+		expect(checkpoint.upstream_request.body.input[0]?.output[0]?.image_url).toBe(history);
 		expect(sqlText).not.toContain("litellm_truncated");
 	});
 

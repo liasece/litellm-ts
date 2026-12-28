@@ -1,7 +1,27 @@
 import { bindLiveCheckpoint } from "./LiveCheckpointBinding";
 import { getLiveResponse, resetLiveResponseRegistry } from "./LiveResponseRegistry";
+import { StreamingCheckpointScheduler } from "./StreamingCheckpointScheduler";
 
 describe("bindLiveCheckpoint", () => {
+	it("保留实时详情的上游请求，流式进度比较不序列化历史图片", async () => {
+		const image = { toJSON: jest.fn(() => "data:image/png;base64,history") };
+		const upstream = { body: { input: [{ type: "input_image", image_url: image }] } };
+		const snapshot = { upstream_request: upstream, response: { text: "a" } };
+		const scheduler = new StreamingCheckpointScheduler(
+			bindLiveCheckpoint(
+				"images",
+				() => snapshot,
+				async () => undefined,
+			),
+		);
+		await scheduler.flush();
+		expect(getLiveResponse("images")?.latest).toBe(snapshot);
+		await scheduler.flush();
+		expect(scheduler.skippedUnchanged).toBe(1);
+		await scheduler.dispose();
+		expect(image.toJSON).not.toHaveBeenCalled();
+	});
+
 	afterEach(() => {
 		resetLiveResponseRegistry();
 	});

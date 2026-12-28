@@ -32,6 +32,7 @@ declare global {
 	}
 }
 
+import { isDeepStrictEqual } from "node:util";
 import type { DrizzleDb } from "../core/db/Database";
 import { createModuleLogger } from "../core/utils/logger";
 import type { ActiveRequestUpstreamUpdate } from "../repositories/ActiveRequestRepository";
@@ -278,6 +279,7 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 	let queue: Promise<void> = Promise.resolve();
 	let lastUpstreamSignature: string | undefined;
 	let lastRoutingSignature: string | undefined;
+	let dispatched: { snapshot: unknown; encoded: unknown } | undefined;
 	let completionStartRequested = false;
 
 	const enqueue = (task: () => Promise<void>): Promise<void> => {
@@ -330,12 +332,24 @@ export function createActiveRequestJournal(db: DrizzleDb, requestId: string, mod
 				model: reconstructModelName(modelGroup, spendInfo.customLlmProvider, spendInfo.deploymentModel, fallbackOccurred),
 			};
 		}
-		if (Object.keys(upstreamPatch).length > 0) {
-			// 上游请求体同样按内容寻址：patch 里的 body 先换块引用再合并，
-			// 否则 `psr || patch` 会把几十 MB 的上游正文整列重写一遍。
-			update.proxyServerRequestPatch = (await shouldDeduplicateSpendLogBlocks())
-				? await encodeAndStoreActiveRequestPatch(db, upstreamPatch)
-				: upstreamPatch;
+		// 发出和收到响应各记录一次。只在这两次补写之间保留脱敏快照，防止重试或
+		// 原地改写复用错误的块。即使首次补写早于登记行，第二次仍要带齐引用。
+		const previous = dispatched;
+		dispatched = undefined;
+		if (storeUpstreamLogs && (await shouldDeduplicateSpendLogBlocks())) {
+			const snapshot = upstreamPatch.upstream_request;
+			if (context.response && previous && isDeepStrictEqual(previous.snapshot, snapshot)) {
+				const response = await encodeAndStoreActiveRequestPatch(db, { upstream_response: upstreamPatch.upstream_response });
+				update.proxyServerRequestPatch = { ...response, upstream_request: previous.encoded };
+			} else {
+				const patch = await encodeAndStoreActiveRequestPatch(db, upstreamPatch);
+				update.proxyServerRequestPatch = patch;
+				if (!context.response && patch !== upstreamPatch) {
+					dispatched = { snapshot: snapshot, encoded: patch.upstream_request };
+				}
+			}
+		} else if (storeUpstreamLogs) {
+			update.proxyServerRequestPatch = upstreamPatch;
 		}
 		if (Object.keys(routingPatch).length > 0) {
 			update.metadataPatch = routingPatch;
