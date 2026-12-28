@@ -14,15 +14,14 @@ function textPayload(value: unknown): unknown {
 	return value;
 }
 
-let encoding: ReturnType<typeof get_encoding> | undefined;
-
 /**
- * Local cl100k text/tool estimate excludes binary attachments and provider-specific image/audio/document token costs.
- * @param messages
- * @param tools
+ * 预检和分词共用字段范围与消息开销。只在字段内部识别附件，避免把带有
+ * type: "image" 的整条消息当成图片而漏掉正文。工具声明始终按完整 JSON 计算。
+ * @param messages - 路由使用的消息
+ * @param tools - 工具声明
+ * @param measureText - 按 token 数或 UTF-8 字节数度量同一段文本
  */
-export function countInputTokens(messages: unknown[], tools?: unknown): number {
-	encoding ??= get_encoding("cl100k_base");
+function measureInput(messages: unknown[], tools: unknown, measureText: (text: string) => number): number {
 	let count = 3;
 	for (const message of messages) {
 		const row = message as Record<string, unknown>;
@@ -31,31 +30,36 @@ export function countInputTokens(messages: unknown[], tools?: unknown): number {
 			if (value === null || value === undefined) {
 				continue;
 			}
-			count += encoding.encode(typeof value === "string" ? value : JSON.stringify(textPayload(value)), "all").length;
+			count += measureText(typeof value === "string" ? value : JSON.stringify(textPayload(value)));
 			if (key === "name") {
 				count += 1;
 			}
 		}
 	}
 	if (tools !== undefined) {
-		count += encoding.encode(JSON.stringify(tools), "all").length;
+		count += measureText(JSON.stringify(tools));
 	}
 	return count;
 }
 
+let encoding: ReturnType<typeof get_encoding> | undefined;
+
 /**
- * 输入 token 的字节上界：messages 与 tools 的 JSON UTF-8 字节数。
- *
- * token 数不会超过字节数（每个 token 至少占一个字节），所以当这个值不超过模型的输入
- * 上限时，可以不做 cl100k 分词就判定「不会超窗」。图片等二进制字段会被算进字节数却
- * 不计入 token 数，因此它只是保守上界，不会放松原有的超窗限制。
+ * 本地 cl100k 文本与工具估算，不包含各模型特有的图片、音频和文档开销。
+ * @param messages
+ * @param tools
+ */
+export function countInputTokens(messages: unknown[], tools?: unknown): number {
+	const tokenizer = (encoding ??= get_encoding("cl100k_base"));
+	return measureInput(messages, tools, (text) => tokenizer.encode(text, "all").length);
+}
+
+/**
+ * cl100k 每个 token 至少占一个字节，因此文本的 UTF-8 字节数加上消息开销
+ * 足以给出本地分词上界，无需序列化图片，也不代表模型实际的视觉 token 数。
  * @param messages
  * @param tools
  */
 export function countInputTokenUpperBound(messages: unknown[], tools?: unknown): number {
-	let bytes = Buffer.byteLength(JSON.stringify(messages), "utf8");
-	if (tools !== undefined) {
-		bytes += Buffer.byteLength(JSON.stringify(tools), "utf8");
-	}
-	return bytes;
+	return measureInput(messages, tools, (text) => Buffer.byteLength(text, "utf8"));
 }

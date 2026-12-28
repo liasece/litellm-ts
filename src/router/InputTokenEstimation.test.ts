@@ -1,16 +1,24 @@
 /**
  * 输入 token 估算在选路阶段的触发条件。
  *
- * 生产上多数 deployment 没有 tpm/rpm 上限，这时估算结果不参与任何判定；如果仍然每个
- * 候选都整包 cl100k 编码，长上下文请求会把单事件循环顶住数百毫秒。这里锁住两点：
- * 没有 tpm 上限时不得分词，有 tpm 上限时必须照旧分词。
+ * 只有每分钟 token 限额检查或无法靠字节上界排除超窗时，才需要实际分词。
  */
 import * as inputTokens from "../core/utils/inputTokens";
+import type { Message } from "../types/openai";
 import { Router } from "./Router";
 import { mkDeployment } from "./RouterTestHelpers";
 import { RoutingStrategyName } from "../types/router";
 
 const messages = [{ role: "user", content: "hello".repeat(2000) }];
+
+function precheckRouter(limit: number) {
+	return new Router({
+		model_list: [mkDeployment("gpt-4", "gpt-4", { model_info: { id: "gpt-4", max_input_tokens: limit } })],
+		routing_strategy: RoutingStrategyName.SimpleShuffle,
+		num_retries: 0,
+		pre_call_checks: true,
+	});
+}
 
 describe("选路阶段的输入 token 估算", () => {
 	afterEach(() => {
@@ -51,7 +59,15 @@ describe("选路阶段的输入 token 估算", () => {
 		expect(upperBound).toBeGreaterThanOrEqual(exact);
 	});
 
-	it("超窗预检先比字节上界，上限远大于请求体时不分词", async () => {
+	// Responses 的工具回包在进入路由前转换为 Chat 多模态内容。
+	const content = [
+		{ type: "text", text: "图片描述" },
+		{ type: "image_url", image_url: { url: "data:image/png;base64," + "YWJj".repeat(300_000) } },
+	];
+	it.each([
+		{ kind: "普通文本", input: messages, limit: 1_000_000 },
+		{ kind: "少量文字带大图", input: [{ role: "tool", tool_call_id: "read", content }] as unknown as Message[], limit: 1024 },
+	])("超窗预检中 $kind 的字节上界未超限时不分词", async ({ input, limit }) => {
 		const spy = jest.spyOn(inputTokens, "countInputTokens");
 		const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(
 			new Response(
@@ -66,18 +82,18 @@ describe("选路阶段的输入 token 估算", () => {
 				{ status: 200, headers: { "content-type": "application/json" } },
 			),
 		);
-		const deployment = mkDeployment("gpt-4");
-		deployment.model_info = { id: "gpt-4", max_input_tokens: 1_000_000 };
-		const router = new Router({
-			model_list: [deployment],
-			routing_strategy: RoutingStrategyName.SimpleShuffle,
-			num_retries: 0,
-			pre_call_checks: true,
-		});
-
-		await router.acompletion("gpt-4", messages);
+		const router = precheckRouter(limit);
+		await router.acompletion("gpt-4", input);
 
 		expect(fetchMock).toHaveBeenCalled();
-		expect(spy).not.toHaveBeenCalled();
+		expect(spy.mock.calls).toHaveLength(0);
+	});
+
+	it("消息顶层的图片类型不能让超长正文跳过超窗校验", async () => {
+		const fetchMock = jest.spyOn(global, "fetch").mockRejectedValue(new Error("unexpected upstream request"));
+		const router = precheckRouter(128);
+		const input = [{ type: "image", role: "user", content: "普通文字 ".repeat(300) }];
+		await expect(router.acompletion("gpt-4", input)).rejects.toThrow(/Context window exceeded/);
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });

@@ -1,4 +1,4 @@
-import { countInputTokens } from "./inputTokens";
+import { countInputTokens, countInputTokenUpperBound } from "./inputTokens";
 it("does not tokenize inline binary images, audio or documents as prompt text", () => {
 	for (const type of ["image_url", "input_image", "image", "input_audio", "input_file", "document"]) {
 		const message = (binary: string) => [
@@ -17,7 +17,15 @@ it("does not tokenize inline binary images, audio or documents as prompt text", 
 			},
 		];
 		expect(countInputTokens(message("YWJj"))).toBe(countInputTokens(message("YWJj".repeat(5000))));
+		expect(countInputTokenUpperBound(message("YWJj"))).toBe(countInputTokenUpperBound(message("YWJj".repeat(5000))));
 	}
+});
+
+it("keeps message framing, names and the complete tool schema in the text estimate bound", () => {
+	const frames = [{ name: "", content: null }, {}, {}];
+	expect(countInputTokenUpperBound(frames)).toBe(countInputTokens(frames));
+	const tools = [{ type: "function", function: { name: "read", description: "文档📖".repeat(100) } }];
+	expect(countInputTokenUpperBound(frames, tools)).toBeGreaterThanOrEqual(countInputTokens(frames, tools));
 });
 it("still counts text in multimodal content and the complete tool schema", () => {
 	const message = [

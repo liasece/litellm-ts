@@ -131,6 +131,12 @@ Logs 列宽把 Time、Status、Session ID、Request ID 这类内容稳定的列�
 若使用生成图片扩展，首帧前已就绪的图片在 `message_start.message.generated_images`；
 已发出文字或思考后才生成的图片在 `message_delta.delta.generated_images`，同一批图片只交付一次。
 
+### 多图请求的处理与存储
+
+路由预检的字节上界与本地分词共用 `src/core/utils/inputTokens.ts` 的文本和工具投影。图片仍随请求发往模型，视觉词元由上游计算。账务预留沿用独立的预算规则。
+
+上游请求由 `ActiveRequestJournal` 记录。发出请求和收到响应时比较脱敏快照，内容一致才能复用块引用。结算时 `SpendLogBlocks` 在单行内复用相同消息的编码，上游改写过的项目单独存储。实时详情可以读取完整内存快照。流式进度比较和最终恢复检查点省去上游请求副本，保留响应、生成的图片和用量。旧检查点仍按原格式读取。
+
 ## 关键逻辑入口
 
 | 想改的东西              | 从这里进                                                                                                                                                                                                                                                                          |
